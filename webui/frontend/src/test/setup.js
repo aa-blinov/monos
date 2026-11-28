@@ -38,10 +38,14 @@ Object.defineProperty(window, 'localStorage', {
 // A plain function, not `vi.fn()`: `vi.restoreAllMocks()` in `afterEach` strips the implementation of a mock, and
 // `matchMedia` then answered `undefined` for every test after the first. The kit's motion reads `.matches` off it,
 // so a menu's transition threw and the click that opened the panel never finished.
+//
+// Reduced motion is on: the kit animates with CSS transitions, and jsdom runs no CSS and fires no `animationend`,
+// so an element that leaves with a transition would never leave the page a test looks at. The kit says the same
+// thing for a place with nobody to watch the motion.
 Object.defineProperty(window, 'matchMedia', {
   configurable: true,
   value: (query) => ({
-    matches: false,
+    matches: /prefers-reduced-motion/.test(query),
     media: query,
     onchange: null,
     addListener: () => {},
