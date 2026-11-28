@@ -13,6 +13,12 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.1 — 2026-11-29
+
+### Fixed
+
+- The desktop build of 1.23.0 stopped at its own checks: the sort menu on the board leaves the page with a transition, and a test runner in which nothing moves waited for an animation that never finishes. Nothing changes in the app — this release is the same one, built and published.
+
 ## 1.23.0 — 2026-11-29
 
 ### Changed
