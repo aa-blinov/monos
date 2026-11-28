@@ -191,7 +191,7 @@
           class="min-w-0 flex-1"
         />
       {/if}
-      <Button type="submit" variant="ghost" size="sm" disabled={busy || !newName.trim()}>{$localizedText.properties.add}</Button>
+      <Button type="submit" variant="text" size="sm" disabled={busy || !newName.trim()}>{$localizedText.properties.add}</Button>
     </div>
   </form>
 

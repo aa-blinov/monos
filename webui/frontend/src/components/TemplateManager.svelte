@@ -140,7 +140,7 @@
           <div>
             <h2 class="text-xs font-bold uppercase tracking-[0.2em] text-[var(--text-secondary)]">{$localizedText.templates.myTemplates}</h2>
           </div>
-          <Button variant="ghost" size="md" class="px-0" on:click={openNewTemplate}>
+          <Button variant="text" size="md" class="px-0" on:click={openNewTemplate}>
             <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
             <span>{$localizedText.templates.newTemplate}</span>
           </Button>
@@ -176,7 +176,7 @@
                   {/each}
                 </div>
                 <div class="mt-4 flex justify-end">
-                  <Button variant="ghost" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                  <Button variant="text" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
                 </div>
               </article>
             {/each}
@@ -212,7 +212,7 @@
                       {/each}
                     </div>
                     <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
-                      <Button variant="ghost" size="sm" on:click={() => toggleLibraryTemplate(template)} class="mr-auto">
+                      <Button variant="text" size="sm" on:click={() => toggleLibraryTemplate(template)} class="mr-auto">
                         {#if template.hidden}
                           <EyeOff size="14" strokeWidth="1.7" aria-hidden="true" />
                           <span>{$localizedText.templates.show}</span>
@@ -222,7 +222,7 @@
                         {/if}
                       </Button>
                       {#if !template.hidden}
-                        <Button variant="ghost" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                        <Button variant="text" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
                       {/if}
                     </div>
                   </article>

@@ -148,7 +148,7 @@
               {#each visible as entry (entry.tag)}
                 <li>
                   <Button
-                    variant={$boardTag === entry.tag ? 'outline' : 'ghost'}
+                    variant={$boardTag === entry.tag ? 'secondary' : 'text'}
                     size="sm"
                     data-testid="board-tag-option"
                     aria-pressed={$boardTag === entry.tag}

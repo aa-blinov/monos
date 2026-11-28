@@ -380,7 +380,9 @@ const kitCss = fs.readFileSync(new URL('../../node_modules/@monos/ui/src/styles/
 const appCss = fs.readFileSync(new URL('../app.css', import.meta.url), 'utf8');
 
 function kitPalettes() {
-  return [...kitCss.matchAll(/\[data-theme="(\w+)"\]\[data-mode="(\w+)"\]\s*\{([^}]*)\}/g)].map(([, name, mode, body]) => ({
+  // Only the two modes the app draws. The kit also writes a `system` block per palette (a light copy and a dark
+  // one under `prefers-color-scheme`), and reading those too counted every pair twice.
+  return [...kitCss.matchAll(/\[data-theme="(\w+)"\]\[data-mode="(light|dark)"\]\s*\{([^}]*)\}/g)].map(([, name, mode, body]) => ({
     name,
     mode,
     vars: Object.fromEntries([...body.matchAll(/--ui-([\w-]+):\s*(#[0-9a-fA-F]{6})/g)].map((match) => [match[1], hexToRgb(match[2])])),

@@ -278,7 +278,7 @@
           <ul class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
             {#each suggestions as item (item.text)}
               <li>
-                <span role="presentation" on:mousedown|preventDefault><Button variant="outline" size="sm" data-testid="properties-suggestion" class="normal-case" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
+                <span role="presentation" on:mousedown|preventDefault><Button variant="secondary" size="sm" data-testid="properties-suggestion" class="normal-case" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
               </li>
             {/each}
           </ul>
@@ -296,7 +296,7 @@
         <span class="text-[length:var(--text-whisper)] uppercase tracking-[0.15em] text-[var(--text-tertiary)]">{$localizedText.properties.columns}</span>
         {#each visibleKeys as item (item.key)}
           <Button
-            variant={columns?.includes(item.key) ? 'outline' : 'ghost'}
+            variant={columns?.includes(item.key) ? 'secondary' : 'text'}
             size="sm"
             aria-pressed={columns?.includes(item.key)}
             class="normal-case"
@@ -304,7 +304,7 @@
           >{columnLabel(item.key)} ({item.count})</Button>
         {/each}
         {#if showAllKeys || keys.length > visibleKeys.length}
-          <Button variant="ghost" size="sm" data-testid="properties-more-columns" aria-expanded={showAllKeys} on:click={() => { showAllKeys = !showAllKeys; keyQuery = ''; }}>{showAllKeys ? $localizedText.properties.fewerColumns : $localizedText.properties.moreColumns(keys.length - visibleKeys.length)}</Button>
+          <Button variant="text" size="sm" data-testid="properties-more-columns" aria-expanded={showAllKeys} on:click={() => { showAllKeys = !showAllKeys; keyQuery = ''; }}>{showAllKeys ? $localizedText.properties.fewerColumns : $localizedText.properties.moreColumns(keys.length - visibleKeys.length)}</Button>
         {/if}
         {#if showAllKeys}
           <SearchField

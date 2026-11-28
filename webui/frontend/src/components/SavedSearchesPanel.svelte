@@ -155,7 +155,7 @@
                 <Button variant="primary" size="sm" data-testid="saved-search-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.savedSearches.save}</Button>
               {:else}
                 <Button
-                  variant="ghost"
+                  variant="text"
                   size="sm"
                   data-testid="saved-search-run"
                   class="min-w-0 flex-1 justify-start gap-2 px-2 normal-case"

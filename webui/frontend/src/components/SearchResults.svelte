@@ -34,7 +34,7 @@
     <div class="flex h-32 flex-col items-center justify-center gap-3 px-4 text-center" role="status">
       <span class="text-xs uppercase tracking-widest opacity-70">{$localizedText.searchResults.noResults}</span>
       <p class="max-w-md text-sm text-[var(--text-secondary)]">{$localizedText.searchResults.noResultsHint}</p>
-      <Button variant="ghost" size="md"
+      <Button variant="text" size="md"
         type="button"
         class="inline-flex min-h-9 items-center text-xs uppercase tracking-widest text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
         on:click={() => dispatch('clear')}

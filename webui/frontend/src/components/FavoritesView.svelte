@@ -53,7 +53,7 @@
       <ul class="rounded-ui divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)]" data-testid="favorites-list">
         {#each rows as row (row.path)}
           <li class="flex items-center gap-1" data-testid="favorite-row">
-            <Button variant="ghost" size="md"
+            <Button variant="text" size="md"
               type="button"
               class="min-h-11 min-w-0 flex-1 border-0 bg-transparent px-4 py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]"
               on:click={() => open(row)}
@@ -63,7 +63,7 @@
                 {row.category || ''}{row.category && row.modified ? ', ' : ''}{row.modified ? localeDate(new Date(row.modified), $locale) : ''}
               </span>
             </Button>
-            <Button variant="ghost" size="sm"
+            <Button variant="text" size="sm"
               type="button"
               aria-label={`${$localizedText.favorites.remove}: ${row.title}`}
               title={$localizedText.favorites.remove}

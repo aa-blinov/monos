@@ -273,6 +273,15 @@ notes/              # Markdown заметки
     Правку агента в открытой заметке показывает синяя иконка в нижней панели (`footer-agent-changes`), одно нажатие до
     проверки; пока проверять нечего, иконки нет
 
+32. **У кнопки виден ранг, и на вид приходится одна залитая.** Ранги даёт кит (`@monos/ui`): `primary` — залитая
+    действием, `danger` — залитая красным, `secondary` — в рамке, `text` и `quiet` — слова с плашкой на наведении.
+    Имён `ghost` и `outline` в ките нет: вариант, которого нет, молча становится `primary`, поэтому залитая кнопка
+    появлялась там, где её не звали. Одна залитая на вид (у диалога, у панели, у доски): главное действие. Второе
+    действие того же веса — `secondary`. Действие в строке списка или на карточке — слова: `text`, у разрушающего
+    `!text-[var(--red-text)]`, потому что карточка не место кричать, а спрашивает окно подтверждения. В паре
+    «сохранить/отмена» залита только та, что сохраняет. Модальные футеры больше не носят свой вид
+    (`lib/modal-button.js` удалён): это были те же ранги, записанные второй раз и спорившие с китом.
+
 
 - **The backend loads its dependencies from the root `node_modules`.** `webui/backend/package.json` holds only `better-sqlite3`, because that one is compiled and has to match the runtime that loads it: the tests run on plain Node with the copy in `webui/backend/node_modules`, the app runs on Electron with the copy in the root. `npm run check:deps` fails when a runtime dependency is missing from the root file, and CI runs it. A new backend dependency goes into the root `package.json` too.
 - **`webui/run.sh` and `pyproject.toml` are leftovers.** The project was a Python app with a FastAPI backend once. `run.sh` installs `requirements.txt` and starts `uvicorn`, and neither exists now; `pyproject.toml` carries the mdformat, ruff and pre-commit tooling the hooks use, and a `tui` group for a text interface that was never built. There is no Python in the application.

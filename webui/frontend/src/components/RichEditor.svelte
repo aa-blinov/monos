@@ -113,6 +113,11 @@
   // While the menu is open the text box says so and names the highlighted command, which a screen reader
   // cannot see: focus stays in the text.
   $: syncSlashAria(slashMenuOpen, activeSlashIndex);
+  // The menu can be shorter than the list of commands, so the highlighted one has to stay in view inside it.
+  $: if (slashMenuOpen) scrollSlashOption(activeSlashIndex);
+  function scrollSlashOption(index) {
+    tick().then(() => document.getElementById(`slash-option-${index}`)?.scrollIntoView({ block: 'nearest' }));
+  }
   function syncSlashAria(open, index) {
     const dom = editor?.view?.dom;
     if (!dom) return;
@@ -766,7 +771,9 @@
     const edge = 8;
     const gap = 6;
     const menuWidth = menuEl?.offsetWidth || fallbackWidth;
-    const menuHeight = menuEl?.offsetHeight || 0;
+    // The list's own height, not the capped one: a menu that scrolls today must not be taken for a short one
+    // tomorrow, or the cap would be lifted on the next scroll and put back on the one after.
+    const menuHeight = Math.max(menuEl?.offsetHeight || 0, menuEl?.scrollHeight || 0);
     let anchor;
     let caret;
     try {
@@ -782,9 +789,18 @@
     const above = caret.top - surface.top - menuHeight - gap;
     const fitsBelow = below + menuHeight <= surface.height - edge;
     const top = fitsBelow || above < edge ? below : above;
+    // A long list under the last line it can fit: rather than slide up over the text it belongs to, the menu
+    // keeps the place under the caret and scrolls what does not fit.
+    const roomBelow = surface.height - edge - below;
+    const maxHeight = top === below && menuHeight > roomBelow ? roomBelow : null;
+    // A capped menu stays where it is; one that fits is only pulled up when it would leave the surface.
+    const clampedTop = maxHeight === null
+      ? Math.min(Math.max(edge, top), Math.max(edge, surface.height - menuHeight - edge))
+      : Math.max(edge, top);
     return {
       left: Math.min(Math.max(edge, left), Math.max(edge, surface.width - menuWidth - edge)),
-      top: Math.min(Math.max(edge, top), Math.max(edge, surface.height - menuHeight - edge)),
+      top: clampedTop,
+      maxHeight,
     };
   }
 
@@ -1031,9 +1047,9 @@
       <span class="mr-1 text-[length:var(--text-whisper)] uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{active.table ? $localizedText.richEditor.blockTools.table : $localizedText.richEditor.blockTools.code}</span>
       {#if active.table}
         {#each [['addRowAfter', 'addRow'], ['addColumnAfter', 'addColumn'], ['deleteRow', 'deleteRow'], ['deleteColumn', 'deleteColumn']] as [command, label]}
-          <span role="presentation" on:mousedown|preventDefault><Button variant="ghost" size="sm" class="normal-case" on:click={() => tableCommand(command)}>{$localizedText.richEditor.blockTools[label]}</Button></span>
+          <span role="presentation" on:mousedown|preventDefault><Button variant="text" size="sm" class="normal-case" on:click={() => tableCommand(command)}>{$localizedText.richEditor.blockTools[label]}</Button></span>
         {/each}
-        <span role="presentation" on:mousedown|preventDefault><Button variant="ghost" size="sm" class="normal-case text-danger-text" on:click={() => tableCommand('deleteTable')}>{$localizedText.richEditor.blockTools.deleteTable}</Button></span>
+        <span role="presentation" on:mousedown|preventDefault><Button variant="text" size="sm" class="normal-case text-danger-text" on:click={() => tableCommand('deleteTable')}>{$localizedText.richEditor.blockTools.deleteTable}</Button></span>
       {:else}
         <span role="presentation" on:mousedown|stopPropagation on:pointerdown|stopPropagation>
           <FieldControl
@@ -1045,7 +1061,7 @@
             options={codeLanguages.map((language) => ({ value: language, label: language || $localizedText.richEditor.blockTools.plainText }))}
           />
         </span>
-        <span role="presentation" on:mousedown|preventDefault><Button variant="ghost" size="sm" class="normal-case" on:click={copyCodeBlock}>{codeCopied ? $localizedText.richEditor.blockTools.copied : $localizedText.richEditor.blockTools.copy}</Button></span>
+        <span role="presentation" on:mousedown|preventDefault><Button variant="text" size="sm" class="normal-case" on:click={copyCodeBlock}>{codeCopied ? $localizedText.richEditor.blockTools.copied : $localizedText.richEditor.blockTools.copy}</Button></span>
       {/if}
       </div>
     {/if}
@@ -1128,7 +1144,7 @@
     >
       {#if wikiLinkHere.status.kind === 'external'}
         <span role="presentation" on:mousedown|preventDefault>
-        <Button variant="ghost" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => openExternal(wikiLinkHere.status.href)}>
+        <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => openExternal(wikiLinkHere.status.href)}>
           <ArrowUpRight size="16" strokeWidth="1.7" aria-hidden="true" />
           <span class="min-w-0 flex-1 truncate text-left">{$localizedText.richEditor.wikiLink.openExternal}<span class="ml-2 text-[var(--text-tertiary)]">{wikiLinkHere.status.href.replace(/^https?:\/\//, '')}</span></span>
           <kbd class="hidden shrink-0 font-sans text-[length:var(--text-whisper)] text-[var(--text-tertiary)] sm:inline">{shortcutLabel($localizedText.richEditor.wikiLink.shortcut)}</kbd>
@@ -1136,7 +1152,7 @@
         </span>
       {:else if wikiLinkHere.status.kind === 'found'}
         <span role="presentation" on:mousedown|preventDefault>
-        <Button variant="ghost" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => openWikiNote(wikiLinkHere.status)}>
+        <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => openWikiNote(wikiLinkHere.status)}>
           <ArrowUpRight size="16" strokeWidth="1.7" aria-hidden="true" />
           <span class="min-w-0 flex-1 truncate text-left">{$localizedText.richEditor.wikiLink.open(wikiLinkHere.status.name)}</span>
           <kbd class="hidden shrink-0 font-sans sm:inline text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortcutLabel($localizedText.richEditor.wikiLink.shortcut)}</kbd>
@@ -1144,7 +1160,7 @@
         </span>
       {:else if wikiLinkHere.status.kind === 'missing'}
         <span role="presentation" on:mousedown|preventDefault>
-        <Button variant="ghost" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => createWikiNote(wikiLinkHere.target)}>
+        <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => createWikiNote(wikiLinkHere.target)}>
           <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
           <span class="min-w-0 flex-1 truncate text-left">{$localizedText.richEditor.wikiLink.create(newNoteForWikiLink(wikiLinkHere.target).title)}</span>
           <kbd class="hidden shrink-0 font-sans sm:inline text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortcutLabel($localizedText.richEditor.wikiLink.shortcut)}</kbd>
@@ -1154,7 +1170,7 @@
         <p class="px-2.5 py-1.5 text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{$localizedText.richEditor.wikiLink.ambiguous}</p>
         {#each wikiLinkHere.status.matches as match}
           <span role="presentation" on:mousedown|preventDefault>
-          <Button variant="ghost" size="sm" class="w-full flex-col items-start justify-start gap-0 normal-case" on:click={() => openWikiNote(match)}>
+          <Button variant="text" size="sm" class="w-full flex-col items-start justify-start gap-0 normal-case" on:click={() => openWikiNote(match)}>
             <span class="flex min-w-0 max-w-full flex-col items-start">
               <span class="max-w-full truncate text-sm">{match.name}</span>
               <span class="max-w-full truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{match.path.startsWith('notes/') ? match.path.slice(6) : match.path}</span>
@@ -1168,21 +1184,23 @@
   {#if slashMenuOpen}
     <div
       bind:this={slashMenuEl}
-      class="absolute z-20 w-64 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl p-1"
-      style="left: {slashMenuPosition.left}px; top: {slashMenuPosition.top}px"
+      class="absolute z-20 w-64 overflow-y-auto overscroll-contain rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl p-1"
+      style="left: {slashMenuPosition.left}px; top: {slashMenuPosition.top}px;{slashMenuPosition.maxHeight ? ` max-height: ${slashMenuPosition.maxHeight}px` : ''}"
       id="slash-menu"
       role="listbox"
       aria-label={$localizedText.richEditor.slashMenuLabel}
     >
       <div class="px-3 py-2 text-[length:var(--text-whisper)] uppercase tracking-widest text-[var(--text-secondary)]">{$localizedText.richEditor.slashHint}</div>
       {#each slashCommands as slashCommand, index}
-        <Button variant="ghost" size="sm"
+        <!-- The row is the app's own plate, so the kit's plate border is dropped: 2px a row made the list taller
+             than the room under the line, and the menu was then pinned over the text it belongs to. -->
+        <Button variant="text" size="sm"
           type="button"
           id="slash-option-{index}"
           tabindex="-1"
           role="option"
           aria-selected={activeSlashIndex === index}
-          class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm hover:bg-[var(--bg-secondary)] {activeSlashIndex === index ? 'bg-[var(--bg-secondary)]' : ''}"
+          class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm border-0 hover:bg-[var(--bg-secondary)] {activeSlashIndex === index ? 'bg-[var(--bg-secondary)]' : ''}"
           on:mouseenter={() => activeSlashIndex = index}
           on:click={() => executeSlashCommand(slashCommand)}
         >
@@ -1244,7 +1262,7 @@
         {$localizedText.sourceEditor.wikiSuggestions}
       </div>
       {#each wikiSuggestions as suggestion, index}
-        <Button variant="ghost" size="sm"
+        <Button variant="text" size="sm"
           type="button"
           role="option"
           aria-selected={activeWikiSuggestionIndex === index}

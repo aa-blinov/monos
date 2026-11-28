@@ -44,7 +44,7 @@
     aria-label={$localizedText.lock.passphrase}
     class="text-center"
   />
-  <Button variant="ghost" size="sm"
+  <Button variant="text" size="sm"
     type="submit"
     disabled={busy || !passphrase}
     class="rounded-ui border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] disabled:opacity-50"

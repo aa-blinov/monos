@@ -24,7 +24,8 @@ test('formFieldClass использует CSS-переменные темы', ()
 
 test('formFieldClass включает focus-стиль', () => {
   const cls = formFieldClass();
-  assert.match(cls, /focus:border-ink-soft/, 'focus должен подсвечивать border');
+  // The kit's field turns full ink at 2px under the cursor: colour and weight, not a shade of the same grey.
+  assert.match(cls, /focus:border-ink\b/, 'focus должен подсвечивать border');
   assert.match(cls, /outline-none/, 'фокусное кольцо должно быть отключено');
 });
 

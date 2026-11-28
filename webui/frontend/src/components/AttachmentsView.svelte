@@ -301,7 +301,7 @@
     {:else if status === 'error'}
       <p role="alert" class="flex items-center gap-4 text-xs text-[var(--red-text)]">
         {$localizedText.attachments.loadFailed}
-        <Button variant="ghost" size="sm" type="button" data-testid="attachments-retry" on:click={() => { status = 'loading'; load(); }} class="min-h-8">{$localizedText.attachments.retry}</Button>
+        <Button variant="text" size="sm" type="button" data-testid="attachments-retry" on:click={() => { status = 'loading'; load(); }} class="min-h-8">{$localizedText.attachments.retry}</Button>
       </p>
     {:else if items.length === 0}
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.empty}</p>
@@ -310,7 +310,7 @@
         <FilterChip class="max-sm:min-h-9" active={filter === 'all'} data-testid="attachments-filter-all" on:click={() => { filter = 'all'; narrowed(); }}>{$localizedText.attachments.filterAll} ({items.length})</FilterChip>
         <FilterChip class="max-sm:min-h-9" active={filter === 'unused'} data-testid="attachments-filter-unused" on:click={() => { filter = 'unused'; narrowed(); }}>{$localizedText.attachments.filterUnused} ({unusedItems.length})</FilterChip>
 
-        <Button variant="outline" size="sm" data-testid="attachments-filters-toggle" aria-expanded={filtersOpen} class="sm:hidden" on:click={() => { filtersOpen = !filtersOpen; }}>{$localizedText.attachments.filters(activeFilters)}</Button>
+        <Button variant="secondary" size="sm" data-testid="attachments-filters-toggle" aria-expanded={filtersOpen} class="sm:hidden" on:click={() => { filtersOpen = !filtersOpen; }}>{$localizedText.attachments.filters(activeFilters)}</Button>
         <div class="contents {filtersOpen ? '' : 'max-sm:hidden'}" data-testid="attachments-filter-row">
         {#if names.size > 0}
           <FilterChip class="max-sm:min-h-9" active={filter === 'duplicates'} data-testid="attachments-filter-duplicates" on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}>{$localizedText.attachments.filterDuplicates}</FilterChip>
@@ -320,7 +320,7 @@
           { value: 'image', label: $localizedText.attachments.kindImage },
           { value: 'pdf', label: $localizedText.attachments.kindPdf },
         ]} />
-        <Button variant="outline" size="sm" data-testid="attachments-folder" aria-haspopup="dialog" aria-label={$localizedText.attachments.folderLabel} class="max-w-[14rem] normal-case" on:click={() => { folderPickerOpen = true; }}>
+        <Button variant="secondary" size="sm" data-testid="attachments-folder" aria-haspopup="dialog" aria-label={$localizedText.attachments.folderLabel} class="max-w-[14rem] normal-case" on:click={() => { folderPickerOpen = true; }}>
           <span class="truncate">{folder ? folderTail(folder) : $localizedText.attachments.folderAll}</span>
         </Button>
         <FieldControl as="select" aria-label={$localizedText.attachments.sortLabel} data-testid="attachments-sort" bind:value={$attachmentsSort} on:change={narrowed} class="!w-auto" options={[
@@ -340,14 +340,14 @@
       {#if lockedNotes === 0}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-0 text-xs text-[var(--text-tertiary)]">
           {#if unusedItems.length > 0}
-          <Button variant="ghost" size="sm" type="button" data-testid="attachments-review-unused" on:click={reviewUnused} class="min-h-8 !px-0">{$localizedText.attachments.reviewUnused}</Button>
+          <Button variant="text" size="sm" type="button" data-testid="attachments-review-unused" on:click={reviewUnused} class="min-h-8 !px-0">{$localizedText.attachments.reviewUnused}</Button>
           <span data-testid="attachments-unused-summary">{$localizedText.attachments.unusedSummary(unusedItems.length, formatAttachmentSize(unusedSize, $locale))}</span>
           {#if !selecting}
-            <Button variant="ghost" size="sm" type="button" data-testid="attachments-select" on:click={() => { selecting = true; }} class="min-h-8 !px-0">{$localizedText.attachments.select}</Button>
+            <Button variant="text" size="sm" type="button" data-testid="attachments-select" on:click={() => { selecting = true; }} class="min-h-8 !px-0">{$localizedText.attachments.select}</Button>
           {/if}
           {/if}
           <!-- Alone in its row it read as a section title above the grid; the icon and the right edge make it a button. -->
-          <Button variant="ghost" size="sm" type="button" data-testid="attachments-trash-open" aria-haspopup="dialog" on:click={openTrash} class="ml-auto min-h-8 !px-0"><Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.attachments.removed}</Button>
+          <Button variant="text" size="sm" type="button" data-testid="attachments-trash-open" aria-haspopup="dialog" on:click={openTrash} class="ml-auto min-h-8 !px-0"><Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.attachments.removed}</Button>
         </div>
       {/if}
 
@@ -355,16 +355,16 @@
         <div class="rounded-ui sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 text-xs" data-testid="attachments-selection-bar">
           {#if confirming}
             <span class="min-w-0 flex-1">{$localizedText.attachments.confirmTrash(selectedItems.length, formatAttachmentSize(selectedSize, $locale))}</span>
-            <Button variant="ghost" size="sm" type="button" data-testid="attachments-confirm" disabled={busy} on:click={() => trash(selectedItems.map((item) => item.path))} class="min-h-8">{$localizedText.attachments.confirmYes}</Button>
-            <Button variant="ghost" size="sm" type="button" on:click={() => { confirming = false; }} class="min-h-8">{$localizedText.attachments.confirmNo}</Button>
+            <Button variant="text" size="sm" type="button" data-testid="attachments-confirm" disabled={busy} on:click={() => trash(selectedItems.map((item) => item.path))} class="min-h-8">{$localizedText.attachments.confirmYes}</Button>
+            <Button variant="text" size="sm" type="button" on:click={() => { confirming = false; }} class="min-h-8">{$localizedText.attachments.confirmNo}</Button>
           {:else}
             <span class="text-[var(--text-secondary)]" data-testid="attachments-selected">{$localizedText.attachments.selected(selectedItems.length, formatAttachmentSize(selectedSize, $locale))}</span>
-            <Button variant="ghost" size="sm" type="button" data-testid="attachments-select-unused" on:click={() => { selected = new Set(unusedShown.map((item) => item.path)); }} class="min-h-8">{$localizedText.attachments.selectUnusedShown(unusedShown.length)}</Button>
+            <Button variant="text" size="sm" type="button" data-testid="attachments-select-unused" on:click={() => { selected = new Set(unusedShown.map((item) => item.path)); }} class="min-h-8">{$localizedText.attachments.selectUnusedShown(unusedShown.length)}</Button>
             {#if selectedItems.length > 0}
-              <Button variant="ghost" size="sm" type="button" on:click={() => { selected = new Set(); }} class="min-h-8">{$localizedText.attachments.clearSelection}</Button>
-              <Button variant="ghost" size="sm" type="button" data-testid="attachments-trash" on:click={() => { confirming = true; }} class="min-h-8">{$localizedText.attachments.moveToTrash(selectedItems.length)}</Button>
+              <Button variant="text" size="sm" type="button" on:click={() => { selected = new Set(); }} class="min-h-8">{$localizedText.attachments.clearSelection}</Button>
+              <Button variant="text" size="sm" type="button" data-testid="attachments-trash" on:click={() => { confirming = true; }} class="min-h-8">{$localizedText.attachments.moveToTrash(selectedItems.length)}</Button>
             {/if}
-            <Button variant="ghost" size="sm" type="button" on:click={stopSelecting} class="min-h-8">{$localizedText.attachments.selectDone}</Button>
+            <Button variant="text" size="sm" type="button" on:click={stopSelecting} class="min-h-8">{$localizedText.attachments.selectDone}</Button>
           {/if}
         </div>
       {/if}
@@ -372,11 +372,11 @@
       {#if filtered.length === 0}
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.noMatches}</p>
       {:else}
-        <Button variant="ghost" size="sm" data-testid="attachments-skip" on:click={skipToEnd} class="sr-only focus:not-sr-only">{$localizedText.attachments.skipToEnd}</Button>
+        <Button variant="text" size="sm" data-testid="attachments-skip" on:click={skipToEnd} class="sr-only focus:not-sr-only">{$localizedText.attachments.skipToEnd}</Button>
         <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="attachments-grid">
           {#each shown as item (item.path)}
             <li class="rounded-ui relative flex min-w-0 flex-col overflow-hidden border {selected.has(item.path) ? 'border-[var(--text-primary)]' : 'border-[var(--border-subtle)]'}" data-testid="attachment-card">
-              <Button variant="ghost" size="sm"
+              <Button variant="text" size="sm"
                 type="button"
                 data-testid="attachment-open"
                 aria-label={selecting ? item.name : `${$localizedText.attachments.preview}: ${item.name}`}
@@ -428,7 +428,7 @@
         </ul>
         {#if shown.length < filtered.length}
           <div bind:this={sentinel} class="py-4 text-center">
-            <Button variant="ghost" size="md" data-testid="attachments-more" on:click={() => { limit += PAGE; }}>{$localizedText.attachments.loadMore(shown.length, filtered.length)}</Button>
+            <Button variant="text" size="md" data-testid="attachments-more" on:click={() => { limit += PAGE; }}>{$localizedText.attachments.loadMore(shown.length, filtered.length)}</Button>
           </div>
         {/if}
       {/if}
@@ -443,12 +443,12 @@
       <ul class="max-h-[50vh] overflow-y-auto" role="listbox" aria-label={$localizedText.attachments.folderLabel}>
         {#if !folderQuery.trim()}
           <li role="option" aria-selected={folder === ''}>
-            <Button variant="ghost" size="sm" data-testid="attachments-folder-all" class="w-full justify-start normal-case {folder === '' ? 'font-bold' : ''}" on:click={() => chooseFolder('')}>{$localizedText.attachments.folderAll}</Button>
+            <Button variant="text" size="sm" data-testid="attachments-folder-all" class="w-full justify-start normal-case {folder === '' ? 'font-bold' : ''}" on:click={() => chooseFolder('')}>{$localizedText.attachments.folderAll}</Button>
           </li>
         {/if}
         {#each folderChoices as entry (entry.folder)}
           <li role="option" aria-selected={folder === entry.folder}>
-            <Button variant="ghost" size="sm" data-testid="attachments-folder-option" class="w-full justify-between gap-3 normal-case {folder === entry.folder ? 'font-bold' : ''}" style="padding-left: {folderQuery.trim() ? 0 : entry.depth * 16}px" title={entry.folder} on:click={() => chooseFolder(entry.folder)}>
+            <Button variant="text" size="sm" data-testid="attachments-folder-option" class="w-full justify-between gap-3 normal-case {folder === entry.folder ? 'font-bold' : ''}" style="padding-left: {folderQuery.trim() ? 0 : entry.depth * 16}px" title={entry.folder} on:click={() => chooseFolder(entry.folder)}>
               <span class="min-w-0 truncate">{folderQuery.trim() ? entry.folder : entry.label}</span>
               <span class="shrink-0 text-xs text-[var(--text-tertiary)]">{entry.count}</span>
             </Button>
@@ -473,9 +473,9 @@
   >
     <span class="min-w-0 flex-1">{notice.text}</span>
     {#if notice.batch}
-      <Button variant="ghost" size="sm" type="button" data-testid="attachments-undo" disabled={busy} on:click={undo} class="min-h-8">{$localizedText.attachments.undo}</Button>
+      <Button variant="text" size="sm" type="button" data-testid="attachments-undo" disabled={busy} on:click={undo} class="min-h-8">{$localizedText.attachments.undo}</Button>
     {/if}
-    <Button variant="ghost" size="sm" type="button" aria-label={$localizedText.attachments.close} on:click={() => { notice = null; }} class="min-h-8">×</Button>
+    <Button variant="text" size="sm" type="button" aria-label={$localizedText.attachments.close} on:click={() => { notice = null; }} class="min-h-8">×</Button>
   </div>
 {/if}
 
@@ -495,14 +495,14 @@
             <div>
               <div class="mb-1 flex items-center justify-between gap-3 text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">
                 <span>{localeDate(new Date(entry.at), $locale)}, {entry.files.length}</span>
-                <Button variant="ghost" size="sm" type="button" disabled={busy} on:click={() => restoreFromTrash(entry.batch)} class="min-h-8">{$localizedText.attachments.restoreAll}</Button>
+                <Button variant="text" size="sm" type="button" disabled={busy} on:click={() => restoreFromTrash(entry.batch)} class="min-h-8">{$localizedText.attachments.restoreAll}</Button>
               </div>
               <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
                 {#each entry.files.slice(0, 100) as file (file.path)}
                   <li class="flex items-center justify-between gap-3 py-1">
                     <span class="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]" title={file.path}>{file.name}</span>
                     <span class="shrink-0 text-xs text-[var(--text-tertiary)]">{formatAttachmentSize(file.size, $locale)}</span>
-                    <Button variant="ghost" size="sm" type="button" data-testid="attachments-restore-one" disabled={busy} on:click={() => restoreFromTrash(entry.batch, [file.path])} class="min-h-8">{$localizedText.attachments.restore}</Button>
+                    <Button variant="text" size="sm" type="button" data-testid="attachments-restore-one" disabled={busy} on:click={() => restoreFromTrash(entry.batch, [file.path])} class="min-h-8">{$localizedText.attachments.restore}</Button>
                   </li>
                 {/each}
               </ul>
@@ -554,7 +554,7 @@
           <ul class="max-h-40 overflow-y-auto" data-testid="attachment-viewer-notes">
             {#each viewing.usedBy as note (note.path)}
               <li>
-                <Button variant="ghost" size="sm" type="button" class="min-h-8" on:click={() => { const target = note; viewing = null; openNote(target); }}>{note.title}{#if note.via === 'name'} <span class="ml-1 text-xs text-[var(--text-tertiary)]" title={$localizedText.attachments.byNameHint}>({$localizedText.attachments.byName})</span>{/if}</Button>
+                <Button variant="text" size="sm" type="button" class="min-h-8" on:click={() => { const target = note; viewing = null; openNote(target); }}>{note.title}{#if note.via === 'name'} <span class="ml-1 text-xs text-[var(--text-tertiary)]" title={$localizedText.attachments.byNameHint}>({$localizedText.attachments.byName})</span>{/if}</Button>
               </li>
             {/each}
           </ul>
@@ -562,7 +562,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs uppercase tracking-widest">
         <a href={rawUrl(viewing)} target="_blank" rel="noopener" class="inline-flex min-h-9 items-center font-bold text-[var(--text-primary)] transition hover:opacity-60">{$localizedText.attachments.open}</a>
-        <Button variant="ghost" size="md" data-testid="attachment-copy" on:click={() => copyEmbed(viewing)}>{copied ? $localizedText.attachments.copied : $localizedText.attachments.copyEmbed}</Button>
+        <Button variant="text" size="md" data-testid="attachment-copy" on:click={() => copyEmbed(viewing)}>{copied ? $localizedText.attachments.copied : $localizedText.attachments.copyEmbed}</Button>
         {#if isUnused(viewing)}
           <Button variant="danger" size="md" data-testid="attachment-trash" disabled={busy} on:click={() => trash([viewing.path])} class="ml-auto">{$localizedText.attachments.moveToTrash(1)}</Button>
         {/if}

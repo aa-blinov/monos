@@ -59,7 +59,7 @@
   class="{fade} [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sticky -top-4 z-10 -mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 pb-2 pt-6 sm:-top-6 sm:pt-8 lg:top-8 lg:mx-0 lg:mb-0 lg:flex-col lg:self-start lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0"
 >
   {#each items as item (item.id)}
-    <Button variant="ghost" size="sm"
+    <Button variant="text" size="sm"
       type="button"
       aria-current={active === item.id ? 'true' : undefined}
       on:click={() => dispatch('go', item.id)}

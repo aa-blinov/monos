@@ -322,6 +322,7 @@ test('NoteBoard выбирает порядок тематическим мен�
   await fireEvent.click(within(menu).getByRole('menuitemradio', { name: uiText.app.board.sortTitle }));
 
   expect(get(boardSort)).toBe('title');
-  expect(screen.queryByRole('menu', { name: uiText.app.board.sortLabel })).toBeNull();
+  // The panel leaves with the kit's exit motion, so it is still on the page for a moment after the choice.
+  await waitFor(() => expect(screen.queryByRole('menu', { name: uiText.app.board.sortLabel })).toBeNull());
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });

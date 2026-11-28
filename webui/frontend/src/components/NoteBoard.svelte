@@ -326,7 +326,7 @@
       on:select={(event) => chooseSort(event.detail.value)}
     >
       <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
-        <Button variant="ghost" size="sm"
+        <Button variant="text" size="sm"
           type="button"
           id="board-sort"
           {...triggerProps}
@@ -390,7 +390,7 @@
         {#if showCreateCard && group.id === createGroupId && !query.trim()}
           <!-- An invitation, not a note: a dashed outline that steps forward on hover, so the first slot
                does not weigh like a blank card. -->
-          <Button variant="ghost" size="sm"
+          <Button variant="text" size="sm"
             type="button"
             class="{mobile ? 'h-36 px-3 py-3' : 'h-48 px-4 py-4 sm:px-5'} group flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-ui border border-dashed border-[var(--border-subtle)] bg-transparent text-center text-[var(--text-tertiary)] transition hover:border-[var(--text-tertiary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
             on:click={createNote}

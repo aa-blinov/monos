@@ -163,7 +163,7 @@
           </p>
           <div class="ml-auto flex flex-wrap items-center gap-3">
             <Button
-              variant={choices[segment.conflictNo] === 'ours' ? 'outline' : 'ghost'}
+              variant={choices[segment.conflictNo] === 'ours' ? 'secondary' : 'text'}
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'ours'}
               on:click={() => choose(segment.conflictNo, 'ours')}
@@ -172,7 +172,7 @@
                 {$localizedText.editor.conflictKeepSide(oursName)}
               </Button>
             <Button
-              variant={choices[segment.conflictNo] === 'theirs' ? 'outline' : 'ghost'}
+              variant={choices[segment.conflictNo] === 'theirs' ? 'secondary' : 'text'}
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'theirs'}
               on:click={() => choose(segment.conflictNo, 'theirs')}
@@ -182,7 +182,7 @@
               </Button>
             {#if segment.canKeepBoth}
             <Button
-              variant={choices[segment.conflictNo] === 'both' ? 'outline' : 'ghost'}
+              variant={choices[segment.conflictNo] === 'both' ? 'secondary' : 'text'}
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'both'}
               on:click={() => choose(segment.conflictNo, 'both')}
@@ -193,7 +193,7 @@
             {/if}
             {#if !segment.property}
             <Button
-              variant={choices[segment.conflictNo] === 'custom' ? 'outline' : 'ghost'}
+              variant={choices[segment.conflictNo] === 'custom' ? 'secondary' : 'text'}
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'custom'}
               on:click={() => chooseCustom(segment)}

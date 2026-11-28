@@ -166,7 +166,7 @@
           {#each sections as section (section.id)}
             <li>
               <Button
-                variant="ghost"
+                variant="text"
                 size="sm"
                 data-testid="help-section"
                 aria-current={activeSection === section.id && !query ? 'true' : undefined}
@@ -178,7 +178,7 @@
                   {#each section.items as item (item.id)}
                     <li>
                       <Button
-                        variant="ghost"
+                        variant="text"
                         size="sm"
                         data-testid="help-topic"
                         aria-current={activeTopic === item.id ? 'true' : undefined}
@@ -226,7 +226,7 @@
                   </article>
                 {/each}
               </div>
-              <Button variant="ghost" size="sm" data-testid="help-top" on:click={toTop} class="mt-6">{$localizedText.help.top}</Button>
+              <Button variant="text" size="sm" data-testid="help-top" on:click={toTop} class="mt-6">{$localizedText.help.top}</Button>
             </section>
           {/each}
         {/if}

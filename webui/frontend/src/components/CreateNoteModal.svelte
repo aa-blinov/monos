@@ -262,13 +262,13 @@
           <p role="alert" class="mt-3 max-w-lg text-xs leading-relaxed text-[var(--red-text)]">{createError}</p>
           {#if trashedPath}
             <div class="mt-3 flex flex-wrap gap-3">
-              <Button variant="primary" size="md" on:click={restoreTrashedNote} disabled={restoring} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
+              <Button variant="secondary" size="md" on:click={restoreTrashedNote} disabled={restoring} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
               <Button variant="secondary" size="md" on:click={createNumberedCopy} data-testid="create-another-name">{$localizedText.sidebar.modals.createAnotherName(`${newNoteTitle.trim()} 2`)}</Button>
             </div>
           {:else if duplicatePath}
             <div class="mt-3 flex flex-wrap gap-3">
               <Button variant="secondary" size="md" class="!px-0" on:click={openExistingNote}>{$localizedText.sidebar.modals.openExisting}</Button>
-              <Button variant="primary" size="md" class="!px-0" on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
+              <Button variant="secondary" size="md" class="!px-0" on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
             </div>
           {/if}
         {/if}

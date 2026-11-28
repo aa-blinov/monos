@@ -110,7 +110,7 @@
   {:else if !tracked}
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.notSynced}</p>
     <!-- Not a dead end: the way to get a history is one click away. -->
-    <Button variant="ghost" size="md" data-testid="history-open-sync" class="mt-4" on:click={() => dispatch('openSettings')}>{$localizedText.history.setUpSync}</Button>
+    <Button variant="text" size="md" data-testid="history-open-sync" class="mt-4" on:click={() => dispatch('openSettings')}>{$localizedText.history.setUpSync}</Button>
   {:else if !revisions.length}
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.empty}</p>
   {:else}
@@ -132,7 +132,7 @@
                       aria-hidden="true"
                     ></span>
                     <Button
-                      variant="ghost"
+                      variant="text"
                       size="sm"
                       data-testid="history-revision"
                       aria-pressed={selected?.sha === revision.sha}

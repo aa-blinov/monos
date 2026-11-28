@@ -137,3 +137,40 @@ test('меню следует за знаком, когда текст прок�
   await page.keyboard.press('Escape');
   await expect(page.getByRole('listbox')).toHaveCount(0);
 });
+
+test('когда под строкой мало места, список прокручивается, а не наезжает на текст', async ({ page }) => {
+  // A short window: the eleven commands are taller than the room under the first line.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await prepareMonos(page);
+  await createBlankNote(page, uniqueTitle('Slash Short'));
+  await page.locator('.ProseMirror').first().click();
+  await page.keyboard.type('/');
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+
+  const geometry = await slashGeometry(page);
+  // Still under the slash, not slid up over the line it belongs to.
+  expect(geometry.menu.top - geometry.slash.bottom).toBeGreaterThanOrEqual(0);
+  expect(geometry.menu.top - geometry.slash.bottom).toBeLessThanOrEqual(14);
+
+  const scrolling = await page.evaluate(() => {
+    const menu = document.querySelector('[role="listbox"]');
+    const surface = menu.offsetParent;
+    return {
+      scrollHeight: menu.scrollHeight,
+      clientHeight: menu.clientHeight,
+      menuBottom: menu.getBoundingClientRect().bottom,
+      surfaceBottom: surface.getBoundingClientRect().bottom,
+    };
+  });
+  expect(scrolling.scrollHeight).toBeGreaterThan(scrolling.clientHeight);
+  expect(scrolling.menuBottom).toBeLessThanOrEqual(scrolling.surfaceBottom);
+
+  // The keyboard still reaches every command: the list scrolls as the choice moves down it.
+  const selected = () => page.locator('[role="option"][aria-selected="true"]');
+  await expect(selected()).toHaveAccessibleName('Heading 1');
+  for (let step = 0; step < 10; step += 1) await page.keyboard.press('ArrowDown');
+  const scrolled = await page.evaluate(() => document.querySelector('[role="listbox"]').scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  await expect(selected()).toBeInViewport();
+});

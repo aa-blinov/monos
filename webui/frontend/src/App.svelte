@@ -1234,7 +1234,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                     <p class="mt-3 max-w-sm text-sm leading-relaxed text-[var(--text-secondary)]">
                       {$localizedText.app.board.loadFailedHint}
                     </p>
-                    <Button class="mt-8" on:click={() => loadHomeRecentNotes()}>
+                    <Button variant="primary" class="mt-8" on:click={() => loadHomeRecentNotes()}>
                       {$localizedText.app.board.retry}
                     </Button>
                   </div>

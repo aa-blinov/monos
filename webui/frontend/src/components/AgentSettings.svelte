@@ -63,7 +63,7 @@
   </div>
   <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={$localizedText.agent.which}>
     {#each ordered as preset (preset.id)}
-      <Button variant="ghost" size="sm"
+      <Button variant="text" size="sm"
         type="button"
         role="radio"
         aria-checked={choice === preset.id}
@@ -74,7 +74,7 @@
         class="gap-2 rounded-ui border px-3 py-1.5 text-xs transition {choice === preset.id ? 'border-[var(--text-primary)] text-[var(--text-primary)]' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'} {$installedCommands && !found.has(preset.command) ? 'opacity-55' : ''}"
       ><AgentIcon agent={preset.id} size={16} />{preset.label} <span class="font-mono text-[var(--text-tertiary)]">{preset.command}</span></Button>
     {/each}
-    <Button variant="ghost" size="sm"
+    <Button variant="text" size="sm"
       type="button"
       role="radio"
       aria-checked={choice === 'custom'}
@@ -96,7 +96,7 @@
       {rulesReady ? $localizedText.agent.rulesReady : $localizedText.agent.rulesMissing}
     </p>
     {#if !rulesReady}
-      <Button variant="ghost" size="md" type="button" disabled={busy} on:click={createRules} class="min-h-6 text-xs font-bold max-sm:min-h-11 uppercase tracking-widest text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30">{$localizedText.terminal.rulesCreate}</Button>
+      <Button variant="text" size="md" type="button" disabled={busy} on:click={createRules} class="min-h-6 text-xs font-bold max-sm:min-h-11 uppercase tracking-widest text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30">{$localizedText.terminal.rulesCreate}</Button>
     {/if}
   </div>
 </section>

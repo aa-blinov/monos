@@ -31,7 +31,7 @@
     </p>
     <p class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{text.conflictDeletedHint}</p>
     <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-      <Button variant="ghost" size="sm"
+      <Button variant="text" size="sm"
         type="button"
         data-testid="conflict-keep-note"
         disabled={busy}
@@ -40,12 +40,12 @@
       >
         {deletedHere ? text.conflictRestoreNote : text.conflictKeepNote}
       </Button>
-      <Button variant="danger" size="sm"
+      <Button variant="text" size="sm"
         type="button"
         data-testid="conflict-delete-note"
         disabled={busy}
         on:click={() => dispatch('keep', { side: deleteSide })}
-        class="text-xs font-bold uppercase tracking-widest text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
+        class="text-xs font-bold uppercase tracking-widest !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
       >
         {text.conflictDeleteNote}
       </Button>

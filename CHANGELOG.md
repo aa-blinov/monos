@@ -13,6 +13,20 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.0 — 2026-11-29
+
+### Changed
+
+- The interface kit is the current one (3.0.0). A button shows its rank now: one filled button per screen — the main action — a framed one for a second action of the same weight, and words, with a plate on hover, for everything below that. A filled red button marks what destroys, and it stands in the confirm dialog rather than on a card or in a row of a list. Every button used to be words, so the main action, a passing link and a quiet one looked alike.
+- A dialog's footer no longer keeps its own copy of that look: Cancel is framed and the confirm is filled, in create, rename, confirm and info alike.
+- The note colour, the day chips and the conflict choices show which one is chosen. They named a variant the kit never had (`ghost`, `outline`), both fell back to the same button, and the chosen one looked exactly like the rest.
+- In a field, focus is full ink at two pixels instead of a lighter shade of the same grey, and a control's edge is darker — three to one against the page and against a card in every theme. Under a finger every control is 44 pixels tall, a tablet included, not only a narrow window.
+- Menus, popovers and dialogs grow from the trigger they belong to and leave faster than they arrive; with reduced motion the state simply changes.
+
+### Fixed
+
+- The command menu of «/» no longer slides over the line it belongs to. When the commands are taller than the room under the caret, the menu stays under the caret and scrolls, and the arrow keys keep the highlighted command in view.
+
 ## 1.22.1 — 2026-11-02
 
 ### Fixed

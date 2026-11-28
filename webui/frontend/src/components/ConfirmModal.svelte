@@ -10,7 +10,6 @@
   import { createEventDispatcher } from 'svelte';
   import { Button } from '@monos/ui';
   import ModalShell from './ModalShell.svelte';
-  import { getModalButtonClass } from '../lib/modal-button.js';
   import { localizedText } from '../lib/strings.js';
 
   export let title = '';
@@ -39,18 +38,16 @@
   {/if}
 
   <div class="mt-8 flex gap-3">
-    <Button variant="ghost" size="sm"
+    <Button variant="secondary" size="sm"
       type="button"
-      class={getModalButtonClass('secondary', { extraClass: 'py-2' })}
+      class="flex-1 py-2"
       on:click={cancel}
     >
       {resolvedCancel}
     </Button>
-    <Button variant="ghost" size="sm"
+    <Button variant={danger ? 'danger' : 'primary'} size="sm"
       type="button"
-      class={getModalButtonClass('primary', {
-        extraClass: danger ? 'py-2 text-[var(--red-text)]' : 'py-2',
-      })}
+      class="flex-1 py-2"
       on:click={confirm}
     >
       {resolvedConfirm}

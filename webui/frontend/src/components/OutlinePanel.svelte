@@ -104,7 +104,7 @@
 <svelte:window on:keydown={onKeydown} />
 
 {#if open}
-  <Button variant="ghost" size="sm"
+  <Button variant="text" size="sm"
     type="button"
     tabindex="-1"
     aria-label={$localizedText.editor.closeOutline}

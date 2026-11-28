@@ -1023,10 +1023,10 @@
         <div class="min-w-0">
           <div class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.exportTitle}</div>
           <div class="flex flex-wrap gap-x-6 gap-y-2">
-          <Button variant="ghost" size="md" class="justify-start px-0" on:click={printAllNotes} disabled={isExporting || isImporting}>
+          <Button variant="text" size="md" class="justify-start px-0" on:click={printAllNotes} disabled={isExporting || isImporting}>
             {$localizedText.settings.printAllNotes}
           </Button>
-          <Button variant="ghost" size="md" class="justify-start px-0" on:click={exportNotes} disabled={isExporting}>
+          <Button variant="text" size="md" class="justify-start px-0" on:click={exportNotes} disabled={isExporting}>
             {isExporting ? $localizedText.settings.exporting : $localizedText.settings.exportNotes}
           </Button>
           </div>
@@ -1045,7 +1045,7 @@
               on:change={handleImportChange}
               class="sr-only"
             />
-            <Button variant="ghost" size="md" class="justify-start px-0" on:click={openArchivePicker} disabled={isImporting}>
+            <Button variant="text" size="md" class="justify-start px-0" on:click={openArchivePicker} disabled={isImporting}>
               {isImporting ? $localizedText.settings.importing : $localizedText.settings.chooseArchive}
             </Button>
             <span class="max-w-full truncate text-xs text-[var(--text-secondary)]">{selectedArchiveName || $localizedText.settings.noArchiveSelected}</span>
@@ -1089,7 +1089,7 @@
           <input type="text" name="username" autocomplete="username" value="token" class="hidden" aria-hidden="true" tabindex="-1" />
           <FieldControl type="password" name="token" id="git-token" autocomplete="new-password" bind:value={settings.git_token} placeholder={isAuthenticated ? '••••••••••••••••' : $localizedText.settings.tokenPlaceholder} class="flex-1" disabled={isAuthenticated} />
           {#if isAuthenticated}
-            <Button variant="ghost" size="sm" class="shrink-0 text-danger-text" on:click={() => confirmingGitReset = true}>{$localizedText.settings.reset}</Button>
+            <Button variant="text" size="sm" class="shrink-0 text-danger-text" on:click={() => confirmingGitReset = true}>{$localizedText.settings.reset}</Button>
             {#if confirmingGitReset}
               <ConfirmModal
                 danger={true}
@@ -1101,7 +1101,7 @@
               />
             {/if}
           {:else}
-            <Button type="submit" variant="ghost" size="sm" disabled={isConnecting || !settings.git_token} class="shrink-0">
+            <Button type="submit" variant="text" size="sm" disabled={isConnecting || !settings.git_token} class="shrink-0">
               {isConnecting ? $localizedText.settings.connecting : $localizedText.settings.authenticate}
             </Button>
           {/if}
@@ -1193,7 +1193,7 @@
           connectedBranch={gitStatus?.branch || ''}
         />
         <Button
-          variant="ghost"
+          variant="text"
           size="md"
           on:click={setupGitRepo}
           disabled={isSettingUp || !(settings.git_token || gitTokenStored) || !getSelectedRepoFullName()}
@@ -1258,7 +1258,7 @@
               {#if gitStatus.status === 'conflict'}<div class="text-xs text-[var(--red-text)]">{$localizedText.settings.conflictStatus}</div>{/if}
               {#if gitStatus.last_sync}<div class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{$localizedText.settings.lastSync(relativeDay(gitStatus.last_sync, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday }))}</div>{/if}
             </div>
-            <Button variant="ghost" size="md" on:click={handleSync} disabled={isSyncing || $editorState.saving || $editorState.dirty}>
+            <Button variant="text" size="md" on:click={handleSync} disabled={isSyncing || $editorState.saving || $editorState.dirty}>
               {isSyncing ? $localizedText.settings.syncing : $localizedText.settings.syncNow}
             </Button>
           </div>
@@ -1270,9 +1270,9 @@
       </div>
 
       <div class="flex gap-4 text-xs">
-        <Button variant="ghost" size="sm" on:click={checkGitStatus}>{$localizedText.settings.refreshStatus}</Button>
+        <Button variant="text" size="sm" on:click={checkGitStatus}>{$localizedText.settings.refreshStatus}</Button>
         {#if gitConflicts.length > 0}
-          <Button variant="ghost" size="sm" on:click={loadConflicts}>{$localizedText.settings.viewConflicts}</Button>
+          <Button variant="text" size="sm" on:click={loadConflicts}>{$localizedText.settings.viewConflicts}</Button>
         {/if}
       </div>
     </section>
@@ -1309,10 +1309,10 @@
                     on:focus={(event) => event.detail?.target?.select()}
                     class="font-mono text-xs"
                   />
-                  <Button variant="ghost" size="md" on:click={() => copyLanUrl(url)} class="shrink-0">{$localizedText.settings.lanCopy}</Button>
+                  <Button variant="text" size="md" on:click={() => copyLanUrl(url)} class="shrink-0">{$localizedText.settings.lanCopy}</Button>
                   {#if lan.urls.length > 1}
                     <Button
-                      variant={shownQrUrl === url ? 'outline' : 'ghost'}
+                      variant={shownQrUrl === url ? 'secondary' : 'text'}
                       size="md"
                       aria-pressed={shownQrUrl === url}
                       on:click={() => qrUrl = url}
@@ -1339,7 +1339,7 @@
           {:else}
             <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.lanNoNetwork}</p>
           {/if}
-          <Button variant="outline" size="sm" disabled={lanBusy} data-testid="lan-renew" on:click={() => confirmingLanRenew = true}>{$localizedText.settings.lanRenew}</Button>
+          <Button variant="secondary" size="sm" disabled={lanBusy} data-testid="lan-renew" on:click={() => confirmingLanRenew = true}>{$localizedText.settings.lanRenew}</Button>
         {/if}
         {#if lan.restartRequired}
           <p role="status" class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.lanRestart}</p>
@@ -1373,13 +1373,13 @@
             <div class="flex items-center justify-between gap-4 py-1 text-sm border-b border-[var(--border-subtle)] last:border-0">
               <span class="truncate font-mono text-xs">{getConflictLabel(conflict)}</span>
               {#if String(conflict).endsWith('.md')}
-                <Button variant="ghost" size="sm" data-testid="settings-open-conflict" class="shrink-0" on:click={() => dispatch('navigate', { path: conflictNotePath(conflict), name: String(conflict).split('/').pop(), isDir: false })}>{$localizedText.settings.openConflictNote}</Button>
+                <Button variant="text" size="sm" data-testid="settings-open-conflict" class="shrink-0" on:click={() => dispatch('navigate', { path: conflictNotePath(conflict), name: String(conflict).split('/').pop(), isDir: false })}>{$localizedText.settings.openConflictNote}</Button>
               {/if}
             </div>
           {/each}
         </div>
         {#if fileConflictDetails.length > 0}
-          <Button variant="ghost" size="md" on:click={openConflictResolver}>
+          <Button variant="text" size="md" on:click={openConflictResolver}>
             {$localizedText.settings.resolveFileConflicts}
           </Button>
         {/if}
@@ -1416,7 +1416,7 @@
             />
           </label>
           <p id="publish-folder-hint" class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{$localizedText.settings.publishFolderHint}</p>
-          <Button type="submit" variant="outline" size="sm" disabled={publishBusy || !publishFolder.trim()} data-testid="publish-button">{publishBusy ? $localizedText.settings.publishing : $localizedText.settings.publishButton}</Button>
+          <Button type="submit" variant="secondary" size="sm" disabled={publishBusy || !publishFolder.trim()} data-testid="publish-button">{publishBusy ? $localizedText.settings.publishing : $localizedText.settings.publishButton}</Button>
         </form>
         {#if publishStatus}
           <p role="status" class="text-xs text-[var(--green-text)] break-all">{publishStatus}</p>
@@ -1430,7 +1430,7 @@
       <section class="space-y-3">
         <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.attachmentsTitle}</h2>
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.attachmentsMoved}</p>
-        <Button variant="ghost" size="md" class="justify-start px-0" data-testid="settings-open-attachments" on:click={() => dispatch('openAttachments')}>{$localizedText.settings.attachmentsOpen}</Button>
+        <Button variant="text" size="md" class="justify-start px-0" data-testid="settings-open-attachments" on:click={() => dispatch('openAttachments')}>{$localizedText.settings.attachmentsOpen}</Button>
       </section>
 
       <section class="space-y-5">
@@ -1458,7 +1458,7 @@
             <ul class="rounded-ui max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto border border-[var(--border-subtle)]" data-testid="orphan-notes">
               {#each connectionReport.orphans as item (item.path)}
                 <li>
-                  <Button variant="ghost" size="sm" class="w-full justify-start px-3 normal-case" on:click={() => openNote(item.path)}><span class="min-w-0 truncate">{item.title}</span></Button>
+                  <Button variant="text" size="sm" class="w-full justify-start px-3 normal-case" on:click={() => openNote(item.path)}><span class="min-w-0 truncate">{item.title}</span></Button>
                 </li>
               {/each}
             </ul>
@@ -1471,7 +1471,7 @@
             <ul class="rounded-ui max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto border border-[var(--border-subtle)]" data-testid="stale-notes">
               {#each connectionReport.stale as item (item.path)}
                 <li>
-                  <Button variant="ghost" size="sm" class="w-full justify-between gap-3 px-3 normal-case" on:click={() => openNote(item.path)}>
+                  <Button variant="text" size="sm" class="w-full justify-between gap-3 px-3 normal-case" on:click={() => openNote(item.path)}>
                     <span class="min-w-0 truncate text-[var(--text-primary)]">{item.title}</span>
                     <span class="shrink-0 text-[var(--text-tertiary)]">{$localizedText.settings.staleSince.replace('{date}', localeDate(new Date(item.lastActivity), $locale))}</span>
                   </Button>
@@ -1490,7 +1490,7 @@
                       ? $localizedText.settings.conflictSameText.replace('{original}', noteNameOf(item.original))
                       : $localizedText.settings.conflictCopyOf.replace('{original}', noteNameOf(item.original))}
                   </span>
-                  <Button variant="danger" size="sm" data-testid="conflict-copy-trash" class="shrink-0" on:click={() => copyToTrash = item}>{$localizedText.settings.conflictTrash}</Button>
+                  <Button variant="text" size="sm" data-testid="conflict-copy-trash" class="shrink-0 !text-[var(--red-text)]" on:click={() => copyToTrash = item}>{$localizedText.settings.conflictTrash}</Button>
                 </li>
               {/each}
             </ul>
@@ -1525,7 +1525,7 @@
           <p class="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.clipperHint}</p>
         </div>
         <div class="flex flex-wrap items-center gap-3">
-          <Button variant="ghost" size="md" on:click={revealClipperToken} disabled={showClipperToken}>{$localizedText.settings.clipperShowToken}</Button>
+          <Button variant="text" size="md" on:click={revealClipperToken} disabled={showClipperToken}>{$localizedText.settings.clipperShowToken}</Button>
           {#if showClipperToken}
             <div class="min-w-0 flex-1 space-y-1">
               <div class="text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{$localizedText.settings.clipperEndpoint}</div>

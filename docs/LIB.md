@@ -33,8 +33,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `themes.test.js` | Locks the official palette values for all 6 themes; prevents accidental drift |
 | `note-colors.js` | Ten-color palette per theme for tagging notes; `getNoteColorOptions(themeName)` |
 | `note-colors.test.js` | Per-theme color list length, hex validity, unknown theme falls back to gruvbox |
-| `modal-button.js` | `getModalButtonClass('primary' \| 'secondary', { disabled, extraClass })` — keeps all modal footers visually consistent |
-| `modal-button.test.js` | Both variants share size/case/tracking, primary is bold, secondary is muted, extraClass passthrough |
 | `form-field.js` | `formFieldClass({ extraClass })` — locks `text-sm leading-6 py-1.5` for input/select baseline alignment |
 | `form-field.test.js` | Required utility presence, theme variable usage, focus state |
 | `form-field-alignment.test.js` | Reads `app.css` and asserts the global input rule's `py-N` matches `formFieldClass()` so the cascade doesn't silently win and shift the underline |

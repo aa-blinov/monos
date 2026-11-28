@@ -55,7 +55,7 @@
       <div class="rounded-ui border border-[var(--border-subtle)] overflow-hidden">
         <div class="flex items-center justify-between px-4 py-2.5 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border-b border-[var(--border-subtle)]">
           <span class="text-xs font-bold uppercase tracking-widest text-[var(--green-text)]">{oursLabel}</span>
-          <Button variant="ghost" size="sm"
+          <Button variant="text" size="sm"
             on:click={chooseOurs}
             class="flex items-center gap-1.5 px-3 py-1.5 rounded-ui text-xs font-medium bg-[color-mix(in_srgb,var(--green)_10%,transparent)] text-[var(--green-text)] hover:bg-[color-mix(in_srgb,var(--green)_20%,transparent)] transition"
           >
@@ -73,7 +73,7 @@
       <div class="rounded-ui border border-[var(--border-subtle)] overflow-hidden">
         <div class="flex items-center justify-between px-4 py-2.5 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border-b border-[var(--border-subtle)]">
           <span class="text-xs font-bold uppercase tracking-widest text-[var(--blue)]">{theirsLabel}</span>
-          <Button variant="ghost" size="sm"
+          <Button variant="text" size="sm"
             on:click={chooseTheirs}
             class="flex items-center gap-1.5 px-3 py-1.5 rounded-ui text-xs font-medium bg-[color-mix(in_srgb,var(--blue)_10%,transparent)] text-[var(--blue)] hover:bg-[color-mix(in_srgb,var(--blue)_20%,transparent)] transition"
           >

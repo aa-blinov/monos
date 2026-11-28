@@ -1225,7 +1225,7 @@
       <div class="flex items-center justify-between gap-3 pb-1.5 {$pinnedNotes.length === 0 ? 'lg:min-h-10 lg:pb-0' : 'lg:pb-2'}">
         <p class="text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)] lg:text-[length:var(--text-whisper-lg)] lg:tracking-[0.22em]">{$localizedText.sidebar.knowledgeTree}</p>
         <Button
-          variant="ghost"
+          variant="text"
           size="sm"
           data-testid="tree-new-note"
           on:click={() => dispatch('openCreateNote')}
@@ -1298,7 +1298,7 @@
       <!-- Three rows, as on a desktop: Other, Terminal, Settings. The tools and the trash live in Other. -->
       <div class="flex flex-col gap-0.5" data-testid="phone-tools">
         {#if gitConfigured}
-          <Button variant="ghost" size="sm" on:click={() => { handleSync(); dispatch('toggleSidebar'); }} disabled={isSyncing || $editorState.saving || $editorState.dirty} class="min-h-11 justify-start gap-4 normal-case">
+          <Button variant="text" size="sm" on:click={() => { handleSync(); dispatch('toggleSidebar'); }} disabled={isSyncing || $editorState.saving || $editorState.dirty} class="min-h-11 justify-start gap-4 normal-case">
             {#if isSyncing}
               <span class="block w-5 h-5 rounded-full border-2 border-[var(--text-secondary)] border-t-transparent motion-safe:animate-spin"></span>
             {:else if autoPullState?.error}
@@ -1351,7 +1351,7 @@
         {#if $syncBlockedByReview.length}
           <!-- The sync waits for the agent's edits to be reviewed (they changed on another device too). -->
           <Button
-            variant="ghost"
+            variant="text"
             size="sm"
             data-testid="sync-blocked-review"
             on:click={() => agentReviewOpen.set(true)}
@@ -1365,7 +1365,7 @@
         {#if $conflictedNotes.size + $conflictedFiles.size > 0}
           <!-- A conflict is resolved inside its note: this opens the first one. -->
           <Button
-            variant="ghost"
+            variant="text"
             size="sm"
             data-testid="open-conflict"
             on:click={openFirstConflict}
@@ -1710,7 +1710,7 @@
             {#if templateDuplicatePath}
               <div class="mt-3 flex flex-wrap gap-4">
                 <Button variant="secondary" size="md" on:click={openExistingTemplateNote}>{$localizedText.sidebar.modals.openExisting}</Button>
-                <Button variant="primary" size="md" disabled={isCreating} on:click={createTemplateNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${templateTitle.trim()} 2`)}</Button>
+                <Button variant="secondary" size="md" disabled={isCreating} on:click={createTemplateNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${templateTitle.trim()} 2`)}</Button>
               </div>
             {/if}
           </div>

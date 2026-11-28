@@ -12,7 +12,6 @@
   import { Button, FieldControl, IconButton, Menu, TagInput as KitTagInput } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState } from '../stores.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { getModalButtonClass } from '../lib/modal-button.js';
   import { announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTE_LINKS_UPDATED_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
   import { mergeThreeWay } from '../lib/three-way-merge.js';
   import { markPinned, pinEvents } from '../lib/sidebar-pinned.js';
@@ -1764,7 +1763,7 @@
       <div class="flex min-w-0 flex-1 items-center gap-2 transition-opacity max-sm:gap-0" class:opacity-40={inConflict} data-testid="note-properties" inert={isLoading || inConflict} title={inConflict ? $localizedText.editor.conflictPropertiesLocked : undefined}>
         <div class="relative min-w-0 max-sm:shrink-0 sm:flex-1" data-panel-anchor="category">
           <Button
-            variant="ghost"
+            variant="text"
             size="sm"
             bind:buttonEl={propertyTriggers.category}
             data-testid="property-category-button"
@@ -1799,7 +1798,7 @@
              раздвигала их. Пока надписи нет, она не занимает место: пустой элемент в ряду с отступами
              раздвигает иконки вдвое. На телефоне места в ряду нет вовсе — там надпись ложится полосой
              над нижней панелью, как окошки свойств. -->
-        <p role="status" aria-live="polite" class="flex items-center gap-2 whitespace-nowrap text-xs {saveMessage ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-2 max-sm:bottom-full max-sm:mb-1 max-sm:whitespace-normal max-sm:rounded-ui max-sm:border max-sm:border-[var(--border-subtle)] max-sm:bg-[var(--note-page-panel)] max-sm:px-2 max-sm:py-1">{saveMessage}{#if saveFailed}<Button variant="ghost" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
+        <p role="status" aria-live="polite" class="flex items-center gap-2 whitespace-nowrap text-xs {saveMessage ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-2 max-sm:bottom-full max-sm:mb-1 max-sm:whitespace-normal max-sm:rounded-ui max-sm:border max-sm:border-[var(--border-subtle)] max-sm:bg-[var(--note-page-panel)] max-sm:px-2 max-sm:py-1">{saveMessage}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
 
         <div class="relative" data-panel-anchor="tags">
           <TooltipIconButton
@@ -1904,7 +1903,7 @@
                     type="button"
                     data-testid="due-quick"
                     aria-pressed={dueDate === isoDayFromToday(days)}
-                    variant={dueDate === isoDayFromToday(days) ? 'outline' : 'ghost'}
+                    variant={dueDate === isoDayFromToday(days) ? 'secondary' : 'text'}
                     size="sm"
                     on:click={() => setDueIso(isoDayFromToday(days))}
                   >{$localizedText.editor.dueQuick[days]}</Button>
@@ -1913,7 +1912,7 @@
                   <Button
                     type="button"
                     data-testid="due-calendar"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     on:click={openDueCalendar}
                   ><CalendarDays size="12" strokeWidth="1.7" aria-hidden="true" />{$localizedText.editor.dueCalendar}</Button>
@@ -1968,7 +1967,7 @@
             <Button
               type="button"
               bind:buttonEl={propertyTriggers.related}
-              variant="ghost"
+              variant="text"
               size="sm"
               data-testid="property-related-button"
               aria-haspopup="dialog"
@@ -1989,7 +1988,7 @@
                   {#each relatedList as item (item.path)}
                     <li>
                       <Button
-                        variant="ghost"
+                        variant="text"
                         size="sm"
                         aria-label={`${item.name}, ${relationText(item.relation)}`}
                         title={item.path}
@@ -2045,7 +2044,7 @@
                           <span class="block truncate text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]">{$localizedText.editor.mentionOf.replace('{phrase}', item.phrase)}</span>
                         </span>
                         <Button
-                          variant="ghost"
+                          variant="text"
                           size="sm"
                           data-testid="link-mention-button"
                           class="shrink-0"
@@ -2056,7 +2055,7 @@
                   </ul>
                 {/if}
                 <Button
-                  variant="ghost"
+                  variant="text"
                   size="sm"
                   data-testid="show-on-map"
                   class="mt-3"
@@ -2094,7 +2093,7 @@
               <p class={panelLabelClass}>{$localizedText.editor.noteColor}</p>
               <div class="flex flex-wrap items-center gap-2">
                 <Button
-                  variant={currentNoteColor === '' ? 'outline' : 'ghost'}
+                  variant={currentNoteColor === '' ? 'secondary' : 'text'}
                   size="sm"
                   aria-pressed={currentNoteColor === ''}
                   disabled={isColorSaving}
@@ -2190,7 +2189,7 @@
                 {#each exportFormats as format (format.id)}
                   <li>
                     <Button
-                      variant="ghost"
+                      variant="text"
                       size="sm"
                       data-testid="export-{format.id}"
                       disabled={exporting}
@@ -2281,10 +2280,10 @@
       {/if}
     </div>
     <div class="mt-8 flex gap-6">
-      <Button variant="ghost" size="sm" on:click={() => imageRename = null} class={getModalButtonClass('secondary')}>
+      <Button variant="secondary" size="sm" on:click={() => imageRename = null} class="flex-1 py-2">
         {$localizedText.editor.cancel}
       </Button>
-      <Button variant="ghost" size="sm" on:click={saveImageRename} disabled={!attachmentNewName.trim() || Boolean(attachmentProblem)} class={getModalButtonClass('primary', { disabled: !attachmentNewName.trim() || Boolean(attachmentProblem) })}>
+      <Button variant="primary" size="sm" on:click={saveImageRename} disabled={!attachmentNewName.trim() || Boolean(attachmentProblem)} class="flex-1 py-2">
         {$localizedText.editor.renameImage}
       </Button>
     </div>

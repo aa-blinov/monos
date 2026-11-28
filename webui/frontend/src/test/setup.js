@@ -35,23 +35,32 @@ Object.defineProperty(window, 'localStorage', {
   value: storage,
 });
 
+// A plain function, not `vi.fn()`: `vi.restoreAllMocks()` in `afterEach` strips the implementation of a mock, and
+// `matchMedia` then answered `undefined` for every test after the first. The kit's motion reads `.matches` off it,
+// so a menu's transition threw and the click that opened the panel never finished.
 Object.defineProperty(window, 'matchMedia', {
   configurable: true,
-  value: vi.fn().mockImplementation((query) => ({
+  value: (query) => ({
     matches: false,
     media: query,
     onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  })),
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }),
 });
 
 Object.defineProperty(window, 'scrollTo', {
   configurable: true,
   value: vi.fn(),
+});
+
+// jsdom lays nothing out and has no `scrollIntoView` at all; the app asks for it when a menu keeps its choice in view.
+Object.defineProperty(Element.prototype, 'scrollIntoView', {
+  configurable: true,
+  value: () => {},
 });
 
 Object.defineProperty(window, 'innerWidth', {

@@ -3,7 +3,6 @@
   import { Button } from '@monos/ui';
   import ModalShell from './ModalShell.svelte';
   import { localizedText } from '../lib/strings.js';
-  import { getModalButtonClass } from '../lib/modal-button.js';
 
   /** Title shown in the modal header. */
   export let title = '';
@@ -46,19 +45,19 @@
   </div>
   <div class="mt-8 flex {secondaryLabel && primaryLabel ? 'gap-4' : 'justify-center'}">
     {#if secondaryLabel}
-      <Button variant="ghost" size="sm"
+      <Button variant="secondary" size="sm"
         type="button"
         on:click={() => dispatch('secondary')}
-        class={getModalButtonClass('secondary')}
+        class="flex-1 py-2"
       >
         {secondaryLabel}
       </Button>
     {/if}
     {#if primaryLabel}
-      <Button variant="ghost" size="sm"
+      <Button variant={primaryStyle === 'bold' ? 'primary' : 'secondary'} size="sm"
         type="button"
         on:click={() => dispatch('primary')}
-        class={getModalButtonClass(primaryStyle === 'bold' ? 'primary' : 'secondary')}
+        class="flex-1 py-2"
       >
         {primaryLabel}
       </Button>

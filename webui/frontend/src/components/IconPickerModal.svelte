@@ -55,6 +55,6 @@
     {/each}
   </div>
   <div class="mt-8">
-    <Button variant="ghost" size="sm" on:click={() => dispatch('close')} class="w-full text-sm font-medium uppercase tracking-widest hover:opacity-60 transition">{$localizedText.sidebar.modals.cancel}</Button>
+    <Button variant="text" size="sm" on:click={() => dispatch('close')} class="w-full text-sm font-medium uppercase tracking-widest hover:opacity-60 transition">{$localizedText.sidebar.modals.cancel}</Button>
   </div>
 </ModalShell>

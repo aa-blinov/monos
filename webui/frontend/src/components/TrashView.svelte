@@ -133,15 +133,15 @@
             <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <!-- Spelled out: two bare icons on a card were a guess, and one of them deletes for good. -->
               <div class="contents">
-                <Button variant="ghost" size="sm"
+                <Button variant="text" size="sm"
                   type="button"
                   class="text-xs font-bold uppercase tracking-widest text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
                   disabled={busyPath === note.path}
                   on:click={() => restore(note)}
                 >{$localizedText.trash.restore}</Button>
-                <Button variant="danger" size="sm"
+                <Button variant="text" size="sm"
                   type="button"
-                  class="whitespace-nowrap text-xs uppercase tracking-widest text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
+                  class="whitespace-nowrap text-xs uppercase tracking-widest !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
                   disabled={busyPath === note.path}
                   on:click={() => requestDeleteForever(note)}
                 >{$localizedText.trash.deleteForever}</Button>

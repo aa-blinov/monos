@@ -430,7 +430,7 @@
 
 {#if open}
   <div class="fixed inset-0 z-[300] flex items-start justify-center bg-black/20 px-4 pt-[12vh] backdrop-blur-sm" role="presentation">
-    <Button variant="ghost" size="sm" class="absolute inset-0 cursor-default" tabindex="-1" aria-label={$localizedText.commandPalette.close} on:click={close}></Button>
+    <Button variant="text" size="sm" class="absolute inset-0 cursor-default" tabindex="-1" aria-label={$localizedText.commandPalette.close} on:click={close}></Button>
 
     <!-- The field is the dialog's only tab stop (the results are chosen with the arrows, by aria-activedescendant), so
          Tab stays on it; Esc is heard wherever focus is (the window handler above). -->
@@ -487,7 +487,7 @@
                 {$localizedText.commandPalette.sections[item.section]}
               </div>
             {/if}
-            <Button variant="ghost" size="sm"
+            <Button variant="text" size="sm"
               id="command-palette-option-{index}"
               tabindex="-1"
               class="flex w-full items-center justify-between gap-4 px-5 py-3 text-left transition {activeIndex === index ? 'bg-[var(--bg-secondary)]' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
