@@ -88,7 +88,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 
 **Desktop behaviour**
 
-- The app is a macOS app first: a native menu bar, a Dock menu, native context menus, a settings window of its own, a window that remembers its size and place, and `Reveal in Finder` for a note.
+- The app is a macOS app first: a native menu bar, a Dock menu, native context menus, settings as a screen of the same window, a window that remembers its size and place, and `Reveal in Finder` for a note.
 - A file dropped from Finder opens the note, when it is a note of the notes folder. Nothing else is imported and nothing is copied into the folder: the person decides what goes into their notes.
 - What happens in the background is told by the system, not by the window: notes that arrived, a sync round that failed, a conflict to resolve. The app stays quiet while the window is in front, because the person can see it there.
 - A click on that notification brings the app forward and shows what it was about.

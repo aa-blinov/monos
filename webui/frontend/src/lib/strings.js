@@ -46,7 +46,7 @@ locale.subscribe(value => {
   }
 });
 
-// Окно настроек живёт отдельно: смена языка в нём должна менять язык и в окне с заметками.
+// Язык переживает перезагрузку и слышен другим окнам, если они появятся: значение лежит в localStorage.
 syncedWithStorage('locale', locale, () => {
   const saved = globalThis.localStorage?.getItem('locale');
   return isSupportedLocale(saved) ? saved : defaultLocale;

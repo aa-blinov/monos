@@ -53,3 +53,19 @@ test('settings remains clickable after opening from compact sidebar', async ({ p
   await page.getByRole('button', { name: 'Back to notes' }).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test('настройки открываются экраном в том же окне, а не своим окном', async ({ page, context }) => {
+  const popups = [];
+  page.on('popup', (popup) => popups.push(popup));
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  // Экран приложения: дерево заметок и панель с «Назад» на месте, второго окна нет.
+  await expect(page.getByTestId('sidebar-shell')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible();
+  expect(popups).toHaveLength(0);
+  expect(context.pages()).toHaveLength(1);
+});

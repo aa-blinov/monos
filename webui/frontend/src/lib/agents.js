@@ -72,7 +72,7 @@ export const installedCommands = writable(null);
 
 let settingsLoaded = false;
 
-/** Reads the chosen agent from the settings once; later calls with `force` read it again (the settings window may have changed it). */
+/** Reads the chosen agent from the settings once; later calls with `force` read it again (Settings may have changed it). */
 export async function loadAgentCommand(force = false) {
   if (settingsLoaded && !force) return get(agentCommand);
   try {

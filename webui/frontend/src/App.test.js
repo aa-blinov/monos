@@ -216,6 +216,30 @@ test('App закрывает заметку по ⌘W и открывает не
   await waitFor(() => expect(window.location.pathname).toBe('/'));
 }, 20000);
 
+test('App открывает настройки экраном по ⌘, и возвращает с них на доску по ⌘W', async () => {
+  let command = null;
+  const openSettingsWindow = vi.fn();
+  window.monosMenu = {
+    setLocale: vi.fn(),
+    setState: vi.fn(),
+    onCommand: (cb) => { command = cb; return () => {}; },
+    // Оставлено нарочно: оболочка больше не умеет открывать окно настроек, и страница не должна её об этом просить.
+    openSettings: openSettingsWindow,
+  };
+  const { default: App } = await import('./App.svelte');
+  render(App);
+
+  await waitFor(() => expect(typeof command).toBe('function'));
+  command('settings');
+  await waitFor(() => expect(window.location.pathname).toBe('/settings'));
+  await waitFor(() => expect(screen.getByTestId('settings-stub')).toBeTruthy());
+  expect(openSettingsWindow).not.toHaveBeenCalled();
+
+  // ⌘W закрывает то, что открыто: с экрана настроек — сами настройки.
+  command('close-note');
+  await waitFor(() => expect(window.location.pathname).toBe('/'));
+}, 20000);
+
 test('App сообщает оболочке, что показывает окно: меню рисует по этому состоянию', async () => {
   const setState = vi.fn();
   window.monosMenu = { setLocale: vi.fn(), setState, onCommand: () => () => {} };
@@ -719,14 +743,15 @@ test('App говорит на языке интерфейса: язык доку
   expect(document.documentElement.lang).toBe('en');
 });
 
-test('В окне настроек нет боковой панели и верхней панели', async () => {
-  window.history.pushState({}, '', '/settings?window=1');
+test('Настройки — экран того же окна: боковая панель и верхняя панель на месте', async () => {
+  // Отдельного окна настроек больше нет: это страница приложения, как доска и корзина.
+  window.history.pushState({}, '', '/settings');
   const { default: App } = await import('./App.svelte');
   render(App);
   // Маршрут читается по событию браузера: сообщаем приложению, что адрес сменился.
   window.dispatchEvent(new PopStateEvent('popstate'));
 
   await waitFor(() => expect(screen.getByTestId('settings-stub')).toBeTruthy());
-  expect(screen.queryByTestId('sidebar-shell')).toBeNull();
-  expect(screen.queryByTestId('header-stub')).toBeNull();
+  expect(screen.getByTestId('sidebar-shell')).toBeTruthy();
+  expect(screen.getByTestId('header-stub')).toBeTruthy();
 });

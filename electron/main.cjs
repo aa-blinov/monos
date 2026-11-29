@@ -27,6 +27,10 @@ const SECURE_WEB_PREFERENCES = Object.freeze({
 // camera, microphone, location and the rest are refused.
 const ALLOWED_PERMISSIONS = new Set(['notifications', 'clipboard-read', 'clipboard-sanitized-write']);
 
+// The name the system shows: the Dock, the menu bar, the window's own title. A packaged build carries it in its
+// Info.plist, and a copy run from the repository would answer "Electron" without this line.
+app.setName(APP_NAME);
+
 let mainWindow = null;
 let backendModule = null;
 let backendServer = null;
@@ -39,8 +43,6 @@ let appOrigin = '';
 let notesDir = '';
 let killTerminals = () => {};
 let menuLocale = 'en';
-// The settings window: a separate window, as on macOS.
-let settingsWindow = null;
 // What each window shows, by window. The menu follows the window that is in front.
 const windowStates = new Map();
 
@@ -125,18 +127,6 @@ function revealInFinder(relativePath) {
 }
 
 function sendMenuCommand(command, payload) {
-  // «Настройки…» открывают отдельное окно, как в macOS.
-  if (command === 'settings') {
-    openSettingsWindow();
-    return;
-  }
-  // В окне настроек ⌘W закрывает это окно, а не заметку или окно с заметками.
-  if ((command === 'close-note' || command === 'close-window')
-    && settingsWindow && !settingsWindow.isDestroyed()
-    && BrowserWindow.getFocusedWindow() === settingsWindow) {
-    settingsWindow.close();
-    return;
-  }
   // «Показать в Finder» — дело оболочки: путь к заметке она уже знает.
   if (command === 'reveal-in-finder') {
     revealInFinder(menuState.notePath);
@@ -297,41 +287,6 @@ function guardLinks(win) {
   });
 }
 
-function openSettingsWindow() {
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    if (settingsWindow.isMinimized()) settingsWindow.restore();
-    settingsWindow.focus();
-    return;
-  }
-  const icon = runtimeIconPath();
-  settingsWindow = new BrowserWindow({
-    width: 780,
-    height: 640,
-    minWidth: 520,
-    minHeight: 420,
-    ...(icon ? { icon } : {}),
-    show: false,
-    backgroundColor: '#282828',
-    ...titleBarOptions(process.platform),
-    title: settingsWindowTitle(),
-    webPreferences: { ...SECURE_WEB_PREFERENCES, preload: path.join(__dirname, 'preload.cjs') },
-  });
-  settingsWindow.once('ready-to-show', () => {
-    settingsWindow?.setTitle(settingsWindowTitle());
-    settingsWindow?.show();
-  });
-  settingsWindow.on('focus', () => applyMenuState());
-  announceFullScreen(settingsWindow);
-  guardLinks(settingsWindow);
-  settingsWindow.on('closed', () => { settingsWindow = null; });
-  // The page's own title would replace ours.
-  settingsWindow.webContents.on('page-title-updated', (event) => {
-    event.preventDefault();
-    settingsWindow?.setTitle(settingsWindowTitle());
-  });
-  settingsWindow.loadURL(`${appOrigin}/settings?window=1`);
-}
-
 // Full screen hides the traffic lights, and the strip's room for them goes with them.
 function announceFullScreen(win) {
   if (process.platform !== 'darwin') return;
@@ -347,10 +302,6 @@ ipcMain.on('titlebar:colors', (event, colors) => {
   if (!sender || sender.isDestroyed()) return;
   sender.setTitleBarOverlay({ ...overlayColors(colors), height: TITLEBAR_HEIGHT });
 });
-
-function settingsWindowTitle() {
-  return menuLocale === 'ru' ? `Настройки — ${APP_NAME}` : `Settings — ${APP_NAME}`;
-}
 
 function createWindow(port) {
   const icon = runtimeIconPath();
@@ -457,18 +408,12 @@ ipcMain.on('menu:locale', (_event, locale) => {
   const next = locale === 'ru' ? 'ru' : 'en';
   if (next === menuLocale) return;
   menuLocale = next;
-  if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitle(settingsWindowTitle());
   if (process.platform === 'darwin') applyApplicationMenu();
 });
 
 // The page asks to show a note or a folder in Finder (the tree's context menu).
 ipcMain.handle('reveal-in-finder', (_event, notePath) => {
   revealInFinder(notePath);
-});
-
-// The page asks for the settings window (the sidebar's "Settings").
-ipcMain.handle('open-settings', () => {
-  openSettingsWindow();
 });
 
 // A background event the person cannot see from the window: the system says it, not the app.
@@ -500,7 +445,7 @@ ipcMain.on('menu:state', (event, state) => {
   const patch = state && typeof state === 'object' ? state : {};
   if (!sender) return;
   windowStates.set(sender.id, { ...(windowStates.get(sender.id) || {}), ...patch });
-  // The title belongs to the notes window; the settings window has its own.
+  // The title names the note that is open, and the app when no note is.
   if (sender === mainWindow) {
     const title = patch.noteTitle ? `${patch.noteTitle} — ${APP_NAME}` : APP_NAME;
     if (!sender.isDestroyed() && sender.getTitle() !== title) sender.setTitle(title);

@@ -56,8 +56,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let tagPanelOpen = false;
   let isDarkMode = false;
   let isMobile = typeof window !== 'undefined' ? window.innerWidth < 1024 : false;
-  // Окно настроек: отдельное окно приложения (как в macOS), без боковой панели и верхней панели.
-  const isSettingsWindow = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('window');
   let headerComponent;
   let sidebarComponent;
   // Подсказка в углу: она говорит, что произошло, и молчит через несколько секунд.
@@ -249,10 +247,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   $: windowTitle = (documentTitle({ route: routePath, noteTitle: $menuState.noteTitle, texts: $localizedText }));
   $: document.title = windowTitle;
   // The menu also shows what the window shows: the checkmarks and the items that need a note.
-  // The settings window has no note of its own, so it reports an empty state.
-  $: updateMenuState(isSettingsWindow
-    ? { hasNote: false, editable: false, sidebar: false, terminal: false }
-    : { sidebar: $sidebarOpen, terminal: $terminalOpen });
+  $: updateMenuState({ sidebar: $sidebarOpen, terminal: $terminalOpen });
   $: menuBridge?.setState($menuState);
   // The Help takes its topic from the address when it opens; asking for a topic while it is open
   // remounts it, so the topic is applied.
@@ -295,7 +290,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     // has set it.
     const taken = event.defaultPrevented;
     event.preventDefault();
-    if (taken || isSettingsWindow) return;
+    if (taken) return;
     const file = event.dataTransfer?.files?.[0];
     if (!file) return;
     const filePath = menuBridge?.pathForFile?.(file);
@@ -470,8 +465,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       const state = get(editorState);
       return Boolean(state?.saving || state?.dirty);
     });
-    // Окно настроек не занимается фоновой работой: автосинхронизацию ведёт окно с заметками.
-    if (!isSettingsWindow) void startAutoSyncWithSavedChoices();
+    void startAutoSyncWithSavedChoices();
     restoreSearchFromUrl();
     searchUrlReady.set(true);
     const handlePopState = () => {
@@ -750,11 +744,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
   function goHome() { showDashboard({ closeSidebar: false }); }
   function openSettings() {
-    // В приложении для компьютера настройки открываются отдельным окном, как в macOS.
-    if (typeof window !== 'undefined' && window.monosMenu?.openSettings) {
-      window.monosMenu.openSettings();
-      return;
-    }
     setRoutePath('/settings');
     clearSearch();
     navigate('/settings');
@@ -1084,7 +1073,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     {/if}
 
     <div class="flex flex-1 overflow-hidden relative">
-      {#if isMobile && $sidebarOpen && !isSettingsWindow}
+      {#if isMobile && $sidebarOpen}
         <button
           class="fixed inset-0 top-[var(--titlebar-offset,0px)] bg-black/40 backdrop-blur-sm z-40 transition-opacity"
           on:click={toggleSidebar}
@@ -1092,7 +1081,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         ></button>
       {/if}
 
-      {#if !isSettingsWindow}
       <nav
         aria-label={$localizedText.app.sidebarLabel}
         class="{isMobile ? 'fixed inset-y-0 left-0 top-[var(--titlebar-offset,0px)] z-50 w-full flex flex-col' : 'relative shrink-0 flex flex-col'}
@@ -1144,13 +1132,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           </TooltipIconButton>
         {/if}
       </nav>
-      {/if}
 
       <!-- The sidebar runs the full height on every page; the bar above the content belongs to the content
            column, so opening a note (which brings its own header) does not shift the tree. -->
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
         <!-- A note brings its own header (back, sidebar, trash beside the folder path); the app bar is for the rest. -->
-        {#if !isNoteOpen && !isSettingsWindow}
+        {#if !isNoteOpen}
         <Header
           bind:this={headerComponent}
           on:toggleSidebar={toggleSidebar}
