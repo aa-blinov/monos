@@ -9,6 +9,7 @@ const {
   readWindowState, writeWindowState, boundsOnScreen,
 } = require('./window-state.cjs');
 const { resolveDroppedNote } = require('./dropped-note.cjs');
+const { linkDecision } = require('./link-policy.cjs');
 const { backgroundNotice } = require('./notify.cjs');
 const { hasCustomTitleBar, overlayColors, titleBarOptions, TITLEBAR_HEIGHT } = require('./titlebar.cjs');
 
@@ -216,14 +217,6 @@ function configureSessionPermissions() {
   ));
 }
 
-function isUrlFromOrigin(url, origin) {
-  try {
-    return new URL(url).origin === origin;
-  } catch {
-    return false;
-  }
-}
-
 // Ask the page to save what it still holds. Bounded: a page that hung or crashed
 // must not keep the window open.
 function flushPendingEdits(win) {
@@ -283,6 +276,27 @@ function reportPrintFailure(reason) {
 /**
  * The settings window: a separate window, as on macOS. The notes stay in the main window.
  */
+// Every window of the app obeys the same rule about links: its own pages inside, everything else in the system
+// browser (`link-policy.cjs`). The settings window used to be left without it, so the GitHub sign-in page opened as
+// a child window of Settings, with the app's traffic lights around a password field.
+function guardLinks(win) {
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    const decision = linkDecision(targetUrl, appOrigin);
+    if (decision.allow) return;
+    event.preventDefault();
+    if (decision.external) void shell.openExternal(decision.external);
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    const decision = linkDecision(url, appOrigin);
+    if (decision.allow) {
+      // The print view: this app's own page, so it may open. It gets no preload and no terminal bridge.
+      return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { ...SECURE_WEB_PREFERENCES } } };
+    }
+    if (decision.external) void shell.openExternal(decision.external);
+    return { action: 'deny' };
+  });
+}
+
 function openSettingsWindow() {
   if (settingsWindow && !settingsWindow.isDestroyed()) {
     if (settingsWindow.isMinimized()) settingsWindow.restore();
@@ -308,6 +322,7 @@ function openSettingsWindow() {
   });
   settingsWindow.on('focus', () => applyMenuState());
   announceFullScreen(settingsWindow);
+  guardLinks(settingsWindow);
   settingsWindow.on('closed', () => { settingsWindow = null; });
   // The page's own title would replace ours.
   settingsWindow.webContents.on('page-title-updated', (event) => {
@@ -367,23 +382,8 @@ function createWindow(port) {
   // The window's title is set from the note that is open (menu:state below). The page names its own title for a
   // browser tab ("Trash — Monos"); here that would replace the note's.
   mainWindow.webContents.on('page-title-updated', (event) => event.preventDefault());
-  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-    try {
-      if (new URL(targetUrl).origin !== appOrigin) event.preventDefault();
-    } catch {
-      event.preventDefault();
-    }
-  });
-  // target="_blank" links (such as the GitHub token help) open in the system browser,
-  // not in a new window inside the app. The print view is this app's own page and may
-  // open; any other window is refused.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isUrlFromOrigin(url, appOrigin)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { ...SECURE_WEB_PREFERENCES } } };
-    }
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  // Links (such as the GitHub token help) open in the system browser, not in a new window inside the app.
+  guardLinks(mainWindow);
   // Правый клик: в тексте — родное меню macOS, в остальном — меню приложения (оно нарисовано в странице).
   // Меню Chromium с пунктами «Reload» и «Inspect» в приложении не появляется никогда.
   mainWindow.webContents.on('context-menu', (event, params) => {
