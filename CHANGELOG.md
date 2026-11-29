@@ -13,6 +13,19 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.7 — 2026-11-29
+
+### Added
+
+- «Только текст» is a switch in the note's own header, remembered across notes: one column of about 68 characters, no sidebar, no toolbars, no counters. The mode existed behind a menu item and a key, so the people who wanted it never found it.
+- Settings open with the two answers people came for: the notes folder with "Show in Finder", and the repository line — branch, how many changes have not left this computer, when it last synced. Both used to sit behind tabs.
+- A lecture and a chapter joined the template library. Everything there was planning, and a person who writes or studies closed that screen.
+
+### Changed
+
+- Phone footer buttons share the width of the bar and keep a gap, so neighbouring names no longer run together and no word is cut.
+- The command palette's second line lost its capitals and no longer repeats a whole template description cropped to "…": the category is enough to tell two templates apart.
+
 ## 1.23.6 — 2026-11-29
 
 ### Added

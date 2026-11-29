@@ -35,6 +35,9 @@ export async function prepareMonos(page, {
       // The mode a note opens in is a saved preference now: a spec that switches to the Markdown source would leave
       // every later spec opening notes as source, where the visual editor never appears.
       noteMode: 'rich',
+      // «Только текст» is saved too, and a spec that turns it on would leave every later spec in a note with no footer
+      // and no sidebar to click.
+      quietMode: false,
     },
   });
 }

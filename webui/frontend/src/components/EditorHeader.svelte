@@ -2,7 +2,7 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ArrowLeft, Menu, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
+  import { ArrowLeft, Maximize2, Menu, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
   import TooltipIconButton from './TooltipIconButton.svelte';
   import { Button, FieldControl } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
@@ -30,6 +30,8 @@
   export let compact = false;
   export let focusMode = false;
   export let onExitFocus = () => {};
+  /** The way into text mode, beside it: the mode is worth nothing when only the menu knows it exists. */
+  export let onEnterFocus = () => {};
   let titleFocused = false;
   let titleInput = null;
   $: if (titleInput) {
@@ -106,6 +108,17 @@
     {/if}
     {#if focusMode}
       <Button variant="text" size="sm" data-testid="exit-focus" on:click={onExitFocus}>{$localizedText.editor.focusOff} <span class="normal-case text-[var(--text-tertiary)]">Esc</span></Button>
+    {:else}
+      <TooltipIconButton
+        on:click={onEnterFocus}
+        class={navButtonClass}
+        label={$localizedText.editor.focusOn}
+        tooltip={$localizedText.editor.focusOnHint}
+        tooltipAlign="end"
+        data-testid="enter-focus"
+      >
+        <Maximize2 class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+      </TooltipIconButton>
     {/if}
     <!-- The right column is opened and closed from here: the note's actions sit at one end of one row,
          and the line under the title stays a sentence. -->

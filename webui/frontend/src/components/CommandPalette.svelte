@@ -121,7 +121,7 @@
       type: 'template',
       section: 'templates',
       label: template.title,
-      detail: `${template.approachTitle || template.group}, ${template.description}`,
+      detail: template.approachTitle || template.group || '',
       templateId: template.id,
     }));
   }
@@ -498,7 +498,7 @@
             >
               <span class="min-w-0">
                 <span class="block truncate text-sm font-medium normal-case">{item.label}</span>
-                <span class="mt-0.5 block truncate text-xs text-[var(--text-secondary)]">{item.detail}</span>
+                <span class="mt-0.5 block truncate text-xs normal-case text-[var(--text-secondary)]">{item.detail}</span>
               </span>
               <!-- A key combination is a promise a phone cannot keep: below sm the palette lists names and nothing else. -->
               {#if item.shortcut}

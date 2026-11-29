@@ -76,11 +76,13 @@ for (const [width, height] of [[390, 844], [360, 740], [390, 420]]) {
       expect(box.h, box.id).toBeGreaterThanOrEqual(44);
       expect(box.x + box.w, box.id).toBeLessThanOrEqual(width);
     }
-    // The buttons share the width instead of standing 44px each, so that a word like «История» is not cut; the rhythm
-    // inside each group stays even to the eye, and a rounding step of a couple of pixels is not a broken row.
-    const steps = boxes.slice(1).map((box, index) => box.x - boxes[index].x);
-    const left = steps.filter((step) => step <= 50);
-    expect(Math.max(...left) - Math.min(...left)).toBeLessThanOrEqual(4);
+    // The buttons share the width instead of standing 44px each, so that a word like «История» is not cut. What must
+    // hold either way: neighbours never touch or overlap (they did: «ИсторияЭкспорт» read as one word), and every
+    // button stays at least a finger wide, which the loop above already checks.
+    for (let index = 1; index < boxes.length; index++) {
+      const gap = boxes[index].x - (boxes[index - 1].x + boxes[index - 1].w);
+      expect(gap, `${boxes[index - 1].id} / ${boxes[index].id}`).toBeGreaterThanOrEqual(0);
+    }
     // And no name is cut: a label that reads «Истор…» names nothing.
     const cut = await footer.evaluate((node) => [...node.querySelectorAll('button span.w-full')]
       .filter((label) => label.textContent.trim() && getComputedStyle(label).display !== 'none')

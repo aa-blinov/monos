@@ -957,6 +957,20 @@ const enText = {
     autoUploadOnQuit: 'Upload my changes when the app closes',
     commitMessage: 'Change note (commit message)',
     statusAndSync: 'Status & Sync',
+    atAGlance: 'Where the notes live',
+    folderLine: 'Notes folder',
+    showFolderInFinder: 'Show in Finder',
+    folderRemoteOnly: 'The notes live on another device and arrive over the network',
+    repoLine: 'Repository',
+    repoNotSet: 'no repository yet, so nothing leaves this computer',
+    repoBranch(branch) {
+      return `branch ${branch}`;
+    },
+    repoUnsent(count) {
+      return `${count} ${count === 1 ? 'change has' : 'changes have'} not left this computer`;
+    },
+    repoClean: 'everything is in the repository',
+    repoNeverSynced: 'not synced yet',
     checking: 'Checking...',
     clean: 'in sync',
     dirty: 'unsent changes',
@@ -1148,8 +1162,9 @@ const enText = {
     renameImageTitle: 'Rename image',
     renameImageHint: 'The file is renamed on disk, and the links to it are updated in every note',
     renameImage: 'Rename',
-    focusOn: 'Focus mode',
-    focusOff: 'Leave focus mode',
+    focusOn: 'Text only',
+    focusOff: 'Leave text mode',
+    focusOnHint: 'One column of text: no sidebar, no toolbars, a measure to read. The next note opens the same way',
     rawMode: 'Markdown source',
     rawHtmlNotice: 'This note has HTML. The visual editor would turn its tags into plain text, so the note is open as source. “Rich editor” in the “…” menu switches, and changes the tags',
     richMode: 'Rich editor',
@@ -2321,6 +2336,22 @@ const ruText = {
     autoUploadOnQuit: 'Отправлять мои изменения при закрытии приложения',
     commitMessage: 'Подпись изменений (сообщение коммита)',
     statusAndSync: 'Статус и синхронизация',
+    atAGlance: 'Где лежат заметки',
+    folderLine: 'Папка заметок',
+    showFolderInFinder: 'Показать в Finder',
+    folderRemoteOnly: 'Заметки лежат на другом устройстве и приходят по сети',
+    repoLine: 'Репозиторий',
+    repoNotSet: 'репозитория ещё нет, поэтому с этого компьютера ничего не уходит',
+    repoBranch(branch) {
+      return `ветка ${branch}`;
+    },
+    repoUnsent(count) {
+      const one = count % 10 === 1 && count % 100 !== 11;
+      const few = count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14);
+      return `${count} ${one ? 'изменение' : few ? 'изменения' : 'изменений'} не ушли с этого компьютера`;
+    },
+    repoClean: 'всё в репозитории',
+    repoNeverSynced: 'ещё не синхронизировали',
     checking: 'Проверка...',
     clean: 'всё синхронизировано',
     dirty: 'есть изменения',
@@ -2524,8 +2555,9 @@ const ruText = {
     renameImageTitle: 'Переименовать изображение',
     renameImageHint: 'Файл переименуется на диске, а ссылки на него обновятся во всех заметках',
     renameImage: 'Переименовать',
-    focusOn: 'Режим фокуса',
-    focusOff: 'Выйти из фокуса',
+    focusOn: 'Только текст',
+    focusOff: 'Выйти из текста',
+    focusOnHint: 'Одна колонка текста: без боковой панели, панелей и счётчиков, мера для чтения. Следующая заметка откроется так же',
     rawMode: 'Исходный Markdown',
     rawHtmlNotice: 'В заметке есть HTML. Обычный редактор превратил бы его теги в обычный текст, поэтому заметка открыта как исходный текст. «Визуальный редактор» в меню «…» переключает режим и меняет теги',
     richMode: 'Визуальный редактор',

@@ -396,6 +396,67 @@ Finished:
 `,
   },
   {
+    // Two templates for the work that had none: a lecture to write down and a chapter to draft. Both ask for a source
+    // and a quotation, because a note taken from something has to say what it was taken from.
+    id: 'lecture-notes',
+    group: 'Knowledge',
+    title: 'Lecture Notes',
+    description: 'Source, the three main points, quotations with a place in the source, and what to read next.',
+    category: 'Study',
+    tags: ['lecture', 'study'],
+    suggestedTitle: (ctx) => titleWithDate('Lecture', ctx),
+    content: ({ title, localDate }) => `# ${title}
+
+Source:
+Given by:
+Date: ${localDate}
+
+## In One Sentence
+-
+
+## Main Points
+1.
+2.
+3.
+
+## Definitions
+-
+
+## Quotes
+> 
+Where in the source:
+
+## Questions Left Open
+-
+
+## What To Read Next
+-
+`,
+  },
+  {
+    id: 'chapter-draft',
+    group: 'Knowledge',
+    title: 'Chapter',
+    description: 'A chapter of prose: what it has to do, the draft itself, and what is left to fix.',
+    category: 'Writing',
+    tags: ['writing', 'chapter'],
+    suggestedTitle: (ctx) => titleWithDate('Chapter', ctx),
+    content: ({ title }) => `# ${title}
+
+## What This Chapter Has To Do
+-
+
+## Draft
+
+
+## Left To Fix
+- [ ]
+
+## Links
+-
+`,
+  },
+  {
     id: 'article-review',
     group: 'Knowledge',
     title: 'Article / Paper Review',
@@ -1232,6 +1293,8 @@ const templateApproaches = {
   'topic-moc': 'knowledge',
   zettel: 'knowledge',
   'book-notes': 'knowledge',
+  'lecture-notes': 'knowledge',
+  'chapter-draft': 'knowledge',
   'article-review': 'knowledge',
   'person-note': 'life',
   'learning-plan': 'life',
@@ -1587,6 +1650,61 @@ const ruTemplateTranslations = {
 
 ## Действия
 - [ ]
+`,
+  },
+  'lecture-notes': {
+    group: 'Знания',
+    title: 'Конспект',
+    description: 'Источник, три главные мысли, цитаты с местом в источнике и что читать дальше.',
+    category: 'Учёба',
+    suggestedTitle: (ctx) => titleWithDate('Лекция', ctx),
+    content: ({ title, localDate }) => `# ${title}
+
+Источник:
+Кто читал:
+Дата: ${localDate}
+
+## Одной фразой
+-
+
+## Главные мысли
+1.
+2.
+3.
+
+## Определения
+-
+
+## Цитаты
+> 
+Место в источнике:
+
+## Открытые вопросы
+-
+
+## Что читать дальше
+-
+`,
+  },
+  'chapter-draft': {
+    group: 'Знания',
+    title: 'Глава',
+    description: 'Глава прозы: что она должна сделать, сам черновик и что осталось поправить.',
+    category: 'Текст',
+    suggestedTitle: (ctx) => titleWithDate('Глава', ctx),
+    content: ({ title }) => `# ${title}
+
+## Что эта глава должна сделать
+-
+
+## Черновик
+
+
+## Что осталось поправить
+- [ ]
+
+## Связи
+-
 `,
   },
   'article-review': {

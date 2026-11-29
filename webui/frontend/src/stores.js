@@ -26,6 +26,15 @@ export const fontSize = persisted('fontSize', 'medium', { server: true });
 export const lineHeight = persisted('lineHeight', 'normal', { server: true });
 export const editorFontSize = persisted('editorFontSize', 'md', { server: true });
 export const noteView = persisted('noteView', 'board', { server: true });
+// «Только текст»: the choice is a setting, not a moment in one note — the next note opens the same way, and a person
+// writing prose should not press the switch again at every chapter.
+// A boolean kept on the server comes back as text, and the text "false" is truthy: the same two functions the colour
+// grouping needs, for the same reason.
+export const quietMode = persisted('quietMode', false, {
+  server: true,
+  serialize: (v) => String(v),
+  deserialize: (s) => s === 'true',
+});
 // The native menu asks the open note to change its view: focus mode and the structure column.
 export const editorViewCommand = writable(null);
 // What the window shows right now: the native menu draws its checkmarks from this and greys out

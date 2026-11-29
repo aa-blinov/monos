@@ -36,7 +36,7 @@
     regenerateLanTokenRequest,
     setLanAccessRequest,
   } from '../lib/editor-api.js';
-  import { localeDate } from '../lib/date-format.js';
+  import { interfaceDateTime, localeDate } from '../lib/date-format.js';
   import appPackage from '../../../../package.json';
   import { qrPath } from '../lib/qr-code.js';
   import { relativeDay } from '../lib/date-format.js';
@@ -130,6 +130,8 @@
   };
 
   let gitStatus = null;
+  // Showing a folder is the shell's work: the web build has no Finder, and a button that cannot work is a lie.
+  const settingsCanReveal = typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
   let gitRepos = [];
   // Making the repository from here: the setup asks for one the person may not have, and sending them to GitHub
   // for five steps is where the sync stopped being worth it.
@@ -1040,6 +1042,32 @@
     <SettingsNav items={navItems} active={activeGroup} on:go={goToGroup} />
 
     <div class="min-w-0 space-y-8">
+
+    <!-- Two questions are asked before any setting: where the files are and whether they have left this computer. Both
+         used to sit behind a tab, and a person opening Settings to answer them closed the app instead. -->
+    <section class="space-y-2 border-b border-[var(--border-subtle)] pb-6" data-testid="settings-status" aria-label={$localizedText.settings.atAGlance}>
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.folderLine}</span>
+        {#if storage && !storage.folder}
+          <span class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.folderRemoteOnly}</span>
+        {:else}
+          <code class="min-w-0 break-all text-xs text-[var(--text-primary)]" data-testid="settings-status-folder">{storage?.folder || '…'}</code>
+          {#if settingsCanReveal && storage?.folder}
+            <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="settings-status-reveal" on:click={() => window.monosMenu.reveal(storage.folder)}>{$localizedText.settings.showFolderInFinder}</Button>
+          {/if}
+        {/if}
+      </div>
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.repoLine}</span>
+        {#if !gitStatus?.initialized}
+          <span class="text-xs text-[var(--text-tertiary)]" data-testid="settings-status-repo">{$localizedText.settings.repoNotSet}</span>
+        {:else}
+          <span class="text-xs text-[var(--text-secondary)]" data-testid="settings-status-repo">
+            {gitStatus.current_branch ? `${$localizedText.settings.repoBranch(gitStatus.current_branch)}, ` : ''}{unsentCount > 0 ? $localizedText.settings.repoUnsent(unsentCount) : $localizedText.settings.repoClean}, {gitStatus.last_sync ? $localizedText.settings.lastSync(interfaceDateTime(new Date(gitStatus.last_sync), $locale)) : $localizedText.settings.repoNeverSynced}
+          </span>
+        {/if}
+      </div>
+    </section>
 
     <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section">
       <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.appearance}</h2>

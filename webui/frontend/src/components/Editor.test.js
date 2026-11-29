@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { trashedNotice } from '../lib/trash-undo.js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { editorAction, outlineHidden, menuState } from '../stores.js';
+import { editorAction, outlineHidden, menuState, quietMode } from '../stores.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Editor from './Editor.svelte';
 import { locale, uiText } from '../lib/strings.js';
@@ -63,6 +63,9 @@ function installFetchMock(responses) {
 
 beforeEach(() => {
   locale.set('en');
+  // «Только текст» is a saved setting now, so one test that turns it on would leave every later test in a note with
+  // no footer and no toolbars.
+  quietMode.set(false);
   globalThis.alert = vi.fn();
   globalThis.confirm = vi.fn(() => true);
   Object.defineProperty(globalThis.navigator, 'sendBeacon', {

@@ -62,13 +62,13 @@ test('срок в окошке: дата в привычной записи со
   await expect.poll(() => fileContent(page, notePath)).not.toMatch(/due: "?2026-12-24"?/);
 });
 
-test('нижняя панель: «More actions» открывает фокус и режим Markdown подписанными пунктами', async ({ page }) => {
+test('нижняя панель: «More actions» открывает «Только текст» и режим Markdown подписанными пунктами', async ({ page }) => {
   const title = uniqueTitle('Footer Menu Note');
 
   await createBlankNote(page, title);
   await page.getByRole('button', { name: 'More actions' }).click();
 
-  await expect(page.getByRole('menuitem', { name: 'Focus mode' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Text only' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Markdown source' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Note color' })).toBeVisible();
 
