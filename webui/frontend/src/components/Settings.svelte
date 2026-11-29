@@ -581,6 +581,12 @@
 
   // A key is checked by itself: two buttons, one after the other, left the person guessing which one to press.
   let tokenCheckTimer = null;
+  // Signing in without a key: available only when this build has its own GitHub app.
+  let deviceAvailable = false;
+  let deviceFlow = null;      // { deviceCode, userCode, verificationUri, interval }
+  let deviceBusy = false;
+  let deviceError = '';
+  let deviceTimer = null;
 
   function scheduleTokenCheck() {
     if (isAuthenticated) return;
@@ -593,6 +599,81 @@
     // A short string is someone still typing; a key is long, and a paste arrives whole.
     if (settings.git_token.trim().length < 8) return;
     await authenticate();
+  }
+
+  async function loadDeviceAvailability() {
+    try {
+      const answer = await fetch('/api/git/device-available');
+      const data = await answer.json().catch(() => ({}));
+      deviceAvailable = data?.configured === true;
+    } catch {
+      deviceAvailable = false;
+    }
+  }
+
+  async function startDeviceFlow() {
+    if (deviceBusy) return;
+    deviceBusy = true;
+    deviceError = '';
+    try {
+      const answer = await fetch('/api/git/device-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await answer.json().catch(() => ({}));
+      if (!answer.ok) {
+        deviceError = $localizedText.settings.deviceFailed;
+        deviceBusy = false;
+        return;
+      }
+      deviceFlow = {
+        deviceCode: data.device_code,
+        userCode: data.user_code,
+        verificationUri: data.verification_uri,
+        interval: Number(data.interval) || 5,
+      };
+      // The browser is where the person finishes; the app only waits.
+      window.open(data.verification_uri || 'https://github.com/login/device', '_blank', 'noopener');
+      void pollDeviceToken(Number(data.interval) || 5);
+    } catch {
+      deviceError = $localizedText.settings.deviceFailed;
+      deviceBusy = false;
+    }
+  }
+
+  async function pollDeviceToken(interval) {
+    if (!deviceFlow) return;
+    deviceTimer = setTimeout(async () => {
+      if (!deviceFlow) return;
+      try {
+        const answer = await fetch('/api/git/device-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device_code: deviceFlow.deviceCode }),
+        });
+        const data = await answer.json().catch(() => ({}));
+        if (data.status === 'authorized' && data.token) {
+          settings.git_token = data.token;
+          deviceFlow = null;
+          deviceBusy = false;
+          await authenticate();
+          return;
+        }
+        if (data.status === 'pending') return pollDeviceToken(interval);
+        if (data.status === 'slow_down') return pollDeviceToken(Number(data.interval) || interval + 5);
+        deviceFlow = null;
+        deviceBusy = false;
+        deviceError = data.status === 'expired' ? $localizedText.settings.deviceExpired : (data.message || $localizedText.settings.deviceFailed);
+      } catch {
+        deviceFlow = null;
+        deviceBusy = false;
+        deviceError = $localizedText.settings.deviceFailed;
+      }
+    }, Math.max(5, interval) * 1000);
+  }
+
+  function cancelDeviceFlow() {
+    if (deviceTimer) clearTimeout(deviceTimer);
+    deviceTimer = null;
+    deviceFlow = null;
+    deviceBusy = false;
   }
 
   function openTokenPage() {
@@ -920,8 +1001,14 @@
     activeGroup = event.detail;
   }
 
-  onMount(initSettingsPage);
-  onDestroy(() => clearInterval(connectTicker));
+  onMount(() => {
+    initSettingsPage();
+    void loadDeviceAvailability();
+  });
+  onDestroy(() => {
+    clearInterval(connectTicker);
+    if (deviceTimer) clearTimeout(deviceTimer);
+  });
 </script>
 
 <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" bind:this={scroller} on:scroll={updateActive}>
@@ -1177,6 +1264,31 @@
 
       <form on:submit|preventDefault={authenticate} class="mt-8 space-y-1.5">
         <p class="mb-1.5 text-[length:var(--text-whisper-lg)] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">{$localizedText.settings.syncStepToken}</p>
+
+        <!-- Signing in without a key. Only in a build that has its own GitHub app: without one the button is
+             absent, and the key below is the whole way in. -->
+        {#if deviceAvailable && !isAuthenticated}
+          <div class="mb-4 rounded-ui border border-[var(--border-subtle)] px-4 py-3" data-testid="device-signin">
+            {#if deviceFlow}
+              <p class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.deviceCodeLabel}</p>
+              <p class="mt-1 font-mono text-2xl tracking-[0.2em] text-[var(--text-primary)]" data-testid="device-user-code">{deviceFlow.userCode}</p>
+              <div class="mt-2 flex flex-wrap items-center gap-3" role="status">
+                <span class="text-xs text-[var(--text-tertiary)] motion-safe:animate-pulse">{$localizedText.settings.deviceWaiting}</span>
+                <Button variant="text" size="sm" class="normal-case" on:click={() => window.open(deviceFlow.verificationUri, '_blank', 'noopener')}>{$localizedText.settings.deviceOpen}</Button>
+                <Button variant="text" size="sm" class="normal-case" on:click={cancelDeviceFlow}>{$localizedText.settings.deviceCancel}</Button>
+              </div>
+            {:else}
+              <div class="flex flex-wrap items-center gap-3">
+                <Button variant="secondary" size="sm" disabled={deviceBusy} on:click={startDeviceFlow}>{$localizedText.settings.deviceSignIn}</Button>
+                <p class="max-w-md text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.deviceHint}</p>
+              </div>
+            {/if}
+            {#if deviceError}
+              <p role="alert" class="mt-2 text-xs text-[var(--red-text)]">{deviceError}</p>
+            {/if}
+          </div>
+        {/if}
+
         <label for="git-token" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.personalAccessToken}</label>
         <div class="flex gap-3">
           <input type="text" name="username" autocomplete="username" value="token" class="hidden" aria-hidden="true" tabindex="-1" />

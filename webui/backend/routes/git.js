@@ -7,6 +7,7 @@ import { execFile, execFileSync } from 'child_process';
 import { NOTES_DIR, ROOT_DIR } from '../config.js';
 import { revealSecret } from './secret-store.js';
 import { createRepoBody, createRepoFailure, repoNameFromTitle } from '../github-repo.js';
+import { clientId, deviceCodeBody, deviceTokenBody, parseDeviceCode, parseTokenAnswer } from '../github-device-flow.js';
 import { getDb } from '../database.js';
 import { httpError, notesRelativePath, readTextFile, writeFileAtomic } from '../utils.js';
 import { sendError } from './helpers.js';
@@ -1156,6 +1157,83 @@ export function registerGitRoutes(app) {
         // Whether the token may push. `null` when GitHub did not say; a token left at Contents "Read-only" is false.
         canPush: data?.permissions && typeof data.permissions.push === 'boolean' ? data.permissions.push : null,
       });
+    } catch (error) {
+      githubFailure(res, error);
+    }
+  });
+
+  /**
+   * Signing in without a pasted key: GitHub gives a short code, the person types it in a browser, the app polls
+   * until the token arrives. No secret is involved, so it can ship in an app anyone can open.
+   *
+   * Without a registered OAuth App there is no client id, and the page hides the button: `configured` says which
+   * case this build is in, so the token field is never a dead end.
+   */
+  app.get('/api/git/device-available', (req, res) => {
+    res.json({ configured: Boolean(clientId()) });
+  });
+
+  app.post('/api/git/device-code', async (req, res) => {
+    try {
+      const id = clientId();
+      if (!id) throw httpError(503, 'This build has no GitHub app of its own. Paste a key instead.', 'device_flow_unconfigured');
+      let answer;
+      try {
+        answer = await fetch('https://github.com/login/device/code', {
+          method: 'POST',
+          headers: { 'User-Agent': 'Monos', Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: deviceCodeBody(id),
+        });
+      } catch {
+        throw httpError(502, 'GitHub could not be reached. Check the connection and try again.', 'repo_unreachable');
+      }
+      let data = {};
+      try {
+        data = await answer.json();
+      } catch {
+        data = {};
+      }
+      const parsed = parseDeviceCode(data);
+      if (!parsed.ok) throw httpError(502, parsed.message || 'GitHub answered something unexpected', 'device_code_failed');
+      res.json({
+        device_code: parsed.deviceCode,
+        user_code: parsed.userCode,
+        verification_uri: parsed.verificationUri,
+        interval: parsed.interval,
+        expires_in: parsed.expiresIn,
+      });
+    } catch (error) {
+      githubFailure(res, error);
+    }
+  });
+
+  app.post('/api/git/device-token', async (req, res) => {
+    try {
+      const id = clientId();
+      if (!id) throw httpError(503, 'This build has no GitHub app of its own. Paste a key instead.', 'device_flow_unconfigured');
+      const deviceCode = typeof req.body?.device_code === 'string' ? req.body.device_code.trim() : '';
+      if (!deviceCode) throw httpError(400, 'The device code is missing', 'device_code_required');
+      let answer;
+      try {
+        answer = await fetch('https://github.com/login/oauth/access_token', {
+          method: 'POST',
+          headers: { 'User-Agent': 'Monos', Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: deviceTokenBody(id, deviceCode),
+        });
+      } catch {
+        throw httpError(502, 'GitHub could not be reached. Check the connection and try again.', 'repo_unreachable');
+      }
+      let data = {};
+      try {
+        data = await answer.json();
+      } catch {
+        data = {};
+      }
+      const parsed = parseTokenAnswer(data);
+      if (parsed.status === 'authorized') return res.json({ status: 'authorized', token: parsed.token });
+      if (parsed.status === 'pending') return res.json({ status: 'pending' });
+      if (parsed.status === 'slow_down') return res.json({ status: 'slow_down', interval: parsed.interval });
+      return res.json({ status: parsed.status, message: parsed.message });
     } catch (error) {
       githubFailure(res, error);
     }

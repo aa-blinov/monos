@@ -1104,6 +1104,61 @@ apiTest('PUT /api/templates сохраняет пользовательские 
   assert.deepEqual(loaded.data.hiddenLibraryTemplateIds, ['daily-note']);
 });
 
+apiTest('OAuth device flow: код, ожидание и токен, без своего client id — честный отказ', async () => {
+  const had = process.env.MONOS_GITHUB_CLIENT_ID;
+  const answer = (status, body) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(),
+    async json() { return body; },
+  });
+
+  try {
+    delete process.env.MONOS_GITHUB_CLIENT_ID;
+    const bare = await requestJson(buildUrl('/api/git/device-available'));
+    assert.equal(bare.data.configured, false);
+    const refused = await requestJson(buildUrl('/api/git/device-code'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(refused.response.status, 503);
+    assert.equal(refused.data.code, 'device_flow_unconfigured');
+
+    process.env.MONOS_GITHUB_CLIENT_ID = 'Iv1.test';
+    const available = await requestJson(buildUrl('/api/git/device-available'));
+    assert.equal(available.data.configured, true);
+
+    const calls = [];
+    await withMockedFetch(async (input, init = {}) => {
+      const url = String(input?.url || input);
+      calls.push({ url, body: init.body });
+      if (url.includes('/login/device/code')) {
+        return answer(200, { device_code: 'dev-1', user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', interval: 5, expires_in: 900 });
+      }
+      // The first poll is still waiting, the second brings the token.
+      const tokenPolls = calls.filter((call) => call.url.includes('/login/oauth/access_token')).length;
+      return answer(200, tokenPolls === 1 ? { error: 'authorization_pending' } : { access_token: 'gho_test' });
+    }, async () => {
+      const code = await requestJson(buildUrl('/api/git/device-code'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      assert.equal(code.response.status, 200);
+      assert.equal(code.data.user_code, 'ABCD-1234');
+      assert.equal(code.data.interval, 5);
+      assert.match(new URLSearchParams(calls[0].body).get('scope'), /repo/);
+
+      const waiting = await requestJson(buildUrl('/api/git/device-token'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device_code: 'dev-1' }),
+      });
+      assert.equal(waiting.data.status, 'pending');
+
+      const done = await requestJson(buildUrl('/api/git/device-token'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device_code: 'dev-1' }),
+      });
+      assert.equal(done.data.status, 'authorized');
+      assert.equal(done.data.token, 'gho_test');
+    });
+  } finally {
+    if (had === undefined) delete process.env.MONOS_GITHUB_CLIENT_ID;
+    else process.env.MONOS_GITHUB_CLIENT_ID = had;
+  }
+});
+
 apiTest('POST /api/git/create-repo заводит приватный репозиторий и объясняет отказ', async () => {
   const calls = [];
   const answer = (status, body) => ({
