@@ -33,7 +33,20 @@ test('вход через GitHub: код на экране, ожидание и 
   await expect.poll(() => polls, { timeout: 20000 }).toBeGreaterThan(1);
   // Scoped: another spec's note can be called "Search Reset Note ..." on the same fixture.
   await expect(page.getByTestId('sync-section').getByRole('button', { name: 'Reset' })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByTestId('device-signin')).toHaveCount(0);
+  // Still there, because a signed-in person may want to replace a pasted key with this sign-in.
+  await expect(page.getByTestId('device-signin').getByRole('button', { name: /instead of the key/i })).toBeVisible();
+  await expect(page.getByTestId('device-user-code')).toHaveCount(0);
+});
+
+test('вошедшему по ключу кнопка тоже видна: она заменяет ключ', async ({ page }) => {
+  await prepareMonos(page);
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await page.route('**/api/git/device-available', (route) => route.fulfill({ json: { configured: true } }));
+  await page.request.post('/api/settings', { data: { git_token: 'ghp_test', git_owner: 'alice', git_repo: 'alice/wiki' } });
+  await page.goto('/settings');
+  await page.getByTestId('sync-section').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('device-signin').getByRole('button', { name: /instead of the key/i })).toBeVisible();
+  await page.request.post('/api/settings', { data: { git_token: null } });
 });
 
 test('без своего приложения GitHub кнопки входа нет, остаётся ключ', async ({ page }) => {

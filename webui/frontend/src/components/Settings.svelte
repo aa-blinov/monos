@@ -1267,7 +1267,7 @@
 
         <!-- Signing in without a key. Only in a build that has its own GitHub app: without one the button is
              absent, and the key below is the whole way in. -->
-        {#if deviceAvailable && !isAuthenticated}
+        {#if deviceAvailable}
           <div class="mb-4 rounded-ui border border-[var(--border-subtle)] px-4 py-3" data-testid="device-signin">
             {#if deviceFlow}
               <p class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.deviceCodeLabel}</p>
@@ -1279,8 +1279,8 @@
               </div>
             {:else}
               <div class="flex flex-wrap items-center gap-3">
-                <Button variant="secondary" size="sm" disabled={deviceBusy} on:click={startDeviceFlow}>{$localizedText.settings.deviceSignIn}</Button>
-                <p class="max-w-md text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.deviceHint}</p>
+                <Button variant={isAuthenticated ? 'text' : 'secondary'} size="sm" class={isAuthenticated ? 'normal-case underline underline-offset-2' : ''} disabled={deviceBusy} on:click={startDeviceFlow}>{isAuthenticated ? $localizedText.settings.deviceSignInInstead : $localizedText.settings.deviceSignIn}</Button>
+                <p class="max-w-md text-xs leading-relaxed text-[var(--text-tertiary)]">{isAuthenticated ? $localizedText.settings.deviceReplaces : $localizedText.settings.deviceHint}</p>
               </div>
             {/if}
             {#if deviceError}
