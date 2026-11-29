@@ -46,6 +46,12 @@ export function updateMenuState(patch) {
   menuState.update((state) => ({ ...state, ...patch }));
 }
 export const boardColumns = persisted('boardColumns', '3', { server: true });
+// Two ways to read the same board: by colour, or by folder. One at a time, so a card never belongs to two headings.
+export const boardGroupByFolder = persisted('boardGroupByFolder', false, {
+  server: true,
+  serialize: (v) => String(v),
+  deserialize: (s) => s === 'true',
+});
 export const boardGroupByColor = persisted('boardGroupByColor', false, {
   server: true,
   serialize: (v) => String(v),

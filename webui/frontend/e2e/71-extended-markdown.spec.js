@@ -83,7 +83,9 @@ test('a mark is added from the toolbar and saved as Markdown', async ({ page }) 
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   for (let step = 0; step < 4; step += 1) await page.keyboard.press('Shift+ArrowLeft');
-  await page.getByRole('button', { name: 'Highlight' }).click();
+  // The highlight lives in the menu of rare tools: the row over the text carries the everyday ones.
+  await page.getByRole('button', { name: 'More tools' }).click();
+  await page.getByRole('menuitem', { name: 'Highlight' }).click();
   await expect(editor.locator('mark')).toHaveText('word');
   await waitForSavedContent(page, notePath, '==word==');
 });

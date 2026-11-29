@@ -5,6 +5,7 @@
   import { localizedText, locale } from '../lib/strings.js';
   import { localeDate } from '../lib/date-format.js';
   import { loadFavoriteNotes, setFavoriteRequest } from '../lib/favorites.js';
+  import EmptyState from './EmptyState.svelte';
 
   // The notes marked as favorites, apart from the pinned ones. A click opens a note; the star takes it off the list.
   const dispatch = createEventDispatcher();
@@ -48,7 +49,7 @@
     {:else if status === 'error'}
       <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.favorites.loadFailed}</p>
     {:else if rows.length === 0}
-      <p class="max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.favorites.empty}</p>
+      <EmptyState title={$localizedText.favorites.emptyTitle} hint={$localizedText.favorites.empty} />
     {:else}
       <ul class="rounded-ui divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)]" data-testid="favorites-list">
         {#each rows as row (row.path)}

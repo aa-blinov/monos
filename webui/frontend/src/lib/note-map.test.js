@@ -84,6 +84,17 @@ test('подписи: хабы раньше, при приближении вс�
   assert.equal(showsLabel({ degree: 0, scale: 2 }), true);
 });
 
+test('маленькая карта называет свои заметки, большая — только связанные', () => {
+  // A handful of notes and two links used to be a field of nameless dots.
+  assert.equal(showsLabel({ degree: 0, scale: 1, total: 9 }), true);
+  assert.equal(showsLabel({ degree: 1, scale: 0.7, total: 12 }), true);
+  // Too far out, a name is unreadable even on a small map.
+  assert.equal(showsLabel({ degree: 0, scale: 0.3, total: 9 }), false);
+  // A big vault keeps the degree rule: two hundred names would be a wall of text.
+  assert.equal(showsLabel({ degree: 1, scale: 1, total: 200 }), false);
+  assert.equal(showsLabel({ degree: 4, scale: 1.2, total: 200 }), true);
+});
+
 test('поиск по названию: все слова, регистр и форма Unicode не важны', () => {
   const nodes = [{ path: 'p1', title: 'Встреча с Аней' }, { path: 'p2', title: 'Встреча' }, { path: 'p3', title: 'Café notes' }];
   assert.deepEqual([...matchNotes(nodes, 'встреча аней')], ['p1']);

@@ -108,9 +108,9 @@ test('редактор на телефоне: кнопки панели форм
   await page.goto('/');
   await page.locator('main [role=list]').getByText(title).first().click();
   await expect(page.getByRole('toolbar').first()).toBeVisible();
-  await expect(page.locator('[role=toolbar] button').nth(9)).toBeVisible();
+  // The row keeps the everyday tools; the rare ones wait in the menu, which has its own sizes checked above.
   const sizes = await page.locator('[role=toolbar] button').evaluateAll((buttons) => buttons.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
-  expect(sizes.length).toBeGreaterThan(8);
+  expect(sizes.length).toBeGreaterThanOrEqual(8);
   for (const [w, h] of sizes) { expect(w).toBeGreaterThanOrEqual(40); expect(h).toBeGreaterThanOrEqual(40); }
 });
 

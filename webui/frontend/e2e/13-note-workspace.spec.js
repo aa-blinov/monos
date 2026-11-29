@@ -150,7 +150,7 @@ test('панель инструментов: меню называет инст�
   await expect(page.getByRole('menuitem', { name: /insert table/i })).toHaveCount(0);
 });
 
-test('на широком окне меню называется «All tools»: строка помещается целиком, а имена всё равно нужны', async ({ page }) => {
+test('на широком окне строка не растёт до потолка, а имена инструментов всё равно нужны', async ({ page }) => {
   const title = uniqueTitle('Toolbar Wide Note');
 
   await createBlankNote(page, title);
@@ -158,8 +158,9 @@ test('на широком окне меню называется «All tools»: 
   await page.waitForTimeout(300);
 
   await expect(page.getByTestId('toolbar-extras')).toBeVisible();
-  // The tools by name are one click away even when the whole row fits.
-  await expect(page.getByRole('button', { name: 'All tools' })).toHaveCount(1);
+  // Four extra buttons at most, and the rest by name: the row stays a row of a page, not a panel of knobs.
+  await expect(page.getByTestId('toolbar-extras').getByRole('button')).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'More tools' })).toHaveCount(1);
 });
 
 test('на телефоне свойства остаются в нижней панели, окошко не выходит за экран', async ({ page }) => {

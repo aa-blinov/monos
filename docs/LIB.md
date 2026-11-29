@@ -44,6 +44,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `note-mode.test.js` | The two modes, the fallback, and raw HTML forcing source |
 | `writing-preset.js` | `WRITING_PRESET` and `applyWritingPreset(stores)` — serif, a measure of about 65 characters, ordinary leading; one press from Settings and from the row over the text |
 | `writing-preset.test.js` | The preset's parts, one write per part, and a missing store not breaking the press |
+| `board-groups.js` | `folderOfNote` and `groupNotesByFolder` — the board read by project: one heading per folder, loose notes last |
+| `board-groups.test.js` | Which folder a note is in, the order of headings, a nested folder's whole path, and an empty list |
 | `fonts.js` | Available font families and size presets; consumed by `Settings.svelte` |
 
 ## Markdown and content

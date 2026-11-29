@@ -260,7 +260,7 @@
     for (const node of order) {
       const alpha = opacity(node.path);
       const emphasised = node.path === hovered || node.path === focusPath || Boolean(matches?.has(node.path)) || Boolean(hovered && adj.get(hovered)?.has(node.path));
-      if (alpha < 0.5 || !showsLabel({ degree: node.degree, scale: view.k, emphasised })) continue;
+      if (alpha < 0.5 || !showsLabel({ degree: node.degree, scale: view.k, emphasised, total: nodes.length })) continue;
       const x = sx(node);
       const y = sy(node) + nodeRadius(node.degree) + 3;
       if (x < -60 || y < -20 || x > width + 60 || y > height + 20) continue;

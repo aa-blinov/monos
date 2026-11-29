@@ -15,6 +15,7 @@
   import { attachmentsKind, attachmentsSort } from '../stores.js';
   import { localeDate } from '../lib/date-format.js';
   import SearchField from './SearchField.svelte';
+  import EmptyState from './EmptyState.svelte';
   import ModalShell from './ModalShell.svelte';
   import { Button, FieldControl, FilterChip, IconButton } from '@monos/ui';
 
@@ -304,7 +305,7 @@
         <Button variant="text" size="sm" type="button" data-testid="attachments-retry" on:click={() => { status = 'loading'; load(); }} class="min-h-8">{$localizedText.attachments.retry}</Button>
       </p>
     {:else if items.length === 0}
-      <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.empty}</p>
+      <EmptyState title={$localizedText.attachments.emptyTitle} hint={$localizedText.attachments.empty} />
     {:else}
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={$localizedText.attachments.title}>
         <FilterChip class="max-sm:min-h-9" active={filter === 'all'} data-testid="attachments-filter-all" on:click={() => { filter = 'all'; narrowed(); }}>{$localizedText.attachments.filterAll} ({items.length})</FilterChip>

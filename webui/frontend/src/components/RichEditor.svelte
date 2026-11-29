@@ -61,9 +61,12 @@
     const span = last.getBoundingClientRect().right - first.getBoundingClientRect().left;
     const base = span - (extrasEl ? extrasEl.offsetWidth + EXTRA_GROUP_GAP : 0);
     const room = toolbarEl.clientWidth - base - EXTRA_GROUP_GAP;
-    const next = Math.max(0, Math.min(extraTools.length, Math.floor(room / EXTRA_BUTTON_WIDTH)));
+    const next = Math.max(0, Math.min(MAX_VISIBLE_EXTRAS, extraTools.length, Math.floor(room / EXTRA_BUTTON_WIDTH)));
     if (next !== visibleExtras) visibleExtras = next;
   }
+  // Four at most, however wide the window: seventeen glyphs of equal weight was a panel of knobs, and the person who
+  // wanted to write closed it. The rest are in the menu by name, which is also the only place they are explained.
+  const MAX_VISIBLE_EXTRAS = 4;
   // The menu holds what the row had no room for. Nothing hidden, no button: the text settings it used to
   // carry live in Settings now, so a dots-only menu on a wide window was a button that opened four choices.
   $: hiddenTools = extraTools.length - visibleExtras;
@@ -170,6 +173,7 @@
   // The toolbar reads by meaning: what the text looks like, what it is called, what shape it has, and
   // what is inserted. The rare tools follow the everyday ones and go into "More tools" as the row narrows.
   $: extraTools = [
+    { id: 'link', icon: Link, label: $localizedText.richEditor.addLink, run: cmd('link'), on: false },
     { id: 'quote', icon: Quote, label: $localizedText.richEditor.blockquote, run: cmd('toggleBlockquote'), on: active.quote },
     { id: 'codeblock', icon: Code2, label: $localizedText.richEditor.codeBlock, run: cmd('toggleCodeBlock'), on: active.codeBlock },
     { id: 'hr', icon: Minus, label: $localizedText.richEditor.horizontalRule, run: cmd('hr'), on: false },
@@ -177,8 +181,10 @@
     { id: 'highlight', icon: Highlighter, label: $localizedText.richEditor.highlight, run: cmd('toggleHighlight'), on: active.highlight },
     { id: 'subscript', icon: Subscript, label: $localizedText.richEditor.subscript, run: cmd('toggleSubscript'), on: active.subscript },
     { id: 'superscript', icon: Superscript, label: $localizedText.richEditor.superscript, run: cmd('toggleSuperscript'), on: active.superscript },
-    { id: 'link', icon: Link, label: $localizedText.richEditor.addLink, run: cmd('link'), on: false },
     { id: 'table', icon: Table2, label: $localizedText.richEditor.insertTable, run: cmd('table'), on: active.table },
+    { id: 'heading3', icon: Heading3, label: $localizedText.richEditor.heading3, run: cmd('toggleHeading', { level: 3 }), on: active.heading === 3 },
+    { id: 'heading4', icon: Heading4, label: $localizedText.richEditor.heading4, run: cmd('toggleHeading', { level: 4 }), on: active.heading === 4 },
+    { id: 'strike', icon: Strikethrough, label: $localizedText.richEditor.strikethrough, run: cmd('toggleStrike'), on: active.strike },
   ];
 
   $: localizedWidthOptions = contentWidthOptions.map((option) => ({ ...option, label: $localizedText.optionLabels.contentWidth[option.value] || option.name }));
@@ -1035,13 +1041,10 @@
 
     <TooltipIconButton on:click={cmd('toggleBold')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bold ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.bold)}><Bold size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
     <TooltipIconButton on:click={cmd('toggleItalic')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.italic ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.italic)}><Italic size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-    <TooltipIconButton on:click={cmd('toggleStrike')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.strike ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.strikethrough}><Strikethrough size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
     <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
 
     <TooltipIconButton on:click={cmd('toggleHeading', { level: 1 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 1 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading1}><Heading1 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
     <TooltipIconButton on:click={cmd('toggleHeading', { level: 2 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 2 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading2}><Heading2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-    <TooltipIconButton on:click={cmd('toggleHeading', { level: 3 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 3 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading3}><Heading3 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-    <TooltipIconButton on:click={cmd('toggleHeading', { level: 4 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 4 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading4}><Heading4 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
     <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
 
     <TooltipIconButton on:click={cmd('toggleBulletList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bullet ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.bulletList}><List size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>

@@ -13,6 +13,19 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.8 — 2026-11-29
+
+### Added
+
+- The board can be read by project: one heading per folder, loose notes last, and the colour grouping steps aside when it comes on. A folder with two hundred notes was one sheet with a small grey word on each card.
+- The note's bar says when the text last reached the file — "Сохранено, 21:50" — and says plainly when it has not. The word "saved" used to flash for three seconds and go, so a written note and an unwritten one looked alike.
+
+### Changed
+
+- The formatting row keeps the everyday shape of a paragraph and four rare tools at most, however wide the window; the rest wait in the menu by name. Seventeen glyphs of equal weight read as a control panel, and the person who wanted to write instead went looking for the width setting.
+- The map names its notes in a young vault. By links alone every note stayed a nameless dot in an empty field.
+- Favourites and attachments share one empty screen with the trash and the map: a title and the sentence after it. Three screens had three shapes.
+
 ## 1.23.7 — 2026-11-29
 
 ### Added

@@ -110,9 +110,12 @@ export function hitTest(nodes, view, sx, sy, slack = 4) {
  * Whether a note's name is drawn. Hubs are named early, the rest as the view comes closer; a note the person is
  * pointing at, searching for or has in focus is always named.
  */
-export function showsLabel({ degree, scale, emphasised }) {
+export function showsLabel({ degree, scale, emphasised, total = 0 }) {
   if (emphasised) return true;
   if (scale < 0.45) return false;
+  // A young vault is a handful of notes and even fewer links: by degree alone every one of them stayed a nameless dot
+  // in an empty field, and the map read as a debugging screen. Small maps name what they have.
+  if (total > 0 && total <= 40 && scale >= 0.6) return true;
   const needed = scale >= 1.6 ? 0 : scale >= 1 ? 2 : scale >= 0.7 ? 5 : 9;
   return degree >= needed;
 }

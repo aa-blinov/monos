@@ -10,24 +10,25 @@ async function openNote(page, width) {
   await expect(page.getByTestId('rich-editor-surface')).toBeVisible();
 }
 
-// The rarer tools sit in the toolbar while it has room, and the menu beside them names every one of them: with
-// the whole row on screen the door reads "All tools", and as the window narrows it becomes what did not fit.
-test('панель форматирования: что влезает, то на виду, и все инструменты по именам в меню', async ({ page }) => {
+// The row is a page's row, not a control panel: the everyday shape of a paragraph stays on it, and the rare tools wait
+// in the menu by name. Four extra buttons at most, however wide the window.
+test('панель форматирования: на виду обиходные инструменты, редкие — по именам в меню', async ({ page }) => {
   await prepareMonos(page);
   await openNote(page, 1600);
   const more = page.locator('[data-more-tools] button[aria-haspopup="menu"]');
-  await expect(page.getByTestId('toolbar-extras').getByRole('button')).toHaveCount(9);
-  // The menu is not only what did not fit: it names every rare tool, so a row of glyphs can be read.
+  const extras = page.getByTestId('toolbar-extras').getByRole('button');
+  await expect(extras).toHaveCount(4);
+  // The menu names every rare tool, including the ones the row does show: a row of glyphs can then be read.
   await expect(more).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'All tools' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'More tools' })).toHaveCount(1);
   await more.click();
-  await expect(page.getByRole('menuitem')).toHaveCount(9);
+  await expect(page.getByRole('menuitem')).toHaveCount(12);
 
   await page.setViewportSize({ width: 560, height: 800 });
   await page.keyboard.press('Escape');
-  await expect.poll(async () => page.getByTestId('toolbar-extras').getByRole('button').count()).toBeLessThan(9);
+  await expect.poll(async () => extras.count()).toBeLessThan(4);
   await more.click();
-  await expect(page.getByRole('menuitem')).toHaveCount(9);
+  await expect(page.getByRole('menuitem')).toHaveCount(12);
 });
 
 // Pinned notes fold to one row, and a long list scrolls inside a third of the panel instead of taking all of it.

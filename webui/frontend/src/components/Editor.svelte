@@ -274,6 +274,16 @@
   // Saving, saved, or a failure; a failure is drawn red so it is not mistaken for progress.
   $: saveMessageIsError = Boolean(saveMessage)
     && ![$localizedText.editor.saving, $localizedText.editor.saved].includes(saveMessage);
+  // A note saves itself, and «saved» used to flash for three seconds and go: a person writing could not tell a written
+  // note from an unwritten one. The bar says when the text last reached the file, and says plainly when it has not.
+  $: savedClock = (() => {
+    const stamp = lastSaved || (fileInfo?.modified ? new Date(fileInfo.modified).getTime() : 0);
+    if (!stamp) return '';
+    const time = new Date(stamp).toLocaleTimeString($locale === 'ru' ? 'ru-RU' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+    return $localizedText.editor.savedAt(time);
+  })();
+  $: saveLine = saveMessage
+    || ($editorState.saving || isSaving ? $localizedText.editor.saving : $editorState.dirty || hasUnsavedChanges() ? $localizedText.editor.notSaved : savedClock);
   let saveMessageTimeout;
   // 1250 + 250 мс на сбор разметки редактором = прежние 1500 мс от последнего
   // нажатия до сохранения. Без этой поправки отложенная сериализация незаметно
@@ -1822,7 +1832,7 @@
              раздвигала их. Пока надписи нет, она не занимает место: пустой элемент в ряду с отступами
              раздвигает иконки вдвое. На телефоне места в ряду нет вовсе — там надпись ложится полосой
              над нижней панелью, как окошки свойств. -->
-        <p role="status" aria-live="polite" class="flex items-center gap-2 whitespace-nowrap text-xs {saveMessage ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-2 max-sm:bottom-full max-sm:mb-1 max-sm:whitespace-normal max-sm:rounded-ui max-sm:border max-sm:border-[var(--border-subtle)] max-sm:bg-[var(--note-page-panel)] max-sm:px-2 max-sm:py-1">{saveMessage}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
+        <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-2 max-sm:bottom-full max-sm:mb-1 max-sm:whitespace-normal max-sm:rounded-ui max-sm:border max-sm:border-[var(--border-subtle)] max-sm:bg-[var(--note-page-panel)] max-sm:px-2 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
 
         <div class="relative" data-panel-anchor="tags">
           <TooltipIconButton

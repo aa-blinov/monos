@@ -1,10 +1,11 @@
 <script>
   import { cardExcerpt } from '../lib/card-excerpt.js';
+  import { groupNotesByFolder } from '../lib/board-groups.js';
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { hasConflictMarkers } from '../lib/conflict-markers.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import { boardColumnCount, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags } from '../lib/dashboard.js';
-  import { ChevronDown, Copy, ExternalLink, FolderOpen, Palette, PanelTop, Pin, Plus } from 'lucide-svelte';
+  import { ChevronDown, Copy, ExternalLink, FolderOpen, FolderTree, Palette, PanelTop, Pin, Plus } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import BoardTags from './BoardTags.svelte';
@@ -12,10 +13,10 @@
   import TooltipIconButton from './TooltipIconButton.svelte';
   import { loadFileContent, setItemColorRequest } from '../lib/editor-api.js';
   import { localizedText } from '../lib/strings.js';
-  import { boardColumns, boardGroupByColor, activeTheme } from '../stores.js';
+  import { boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { Button, IconButton, Menu } from '@monos/ui';
+  import { Button, FieldControl, IconButton, Menu } from '@monos/ui';
 
   export let notes = [];
   export let query = '';
@@ -105,10 +106,15 @@
   $: drawnColumns = boardColumnCount($boardColumns, availableColumnCounts);
   $: gridStyle = mobile ? '' : `grid-template-columns: repeat(${drawnColumns}, minmax(0, 1fr));`;
   $: visibleNotes = orderedNotes;
-  $: shouldGroupByColor = $boardGroupByColor && !query.trim();
-  $: visibleGroups = groupNotesByColor(visibleNotes, shouldGroupByColor);
-  // "Pinned" and the rest get their own headings once something is pinned; without pins the board needs none.
-  $: sectioned = !shouldGroupByColor && !query.trim() && visibleNotes.some((note) => note.pinned);
+  // One grouping at a time: colour or folder. Two headings over the same card would say the card belongs to both.
+  $: shouldGroupByFolder = $boardGroupByFolder && !query.trim();
+  $: shouldGroupByColor = $boardGroupByColor && !query.trim() && !shouldGroupByFolder;
+  $: visibleGroups = shouldGroupByFolder
+    ? groupNotesByFolder(visibleNotes, { noFolder: $localizedText.app.board.noFolderGroup })
+    : groupNotesByColor(visibleNotes, shouldGroupByColor);
+  // "Pinned" and the rest get their own headings once something is pinned; without pins the board needs none, and a
+  // grouping of its own is a heading already.
+  $: sectioned = !shouldGroupByColor && !shouldGroupByFolder && !query.trim() && visibleNotes.some((note) => note.pinned);
   $: sections = sectioned ? splitPinned(visibleNotes, $boardSort, $localizedText) : [];
   $: displayGroups = sections.length > 0
     ? sections
@@ -148,6 +154,12 @@
 
   $: currentSortLabel = sortOptions.find(([value]) => value === $boardSort)?.[1] || '';
   $: sortMenuItems = sortOptions.map(([value, label]) => ({ value, label, checked: $boardSort === value, testid: `board-sort-${value}` }));
+  $: groupMode = $boardGroupByFolder ? 'folder' : $boardGroupByColor ? 'color' : 'none';
+  $: groupOptions = [
+    { value: 'none', label: $localizedText.app.board.groupNone },
+    { value: 'color', label: $localizedText.app.board.groupByColorShort },
+    { value: 'folder', label: $localizedText.app.board.groupByFolderShort },
+  ];
 
   function handleWindowClick() {
     closeContextMenu();
@@ -332,7 +344,7 @@
           id="board-sort"
           {...triggerProps}
           aria-label={`${$localizedText.app.board.sortLabel}: ${currentSortLabel}`}
-          class="inline-flex h-7 max-sm:!h-11 max-sm:!min-h-11 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-[length:var(--text-whisper-lg)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+          class="inline-flex h-7 max-sm:!h-11 max-sm:!min-h-11 max-sm:max-w-28 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-[length:var(--text-whisper-lg)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
           on:click={toggle}
         >
           <span class="truncate">{currentSortLabel}</span>
@@ -342,16 +354,47 @@
     </Menu>
     <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
     <TooltipIconButton
-      class="flex h-7 items-center gap-1.5 rounded-ui px-2 max-sm:h-11 max-sm:min-w-11 max-sm:justify-center text-[length:var(--text-whisper-lg)] transition {$boardGroupByColor ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
       label={$boardGroupByColor ? $localizedText.app.board.ungroupByColor : $localizedText.app.board.groupByColor}
       tooltip={$boardGroupByColor ? $localizedText.app.board.ungroupByColor : $localizedText.app.board.groupByColor}
       tooltipAlign="end"
       aria-pressed={$boardGroupByColor}
-      on:click={() => $boardGroupByColor = !$boardGroupByColor}
+      data-testid="board-group-color"
+      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByColor ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+      on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; }}
     >
       <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
       <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByColorShort}</span>
     </TooltipIconButton>
+    <!-- The board by project: a folder with two hundred notes on one sheet is a wall, and the folder was a small grey
+         word on the card. -->
+    <TooltipIconButton
+      label={$boardGroupByFolder ? $localizedText.app.board.ungroupByFolder : $localizedText.app.board.groupByFolder}
+      tooltip={$boardGroupByFolder ? $localizedText.app.board.ungroupByFolder : $localizedText.app.board.groupByFolder}
+      tooltipAlign="end"
+      aria-pressed={$boardGroupByFolder}
+      data-testid="board-group-folder"
+      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByFolder ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+      on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; }}
+    >
+      <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
+      <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByFolderShort}</span>
+    </TooltipIconButton>
+    <!-- A phone has one line for the order: the grouping is a select there, not two pressed buttons. -->
+    <div class="shrink-0 sm:hidden">
+      <FieldControl
+        as="select"
+        data-testid="board-group-select"
+        value={groupMode}
+        on:change={(event) => {
+          const value = (event.detail ?? event).target.value;
+          $boardGroupByColor = value === 'color';
+          $boardGroupByFolder = value === 'folder';
+        }}
+        options={groupOptions}
+        aria-label={$localizedText.app.board.groupLabel}
+        class="w-20 appearance-none cursor-pointer select-chevron"
+      />
+    </div>
     {#if !mobile && availableColumnCounts.length > 1}
       <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
       <!-- The word names the group, so the numbers need no "columns" after each. -->
