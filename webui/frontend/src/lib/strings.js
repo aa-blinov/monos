@@ -682,10 +682,10 @@ const enText = {
       large: 'Large',
       xlarge: 'Extra Large',
       xs: 'XS',
-      sm: 'Sm',
-      md: 'Md',
-      lg: 'Lg',
-      xl: 'XL',
+      sm: 'Small',
+      md: 'Medium',
+      lg: 'Large',
+      xl: 'Extra large',
     },
     fontCategory: {
       mono: 'mono',
@@ -843,7 +843,7 @@ const enText = {
       return `Backup error: ${message}`;
     },
     githubConnection: 'GitHub Connection',
-    syncLead: 'The notes go into a repository of your own on GitHub, and the three fields below are the whole setup: the key that opens it, the repository, and the name this computer goes by.',
+    syncLead: 'The notes go into a repository of your own on GitHub, and the three fields below are the whole setup: the key that opens it, the repository, and the name this computer goes by. No repository yet? Create a private one on GitHub first, then come back.',
     syncStepToken: '1. The key',
     syncStepRepo: '2. The repository',
     syncStepDevice: '3. This computer',
@@ -2176,7 +2176,7 @@ const ruText = {
       return `Ошибка резервной копии: ${message}`;
     },
     githubConnection: 'Подключение GitHub',
-    syncLead: 'Заметки уходят в ваш собственный репозиторий на GitHub. Настройка состоит из трёх полей ниже: ключ, который его открывает, сам репозиторий и имя, под которым виден этот компьютер.',
+    syncLead: 'Заметки уходят в ваш собственный репозиторий на GitHub. Настройка состоит из трёх полей ниже: ключ, который его открывает, сам репозиторий и имя, под которым виден этот компьютер. Репозитория ещё нет? Сначала заведите приватный на GitHub и возвращайтесь.',
     syncStepToken: '1. Ключ',
     syncStepRepo: '2. Репозиторий',
     syncStepDevice: '3. Этот компьютер',

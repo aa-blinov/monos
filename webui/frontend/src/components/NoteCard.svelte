@@ -158,6 +158,12 @@
               #{tag}
             </span>
           {/each}
+          <!-- The rest are counted here too: a card that showed two of five tags said the note had two. -->
+          {#if hiddenTagCount > 0}
+            <span class="shrink-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] leading-tight text-[var(--text-secondary)]">
+              +{hiddenTagCount}
+            </span>
+          {/if}
         </span>
       {/if}
       {#if openedDate}

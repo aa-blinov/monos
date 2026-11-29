@@ -392,10 +392,12 @@
                does not weigh like a blank card. -->
           <Button variant="text" size="sm"
             type="button"
-            class="{mobile ? 'h-36 px-3 py-3' : 'h-48 px-4 py-4 sm:px-4'} group flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-ui border border-dashed border-[var(--border-subtle)] bg-transparent text-center text-[var(--text-tertiary)] transition hover:border-[var(--text-tertiary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
+            class="{mobile ? 'h-36 px-3 py-3' : 'h-48 px-4 py-4 sm:px-4'} group flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-ui border border-dashed border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-secondary)_18%,transparent)] text-center text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
             on:click={createNote}
           >
-            <Plus size="20" strokeWidth="1.7" aria-hidden="true" />
+            <span class="flex h-8 w-8 items-center justify-center rounded-ui border border-current">
+              <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+            </span>
             <span class="block text-xs uppercase tracking-[0.12em]">
               {$localizedText.app.homeActions.newNote.replace(/^\+\s*/, '')}
             </span>
