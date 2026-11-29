@@ -395,7 +395,7 @@
 
 <div class="flex h-full min-h-0 flex-col gap-3 px-4 py-4 lg:px-12 lg:py-8" data-testid="note-map">
   <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-    <h1 class="font-serif text-2xl tracking-tight text-[var(--text-primary)]">{$localizedText.map.title}</h1>
+    <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.map.title}</h1>
     <div class="relative min-w-0 flex-1 basis-60 sm:max-w-sm sm:flex-none sm:basis-72">
       <SearchField
         testid="map-search"

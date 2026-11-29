@@ -1625,7 +1625,7 @@
                   >
                     <div class="flex items-start justify-between gap-3">
                       <div class="min-w-0 flex-1">
-                        <div class="font-serif text-base leading-snug">{template.title}</div>
+                        <div class="font-serif text-lg leading-snug">{template.title}</div>
                         <p class="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] line-clamp-2">{template.description}</p>
                       </div>
                                           </div>

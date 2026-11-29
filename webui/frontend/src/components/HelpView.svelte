@@ -221,7 +221,7 @@
               <div class="mt-6 space-y-6">
                 {#each section.items as item (item.id)}
                   <article id="help-{section.id}-{item.id}" class="help-item scroll-mt-6 rounded-ui">
-                    <h3 class="text-base font-bold text-[var(--text-primary)]">{item.title}</h3>
+                    <h3 class="text-lg font-bold text-[var(--text-primary)]">{item.title}</h3>
                     <div class="help-body mt-1.5" class:help-keys={item.id === 'shortcuts'}>{@html renderMarkdownPreview(item.body)}</div>
                   </article>
                 {/each}

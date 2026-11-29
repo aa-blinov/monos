@@ -33,7 +33,7 @@
 
 <form class="w-full max-w-sm space-y-4 text-center" data-testid="locked-note" on:submit|preventDefault={unlock}>
   <Lock size="24" strokeWidth="1.7" aria-hidden="true" class="mx-auto text-[var(--text-secondary)]" />
-  <h2 class="text-base font-bold text-[var(--text-primary)]">{$localizedText.lock.lockedTitle}</h2>
+  <h2 class="text-lg font-bold text-[var(--text-primary)]">{$localizedText.lock.lockedTitle}</h2>
   <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.lock.lockedHint}</p>
   <FieldControl
     type="password"

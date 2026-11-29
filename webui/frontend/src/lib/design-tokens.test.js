@@ -353,6 +353,21 @@ test('отступы — только роли из DESIGN.md, плюс поле
   assert.deepEqual(offenders, [], `отступ вне ролей: ${offenders.join(', ')}`);
 });
 
+test('заголовок страницы одного размера — display', () => {
+  // Карта держала 24 там, где десять других страниц держали 30: заголовок окна на месте заголовка страницы.
+  // Глаз этого не называет, но на переходе между страницами видно.
+  const offenders = [];
+  for (const file of files) {
+    for (const m of read(file).matchAll(/<h1\b[^>]*class="([^"]*)"/g)) {
+      const cls = m[1];
+      if (/\bsr-only\b/.test(cls)) continue; // a heading for a screen reader only
+      if (/\btext-3xl\b/.test(cls)) continue;
+      offenders.push(`${path.basename(file)}: <h1 class="${cls}">`);
+    }
+  }
+  assert.deepEqual(offenders, [], `заголовок страницы не на ступени display (30px): ${offenders.join(', ')}`);
+});
+
 test('окна и карточки делят один радиус', () => {
   // Модалка и карточка — одна и та же поверхность. Если у них разные углы,
   // окно выглядит вклеенным поверх доски.

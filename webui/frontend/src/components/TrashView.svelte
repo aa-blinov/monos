@@ -115,7 +115,7 @@
         {#each notes as note (note.path)}
           <article class="group flex min-h-48 flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-4 shadow-sm shadow-black/[0.03]">
             <div class="min-w-0">
-              <h2 class="truncate font-serif text-lg font-medium tracking-tight">{note.name}</h2>
+              <h2 class="truncate font-serif text-lg font-medium tracking-tight sm:text-xl">{note.name}</h2>
               {#if pathLabel(note)}
                 <div class="mt-1 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
                   {pathLabel(note)}

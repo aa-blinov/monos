@@ -197,7 +197,7 @@ One 4px grid. Nothing is an arbitrary value, and nothing is off-grid.
 | `tight` | 4px | Inline control padding, chip padding |
 | `input` | 10px | Slightly looser inline control |
 | `snug` | 8px | Label-to-value, stack inside one control |
-| `base` | 12px | Card padding, grid gap between cards |
+| `base` | 12px | Row inset, chip padding, and a card on a phone |
 | `comfortable` | 16px | Gap between sibling blocks, panel padding |
 | `roomy` | 24px | Gap between sections inside a surface |
 | `section` | 32px | Modal padding, space between page sections |
@@ -205,11 +205,13 @@ One 4px grid. Nothing is an arbitrary value, and nothing is off-grid.
 | `empty` | 64px | The one box that stands alone: an empty state, a screen with nothing in it |
 
 The rule that keeps this from drifting: **the same role gets the same number
-everywhere.** A modal is 32px on all four sides in every dialog; a note card is
-12px on all four sides whether it is in the board, the dashboard, or search; a
-grid of cards is 16px apart regardless of what the cards are. When a surface
-needs more room than its role allows, the role changes (a dialog is a `section`,
-a card is a `base`), not the number.
+everywhere.** A modal is 32px on all four sides in every dialog; a card is 16px
+on all four sides whether it stands on the board, in the trash or on the welcome
+screen, and a grid of cards is 16px apart whatever the cards are. A phone is the
+one place both step down together, to 12: the card and the gap between cards,
+because the screen is half as wide and the card keeps the same amount of text.
+When a surface needs more room than its role allows, the role changes (a dialog
+is a `section`, a card is `comfortable`), not the number.
 
 Numbers like 28px, 36px and 40px are not part of this system. They appeared by
 accumulation rather than by decision and have been folded back into the grid;
@@ -236,12 +238,20 @@ because of a sixth size.
 
 | Step | Size | Where |
 |---|---|---|
-| `display` | 30px / 1.25 / -0.025em | The page title: Board, Settings, Help |
-| `headline` | 24px / 1.25 / -0.025em | A dialog's title |
-| `title` | 20px / 1.3 / -0.025em | A note's title: the card, the editor's first line |
+| `display` | 30px / 1.25 / -0.025em | The page title: Board, Settings, Help, the map, the trash |
+| `headline` | 24px / 1.25 / -0.025em | A dialog's title, and a note's title in the editor |
+| `title` | 20px / 1.3 / -0.025em | A note's title on a card; also the line of a screen with nothing in it |
+| `sub-head` | 18px / 1.3 / -0.025em | The heading of a block inside a page: a card of the welcome screen, a help entry, the lock notice |
 | `body` | 14px / 1.625 | Every readable sentence |
 | `dense` | 12px | A row in a tree, a field's label, a settings row |
 | `meta` | 11px | Metadata: a date, a path, a count, a chip |
+
+A note's title is the one step that moves with the window: 20 on a card and 18
+in a narrow one, 24 in the editor and 18 there. Nothing else changes size, and
+`design-tokens.test.js` fails a page heading that is not `display`.
+
+The editor sets its own body size (a person picks it in Settings), which is why
+no interface string is written at 16: it would collide with the note's text.
 
 Uppercase text carries one of two trackings, and there is no third:
 
