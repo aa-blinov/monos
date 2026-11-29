@@ -1805,6 +1805,7 @@
             type="button"
             bind:buttonEl={propertyTriggers.tags}
             data-testid="property-tags-button"
+            showLabel={true}
             aria-haspopup="dialog"
             aria-expanded={propertyPanel === 'tags'}
             label={tagsLabel}
@@ -1842,6 +1843,7 @@
             type="button"
             bind:buttonEl={propertyTriggers.due}
             data-testid="property-due-button"
+            showLabel={true}
             aria-haspopup="dialog"
             aria-expanded={propertyPanel === 'due'}
             label={dueFieldLabel}
@@ -1937,6 +1939,7 @@
               type="button"
               bind:buttonEl={propertyTriggers.properties}
               data-testid="property-properties-button"
+            showLabel={true}
               aria-haspopup="dialog"
               aria-expanded={propertyPanel === 'properties'}
               label={propertiesLabel}
@@ -1973,7 +1976,7 @@
               on:click={() => togglePropertyPanel('related')}
             >
               <Link2 size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
-              <span class="hidden sm:inline">{$localizedText.editor.localNavigation}</span>
+              <span class="hidden lg:inline">{$localizedText.editor.localNavigation}</span>
               <span class="tabular-nums max-sm:hidden">{relatedCount}</span>
               <span class="pointer-events-none absolute right-0.5 top-1 min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)] sm:hidden" aria-hidden="true">{relatedCount}</span>
             </Button>
@@ -2070,6 +2073,7 @@
         <TooltipIconButton
           type="button"
           data-testid="property-pin"
+          showLabel={true}
           aria-pressed={pinnedNow}
           label={pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo}
           tooltip={pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo}
@@ -2167,6 +2171,7 @@
             type="button"
             bind:buttonEl={propertyTriggers.export}
             data-testid="export-button"
+            showLabel={true}
             aria-haspopup="dialog"
             aria-expanded={propertyPanel === 'export'}
             on:click={() => togglePropertyPanel('export')}
@@ -2211,6 +2216,8 @@
           <TooltipIconButton
             type="button"
             data-testid="footer-trash"
+            showLabel={true}
+            shortLabel={$localizedText.editor.trashLabel}
             on:click={() => void deleteFile()}
             class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)] hover:text-[var(--red-text)]"
             label={$localizedText.editor.moveToTrash}

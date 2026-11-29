@@ -64,8 +64,7 @@
   // The menu holds what the row had no room for. Nothing hidden, no button: the text settings it used to
   // carry live in Settings now, so a dots-only menu on a wide window was a button that opened four choices.
   $: hiddenTools = extraTools.length - visibleExtras;
-  // Widening the window takes the last tool out of the menu; its trigger goes with it, so the open menu closes.
-  $: if (!hiddenTools) moreOpen = false;
+  // The trigger stays whatever the room: it is the list of the tools by name, not only what did not fit.
   onMount(() => {
     if (typeof ResizeObserver === 'undefined' || !toolbarEl) return undefined;
     const observer = new ResizeObserver(() => fitExtras());
@@ -1099,28 +1098,27 @@
       </div>
     {/each}
 
-    {#if hiddenTools > 0}
-      <IconButton
-        bare
-        tooltipText=""
-        class="h-8 w-8 shrink-0 {moreOpen ? 'bg-surface text-ink' : 'text-ink-soft'}"
-        label={$localizedText.richEditor.more}
-        aria-haspopup="menu"
-        aria-expanded={moreOpen}
-        on:click={() => moreOpen = !moreOpen}
-      >
-        <MoreHorizontal size="16" strokeWidth="1.7" aria-hidden="true" />
-      </IconButton>
-    {/if}
+    <!-- The door to the tools by name, there whether or not the row ran out of room: a row of twenty glyphs
+         names nothing, and the person who has never seen the icon has no way to ask what it does. The menu
+         lists every rare tool with its name, so the toolbar can be read instead of guessed. -->
+    <IconButton
+      bare
+      tooltipText=""
+      class="h-8 w-8 shrink-0 {moreOpen ? 'bg-surface text-ink' : 'text-ink-soft'}"
+      label={hiddenTools > 0 ? $localizedText.richEditor.more : $localizedText.richEditor.allTools}
+      aria-haspopup="menu"
+      aria-expanded={moreOpen}
+      on:click={() => moreOpen = !moreOpen}
+    >
+      <MoreHorizontal size="16" strokeWidth="1.7" aria-hidden="true" />
+    </IconButton>
 
     {#if moreOpen}
-      <div use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.more}>
-        {#each extraTools as tool, index (tool.id)}
-          {#if index >= visibleExtras}
-            <Button variant="quiet" size="md" role="menuitem" class={menuItemClass} on:click={() => runMore(tool.run)}>
-              <svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" />{tool.label}
-            </Button>
-          {/if}
+      <div use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.allTools}>
+        {#each extraTools as tool (tool.id)}
+          <Button variant="quiet" size="md" role="menuitem" class="{menuItemClass} {tool.on ? 'bg-[var(--bg-secondary)]' : ''}" on:click={() => runMore(tool.run)}>
+            <svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" />{tool.label}
+          </Button>
         {/each}
       </div>
     {/if}
@@ -1298,7 +1296,10 @@
   :global(.ProseMirror td > p), :global(.ProseMirror th > p) { margin: 0; }
   :global(.ProseMirror table > :last-child > tr:last-child > *) { border-bottom: 0; }
   /* A wiki link reads as a link; one that leads nowhere is drawn dashed and quieter, like a draft. */
-  :global(.ProseMirror .wiki-link) { color: var(--text-primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 40%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  /* A link to another note reads as a link: the faint hairline vanished next to the text, and "See also Welcome"
+     then looked like a sentence about a word rather than a door. The brackets are hidden, so the line is what
+     says a note is behind the name. */
+  :global(.ProseMirror .wiki-link) { color: var(--text-primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 70%, transparent); text-underline-offset: 2px; text-decoration-thickness: 1.5px; }
   :global(.ProseMirror .external-link) { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 40%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
   :global(.ProseMirror .wiki-link-bracket) { font-size: 0; }
   :global(.ProseMirror .wiki-link-missing) { color: var(--text-secondary); text-decoration-style: dashed; }

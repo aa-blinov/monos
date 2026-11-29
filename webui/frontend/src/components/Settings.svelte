@@ -822,14 +822,28 @@
   let navLockUntil = 0;
   function updateActive() {
     if (!scroller || Date.now() < navLockUntil) return;
-    const line = scroller.getBoundingClientRect().top + 140;
+    const box = scroller.getBoundingClientRect();
+    const line = box.top + 140;
     let current = navItems[0]?.id || '';
     for (const item of navItems) {
       const element = document.getElementById(item.id);
       if (element && element.getBoundingClientRect().top <= line) current = item.id;
     }
-    // At the very end of the page the last part is the one in view, even when it is too short to reach the line.
-    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) current = navItems[navItems.length - 1]?.id || current;
+    // The end of the page marks the part the reader is looking at, not the last one in the list: sync and the
+    // devices fill the window at the bottom while the help's few lines take the mark, and the list then names a
+    // part that is not on screen.
+    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
+      let best = '';
+      let bestArea = 0;
+      for (const item of navItems) {
+        const element = document.getElementById(item.id);
+        if (!element) continue;
+        const rect = element.getBoundingClientRect();
+        const visible = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
+        if (visible > bestArea) { bestArea = visible; best = item.id; }
+      }
+      if (best) current = best;
+    }
     activeGroup = current;
   }
 
@@ -936,6 +950,7 @@
             options={fontSizeSelectOptions}
             class="appearance-none cursor-pointer select-chevron"
           />
+          <p class="mt-1.5 text-xs text-[var(--text-tertiary)]">{$localizedText.settings.sizeHint}</p>
         </div>
       </div>
       <div class="min-w-0">
@@ -948,6 +963,7 @@
           options={editorFontSizeSelectOptions}
           class="appearance-none cursor-pointer select-chevron"
         />
+        <p class="mt-1.5 text-xs text-[var(--text-tertiary)]">{$localizedText.settings.fontSizeHint}</p>
       </div>
       <div class="min-w-0">
         <label for="tabs-to-spaces" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.tabsToSpaces}</label>
@@ -1070,9 +1086,13 @@
     <!-- GitHub Connection -->
     <section class="space-y-6 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-sync" data-testid="sync-section" use:revealSection={'sync'} use:seenOnce>
       <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.githubConnection}</h2>
+      <!-- Said before the fields: three steps are the whole setup, and the idea of a repository stops being a
+           threat when the sentence says the repository is the person's own. The five GitHub steps stay behind
+           one click, because only the person who does not have a token yet needs them. -->
+      <p class="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.syncLead}</p>
 
       <!-- Help -->
-      <details open={!isAuthenticated} class="text-xs text-[var(--text-secondary)] group">
+      <details class="text-xs text-[var(--text-secondary)] group">
         <summary class="min-h-6 cursor-pointer py-1 hover:text-[var(--text-primary)] transition-colors max-sm:min-h-11 max-sm:py-3">{$localizedText.settings.tokenHelp}</summary>
         <div class="mt-3 space-y-2 rounded-ui border border-[var(--border-subtle)] p-3 leading-relaxed">
           <p>{$localizedText.settings.tokenHelpSteps[0]} <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" class="underline hover:opacity-60">{$localizedText.settings.tokenHelpUrl}</a></p>
@@ -1084,6 +1104,7 @@
       </details>
 
       <form on:submit|preventDefault={authenticate} class="mt-8 space-y-1.5">
+        <p class="mb-1.5 text-[length:var(--text-whisper-lg)] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">{$localizedText.settings.syncStepToken}</p>
         <label for="git-token" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.personalAccessToken}</label>
         <div class="flex gap-3">
           <input type="text" name="username" autocomplete="username" value="token" class="hidden" aria-hidden="true" tabindex="-1" />
@@ -1139,6 +1160,9 @@
       {/if}
 
       <div class="grid grid-cols-2 gap-6">
+        <div class="col-span-2">
+          <p class="mb-1.5 text-[length:var(--text-whisper-lg)] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">{$localizedText.settings.syncStepRepo}</p>
+        </div>
         <div>
           <label for="git-owner" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.owner}</label>
           <FieldControl type="text" id="git-owner" bind:value={settings.git_owner} placeholder={$localizedText.settings.ownerPlaceholder} class={isAuthenticated ? 'opacity-50' : ''} disabled={isAuthenticated} />
@@ -1158,6 +1182,9 @@
       </div>
 
       <div class="grid grid-cols-2 gap-6">
+        <div class="col-span-2">
+          <p class="mb-1.5 text-[length:var(--text-whisper-lg)] font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">{$localizedText.settings.syncStepDevice}</p>
+        </div>
         <div>
           <label for="device-name" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.deviceName}</label>
           <FieldControl id="device-name" type="text" maxlength="40" bind:value={settings.device_name} on:change={saveDeviceName} placeholder={$localizedText.settings.devicePlaceholder} />
@@ -1193,7 +1220,7 @@
           connectedBranch={gitStatus?.branch || ''}
         />
         <Button
-          variant="text"
+          variant="primary"
           size="md"
           on:click={setupGitRepo}
           disabled={isSettingUp || !(settings.git_token || gitTokenStored) || !getSelectedRepoFullName()}

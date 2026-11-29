@@ -16,7 +16,7 @@ test('меню слева на низком телефоне: «Настройк
 });
 
 // The list of Settings parts follows the page to its very end, and a chosen part stays marked.
-test('настройки: внизу страницы отмечена последняя часть, выбранная часть остаётся отмеченной', async ({ page }) => {
+test('настройки: внизу страницы отмечена та часть, что на экране, выбранная часть остаётся отмеченной', async ({ page }) => {
   await prepareMonos(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
@@ -24,7 +24,19 @@ test('настройки: внизу страницы отмечена посл�
   const buttons = nav.getByRole('button');
   const count = await buttons.count();
   await page.evaluate(() => { const sc = document.querySelector('main [class*="overflow-y-auto"]'); sc.scrollTop = sc.scrollHeight; });
-  await expect(buttons.nth(count - 1)).toHaveAttribute('aria-current', 'true');
+  // The marked part is on screen: the list used to mark the last part in the list even when the window showed
+  // sync settings, and the mark then named something the reader could not see.
+  const markedInView = await page.evaluate(() => {
+    const sc = document.querySelector('main [class*="overflow-y-auto"]');
+    const marked = document.querySelector('[data-testid="settings-nav"] [aria-current="true"]');
+    const id = marked?.getAttribute('data-nav-id') || '';
+    const section = document.getElementById(id);
+    if (!section) return false;
+    const a = section.getBoundingClientRect();
+    const b = sc.getBoundingClientRect();
+    return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 40;
+  });
+  expect(markedInView).toBe(true);
   await buttons.nth(count - 2).click();
   await page.waitForTimeout(1300);
   await expect(buttons.nth(count - 2)).toHaveAttribute('aria-current', 'true');

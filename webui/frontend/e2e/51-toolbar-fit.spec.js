@@ -10,20 +10,24 @@ async function openNote(page, width) {
   await expect(page.getByTestId('rich-editor-surface')).toBeVisible();
 }
 
-// The rarer tools sit in the toolbar while it has room. Nothing hidden, no "More tools" button: the menu is
-// only there once the row runs out, and then it carries exactly the tools that did not fit.
-test('панель форматирования: что влезает, то на виду, остальное в меню', async ({ page }) => {
+// The rarer tools sit in the toolbar while it has room, and the menu beside them names every one of them: with
+// the whole row on screen the door reads "All tools", and as the window narrows it becomes what did not fit.
+test('панель форматирования: что влезает, то на виду, и все инструменты по именам в меню', async ({ page }) => {
   await prepareMonos(page);
   await openNote(page, 1600);
   const more = page.locator('[data-more-tools] button[aria-haspopup="menu"]');
   await expect(page.getByTestId('toolbar-extras').getByRole('button')).toHaveCount(9);
-  await expect(more).toHaveCount(0);
+  // The menu is not only what did not fit: it names every rare tool, so a row of glyphs can be read.
+  await expect(more).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'All tools' })).toHaveCount(1);
+  await more.click();
+  await expect(page.getByRole('menuitem')).toHaveCount(9);
 
   await page.setViewportSize({ width: 560, height: 800 });
+  await page.keyboard.press('Escape');
   await expect.poll(async () => page.getByTestId('toolbar-extras').getByRole('button').count()).toBeLessThan(9);
   await more.click();
-  const shown = await page.getByTestId('toolbar-extras').getByRole('button').count();
-  await expect(page.getByRole('menuitem')).toHaveCount(9 - shown);
+  await expect(page.getByRole('menuitem')).toHaveCount(9);
 });
 
 // Pinned notes fold to one row, and a long list scrolls inside a third of the panel instead of taking all of it.

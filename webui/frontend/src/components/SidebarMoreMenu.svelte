@@ -2,7 +2,8 @@
   /**
    * Everything that is not a place of its own: the map, favourites, tags, attachments, the notes table, saved
    * searches, templates, and the trash at the very end. It sits first in the sidebar's foot, so the foot
-   * itself keeps three rows (Other, Terminal, Settings) on a phone as well as on a desktop.
+   * itself keeps three rows (Library, Terminal, Settings) on a phone as well as on a desktop. It was "Other":
+   * a word that promised nothing, so the map and the templates behind it were never looked for.
    */
   import { createEventDispatcher } from 'svelte';
   import { Icon } from '../lib/tree-icons.js';
