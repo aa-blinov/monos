@@ -329,3 +329,16 @@ for (const theme of Object.values(themes)) {
 export const codeColorRoles = Object.keys(CODE_ROLE_SOURCES);
 
 export const themeNames = Object.keys(themes);
+
+/**
+ * Следующая цветовая тема по кругу — для команды «Сменить цветовую тему»: одна клавиша
+ * и одно действие листают шесть палитр, а не открывают настройки.
+ *
+ * Неизвестное имя (в настройке осталось старое) начинает круг сначала: так переключение
+ * не застревает на значении, которого больше нет.
+ */
+export function nextThemeName(current, names = themeNames) {
+  const index = names.indexOf(current);
+  if (index === -1) return names[0];
+  return names[(index + 1) % names.length];
+}

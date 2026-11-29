@@ -19,7 +19,8 @@ import { get } from 'svelte/store';
   import InfoModal from './components/InfoModal.svelte';
   import QuickNoteSavedModal from './components/QuickNoteSavedModal.svelte';
   import TooltipIconButton from './components/TooltipIconButton.svelte';
-  import { themes } from './lib/themes.js';
+  import { themes, nextThemeName } from './lib/themes.js';
+  import { refreshGitState } from './lib/git-state.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
   import { applyTheme, applyTypographyVars, detectDarkMode, normalizeNotePath } from './lib/app-shell.js';
   import { noteRoute } from './lib/note-url.js';
@@ -236,6 +237,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       openHelp();
       return;
     }
+    // «?» — шпаргалка клавиш, как в редакторах: тот, кто ищет клавиши, не должен читать всю справку.
+    if (e.key === '?' && !isTypingTarget && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      helpRequest += 1;
+      openHelp('settings/shortcuts');
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && key === 'o') {
       e.preventDefault();
       openCommandPalette('notes');
@@ -245,6 +253,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if ((e.metaKey || e.ctrlKey) && key === 'b' && !isTypingTarget) {
       e.preventDefault();
       toggleSidebar();
+      return;
+    }
+    // ⌘⇧S — синхронизация: коммит, затем получить и отправить. Рядом с ⌘S, потому что это
+    // то же «сохранить», только для всего хранилища и в обе стороны.
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === 's' && !e.altKey) {
+      e.preventDefault();
+      sidebarComponent?.startSync?.();
       return;
     }
     if ((e.metaKey || e.ctrlKey) && key === 'n' && !e.shiftKey && !e.altKey) {
@@ -1007,6 +1022,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     dashboardNeedsRefresh = true;
     // The note's own sync line: unsent at once, confirmed by the status a moment later.
     if (detail.path) markUnsent(detail.path);
+    // Записанная заметка меняет ответ git: сколько правок ещё не ушло.
+    void refreshGitState();
     scheduleSyncRefresh();
     if (isDashboardRoute) refreshDashboardAfterNoteSave();
   }
@@ -1036,6 +1053,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (event.detail === 'openMap') openMap();
     if (event.detail === 'openAttachments') openAttachments();
     if (event.detail === 'openFavorites') openFavorites();
+    // Синхронизация из палитры и по ⌘⇧S идёт тем же путём, что и строка в боковой панели:
+    // она знает про незаписанную заметку и про правки агента, ждущие проверки.
+    if (event.detail === 'syncNow') sidebarComponent?.startSync?.();
+    if (event.detail === 'toggleTheme') $themeMode = isDarkMode ? 'light' : 'dark';
+    // Шесть палитр листаются по кругу: настройку вида не нужно открывать, чтобы сменить цвета.
+    if (event.detail === 'cycleTheme') $activeTheme = nextThemeName($activeTheme);
+    if (event.detail === 'shortcuts') { helpRequest += 1; openHelp('settings/shortcuts'); }
+    if (event.detail === 'revealFolder') window.monosMenu?.reveal?.('notes');
   }
 
   function refreshAfterTrashChange() {

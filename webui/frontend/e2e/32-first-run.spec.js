@@ -29,7 +29,11 @@ test('Outline показывает заголовок, который тольк
 test('в настройках первым идёт внешний вид, а в нём язык, а не резервные копии', async ({ page }) => {
   await prepareMonos(page);
   await page.goto('/settings');
-  await expect(page.locator('h2').first()).toHaveText('Appearance');
+  // Two questions come first — where the files are and whether they left this computer — and the section beside the
+  // nav carries no heading of its own: «Appearance» stands in the nav already, and the heading repeated the word.
+  await expect(page.getByTestId('settings-status')).toBeVisible();
+  await expect(page.locator('#settings-appearance')).toBeVisible();
+  await expect(page.locator('#settings-appearance h2')).toHaveCount(0);
   await expect(page.locator('#settings-appearance #interface-language')).toBeVisible();
 });
 

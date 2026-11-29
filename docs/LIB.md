@@ -237,6 +237,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `clipper.test.js` | Token fetch, refusal path |
 | `info.js` | Reads the real notes folder from `/api/info`, shown in Settings |
 | `info.test.js` | Path fetch, error path |
+| `git-state.js` | `gitState` store and `describeGitState`: `/api/git/status` in one state (none, clean, dirty, conflict) for the note's bar and the sidebar's tooltip |
+| `palette-keywords.js` | Words people search a command by when its label does not contain them — «коммит» finds Sync, «shell» finds the terminal |
 | `git-sync.js` | Background pull: on launch and on a timer, never while a note is unsaved |
 | `design-tokens.test.js` | Design-system guard: control, icon, spacing, radius and stroke scales |
 | `conflict-markers.js` | Detects and resolves git merge-conflict markers inside a note's raw Markdown |

@@ -71,7 +71,9 @@
   import ConflictNoteView from './ConflictNoteView.svelte';
   import ConflictDeletedView from './ConflictDeletedView.svelte';
   import LockedConflictView from './LockedConflictView.svelte';
-  import { CalendarDays, Download, Folder, History, Link2, Lock, Palette, SlidersHorizontal, Tag, Trash2, FileText, X, Focus, Pin, Star, MoreHorizontal, TerminalSquare, ArrowLeft, ArrowLeftRight, ArrowRight, Waypoints } from 'lucide-svelte';
+  import { CalendarDays, Download, Folder, GitBranch, History, Link2, Lock, Palette, SlidersHorizontal, Tag, Trash2, FileText, X, Focus, Pin, Star, MoreHorizontal, TerminalSquare, ArrowLeft, ArrowLeftRight, ArrowRight, Waypoints } from 'lucide-svelte';
+  import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
+  import { interfaceDateTime } from '../lib/date-format.js';
   import NoteProperties from './NoteProperties.svelte';
   import NoteLock from './NoteLock.svelte';
   import LockedNote from './LockedNote.svelte';
@@ -180,6 +182,16 @@
       ? { value: 'agent', label: $localizedText.terminal.askAboutNote, icon: AgentIcon, iconProps: { agent: $agentCommand }, testid: 'menu-ask-agent' }
       : null,
     { value: 'lock', label: $localizedText.editor.lockMenu, icon: Lock, testid: 'menu-lock' },
+    // On a phone the bar carries only what changes the note (folder, tags, due, links) plus this menu:
+    // eight cells of 44px do not fit into 390px, and the labels collided for exactly that reason.
+    { value: 'fields', label: $localizedText.properties.title, icon: SlidersHorizontal, class: 'sm:hidden', testid: 'menu-fields' },
+    relatedCount > 0
+      ? { value: 'related', label: $localizedText.editor.localNavigation, icon: Link2, class: 'sm:hidden', testid: 'menu-related' }
+      : null,
+    loadedFilePath && !inConflict
+      ? { value: 'history', label: $localizedText.editor.history, icon: History, class: 'sm:hidden', testid: 'menu-history' }
+      : null,
+    { value: 'export', label: $localizedText.editor.exportLabel, icon: Download, class: 'sm:hidden', testid: 'menu-export' },
     { value: 'focus', label: focusMode ? $localizedText.editor.focusOff : $localizedText.editor.focusOn, icon: Focus, testid: 'toggle-focus-mode' },
     { value: 'raw', label: rawMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
     { value: 'color', label: $localizedText.editor.noteColor, icon: Palette, testid: 'toggle-note-color' },
@@ -197,6 +209,10 @@
       togglePropertyPanel('lock');
     } else if (value === 'focus') setFocusMode(!focusMode);
     else if (value === 'raw') { flushEditorMarkdown(); chooseRawMode(!rawMode); }
+    else if (value === 'fields') togglePropertyPanel('properties');
+    else if (value === 'related') togglePropertyPanel('related');
+    else if (value === 'history') { showHistory = true; historyNote = visibleFile; }
+    else if (value === 'export') togglePropertyPanel('export');
     else if (value === 'color') togglePropertyPanel('color');
     else if (value === 'trash') void deleteFile();
   }
@@ -218,6 +234,31 @@
     { id: 'txt', label: $localizedText.editor.exportText, extension: 'txt' },
     { id: 'pdf', label: $localizedText.editor.exportPdf, extension: 'pdf' },
   ];
+  // Подтверждение, что правка ушла в репозиторий, нужно в самой заметке, а не в настройках.
+  $: gitLine = gitStateTooltip($gitState, $localizedText.settings, (value) => interfaceDateTime(new Date(value), $locale));
+  $: gitKind = $gitState.kind;
+  $: gitTone = gitKind === 'conflict'
+    ? 'text-[var(--red-text)]'
+    : gitKind === 'dirty'
+      ? 'text-[var(--yellow-text)]'
+      : 'text-[var(--text-secondary)]';
+  let gitSyncing = false;
+  async function syncFromFooter() {
+    if (gitSyncing) return;
+    gitSyncing = true;
+    try {
+      const response = await fetch('/api/git/sync', { method: 'POST' });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok) showToast(answer.detail || $localizedText.sidebar.errors.syncFailed, 7000);
+      else showToast($localizedText.editor.syncedNow, 3000);
+    } catch (error) {
+      showToast($localizedText.sidebar.errors.syncFailed, 7000);
+    } finally {
+      gitSyncing = false;
+      void refreshGitState();
+    }
+  }
+  onMount(() => { void refreshGitState(); });
   $: headingCount = extractOutline(splitFrontmatter(editedContent).body).length;
   // Asked for on this note with the button: shown even with few headings, until the next note opens.
   let outlineRevealed = false;
@@ -1832,7 +1873,7 @@
              раздвигала их. Пока надписи нет, она не занимает место: пустой элемент в ряду с отступами
              раздвигает иконки вдвое. На телефоне места в ряду нет вовсе — там надпись ложится полосой
              над нижней панелью, как окошки свойств. -->
-        <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-2 max-sm:bottom-full max-sm:mb-1 max-sm:whitespace-normal max-sm:rounded-ui max-sm:border max-sm:border-[var(--border-subtle)] max-sm:bg-[var(--note-page-panel)] max-sm:px-2 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
+        <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:justify-center max-sm:whitespace-normal max-sm:bg-[var(--note-page-panel)] max-sm:px-3 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
 
         <div class="relative" data-panel-anchor="tags">
           <TooltipIconButton
@@ -1850,8 +1891,7 @@
             class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
           >
             <Tag size="14" strokeWidth="1.7" aria-hidden="true" />
-            <span class={footerWord}>{$localizedText.editor.footer.tags}</span>
-            {#if editableTags.length}<span class="pointer-events-none absolute right-0.5 top-1 min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)] sm:hidden" aria-hidden="true">{editableTags.length}</span>{/if}
+            <span class={footerWord}>{$localizedText.editor.footer.tags}{editableTags.length ? ` ${editableTags.length}` : ''}</span>
           </TooltipIconButton>
           {#if propertyPanel === 'tags'}
             <div use:focusFirstControl role="dialog" aria-label={$localizedText.editor.propertyTags} data-testid="property-panel" data-panel="tags" class="{panelClass} sm:left-auto sm:right-0">
@@ -1970,7 +2010,7 @@
         </div>
 
         {#if loadedFilePath && !currentFile?.isDir}
-          <div class="relative" data-panel-anchor="properties">
+          <div class="relative max-sm:!hidden" data-panel-anchor="properties">
             <TooltipIconButton
               type="button"
               bind:buttonEl={propertyTriggers.properties}
@@ -1986,8 +2026,8 @@
               class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'properties' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
             >
               <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
-            <span class={footerWord}>{$localizedText.editor.footer.fields}</span>
-              {#if customProperties.length}<span class="pointer-events-none absolute right-0.5 top-1 min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)] sm:hidden" aria-hidden="true">{customProperties.length}</span>{/if}
+            <span class={footerWord}>{$localizedText.editor.footer.fields}{customProperties.length ? ` ${customProperties.length}` : ''}</span>
+              {#if customProperties.length}<span class="pointer-events-none absolute right-0.5 top-1 hidden min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)]" aria-hidden="true">{customProperties.length}</span>{/if}
             </TooltipIconButton>
             {#if propertyPanel === 'properties'}
               <div use:focusFirstControl role="dialog" aria-label={$localizedText.properties.title} data-testid="property-panel" data-panel="properties" class="{panelClass} sm:left-auto sm:right-0 sm:!w-96 max-h-[70vh] overflow-y-auto">
@@ -2013,10 +2053,9 @@
               on:click={() => togglePropertyPanel('related')}
             >
               <Link2 size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
-            <span class={footerWord}>{$localizedText.editor.footer.links}</span>
+            <span class={footerWord}>{$localizedText.editor.footer.links}{relatedCount ? ` ${relatedCount}` : ''}</span>
               <span class="hidden lg:inline">{$localizedText.editor.localNavigation}</span>
               <span class="tabular-nums max-sm:hidden">{relatedCount}</span>
-              <span class="pointer-events-none absolute right-0.5 top-1 min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)] sm:hidden" aria-hidden="true">{relatedCount}</span>
             </Button>
             {#if propertyPanel === 'related'}
               <div use:focusFirstControl role="dialog" aria-label={$localizedText.editor.localNavigation} data-testid="property-panel" data-panel="related" class="{panelClass} max-h-[70vh] overflow-y-auto">
@@ -2154,6 +2193,24 @@
           </div>
         {/if}
 
+        <!-- What happened to the note's changes in the repository: said where the note is read, not behind Settings.
+             Quiet when there is no repository yet — then there is nothing to confirm, and the Settings screen says so. -->
+        {#if gitKind === 'clean' || gitKind === 'dirty' || gitKind === 'conflict'}
+          <TooltipIconButton
+            type="button"
+            data-testid="footer-git-state"
+            data-git-kind={gitKind}
+            on:click={syncFromFooter}
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:!hidden {gitTone} hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
+            label={gitLine}
+            tooltip={gitLine}
+            tooltipPosition="top"
+            tooltipAlign="end"
+          >
+            <GitBranch size="14" strokeWidth="1.7" aria-hidden="true" />
+          </TooltipIconButton>
+        {/if}
+
         <!-- History lives by Export: the browser print view it replaced is the same PDF under Export → PDF. -->
         {#if loadedFilePath && !inConflict}
           <TooltipIconButton
@@ -2161,7 +2218,7 @@
             data-testid="footer-history"
             showLabel={true}
             on:click={() => { showHistory = true; historyNote = visibleFile; }}
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition max-sm:!hidden hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
             label={$localizedText.editor.history}
             tooltip={$localizedText.editor.history}
             tooltipPosition="top"
@@ -2206,7 +2263,7 @@
             <TerminalSquare size="14" strokeWidth="1.7" aria-hidden="true" />
           </TooltipIconButton>
         {/if}
-        <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-panel-anchor="export">
+        <div class="relative max-sm:!hidden" data-panel-anchor="export">
           <TooltipIconButton
             type="button"
             bind:buttonEl={propertyTriggers.export}

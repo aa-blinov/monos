@@ -68,7 +68,9 @@ for (const [width, height] of [[390, 844], [360, 740], [390, 420]]) {
     const boxes = await footer.evaluate((node) => [...node.querySelectorAll('button')]
       .map((button) => { const r = button.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), id: button.getAttribute('data-testid') }; })
       .filter((box) => box.w > 0 && box.h > 0));
-    expect(boxes.length).toBeGreaterThanOrEqual(5);
+    // Four on a phone: folder, tags, due and the menu. Fields, history and export wait in that menu —
+    // eight cells of 44px do not fit into 390px, and the labels collided for three rounds because they tried.
+    expect(boxes.length).toBeGreaterThanOrEqual(4);
     // One row: every button on the same line, none wider or narrower than a finger, all inside the screen.
     expect(new Set(boxes.map((box) => box.y)).size).toBe(1);
     for (const box of boxes) {

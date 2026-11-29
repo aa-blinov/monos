@@ -86,6 +86,12 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 
 - The backend runs inside the desktop app's main process, so a slow route is a frozen window. Measured on a vault of 5,300 notes, a full index at startup went from 28 s to 6 s, and to 0.5 s once the index exists. A sync still holds the main thread for about 0.2 s, and a pull of 300 changed notes for about 0.5 s.
 
+**Finding the way around**
+
+- The command palette is one list of actions and notes behind ⌘K: every screen (tags, the notes table, the map, favourites, attachments, templates, saved searches, trash), the actions that work on the notes folder (new note, sync, the folder in Finder), the view (colour theme, light or dark, sidebar, help, the keyboard table), and the terminal and the agent where the shell exists. A command is found by the words a person types, not only by its own label: «коммит» and `git` reach Sync, «shell» reaches the terminal.
+- The note's bottom bar says where its changes are in the repository: a branch mark that is quiet grey when everything is sent, yellow with unsent changes and red in a conflict, with the branch, the count and the last sync in its tooltip, and a press syncs. The same answer is in the sidebar by the sync row. Trusting work notes to an app needs that answer while writing, not behind Settings.
+- On a phone the bar carries what changes the note (folder, tags, due, links) and the menu by the last button carries the rest (fields, history, export, trash, lock, colour). Labels stay whole words at that width.
+
 **Desktop behaviour**
 
 - The app is a macOS app first: a native menu bar, a Dock menu, native context menus, settings as a screen of the same window, a window that remembers its size and place, and `Reveal in Finder` for a note.
@@ -121,7 +127,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - A working release pipeline: `.github/workflows/desktop-build.yml` builds the Windows, macOS and Linux installers and attaches them to a GitHub release.
 - Issue forms for bug reports and feature requests in `.github/ISSUE_TEMPLATE/`.
 - Maintained documentation in `docs/`, kept honest by `docs/docs-freshness.test.js`, which also fails when a module in `webui/frontend/src/lib/` has no test.
-- Test suites that run in CI: the backend on `node:test`, the frontend on `node:test` and vitest, and 54 Playwright spec files.
+- Test suites that run in CI: the backend on `node:test`, the frontend on `node:test` and vitest, and 81 Playwright spec files.
 - **Absent, and not to be invented:** testimonials, customer logos, user numbers, press coverage, performance claims beyond the measured figures above, and pricing.
 
 ## Product Principles

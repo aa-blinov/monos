@@ -7,6 +7,7 @@
   import { pinnedNotes } from '../lib/sidebar-pinned.js';
   import { matchesNoteFilters, parseQuickSwitcherQuery, rankQuickSwitcherResults } from '../lib/quick-switcher.js';
   import { locale, localizedText } from '../lib/strings.js';
+  import { keywordsFor, searchText } from '../lib/palette-keywords.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
   import SearchField from './SearchField.svelte';
 
@@ -126,130 +127,57 @@
     }));
   }
 
+  /**
+   * Команды палитры. Порядок — по тому, что нажимают чаще: новая заметка, синхронизация,
+   * переход к заметке, а дальше экраны и вид. Раньше здесь стоял список из одних экранов,
+   * и человек, набравший «коммит», получал только заметки: слова для поиска теперь лежат
+   * рядом с командой (lib/palette-keywords.js), а не выводятся из её подписи.
+   */
   function commands() {
-    return [
-      {
-        id: 'quickOpen',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.quickOpen,
-        detail: $localizedText.commandPalette.commandDetails.quickOpen,
-        shortcut: shortcutLabel('Ctrl+O'),
-      },
-      {
-        id: 'continueWork',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.continueWork,
-        detail: $localizedText.commandPalette.commandDetails.continueWork,
-      },
-      {
-        id: 'openSettings',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openSettings,
-        detail: $localizedText.commandPalette.commandDetails.openSettings,
-      },
-      {
-        id: 'newNote',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.newNote,
-        detail: $localizedText.commandPalette.commandDetails.newNote,
-        shortcut: shortcutLabel('Ctrl+N'),
-      },
-      {
-        id: 'openTemplates',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openTemplates,
-        detail: $localizedText.commandPalette.commandDetails.openTemplates,
-      },
-      {
-        id: 'openTags',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openTags,
-        detail: $localizedText.commandPalette.commandDetails.openTags,
-      },
-      {
-        id: 'openSavedSearches',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openSavedSearches,
-        detail: $localizedText.commandPalette.commandDetails.openSavedSearches,
-      },
-      {
-        id: 'openProperties',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openProperties,
-        detail: $localizedText.commandPalette.commandDetails.openProperties,
-      },
-      {
-        id: 'openFavorites',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openFavorites,
-        detail: $localizedText.commandPalette.commandDetails.openFavorites,
-      },
-      {
-        id: 'openAttachments',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openAttachments,
-        detail: $localizedText.commandPalette.commandDetails.openAttachments,
-      },
-      {
-        id: 'openMap',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openMap,
-        detail: $localizedText.commandPalette.commandDetails.openMap,
-      },
-      {
-        id: 'openHelp',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.help.paletteLabel,
-        detail: $localizedText.help.paletteDetail,
-      },
-      {
-        id: 'openTrash',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.openTrash,
-        detail: $localizedText.commandPalette.commandDetails.openTrash,
-      },
-      // Only where there is a shell: the desktop app.
-      ...(terminalBridge ? [{
-        id: 'openTerminal',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.terminal.open,
-        detail: $localizedText.terminal.openDetail,
-      }, {
-        id: 'launchAgent',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.terminal.launchCommand,
-        detail: $localizedText.terminal.launchCommandDetail,
-      }] : []),
-      {
-        id: 'toggleSidebar',
-        type: 'command',
-        section: 'commands',
-        label: $localizedText.commandPalette.commands.toggleSidebar,
-        detail: $localizedText.commandPalette.commandDetails.toggleSidebar,
-        shortcut: shortcutLabel('Ctrl+B'),
-      },
+    const { commands: names, commandDetails: details } = $localizedText.commandPalette;
+    const shell = Boolean(terminalBridge);
+    // Finder есть только в приложении для компьютера: в браузере такой команды нет.
+    const finder = typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+    const list = [
+      { id: 'newNote', shortcut: shortcutLabel('Ctrl+N') },
+      { id: 'syncNow', shortcut: shortcutLabel('Ctrl+Shift+S') },
+      { id: 'quickOpen', shortcut: shortcutLabel('Ctrl+O') },
+      { id: 'continueWork' },
+      { id: 'openTags' },
+      { id: 'openProperties' },
+      { id: 'openMap' },
+      { id: 'openFavorites' },
+      { id: 'openAttachments' },
+      { id: 'openTemplates' },
+      { id: 'openSavedSearches' },
+      { id: 'openTrash' },
+      { id: 'openSettings', shortcut: shortcutLabel('Ctrl+,') },
+      { id: 'toggleSidebar', shortcut: shortcutLabel('Ctrl+B') },
+      { id: 'toggleTheme' },
+      { id: 'cycleTheme' },
+      { id: 'shortcuts', shortcut: shortcutLabel('Ctrl+/') },
+      { id: 'revealFolder', when: finder },
+      { id: 'openTerminal', shortcut: shortcutLabel('Ctrl+J'), when: shell },
+      { id: 'launchAgent', when: shell },
+      { id: 'openHelp' },
     ];
+    return list
+      .filter((entry) => entry.when !== false)
+      .map(({ id, shortcut }) => ({
+        id,
+        type: 'command',
+        section: 'commands',
+        label: names[id] ?? '',
+        detail: details[id] ?? '',
+        keywords: keywordsFor(id),
+        shortcut: shortcut ?? '',
+      }));
   }
 
   function fuzzyMatch(item, value) {
     const needle = value.trim().toLowerCase();
     if (!needle) return true;
-    const haystack = `${item.label} ${item.detail}`.toLowerCase();
+    const haystack = searchText(item);
     let position = 0;
     for (const char of needle) {
       position = haystack.indexOf(char, position);
@@ -263,7 +191,7 @@
     const needle = value.trim().toLowerCase();
     if (!needle) return 0;
     const label = String(item.label || '').toLowerCase();
-    const detail = String(item.detail || '').toLowerCase();
+    const detail = searchText(item);
     if (label === needle) return 0;
     if (label.startsWith(needle)) return 1;
     if (label.includes(needle)) return 2;
@@ -393,7 +321,7 @@
       .slice(0, limit);
   }
 
-  $: commandItems = mode === 'notes' ? [] : filterItems(commands(), freeTerm, 20);
+  $: commandItems = mode === 'notes' ? [] : filterItems(commands(), freeTerm, 24);
   $: visiblePinnedItems = filterFeatured(pinnedItems, 4, parsedQuery, freeTerm);
   $: visibleRecentItems = filterFeatured(
     recentItems.filter((item) => !pinnedItems.some((pinned) => pinned.path === item.path)),

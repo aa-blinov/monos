@@ -13,6 +13,20 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.9 — 2026-11-30
+
+### Added
+
+- The palette runs commands, not only finds notes. Sync now, change the colour theme, the keyboard table, the notes folder in Finder — and each one finds by the words a person actually types: «коммит» and `git` reach Sync, «shell» reaches the terminal. Three of six readers typed a command, got notes, and closed the palette.
+- The note's bar tells where its changes are in the repository: a branch icon that is quiet grey when everything is sent, yellow with unsent changes, red in a conflict, and sends on a press. Trusting the app with work notes needs that answer in the note, not behind Settings.
+- ⌘⇧S syncs, and the Help lists it.
+
+### Changed
+
+- On a phone the note's bar carries what changes the note — folder, tags, due, links — and the menu by the last button carries the rest: fields, history, export. Eight cells of 44px do not fit into 390px, so for three rounds the labels collided and the counters hung over their neighbours.
+- The save line on a phone is a quiet strip above the bar instead of a bordered box that read as an input field.
+- Settings answers the two questions it opens with: the notes folder now has «Показать в Finder» and «Сменить папку» beside the path, the heading that repeated the nav item is gone, and the language select no longer stretches across the column.
+
 ## 1.23.8 — 2026-11-29
 
 ### Added

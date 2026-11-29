@@ -75,7 +75,8 @@
   import { editorState, activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
   import { DEFAULT_ICON_COLOR, getNoteColorOptions } from '../lib/note-colors.js';
   import { extractTemplateMetadata, normalizeEmptyListItems } from '../lib/template-preview.js';
-  import { localeStamp } from '../lib/date-format.js';
+  import { interfaceDateTime, localeStamp } from '../lib/date-format.js';
+  import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { Icon } from '../lib/tree-icons.js';
 
@@ -465,6 +466,11 @@
   let expandedPaths = new Set();
 
   // The board's "New folder" opens the same modal the tree's own menu does: one place that makes a folder.
+  /** Синхронизация по команде из палитры и по ⌘⇧S: тот же путь, что у строки «Синхронизировать». */
+  export function startSync() {
+    void handleSync();
+  }
+
   export function openNewFolder() {
     newFolderName = '';
     newFolderNameInput = '';
@@ -1073,9 +1079,11 @@
     : autoPullState?.error
       ? $localizedText.sidebar.syncFailed
       : $localizedText.sidebar.syncWithGit;
+  // Подсказка строки говорит, что сейчас с репозиторием: ветка, неотправленное, когда синхронизировались.
+  // Без подключённого репозитория это одно предложение, и оно отвечает на вопрос «а файлы куда уходят».
   $: syncRowTooltip = autoPullState?.error
     ? gitFailureText(autoPullState.error, $localizedText.settings, '')
-    : '';
+    : gitStateTooltip($gitState, $localizedText.settings, (value) => interfaceDateTime(new Date(value), $locale));
 
   async function handleSync() {    if (isSyncing) return;
     if ($editorState.saving || $editorState.dirty) {
@@ -1096,6 +1104,7 @@
       gitConfigured = true;
       // The sync worked: an earlier failure no longer tells the truth.
       dispatch('syncOk');
+      void refreshGitState();
     } catch (e) {
       if (e?.body?.reason === 'agent-review') {
         // Not a failure to retry: the agent's edits here wait for review and changed elsewhere too.

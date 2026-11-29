@@ -8,7 +8,7 @@ import test from 'node:test';
 // 4.5:1 on every surface where the token is actually used. Backgrounds,
 // foreground and accents stay exactly as the upstream palettes define them.
 import assert from 'node:assert/strict';
-import { themes, contrastRatio } from './themes.js';
+import { themes, contrastRatio, nextThemeName, themeNames } from './themes.js';
 import fs from 'node:fs';
 
 // Gruvbox — каноническая палитра (morhetz/gruvbox)
@@ -438,4 +438,15 @@ test('выделение маркером (==текст==) читается (4.5
       assert.ok(ratio >= 4.5, `${name}.${mode}: текст в маркере ${rgbToHex(text)} на ${rgbToHex(marked)} даёт ${ratio.toFixed(2)}:1`);
     }
   }
+});
+
+test('смена темы идёт по кругу и возвращается к первой', () => {
+  assert.equal(nextThemeName('gruvbox'), 'github');
+  assert.equal(nextThemeName('catppuccin'), 'gruvbox');
+  assert.equal(themeNames.length, 6);
+});
+
+test('неизвестная тема в настройке начинает круг сначала, а не застревает', () => {
+  assert.equal(nextThemeName('nord-dark'), 'gruvbox');
+  assert.equal(nextThemeName(undefined), 'gruvbox');
 });

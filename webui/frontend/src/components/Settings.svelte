@@ -1052,8 +1052,14 @@
           <span class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.folderRemoteOnly}</span>
         {:else}
           <code class="min-w-0 break-all text-xs text-[var(--text-primary)]" data-testid="settings-status-folder">{storage?.folder || '…'}</code>
-          {#if settingsCanReveal && storage?.folder}
-            <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="settings-status-reveal" on:click={() => window.monosMenu.reveal(storage.folder)}>{$localizedText.settings.showFolderInFinder}</Button>
+          {#if storage?.folder}
+            <span class="flex flex-wrap items-baseline gap-x-3">
+              {#if settingsCanReveal}
+                <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="settings-status-reveal" on:click={() => window.monosMenu.reveal(storage.folder)}>{$localizedText.settings.showFolderInFinder}</Button>
+              {/if}
+              <!-- The folder is chosen further down the same page; a dead path gives no hint that it can change. -->
+              <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="settings-status-change-folder" on:click={() => goToGroup({ detail: 'settings-data' })}>{$localizedText.settings.changeFolder}</Button>
+            </span>
           {/if}
         {/if}
       </div>
@@ -1069,8 +1075,9 @@
       </div>
     </section>
 
-    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section">
-      <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.appearance}</h2>
+    <!-- No heading here: the nav item beside the section already says these two words, and the heading only
+         repeated them. Later sections keep theirs, where the heading separates one block from the next. -->
+    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section" aria-label={$localizedText.settings.appearance}>
       <div>
         <label for="interface-language" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.interfaceLanguage}</label>
         <FieldControl
@@ -1079,7 +1086,7 @@
           bind:value={$locale}
           on:change={saveSettings}
           options={localeSelectOptions}
-          class="appearance-none cursor-pointer select-chevron"
+          class="appearance-none cursor-pointer select-chevron sm:max-w-xs"
         />
       </div>
       <div>
