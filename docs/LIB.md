@@ -40,6 +40,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `favorites.test.js` | Which property lists mark a favourite |
 | `tabs.js` | `replaceTabs` (tabs to spaces outside fenced code) and the saved `tabsToSpaces` setting; used by `editor-api.js` saves |
 | `tabs.test.js` | Tab stops, fences kept, the save path |
+| `note-mode.js` | `noteMode` — the mode a note opens in, `rich` or `source`, kept as a setting; `modeForNote` makes a note with raw HTML open as source whatever was chosen |
+| `note-mode.test.js` | The two modes, the fallback, and raw HTML forcing source |
 | `fonts.js` | Available font families and size presets; consumed by `Settings.svelte` |
 
 ## Markdown and content

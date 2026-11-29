@@ -461,6 +461,13 @@
 
   let expandedPaths = new Set();
 
+  // The board's "New folder" opens the same modal the tree's own menu does: one place that makes a folder.
+  export function openNewFolder() {
+    newFolderName = '';
+    newFolderNameInput = '';
+    showCreateFolderModal = true;
+  }
+
   export function setSelected(path) {
     clearSelectedNotes();
     // Пересоздавать дерево нужно только когда раскрытие реально изменилось.

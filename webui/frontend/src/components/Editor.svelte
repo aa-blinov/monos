@@ -11,6 +11,7 @@
   import TooltipIconButton from './TooltipIconButton.svelte';
   import { Button, FieldControl, IconButton, Menu, TagInput as KitTagInput } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState } from '../stores.js';
+  import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
   import { announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTE_LINKS_UPDATED_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
   import { mergeThreeWay } from '../lib/three-way-merge.js';
@@ -88,7 +89,7 @@
   let editedContent = '';
   // Raw Markdown view: the note *is* a file in git, so seeing exactly the bytes
   // that will be committed matters — not only what the rich editor rebuilds.
-  let rawMode = false;
+  let rawMode = $noteMode === 'source';
   // A note with raw HTML opens as source text: the visual editor would save its tags as `&lt;div&gt;`. The mode the
   // person had chosen comes back when the next note has no HTML; choosing a mode by hand ends the automatic one.
   let rawForHtml = false;
@@ -96,6 +97,8 @@
   function chooseRawMode(next) {
     rawMode = next;
     rawForHtml = false;
+    // The switch is a setting, not a screen state: the next note opens the same way, and Settings shows the choice.
+    noteMode.set(next ? 'source' : 'rich');
   }
   // Режим фокуса: одна мысль на экране — узкая колонка и никакой второстепенной
   // панели. Мера текста в дизайн-системе уже есть, мы её переиспользуем.
@@ -470,6 +473,9 @@
   // Окошко над нижней панелью. На телефоне это широкая шторка над той же панелью.
   const panelClass = 'absolute bottom-full left-0 z-30 mb-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:bottom-14 max-sm:w-auto';
   const panelLabelClass = 'mb-2 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]';
+  // Below sm a footer action is a 44px column: its glyph over one short word, because a phone has no tooltip to
+  // name it and eight bare icons are eight guesses.
+  const footerWord = 'hidden max-sm:block w-full truncate text-center text-[length:var(--text-whisper)] leading-none tracking-normal normal-case';
 
   function richEditorBody(noteContent) {
     return splitFrontmatter(noteContent).body;
@@ -1729,6 +1735,7 @@
           bind:this={richEditor}
           content={richContentForEditor}
           editable={true}
+          focus={focusMode}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
           notePath={visibleFile?.path}
           onImageFile={handleImageFile}
@@ -1773,10 +1780,11 @@
             aria-haspopup="dialog"
             aria-expanded={propertyPanel === 'category'}
             aria-label={`${$localizedText.editor.propertyCategory}: ${currentFolderLabel}`}
-            class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case sm:min-w-20 lg:min-w-28 max-sm:!h-11 max-sm:!min-h-11 max-sm:!w-11 max-sm:!min-w-9 max-sm:justify-center max-sm:px-0 {propertyPanel === 'category' ? 'bg-surface text-ink' : 'text-ink-soft'}"
+            class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case sm:min-w-20 lg:min-w-28 max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-11 max-sm:!min-w-9 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0 {propertyPanel === 'category' ? 'bg-surface text-ink' : 'text-ink-soft'}"
             on:click={() => togglePropertyPanel('category')}
           >
             <Folder size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
+            <span class={footerWord}>{$localizedText.editor.footer.folder}</span>
             <span class="hidden min-w-0 truncate sm:inline">{currentFolderLabel}</span>
           </Button>
           {#if propertyPanel === 'category'}
@@ -1816,9 +1824,10 @@
             tooltipPosition="top"
             tooltipAlign="end"
             on:click={() => togglePropertyPanel('tags')}
-            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-11 max-sm:w-11 max-sm:min-w-9 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-11 max-sm:min-w-9 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
           >
             <Tag size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span class={footerWord}>{$localizedText.editor.footer.tags}</span>
             {#if editableTags.length}<span class="pointer-events-none absolute right-0.5 top-1 min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)] sm:hidden" aria-hidden="true">{editableTags.length}</span>{/if}
           </TooltipIconButton>
           {#if propertyPanel === 'tags'}
@@ -1854,9 +1863,10 @@
             tooltipPosition="top"
             tooltipAlign="end"
             on:click={() => togglePropertyPanel('due')}
-            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-11 max-sm:w-11 max-sm:min-w-9 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'due' ? 'bg-[var(--bg-secondary)]' : ''} {dueStatusOf === 'overdue' ? 'text-[var(--red-text)]' : dueStatusOf === 'today' ? 'text-[var(--yellow-text)]' : propertyPanel === 'due' ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-11 max-sm:min-w-9 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'due' ? 'bg-[var(--bg-secondary)]' : ''} {dueStatusOf === 'overdue' ? 'text-[var(--red-text)]' : dueStatusOf === 'today' ? 'text-[var(--yellow-text)]' : propertyPanel === 'due' ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
           >
             <CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span class={footerWord}>{$localizedText.editor.footer.due}</span>
           </TooltipIconButton>
           {#if propertyPanel === 'due'}
             <div use:focusFirstControl role="dialog" aria-label={$localizedText.editor.propertyDue} data-testid="property-panel" data-panel="due" class="{panelClass} sm:left-auto sm:right-0">
@@ -1950,9 +1960,10 @@
               tooltipPosition="top"
               tooltipAlign="end"
               on:click={() => togglePropertyPanel('properties')}
-              class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-11 max-sm:w-11 max-sm:min-w-9 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'properties' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+              class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-11 max-sm:min-w-9 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'properties' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
             >
               <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span class={footerWord}>{$localizedText.editor.footer.fields}</span>
               {#if customProperties.length}<span class="pointer-events-none absolute right-0.5 top-1 min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)] sm:hidden" aria-hidden="true">{customProperties.length}</span>{/if}
             </TooltipIconButton>
             {#if propertyPanel === 'properties'}
@@ -1975,10 +1986,11 @@
               aria-haspopup="dialog"
               aria-expanded={propertyPanel === 'related'}
               aria-label={`${$localizedText.editor.localNavigation}: ${relatedCount}`}
-              class="relative font-normal normal-case max-sm:!h-11 max-sm:!min-h-11 max-sm:!w-11 max-sm:!min-w-9 max-sm:justify-center max-sm:px-0"
+              class="relative font-normal normal-case max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-11 max-sm:!min-w-9 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0"
               on:click={() => togglePropertyPanel('related')}
             >
               <Link2 size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
+            <span class={footerWord}>{$localizedText.editor.footer.links}</span>
               <span class="hidden lg:inline">{$localizedText.editor.localNavigation}</span>
               <span class="tabular-nums max-sm:hidden">{relatedCount}</span>
               <span class="pointer-events-none absolute right-0.5 top-1 min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)] sm:hidden" aria-hidden="true">{relatedCount}</span>
@@ -2126,13 +2138,14 @@
             data-testid="footer-history"
             showLabel={true}
             on:click={() => { showHistory = true; historyNote = visibleFile; }}
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition max-sm:h-11 max-sm:w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
             label={$localizedText.editor.history}
             tooltip={$localizedText.editor.history}
             tooltipPosition="top"
             tooltipAlign="end"
           >
             <History size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span class={footerWord}>{$localizedText.editor.footer.history}</span>
           </TooltipIconButton>
         {/if}
 
@@ -2179,13 +2192,14 @@
             aria-haspopup="dialog"
             aria-expanded={propertyPanel === 'export'}
             on:click={() => togglePropertyPanel('export')}
-            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-11 max-sm:w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'export' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'export' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
             label={$localizedText.editor.exportLabel}
             tooltip={$localizedText.editor.exportLabel}
             tooltipPosition="top"
             tooltipAlign="end"
           >
             <Download size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span class={footerWord}>{$localizedText.editor.footer.export}</span>
           </TooltipIconButton>
           {#if propertyPanel === 'export'}
             <div use:focusFirstControl role="dialog" aria-label={$localizedText.editor.exportLabel} data-testid="property-panel" data-panel="export" class="{panelClass} sm:left-auto sm:right-0">
@@ -2249,7 +2263,7 @@
                 {...triggerProps}
                 type="button"
                 data-testid="editor-more"
-                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-primary)] max-sm:h-11 max-sm:w-11 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-primary)] max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-11 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
                 label={$localizedText.editor.moreActions}
                 tooltip={$localizedText.editor.moreActions}
                 tooltipPosition="top"
@@ -2257,6 +2271,7 @@
                 on:click={toggle}
               >
                 <MoreHorizontal class="h-4 w-4" strokeWidth="1.7" aria-hidden="true" />
+            <span class={footerWord}>{$localizedText.editor.footer.more}</span>
               </TooltipIconButton>
             </svelte:fragment>
           </Menu>

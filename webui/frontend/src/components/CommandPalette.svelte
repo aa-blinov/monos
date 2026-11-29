@@ -500,8 +500,9 @@
                 <span class="block truncate text-sm font-medium normal-case">{item.label}</span>
                 <span class="mt-0.5 block truncate text-xs text-[var(--text-secondary)]">{item.detail}</span>
               </span>
+              <!-- A key combination is a promise a phone cannot keep: below sm the palette lists names and nothing else. -->
               {#if item.shortcut}
-                <span class="rounded-ui shrink-0 border border-[var(--border-subtle)] px-2 py-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{item.shortcut}</span>
+                <span class="max-sm:hidden rounded-ui shrink-0 border border-[var(--border-subtle)] px-2 py-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{item.shortcut}</span>
               {/if}
             </Button>
           {/each}

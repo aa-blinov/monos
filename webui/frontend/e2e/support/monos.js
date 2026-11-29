@@ -32,6 +32,9 @@ export async function prepareMonos(page, {
       fontFamily: 'Medeo Mono',
       fontSize: 'medium',
       editorFontSize: 'md',
+      // The mode a note opens in is a saved preference now: a spec that switches to the Markdown source would leave
+      // every later spec opening notes as source, where the visual editor never appears.
+      noteMode: 'rich',
     },
   });
 }

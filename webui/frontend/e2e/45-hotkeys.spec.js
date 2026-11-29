@@ -235,3 +235,23 @@ test('узкое окно: «Терминал» в меню заметки «…
   await page.getByTestId('menu-terminal').click();
   await expect(page.getByTestId('terminal-panel')).toBeVisible({ timeout: 30000 });
 });
+
+test('⌘⇧F в заметке оставляет только текст, Esc возвращает панели', async ({ page }) => {
+  await prepareMonos(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await noteWith(page, 'Текст, панели и ничего лишнего.');
+  await expect(page.getByRole('toolbar', { name: 'Editor toolbar' })).toBeVisible();
+  await expect(page.getByTestId('editor-footer')).toBeVisible();
+
+  await page.keyboard.press(`${MOD}+Shift+f`);
+
+  await expect(page.getByRole('toolbar', { name: 'Editor toolbar' })).toHaveCount(0);
+  await expect(page.getByTestId('editor-footer')).toHaveCount(0);
+  // The sidebar keeps its column at zero width (the tree comes back as it was); the column is not what the eye reads.
+  await expect.poll(() => page.getByTestId('sidebar-shell').boundingBox().then((b) => Math.round(b?.width ?? 0))).toBe(0);
+  await expect(page.locator('.ProseMirror')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('toolbar', { name: 'Editor toolbar' })).toBeVisible();
+  await expect(page.getByTestId('editor-footer')).toBeVisible();
+});

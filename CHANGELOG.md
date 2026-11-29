@@ -13,6 +13,24 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.5 — 2026-11-29
+
+### Added
+
+- A writing preset in Settings → Appearance: serif, a measure of about 65 characters, ordinary leading, in one press. Writing prose used to start with finding four separate settings.
+- ⌘⇧F in a note leaves only the text: the sidebar, the formatting row and the footer go together, and Esc brings them back. On the board the same key still searches.
+- Notes as source, kept as a setting: the switch in the note header remembers, and Settings → Appearance shows it, so a note read as Markdown opens as Markdown next time.
+- The board names the folder the notes live in, with New folder and Show in Finder beside it. Where the files are was only in Settings → Data.
+
+### Changed
+
+- Connecting a GitHub repository no longer uploads anything by itself. Uploading is a switch, off until it is turned on, and the Sync button says how many files it will send before it is pressed.
+- On a phone the note's footer carries a short word under every icon, the settings sections wrap instead of running past the right edge, the command palette drops its key combinations, and the formatting row fades at the edge while there are buttons beyond it. Eight bare icons were eight guesses.
+
+### Fixed
+
+- The help said deleting a folder was immediate and permanent and that folders never reach the trash, while the app has moved whole folders there for months. It says what the app does now, in both languages.
+
 ## 1.23.4 — 2026-11-29
 
 ### Changed

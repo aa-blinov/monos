@@ -5,14 +5,21 @@ test.beforeEach(async ({ page }) => {
   await prepareMonos(page);
 });
 
-test('настройки на телефоне: полоса частей показывает, что она длиннее экрана, и заголовок не прилипает к ней', async ({ page }) => {
+test('настройки на телефоне: все части на виду, ни одна не уехала за край, и заголовок не прилипает к полосе', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/settings');
   const nav = page.getByTestId('settings-nav');
   await expect(nav).toBeVisible();
-  // The strip runs past the screen, and the edge it runs past fades out.
-  expect(await nav.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
-  expect(await nav.evaluate((node) => getComputedStyle(node).maskImage || getComputedStyle(node).webkitMaskImage)).not.toBe('none');
+  // Every part is in sight at once: the buttons wrap into as many rows as they need. A strip that scrolls sideways
+  // hides the last parts behind an edge nobody can be expected to guess, which is what this page used to do.
+  expect(await nav.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  const offscreen = await nav.evaluate((node) => [...node.querySelectorAll('button')]
+    .filter((button) => {
+      const box = button.getBoundingClientRect();
+      const strip = node.getBoundingClientRect();
+      return box.right > strip.right + 1 || box.left < strip.left - 1;
+    }).map((button) => button.textContent.trim()));
+  expect(offscreen).toEqual([]);
 
   await nav.getByRole('button').nth(2).click();
   await page.waitForTimeout(1200);

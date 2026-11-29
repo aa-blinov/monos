@@ -17,6 +17,7 @@
   import { fontOptions, fontSizeOptions, editorFontSizeOptions, lineHeightOptions, contentWidthOptions, currentFontName } from '../lib/fonts.js';
   import { isSupportedLocale, locale, localeOptions, localizedText, uiText } from '../lib/strings.js';
   import { activeTheme, themeMode, fontFamily, fontSize, editorFontSize, editorState, settingsSection, tabsToSpaces, lineHeight, contentWidth } from '../stores.js';
+  import { noteMode } from '../lib/note-mode.js';
   import ConnectStatus from './ConnectStatus.svelte';
   import SettingsNav from './SettingsNav.svelte';
   import { exportNotesArchive, importNotesArchive } from '../lib/backup.js';
@@ -88,6 +89,10 @@
   ];
   $: contentWidthSelectOptions = localizedContentWidthOptions.map((option) => ({ value: option.value, label: option.label }));
   $: lineHeightSelectOptions = localizedLineHeightOptions.map((option) => ({ value: option.value, label: option.label }));
+  $: noteModeSelectOptions = [
+    { value: 'rich', label: $localizedText.settings.noteModeRich },
+    { value: 'source', label: $localizedText.settings.noteModeSource },
+  ];
   $: gitRepoSelectOptions = [
     { value: '', label: $localizedText.settings.select },
     ...gitRepos.map((repo) => ({ value: getRepoOptionValue(repo), label: getRepoOptionLabel(repo) })),
@@ -112,7 +117,7 @@
 
   let settings = {
     git_auto_sync_minutes: DEFAULT_SYNC_MINUTES,
-    git_auto_upload: true,
+    git_auto_upload: false,
     git_auto_upload_quit: false,
     git_commit_message: uiText.settings.defaultCommitMessage,
     git_token: '',
@@ -154,6 +159,8 @@
   let gitTokenStored = false;
   let tokenFromStore = false;
   let isSyncing = false;
+  // What the Sync button will send: a number, so pressing it is a decision and not a hope.
+  $: unsentCount = Array.isArray(gitStatus?.unsent) ? gitStatus.unsent.length : 0;
   let isCheckingStatus = false;
   let isExporting = false;
   let isImporting = false;
@@ -522,7 +529,7 @@
   async function saveSettings() {
     try {
       // The form holds the settings as they were when the page opened: the live preferences go over them.
-      const payload = { ...settings, ...preferenceSnapshot(), theme: $activeTheme, themeMode: $themeMode, fontFamily: $fontFamily, fontSize: $fontSize, editorFontSize: $editorFontSize, locale: $locale };
+      const payload = { ...settings, ...preferenceSnapshot(), theme: $activeTheme, themeMode: $themeMode, fontFamily: $fontFamily, fontSize: $fontSize, editorFontSize: $editorFontSize, noteMode: $noteMode, locale: $locale };
       if (tokenFromStore || !payload.git_token) delete payload.git_token;
       await fetch('/api/settings', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -794,6 +801,16 @@
     }
   }
 
+  // Writing: a serif face, 34rem of measure (about 65-70 characters), ordinary leading. One press, and the note reads
+  // like a page instead of a terminal.
+  function applyWritingPreset() {
+    $fontFamily = 'Georgia';
+    $editorFontSize = 'md';
+    $contentWidth = 'narrow';
+    $lineHeight = 'normal';
+    saveSettings();
+  }
+
   async function handleSync() {
     if ($editorState.saving || $editorState.dirty) {
       gitError = $editorState.saving
@@ -1026,7 +1043,7 @@
 
     <div class="min-w-0 space-y-8">
 
-    <section class="space-y-6 scroll-mt-24 lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section">
+    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section">
       <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.appearance}</h2>
       <div>
         <label for="interface-language" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.interfaceLanguage}</label>
@@ -1079,6 +1096,12 @@
         {/each}
       </div>
       </div>
+      <!-- A writing state in one press: serif, a measure a book would keep, ordinary leading. Four settings a person
+           had to find one by one before the first paragraph, and most of them never got there. -->
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="writing-preset">
+        <Button variant="secondary" size="sm" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
+        <p class="max-w-lg text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.presetWritingHint}</p>
+      </div>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
         <div class="min-w-0">
           <label for="font-family" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.font}</label>
@@ -1129,6 +1152,20 @@
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="min-w-0">
+          <label for="note-mode" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.noteMode}</label>
+          <FieldControl
+            as="select"
+            id="note-mode"
+            value={$noteMode}
+            on:change={(e) => { $noteMode = (e.detail ?? e).target.value; saveSettings(); }}
+            options={noteModeSelectOptions}
+            class="appearance-none cursor-pointer select-chevron"
+          />
+          <p class="mt-1.5 text-xs text-[var(--text-tertiary)]">{$localizedText.settings.noteModeHint}</p>
+        </div>
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="min-w-0">
           <label for="content-width" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.richEditor.contentWidth}</label>
           <FieldControl
             as="select"
@@ -1153,7 +1190,7 @@
       </div>
     </section>
 
-    <section class="space-y-6 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-data" data-testid="storage-section" use:revealSection={'storage'}>
+    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-data" data-testid="storage-section" use:revealSection={'storage'}>
       <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.storageTitle}</h2>
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.storageHint}</p>
       {#if storageStatus === 'remote'}
@@ -1235,7 +1272,7 @@
     </section>
 
     <!-- GitHub Connection -->
-    <section class="space-y-6 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-sync" data-testid="sync-section" use:revealSection={'sync'} use:seenOnce>
+    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-sync" data-testid="sync-section" use:revealSection={'sync'} use:seenOnce>
       <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.githubConnection}</h2>
       <!-- Said before the fields: three steps are the whole setup, and the idea of a repository stops being a
            threat when the sentence says the repository is the person's own. The five GitHub steps stay behind
@@ -1498,8 +1535,12 @@
               {#if gitStatus.status === 'conflict'}<div class="text-xs text-[var(--red-text)]">{$localizedText.settings.conflictStatus}</div>{/if}
               {#if gitStatus.last_sync}<div class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{$localizedText.settings.lastSync(relativeDay(gitStatus.last_sync, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday }))}</div>{/if}
             </div>
-            <Button variant="text" size="md" on:click={handleSync} disabled={isSyncing || $editorState.saving || $editorState.dirty}>
-              {isSyncing ? $localizedText.settings.syncing : $localizedText.settings.syncNow}
+            <Button variant="text" size="md" on:click={handleSync} data-testid="sync-now" disabled={isSyncing || $editorState.saving || $editorState.dirty}>
+              {isSyncing
+                ? $localizedText.settings.syncing
+                : unsentCount > 0
+                  ? $localizedText.settings.syncSendFiles(unsentCount)
+                  : $localizedText.settings.syncNow}
             </Button>
           </div>
         {:else if gitStatus && !gitStatus.initialized}
@@ -1519,7 +1560,7 @@
 
     {/if}
 
-    <section class="space-y-6 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-devices" data-testid="lan-section">
+    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-devices" data-testid="lan-section">
       <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.lanTitle}</h2>
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.lanHint}</p>
       <!-- Said before the switch, at reading size: the risk is part of the decision, not a footnote after it. -->
@@ -1628,12 +1669,12 @@
 
     <!-- The agent is for people who run one in the terminal: after what everyone needs (look, data, sync, devices). -->
     {#if terminalBridge}
-      <div id="settings-agent" class="scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6">
+      <div id="settings-agent" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6">
         <AgentSettings />
       </div>
     {/if}
 
-    <details class="group scroll-mt-24 space-y-8 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-more" data-testid="advanced-settings" on:toggle={loadAdvancedReports}>
+    <details class="group scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] space-y-8 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-more" data-testid="advanced-settings" on:toggle={loadAdvancedReports}>
       <summary class="flex cursor-pointer list-none items-center justify-between gap-6 [&::-webkit-details-marker]:hidden after:shrink-0 after:text-lg after:leading-none after:text-[var(--text-secondary)] after:content-['+'] group-open:after:content-['−']">
         <span class="block">
           <span class="block text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.advanced}</span>
@@ -1786,7 +1827,7 @@
 
     <!-- The guide lives in the Help; Settings only points to it. Its own part, last: a person looking for
          instructions should not have to read the rest of Settings first. -->
-    <section id="settings-help" data-testid="settings-help" class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6">
+    <section id="settings-help" data-testid="settings-help" class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6">
       <div class="min-w-0">
         <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.helpTitle}</h2>
         <p class="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.helpText}</p>

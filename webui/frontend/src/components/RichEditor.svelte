@@ -43,6 +43,8 @@
   // It lived in the "…" menu, and the menu is only there when the row overflows: a setting that is only in
   // Settings is a setting that is lost. Settings keeps them too.
   let viewPanel = null;
+  // Focus mode leaves the text and nothing else: the rows above it go, and Escape brings them back.
+  export let focus = false;
   let toolbarEl;
   let extrasEl;
   let visibleExtras = 0;
@@ -64,12 +66,21 @@
   // The menu holds what the row had no room for. Nothing hidden, no button: the text settings it used to
   // carry live in Settings now, so a dots-only menu on a wide window was a button that opened four choices.
   $: hiddenTools = extraTools.length - visibleExtras;
+  // A row that runs past the edge of a phone says so: the edge it runs past fades, and the fade goes away at its end.
+  // Seven buttons in view of twenty-five looked like the whole toolbar, and the ones further along were never found.
+  let toolbarRunsPast = false;
+  function measureToolbar() {
+    if (!toolbarEl) return;
+    const past = toolbarEl.scrollWidth - toolbarEl.clientWidth - toolbarEl.scrollLeft > 4;
+    if (past !== toolbarRunsPast) toolbarRunsPast = past;
+  }
   // The trigger stays whatever the room: it is the list of the tools by name, not only what did not fit.
   onMount(() => {
     if (typeof ResizeObserver === 'undefined' || !toolbarEl) return undefined;
-    const observer = new ResizeObserver(() => fitExtras());
+    const observer = new ResizeObserver(() => { fitExtras(); measureToolbar(); });
     observer.observe(toolbarEl);
     fitExtras();
+    measureToolbar();
     return () => observer.disconnect();
   });
   // The block tools (table, code) take room too: fit again when they come and go.
@@ -1010,8 +1021,12 @@
     </div>
   {/if}
   <!-- Toolbar: one scrolling row on a phone, the everyday buttons plus "More tools" on a desktop -->
+  {#if !focus}
   <div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))]" role="presentation" on:mousedown|preventDefault data-more-tools>
-    <div class="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto toolbar-scroll" role="toolbar" aria-label={$localizedText.richEditor.toolbar} tabindex="0" bind:this={toolbarEl}>
+    {#if toolbarRunsPast}
+      <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-[var(--note-page-panel,var(--bg-primary))] to-transparent lg:hidden" aria-hidden="true" data-testid="toolbar-more-hint"></span>
+    {/if}
+    <div class="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto toolbar-scroll" role="toolbar" aria-label={$localizedText.richEditor.toolbar} tabindex="0" bind:this={toolbarEl} on:scroll={measureToolbar}>
     <!-- Undo/Redo -->
     <TooltipIconButton on:click={cmd('undo')} disabled={!canUndo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
     <TooltipIconButton on:click={cmd('redo')} disabled={!canRedo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
@@ -1123,6 +1138,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 
 
   <!-- Editor -->

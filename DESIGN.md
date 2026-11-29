@@ -477,7 +477,7 @@ The sidebar is the app's left edge: a resizable column (`w-0` when collapsed) ho
 
 **Ask only before what cannot be undone.** A note moved to the trash goes at once, and a notice at the bottom (`role="status"`, the one radius, `shadow-2xl`) says so with an Undo action for 8 seconds; the timer pauses while the pointer or focus is on it. A confirmation dialog is kept for what is lost for good: a folder, several notes at once, emptying the trash, a new access token.
 
-**Phone bottom bar.** Below `sm` each note action is a 44px column, icon over one short word (`editor.footerShort`), so nothing is a bare icon on a device without tooltips. Six fit at 360px; pinning moves into the ⋯ menu there.
+**Phone bottom bar.** Below `sm` each note action is a 44px column, icon over one short word (`editor.footer` in `strings.js`), so nothing is a bare icon on a device without tooltips: eight actions fit at 360px and pinning moves into the ⋯ menu there. The same rule reaches the rest of a narrow window — the settings sections wrap instead of running past the edge, the command palette drops its key combinations, and the formatting row ends in a fade while there are buttons beyond it.
 
 ### Cards and the note header
 

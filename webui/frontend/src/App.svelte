@@ -57,6 +57,22 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let isDarkMode = false;
   let isMobile = typeof window !== 'undefined' ? window.innerWidth < 1024 : false;
   let headerComponent;
+  // Where the notes live, said on the board: the one thing a careful person wants to know before trusting an app with
+  // their files. The route answers to this computer only, so a phone shows no line rather than a wrong one.
+  let notesFolderPath = '';
+  async function loadNotesFolderPath() {
+    if (typeof window === 'undefined' || !window.monosMenu) return;
+    try {
+      const response = await fetch('/api/storage');
+      if (!response.ok) return;
+      const data = await response.json();
+      const folder = String(data?.folder || data?.target || '');
+      const home = folder.replace(/^\/Users\/[^/]+/, '~');
+      notesFolderPath = home || folder;
+    } catch {
+      notesFolderPath = '';
+    }
+  }
   let sidebarComponent;
   // Подсказка в углу: она говорит, что произошло, и молчит через несколько секунд.
   let notice = '';
@@ -82,6 +98,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     return () => window.removeEventListener('pagehide', flushPreferences);
   });
   onMount(() => window.addEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice));
+  onMount(() => { void loadNotesFolderPath(); });
   onDestroy(() => window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice));
   let systemThemeSignal = 0;
   let routePath = initialRoutePath;
@@ -225,6 +242,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (isDashboardRoute && (((e.metaKey || e.ctrlKey) && e.shiftKey && key === 'f') || (!isTypingTarget && key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey))) {
       e.preventDefault();
       headerComponent?.openSearch?.();
+    }
+    // ⌘⇧F на доске ищет, в заметке — оставляет только текст: одна клавиша на то и на другое, где бы ты ни был.
+    // На телефоне клавиши нет; там тот же переключатель стоит в «…» заметки.
+    if (!isDashboardRoute && $menuState.hasNote && (e.metaKey || e.ctrlKey) && e.shiftKey && key === 'f') {
+      e.preventDefault();
+      editorViewCommand.set({ kind: 'focus', id: Date.now() });
     }
     // ⌘F ищет по тексту заметки; в терминале та же клавиша ищет по выводу.
     // ⌃⌘F — полный экран: системная клавиша macOS, ищет страница в этом случае нет.
@@ -386,7 +409,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       const saved = response.ok ? await response.json() : {};
       setAutoSyncPolicy({
         minutes: normalizeSyncMinutes(saved.git_auto_sync_minutes ?? DEFAULT_SYNC_MINUTES),
-        upload: saved.git_auto_upload !== false,
+        // Off unless it was turned on: connecting a repository is not the same as agreeing to publish every note.
+        upload: saved.git_auto_upload === true,
       });
     } catch {
       // offline: the defaults apply
@@ -1254,6 +1278,18 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   on:reveal={revealInTree}
                   on:noteTouched={(e) => promoteRecentNote(e.detail)}
                 />
+                {#if notesFolderPath}
+                  <!-- Said on the board, not only in Settings → Data: a person deciding whether to trust an app with
+                       their notes asks this first, and the answer belongs where they already are. -->
+                  <p class="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
+                    <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
+                    <code class="max-w-full truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]">{notesFolderPath}</code>
+                    <span class="flex items-center gap-3">
+                      <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
+                      <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>
+                    </span>
+                  </p>
+                {/if}
                 {#if $homeRecentLoading}
                   <div class="py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
                     {$localizedText.searchResults.searching}
