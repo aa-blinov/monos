@@ -56,9 +56,9 @@
   $: rulesReady = Boolean(rules?.['AGENTS.md'] || rules?.['CLAUDE.md']);
 </script>
 
-<section class="space-y-5" data-testid="agent-section">
+<section class="space-y-6" data-testid="agent-section">
   <div>
-    <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.agent.title}</h2>
+    <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.agent.title}</h2>
     <p class="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.agent.hint}</p>
   </div>
   <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={$localizedText.agent.which}>
@@ -91,12 +91,12 @@
       <FieldControl id="agent-command" type="text" bind:value={custom} on:change={() => saveAgentCommand(custom)} placeholder="aider --model sonnet" class="font-mono" />
     </div>
   {/if}
-  <div class="flex flex-wrap items-baseline gap-x-5 gap-y-2">
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
     <p class="text-xs text-[var(--text-secondary)]" data-testid="agent-rules-status">
       {rulesReady ? $localizedText.agent.rulesReady : $localizedText.agent.rulesMissing}
     </p>
     {#if !rulesReady}
-      <Button variant="text" size="md" type="button" disabled={busy} on:click={createRules} class="min-h-6 text-xs font-bold max-sm:min-h-11 uppercase tracking-widest text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30">{$localizedText.terminal.rulesCreate}</Button>
+      <Button variant="text" size="md" type="button" disabled={busy} on:click={createRules} class="min-h-6 text-xs font-bold max-sm:min-h-11 uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30">{$localizedText.terminal.rulesCreate}</Button>
     {/if}
   </div>
 </section>

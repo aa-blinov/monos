@@ -137,7 +137,7 @@
       {/if}
 
       {#if $savedSearches.length === 0}
-        <p class="py-6 text-center text-[length:var(--text-whisper-lg)] uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+        <p class="py-6 text-center text-[length:var(--text-whisper-lg)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
           {$localizedText.savedSearches.empty}
         </p>
       {:else}

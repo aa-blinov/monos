@@ -63,7 +63,7 @@
       type="button"
       aria-current={active === item.id ? 'true' : undefined}
       on:click={() => dispatch('go', item.id)}
-      class="shrink-0 justify-start rounded-ui px-3 py-1.5 text-left text-xs uppercase tracking-[0.12em] transition {active === item.id ? 'bg-[var(--bg-secondary)] font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
+      class="shrink-0 justify-start rounded-ui px-3 py-1.5 text-left text-xs uppercase transition {active === item.id ? 'bg-[var(--bg-secondary)] font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
     >{item.label}</Button>
   {/each}
 </nav>

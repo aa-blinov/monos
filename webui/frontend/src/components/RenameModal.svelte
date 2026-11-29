@@ -48,7 +48,7 @@
 >
   <div class="space-y-8">
     <div>
-      <label for="rename-input" class="block text-xs uppercase tracking-widest text-[var(--text-secondary)] mb-2">{$localizedText.sidebar.modals.newName}</label>
+      <label for="rename-input" class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.newName}</label>
       <FieldControl
         id="rename-input"
         type="text"
@@ -69,7 +69,7 @@
       {/if}
     </div>
   </div>
-  <div class="flex gap-6 mt-12">
+  <div class="flex gap-6 mt-8">
     <Button variant="secondary" size="md" class="flex-1" on:click={() => dispatch('close')}>{$localizedText.sidebar.modals.cancel}</Button>
     <Button variant="primary" size="md" class="flex-1" on:click={submit} disabled={busy || !newName.trim() || newName === currentName || Boolean(nameProblem)}>
       {busy ? $localizedText.sidebar.modals.renaming : $localizedText.sidebar.modals.rename}

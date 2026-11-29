@@ -357,7 +357,7 @@
       <span class="px-1 text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]" aria-hidden="true">{$localizedText.app.board.columnsLabel}</span>
       {#each availableColumnCounts as columnCount}
         <TooltipIconButton
-          class="h-7 min-w-8 rounded-ui px-2 text-[length:var(--text-whisper-lg)] tabular-nums tracking-[0.08em] transition {drawnColumns === columnCount ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="h-7 min-w-8 rounded-ui px-2 text-[length:var(--text-whisper-lg)] tabular-nums transition {drawnColumns === columnCount ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
           label={$localizedText.app.board.columns(columnCount)}
           tooltip={$localizedText.app.board.columns(columnCount)}
           tooltipAlign="end"
@@ -376,7 +376,7 @@
   {#each displayGroups as group (group.id)}
     <section class="space-y-3">
       {#if group.showHeading}
-        <div class="flex items-center gap-3 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.18em] text-[var(--text-secondary)]">
+        <div class="flex items-center gap-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">
           <span
             class="h-3 w-3 rounded-full border border-[var(--border-subtle)]"
             style="background: {group.color || 'transparent'};"
@@ -392,11 +392,11 @@
                does not weigh like a blank card. -->
           <Button variant="text" size="sm"
             type="button"
-            class="{mobile ? 'h-36 px-3 py-3' : 'h-48 px-4 py-4 sm:px-5'} group flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-ui border border-dashed border-[var(--border-subtle)] bg-transparent text-center text-[var(--text-tertiary)] transition hover:border-[var(--text-tertiary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
+            class="{mobile ? 'h-36 px-3 py-3' : 'h-48 px-4 py-4 sm:px-4'} group flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-ui border border-dashed border-[var(--border-subtle)] bg-transparent text-center text-[var(--text-tertiary)] transition hover:border-[var(--text-tertiary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
             on:click={createNote}
           >
             <Plus size="20" strokeWidth="1.7" aria-hidden="true" />
-            <span class="block text-xs uppercase tracking-[0.16em]">
+            <span class="block text-xs uppercase tracking-[0.12em]">
               {$localizedText.app.homeActions.newNote.replace(/^\+\s*/, '')}
             </span>
           </Button>
@@ -419,7 +419,7 @@
 </div>
 
 {#if !query.trim() && $homeRecentTotal !== null && orderedNotes.length > 0}
-  <p class="mt-6 text-center text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]" data-testid="board-count">
+  <p class="mt-6 text-center text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" data-testid="board-count">
     {$localizedText.app.board.shownOf(Math.min(orderedNotes.length, $homeRecentTotal), $homeRecentTotal)}
   </p>
 {/if}
@@ -452,7 +452,7 @@
       </Button>
     {/if}
     <div class="mt-1 border-t border-line px-4 py-2">
-      <div class="mb-2 flex items-center gap-2 text-[length:var(--text-whisper)] uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+      <div class="mb-2 flex items-center gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">
         <Palette size="12" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.color}
       </div>
       <div class="grid grid-cols-5 gap-1.5">

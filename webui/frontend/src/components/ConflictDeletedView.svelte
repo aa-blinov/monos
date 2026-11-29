@@ -36,7 +36,7 @@
         data-testid="conflict-keep-note"
         disabled={busy}
         on:click={() => dispatch('keep', { side: keepSide })}
-        class="text-xs font-bold uppercase tracking-widest text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
+        class="text-xs font-bold uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
       >
         {deletedHere ? text.conflictRestoreNote : text.conflictKeepNote}
       </Button>
@@ -45,13 +45,13 @@
         data-testid="conflict-delete-note"
         disabled={busy}
         on:click={() => dispatch('keep', { side: deleteSide })}
-        class="text-xs font-bold uppercase tracking-widest !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
+        class="text-xs font-bold uppercase !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
       >
         {text.conflictDeleteNote}
       </Button>
     </div>
   </div>
-  <p class="text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+  <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
     {deletedHere ? text.conflictDeletedHereText(otherDevice) : text.conflictDeletedThereText}
   </p>
   <div class="prose-plain">{@html renderMarkdownPreview(splitFrontmatter(content).body)}</div>

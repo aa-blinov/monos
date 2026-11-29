@@ -204,7 +204,7 @@
   >
     <div class="space-y-6">
       <section>
-        <div class="mb-3 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">
+        <div class="mb-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
           {$localizedText.sidebar.modals.createStart}
         </div>
         <div class="grid gap-2 sm:grid-cols-3">
@@ -245,7 +245,7 @@
         </div>
       </section>
       <div>
-        <label for="create-note-title" class="block text-xs uppercase tracking-widest text-[var(--text-secondary)] mb-2">{$localizedText.sidebar.modals.title}</label>
+        <label for="create-note-title" class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.title}</label>
         <FieldControl
           id="create-note-title"
           bind:inputEl={titleInput}
@@ -274,7 +274,7 @@
         {/if}
       </div>
     </div>
-    <div class="flex gap-6 mt-10">
+    <div class="flex gap-6 mt-8">
       <Button variant="secondary" size="md" class="!px-0" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
       <Button
         variant="primary"

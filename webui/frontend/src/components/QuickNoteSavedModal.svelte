@@ -58,7 +58,7 @@
     on:close={() => dispatch('close')}
   >
     <div class="space-y-2">
-      <label for="quick-note-name" class="block text-[length:var(--text-whisper)] uppercase tracking-[0.18em] font-bold text-[var(--text-tertiary)]">
+      <label for="quick-note-name" class="block text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] tracking-[0.12em]">
         {$localizedText.sidebar.modals.title}
       </label>
       <FieldControl
@@ -68,11 +68,11 @@
         type="text"
         data-testid="quick-note-name-input"
       />
-      <div class="truncate pt-1 text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">
+      <div class="truncate pt-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
         {note.path?.replace(/^notes\/?/, '')}
       </div>
       {#if renameTarget}
-        <p class="text-[length:var(--text-whisper)] uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+        <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
           {$localizedText.sidebar.modals.quickNoteWillRenameTo(renameTarget)}
         </p>
       {/if}

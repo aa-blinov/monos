@@ -131,7 +131,7 @@
     <span class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition group-hover:bg-[color-mix(in_srgb,var(--text-secondary)_30%,transparent)] group-focus:bg-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] {resizing ? 'bg-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)]' : ''}"></span>
   </button>
   <div class="mb-3 flex items-center justify-between gap-2">
-    <h3 class="text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+    <h3 class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
       {$localizedText.editor.outline}
     </h3>
     <!-- The close button is for the phone, where the panel covers the note: on a wide window the column

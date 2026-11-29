@@ -141,7 +141,7 @@
     <div class="mx-auto max-w-5xl">
       <h1 class="font-serif text-3xl tracking-tight">{$localizedText.help.title}</h1>
       <p class="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.help.subtitle}</p>
-      <SearchField class="mt-5" bind:value={query} bind:inputEl={searchField} testid="help-search" placeholder={$localizedText.help.searchPlaceholder} />
+      <SearchField class="mt-6" bind:value={query} bind:inputEl={searchField} testid="help-search" placeholder={$localizedText.help.searchPlaceholder} />
     </div>
   </div>
 
@@ -159,7 +159,7 @@
 </nav>
 
   <div class="px-4 py-6 md:min-h-0 md:flex-1 md:overflow-y-auto lg:px-12" bind:this={scroller} on:scroll={trackSection}>
-    <div class="mx-auto flex max-w-5xl gap-10">
+    <div class="mx-auto flex max-w-5xl gap-8">
       <!-- Sections, in view while reading; hidden on a phone, where the search does the finding. -->
       <nav class="sticky top-6 hidden max-h-[calc(100vh-14rem)] w-56 shrink-0 self-start overflow-y-auto md:block" aria-label={$localizedText.help.sections}>
         <ul class="space-y-0.5">
@@ -205,7 +205,7 @@
               {#each results as result (`${result.sectionId}/${result.itemId}`)}
                 <li>
                   <Card as="button" type="button" interactive padding="none" class="w-full flex flex-col items-start justify-start gap-0 p-4 text-left normal-case" on:click={() => go(result.sectionId, result.itemId)}>
-                    <span class="block text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">{result.sectionTitle}</span>
+                    <span class="block text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{result.sectionTitle}</span>
                     <span class="mt-0.5 block text-sm font-bold text-[var(--text-primary)]">{@html highlight(result.title)}</span>
                     <span class="mt-1 block text-xs leading-relaxed text-[var(--text-secondary)]">{@html highlight(result.excerpt)}</span>
                   </Card>
@@ -215,10 +215,10 @@
           {/if}
         {:else}
           {#each sections as section (section.id)}
-            <section id="help-{section.id}" class="mb-12 scroll-mt-6">
+            <section id="help-{section.id}" class="mb-8 scroll-mt-6">
               <h2 class="font-serif text-2xl tracking-tight">{section.title}</h2>
               {#if section.summary}<p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{section.summary}</p>{/if}
-              <div class="mt-5 space-y-6">
+              <div class="mt-6 space-y-6">
                 {#each section.items as item (item.id)}
                   <article id="help-{section.id}-{item.id}" class="help-item scroll-mt-6 rounded-ui">
                     <h3 class="text-base font-bold text-[var(--text-primary)]">{item.title}</h3>

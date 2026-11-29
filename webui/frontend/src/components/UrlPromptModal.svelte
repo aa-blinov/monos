@@ -40,7 +40,7 @@
     class="block"
     on:submit|preventDefault={submit}
   >
-    <label class="mb-2 block text-xs uppercase tracking-[0.12em] text-[var(--text-tertiary)]" for="url-prompt-input">
+    <label class="mb-2 block text-xs uppercase text-[var(--text-tertiary)] tracking-[0.12em]" for="url-prompt-input">
       {label}
     </label>
     <FieldControl

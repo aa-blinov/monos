@@ -95,7 +95,7 @@
   $: cardStyle = `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 13%, transparent); --note-glow: color-mix(in srgb, ${accent} 18%, transparent);`;
   $: cardClass = compact
     ? 'note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 pb-3 pt-3 text-left shadow-sm shadow-black/[0.03] transition hover:border-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)]'
-    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-4 text-left shadow-sm shadow-black/[0.03] transition hover:border-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] sm:px-5 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10';
+    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-4 text-left shadow-sm shadow-black/[0.03] transition hover:border-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] sm:px-4 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10';
 </script>
 
 <KitCard
@@ -128,14 +128,14 @@
     {/if}
   </span>
   {#if pathLabel}
-    <span class="relative mt-1 block shrink-0 truncate text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)] {compact ? '' : 'sm:text-[length:var(--text-whisper)] sm:tracking-[0.16em]'}">
+    <span class="relative mt-1 block shrink-0 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] {compact ? '' : 'sm:text-[length:var(--text-whisper)]'} tracking-[0.12em]">
       {pathLabel}
     </span>
   {/if}
 
   <span class="relative mt-2 block shrink-0 {compact ? 'compact-excerpt text-xs leading-relaxed' : 'desktop-excerpt text-sm leading-relaxed'} text-[var(--text-secondary)] break-anywhere">
     {#if inConflict}
-      <span data-testid="card-conflict-excerpt"><span class="font-bold uppercase tracking-[0.12em] text-[var(--red-text)]">{$localizedText.app.board.conflict}</span> {$localizedText.app.board.conflictHint}</span>
+      <span data-testid="card-conflict-excerpt"><span class="font-bold uppercase text-[var(--red-text)] tracking-[0.12em]">{$localizedText.app.board.conflict}</span> {$localizedText.app.board.conflictHint}</span>
     {:else if note?.locked === true}
       <span class="italic text-[var(--text-tertiary)]" data-testid="card-locked-excerpt">{$localizedText.lock.lockedTitle}</span>
     {:else if visibleExcerpt}
@@ -162,7 +162,7 @@
       {/if}
       {#if openedDate}
         <time
-          class="min-h-4 truncate text-[length:var(--text-whisper)] uppercase tracking-[0.1em] text-[var(--text-tertiary)]"
+          class="min-h-4 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]"
           datetime={openedDateTime}
           title={openedDateTitle}
         >
@@ -192,7 +192,7 @@
         <span class="flex min-h-4 min-w-0 items-center justify-between gap-2">
           {#if openedDate}
             <time
-              class="min-w-0 truncate text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]"
+              class="min-w-0 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]"
               datetime={openedDateTime}
               title={openedDateTitle}
             >
@@ -204,11 +204,11 @@
           <span class="flex shrink-0 items-center gap-2">
             {#if $agentTouched.has(note?.path)}
               <!-- Changed by the agent and not reviewed yet: kept or reverted in the terminal's Agent changes. -->
-              <span class="text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--blue)]" data-testid="card-agent" title={$localizedText.agentReview.badgeHint}>{$localizedText.agentReview.badge}</span>
+              <span class="text-[length:var(--text-whisper)] uppercase text-[var(--blue)] tracking-[0.12em]" data-testid="card-agent" title={$localizedText.agentReview.badgeHint}>{$localizedText.agentReview.badge}</span>
             {/if}
             {#if inConflict}
               <!-- A note that changed on two devices says so on the board, not only once it is opened. -->
-              <span class="text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--red-text)]" data-testid="card-conflict" title={$localizedText.app.board.conflictHint}>{$localizedText.app.board.conflict}</span>
+              <span class="text-[length:var(--text-whisper)] uppercase text-[var(--red-text)] tracking-[0.12em]" data-testid="card-conflict" title={$localizedText.app.board.conflictHint}>{$localizedText.app.board.conflict}</span>
             {/if}
           </span>
         </span>

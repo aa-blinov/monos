@@ -86,7 +86,7 @@
 
 <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
   <div class="mx-auto max-w-5xl">
-    <div class="mb-7 flex items-start justify-between gap-4">
+    <div class="mb-6 flex items-start justify-between gap-4">
       <div class="min-w-0">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.trash.title}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -96,7 +96,7 @@
     </div>
 
     {#if isLoading}
-      <div class="py-20 text-center text-xs uppercase tracking-widest text-[var(--text-secondary)]">
+      <div class="py-16 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
         {$localizedText.trash.loading}
       </div>
     {:else if error}
@@ -104,7 +104,7 @@
         {error}
       </div>
     {:else if notes.length === 0}
-      <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-20 text-center">
+      <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center">
         <div class="font-serif text-xl tracking-tight">{$localizedText.trash.emptyTitle}</div>
         <p class="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">
           {$localizedText.trash.emptyHint}
@@ -117,7 +117,7 @@
             <div class="min-w-0">
               <h2 class="truncate font-serif text-lg font-medium tracking-tight">{note.name}</h2>
               {#if pathLabel(note)}
-                <div class="mt-1 truncate text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+                <div class="mt-1 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
                   {pathLabel(note)}
                 </div>
               {/if}
@@ -127,7 +127,7 @@
               {note.excerpt || $localizedText.app.board.emptyNote}
             </p>
 
-            <div class="mt-auto pt-5 text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">
+            <div class="mt-auto pt-6 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
               {note.trashedAt ? new Intl.DateTimeFormat($locale === 'ru' ? 'ru-RU' : 'en-US', { month: 'short', day: 'numeric' }).format(new Date(note.trashedAt)) : ''}
             </div>
             <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -135,13 +135,13 @@
               <div class="contents">
                 <Button variant="text" size="sm"
                   type="button"
-                  class="text-xs font-bold uppercase tracking-widest text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
+                  class="text-xs font-bold uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
                   disabled={busyPath === note.path}
                   on:click={() => restore(note)}
                 >{$localizedText.trash.restore}</Button>
                 <Button variant="text" size="sm"
                   type="button"
-                  class="whitespace-nowrap text-xs uppercase tracking-widest !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
+                  class="whitespace-nowrap text-xs uppercase !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
                   disabled={busyPath === note.path}
                   on:click={() => requestDeleteForever(note)}
                 >{$localizedText.trash.deleteForever}</Button>

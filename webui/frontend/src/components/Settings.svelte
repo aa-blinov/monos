@@ -849,20 +849,20 @@
 <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" bind:this={scroller} on:scroll={updateActive}>
   <div class="mx-auto w-full max-w-6xl">
 
-    <div class="mb-7">
+    <div class="mb-6">
       <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.settings.title}</h1>
       <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
         {$localizedText.settings.hint}
       </p>
     </div>
 
-    <div class="lg:grid lg:grid-cols-[9.5rem_minmax(0,1fr)] lg:gap-10">
+    <div class="lg:grid lg:grid-cols-[9.5rem_minmax(0,1fr)] lg:gap-8">
     <SettingsNav items={navItems} active={activeGroup} on:go={goToGroup} />
 
     <div class="min-w-0 space-y-8">
 
-    <section class="space-y-5 scroll-mt-24 lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section">
-      <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.appearance}</h2>
+    <section class="space-y-6 scroll-mt-24 lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section">
+      <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.appearance}</h2>
       <div>
         <label for="interface-language" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.interfaceLanguage}</label>
         <FieldControl
@@ -986,8 +986,8 @@
       </div>
     </section>
 
-    <section class="space-y-5 scroll-mt-24 border-t border-[var(--border-subtle)] pt-5 lg:scroll-mt-6" id="settings-data" data-testid="storage-section" use:revealSection={'storage'}>
-      <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.storageTitle}</h2>
+    <section class="space-y-6 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-data" data-testid="storage-section" use:revealSection={'storage'}>
+      <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.storageTitle}</h2>
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.storageHint}</p>
       {#if storageStatus === 'remote'}
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.storageRemoteOnly}</p>
@@ -1013,9 +1013,9 @@
       {/if}
     </section>
 
-    <section class="space-y-4 border-t border-[var(--border-subtle)] pt-5 pb-2">
+    <section class="space-y-6 border-t border-[var(--border-subtle)] pt-6 pb-2">
       <div>
-        <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.backup}</h2>
+        <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.backup}</h2>
         <p class="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.backupHint}</p>
       </div>
 
@@ -1068,8 +1068,8 @@
     </section>
 
     <!-- GitHub Connection -->
-    <section class="space-y-5 scroll-mt-24 border-t border-[var(--border-subtle)] pt-5 lg:scroll-mt-6" id="settings-sync" data-testid="sync-section" use:revealSection={'sync'} use:seenOnce>
-      <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.githubConnection}</h2>
+    <section class="space-y-6 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-sync" data-testid="sync-section" use:revealSection={'sync'} use:seenOnce>
+      <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.githubConnection}</h2>
 
       <!-- Help -->
       <details open={!isAuthenticated} class="text-xs text-[var(--text-secondary)] group">
@@ -1207,8 +1207,8 @@
     </section>
 
     <!-- Sync Settings -->
-    <section class="space-y-5 border-t border-[var(--border-subtle)] pt-5">
-      <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.syncSettings}</h2>
+    <section class="space-y-6 border-t border-[var(--border-subtle)] pt-6">
+      <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.syncSettings}</h2>
 
       <div class="grid grid-cols-2 gap-6">
         <div>
@@ -1239,10 +1239,10 @@
 
     {#if gitStatus?.initialized}
     <!-- Status & Sync -->
-    <section class="space-y-4 border-t border-[var(--border-subtle)] pt-5">
-      <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.statusAndSync}</h2>
+    <section class="space-y-6 border-t border-[var(--border-subtle)] pt-6">
+      <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.statusAndSync}</h2>
 
-      <div class="border rounded-ui border border-[var(--border-subtle)] p-5">
+      <div class="border rounded-ui border border-[var(--border-subtle)] p-4">
         {#if isCheckingStatus}
           <div class="text-xs motion-safe:animate-pulse text-[var(--text-secondary)]">{$localizedText.settings.checking}</div>
         {:else if gitStatus?.initialized}
@@ -1279,8 +1279,8 @@
 
     {/if}
 
-    <section class="space-y-5 scroll-mt-24 border-t border-[var(--border-subtle)] pt-5 lg:scroll-mt-6" id="settings-devices" data-testid="lan-section">
-      <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.lanTitle}</h2>
+    <section class="space-y-6 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-devices" data-testid="lan-section">
+      <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.lanTitle}</h2>
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.lanHint}</p>
       <!-- Said before the switch, at reading size: the risk is part of the decision, not a footnote after it. -->
       <div role="note" data-testid="lan-security" class="flex max-w-2xl gap-3 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-3">
@@ -1322,7 +1322,7 @@
                 </div>
               {/each}
               {#if shownQrUrl}
-                <figure class="flex flex-col items-start gap-3 pt-2 sm:flex-row sm:items-center sm:gap-5">
+                <figure class="flex flex-col items-start gap-3 pt-2 sm:flex-row sm:items-center sm:gap-4">
                   <!-- Black on white whatever the theme: some phone cameras do not read an inverted code. -->
                   <svg
                     viewBox="0 0 {shownQr.size} {shownQr.size}"
@@ -1366,7 +1366,7 @@
     <!-- Conflicts -->
     {#if gitConflicts.length > 0}
       <section class="space-y-4 pt-2" use:revealWhenAsked>
-        <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.conflicts(gitConflicts.length)}</h2>
+        <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.conflicts(gitConflicts.length)}</h2>
         <div class="border rounded-ui border border-[var(--border-subtle)] p-4 space-y-2 max-h-48 overflow-y-auto">
           <!-- A note is resolved in the note, part by part; only other files take a whole side here. -->
           {#each gitConflicts as conflict}
@@ -1388,7 +1388,7 @@
 
     <!-- The agent is for people who run one in the terminal: after what everyone needs (look, data, sync, devices). -->
     {#if terminalBridge}
-      <div id="settings-agent" class="scroll-mt-24 border-t border-[var(--border-subtle)] pt-5 lg:scroll-mt-6">
+      <div id="settings-agent" class="scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6">
         <AgentSettings />
       </div>
     {/if}
@@ -1396,12 +1396,12 @@
     <details class="group scroll-mt-24 space-y-8 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-more" data-testid="advanced-settings" on:toggle={loadAdvancedReports}>
       <summary class="flex cursor-pointer list-none items-center justify-between gap-6 [&::-webkit-details-marker]:hidden after:shrink-0 after:text-lg after:leading-none after:text-[var(--text-secondary)] after:content-['+'] group-open:after:content-['−']">
         <span class="block">
-          <span class="block text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.advanced}</span>
+          <span class="block text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.advanced}</span>
           <span class="mt-2 block max-w-2xl text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.advancedHint}</span>
         </span>
       </summary>
-      <section class="space-y-5" data-testid="publish-section">
-        <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.publishTitle}</h2>
+      <section class="space-y-6" data-testid="publish-section">
+        <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.publishTitle}</h2>
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.publishHint}</p>
         <form class="space-y-2" on:submit|preventDefault={publishNotes}>
           <label for="publish-folder" class="block space-y-1">
@@ -1428,13 +1428,13 @@
 
 
       <section class="space-y-3">
-        <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.attachmentsTitle}</h2>
+        <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.attachmentsTitle}</h2>
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.attachmentsMoved}</p>
         <Button variant="text" size="md" class="justify-start px-0" data-testid="settings-open-attachments" on:click={() => dispatch('openAttachments')}>{$localizedText.settings.attachmentsOpen}</Button>
       </section>
 
-      <section class="space-y-5">
-        <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.connectionsTitle}</h2>
+      <section class="space-y-6">
+        <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.connectionsTitle}</h2>
         {#if connectionStatus === 'loading'}
           <div class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.connectionsLoading}</div>
         {:else if connectionStatus === 'error'}
@@ -1443,7 +1443,7 @@
           <div class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.connectionsClean}</div>
         {:else}
           {#if connectionReport.broken.length > 0}
-            <h3 class="text-[length:var(--text-whisper)] uppercase tracking-[0.15em] text-[var(--text-tertiary)]">{$localizedText.settings.brokenLinks}, {connectionReport.broken.length}</h3>
+            <h3 class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.settings.brokenLinks}, {connectionReport.broken.length}</h3>
             <ul class="rounded-ui max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto border border-[var(--border-subtle)]" data-testid="broken-links">
               {#each connectionReport.broken as item (item.target)}
                 <li class="flex items-center justify-between gap-3 px-3 py-2">
@@ -1454,7 +1454,7 @@
             </ul>
           {/if}
           {#if connectionReport.orphanCount > 0}
-            <h3 class="text-[length:var(--text-whisper)] uppercase tracking-[0.15em] text-[var(--text-tertiary)]">{$localizedText.settings.orphanNotes}, {connectionReport.orphanCount}</h3>
+            <h3 class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.settings.orphanNotes}, {connectionReport.orphanCount}</h3>
             <ul class="rounded-ui max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto border border-[var(--border-subtle)]" data-testid="orphan-notes">
               {#each connectionReport.orphans as item (item.path)}
                 <li>
@@ -1467,7 +1467,7 @@
             {/if}
           {/if}
           {#if connectionReport.staleCount > 0}
-            <h3 class="text-[length:var(--text-whisper)] uppercase tracking-[0.15em] text-[var(--text-tertiary)]">{$localizedText.settings.staleNotes.replace('{days}', connectionReport.staleDays)}, {connectionReport.staleCount}</h3>
+            <h3 class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.settings.staleNotes.replace('{days}', connectionReport.staleDays)}, {connectionReport.staleCount}</h3>
             <ul class="rounded-ui max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto border border-[var(--border-subtle)]" data-testid="stale-notes">
               {#each connectionReport.stale as item (item.path)}
                 <li>
@@ -1480,7 +1480,7 @@
             </ul>
           {/if}
           {#if connectionReport.conflictCopyCount > 0}
-            <h3 class="text-[length:var(--text-whisper)] uppercase tracking-[0.15em] text-[var(--text-tertiary)]">{$localizedText.settings.conflictCopies}, {connectionReport.conflictCopyCount}</h3>
+            <h3 class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.settings.conflictCopies}, {connectionReport.conflictCopyCount}</h3>
             <ul class="rounded-ui max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto border border-[var(--border-subtle)]" data-testid="conflict-copies">
               {#each connectionReport.conflictCopies as item (item.path)}
                 <li class="flex items-center justify-between gap-3 px-3 py-2">
@@ -1519,18 +1519,18 @@
 
 
       <!-- Web clipper -->
-      <section class="space-y-4 border-t border-[var(--border-subtle)] pt-5 pb-2">
+      <section class="space-y-6 border-t border-[var(--border-subtle)] pt-6 pb-2">
         <div>
-          <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.clipper}</h2>
+          <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.clipper}</h2>
           <p class="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.clipperHint}</p>
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <Button variant="text" size="md" on:click={revealClipperToken} disabled={showClipperToken}>{$localizedText.settings.clipperShowToken}</Button>
           {#if showClipperToken}
             <div class="min-w-0 flex-1 space-y-1">
-              <div class="text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{$localizedText.settings.clipperEndpoint}</div>
+              <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.settings.clipperEndpoint}</div>
               <code class="rounded-ui block break-all border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-2.5 text-xs text-[var(--text-primary)]">{window.location.origin}</code>
-              <div class="text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{$localizedText.settings.clipperTokenLabel}</div>
+              <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.settings.clipperTokenLabel}</div>
               <code class="rounded-ui block break-all border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-2.5 text-xs text-[var(--text-primary)]">{clipperToken}</code>
             </div>
           {/if}
@@ -1546,15 +1546,15 @@
 
     <!-- The guide lives in the Help; Settings only points to it. Its own part, last: a person looking for
          instructions should not have to read the rest of Settings first. -->
-    <section id="settings-help" data-testid="settings-help" class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 scroll-mt-24 border-t border-[var(--border-subtle)] pt-5 lg:scroll-mt-6">
+    <section id="settings-help" data-testid="settings-help" class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 scroll-mt-24 border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6">
       <div class="min-w-0">
-        <h2 class="text-xs uppercase tracking-[0.2em] font-bold text-[var(--text-secondary)]">{$localizedText.settings.helpTitle}</h2>
+        <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.helpTitle}</h2>
         <p class="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.helpText}</p>
       </div>
       <Button variant="text" size="sm" data-testid="settings-open-help" on:click={() => dispatch('openHelp')}>{$localizedText.settings.helpOpen}</Button>
     </section>
 
-    <footer class="border-t border-[var(--border-subtle)] pt-4 pb-1 text-left text-[length:var(--text-whisper)] uppercase tracking-[0.18em] text-[var(--text-secondary)]">
+    <footer class="border-t border-[var(--border-subtle)] pt-4 pb-1 text-left text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">
       <span class="text-[var(--text-tertiary)]">{$localizedText.settings.version} {appVersion}</span>
     </footer>
 

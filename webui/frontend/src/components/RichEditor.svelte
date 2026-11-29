@@ -1044,7 +1044,7 @@
       <!-- Tools for the block the caret is in sit in the same row, so the text never jumps when they appear. -->
       <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
       <div class="flex shrink-0 items-center gap-1 text-xs" role="group" aria-label={active.table ? $localizedText.richEditor.blockTools.table : $localizedText.richEditor.blockTools.code} data-testid="block-tools">
-      <span class="mr-1 text-[length:var(--text-whisper)] uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{active.table ? $localizedText.richEditor.blockTools.table : $localizedText.richEditor.blockTools.code}</span>
+      <span class="mr-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{active.table ? $localizedText.richEditor.blockTools.table : $localizedText.richEditor.blockTools.code}</span>
       {#if active.table}
         {#each [['addRowAfter', 'addRow'], ['addColumnAfter', 'addColumn'], ['deleteRow', 'deleteRow'], ['deleteColumn', 'deleteColumn']] as [command, label]}
           <span role="presentation" on:mousedown|preventDefault><Button variant="text" size="sm" class="normal-case" on:click={() => tableCommand(command)}>{$localizedText.richEditor.blockTools[label]}</Button></span>
@@ -1167,7 +1167,7 @@
         </Button>
         </span>
       {:else}
-        <p class="px-2.5 py-1.5 text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{$localizedText.richEditor.wikiLink.ambiguous}</p>
+        <p class="px-2.5 py-1.5 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.richEditor.wikiLink.ambiguous}</p>
         {#each wikiLinkHere.status.matches as match}
           <span role="presentation" on:mousedown|preventDefault>
           <Button variant="text" size="sm" class="w-full flex-col items-start justify-start gap-0 normal-case" on:click={() => openWikiNote(match)}>
@@ -1190,7 +1190,7 @@
       role="listbox"
       aria-label={$localizedText.richEditor.slashMenuLabel}
     >
-      <div class="px-3 py-2 text-[length:var(--text-whisper)] uppercase tracking-widest text-[var(--text-secondary)]">{$localizedText.richEditor.slashHint}</div>
+      <div class="px-3 py-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.richEditor.slashHint}</div>
       {#each slashCommands as slashCommand, index}
         <!-- The row is the app's own plate, so the kit's plate border is dropped: 2px a row made the list taller
              than the room under the line, and the menu was then pinned over the text it belongs to. -->
@@ -1224,7 +1224,7 @@
     on:dragleave={() => isImageDragging = false}
     on:drop|capture={handleDrop}
     on:click={(event) => { handleClick(event); if (wikiSuggestionsOpen) refreshWikiSuggestionsAfterDomUpdate(); }}
-    class="min-h-0 h-full flex-1 overflow-y-auto overscroll-contain px-4 lg:px-12 pt-4 pb-4 lg:py-10 cursor-text touch-pan-y [&_.ProseMirror>:first-child]:mt-0
+    class="min-h-0 h-full flex-1 overflow-y-auto overscroll-contain px-4 lg:px-12 pt-4 pb-4 lg:py-8 cursor-text touch-pan-y [&_.ProseMirror>:first-child]:mt-0
       {isImageDragging ? 'ring-1 ring-inset ring-[color-mix(in_srgb,var(--text-secondary)_35%,transparent)]' : ''}
       [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-full [&_.ProseMirror]:max-w-[var(--content-width,56rem)] [&_.ProseMirror]:mx-auto [&_.ProseMirror_p]:my-2
       [&_.ProseMirror]:[line-height:var(--line-height,1.625)] [&_.ProseMirror]:[font-size:var(--editor-font-size,16px)] [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-[var(--text-secondary)] [&_.ProseMirror_p.is-editor-empty:first-child::before]:opacity-30
@@ -1258,7 +1258,7 @@
       tabindex="-1"
       on:mousedown|preventDefault
     >
-      <div class="px-2.5 py-1.5 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+      <div class="px-2.5 py-1.5 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
         {$localizedText.sourceEditor.wikiSuggestions}
       </div>
       {#each wikiSuggestions as suggestion, index}
@@ -1274,12 +1274,12 @@
             <span class="max-w-full truncate text-xs font-medium leading-tight">{suggestion.name}</span>
             {#if suggestion.duplicate}
               <span
-                class="shrink-0 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.1em] text-[var(--red-text)]"
+                class="shrink-0 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--red-text)] tracking-[0.12em]"
                 title={$localizedText.sourceEditor.duplicateName}
               >{$localizedText.sourceEditor.duplicateNameShort}</span>
             {/if}
           </span>
-          <span class="max-w-full truncate text-[length:var(--text-whisper)] uppercase leading-tight tracking-[0.1em] text-[var(--text-tertiary)]">{suggestion.path?.startsWith('notes/') ? suggestion.path.slice(6) : suggestion.path}</span>
+          <span class="max-w-full truncate text-[length:var(--text-whisper)] uppercase leading-tight text-[var(--text-tertiary)] tracking-[0.12em]">{suggestion.path?.startsWith('notes/') ? suggestion.path.slice(6) : suggestion.path}</span>
         </Button>
       {/each}
     </div>

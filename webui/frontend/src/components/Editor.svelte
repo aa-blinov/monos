@@ -1657,7 +1657,7 @@
   <!-- Content Area -->
   {#if isLoading && !displayedFile}
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-xs uppercase tracking-widest motion-safe:animate-pulse">{$localizedText.editor.gatheringThoughts}</span>
+      <span class="text-xs uppercase motion-safe:animate-pulse tracking-[0.12em]">{$localizedText.editor.gatheringThoughts}</span>
     </div>
   {:else}
     <div class="flex-1 flex min-w-0 min-h-0">
@@ -1715,7 +1715,7 @@
             bare
             as="textarea"
             data-testid="raw-source"
-            class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-12 lg:py-10"
+            class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-12 lg:py-8"
             placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
             spellcheck="false"
             bind:value={editedContent}
@@ -1867,7 +1867,7 @@
                     placeholder={$localizedText.editor.dueFormat}
                     bind:value={dueText}
                     bind:inputEl={dueTextInput}
-                    class="h-8 w-36 pr-7 text-xs {dueInvalid ? '!border-[var(--red)] text-[var(--red-text)]' : ''}"
+                    class="h-8 w-36 pr-6 text-xs {dueInvalid ? '!border-[var(--red)] text-[var(--red-text)]' : ''}"
                   />
                   {#if dueText}
                     <IconButton
@@ -1886,11 +1886,7 @@
                   <span
                     data-testid="due-label"
                     data-status={dueStatusOf}
-                    class="rounded-ui px-2.5 py-1 text-[length:var(--text-whisper-lg)] uppercase tracking-[0.12em] {dueStatusOf === 'overdue'
-                      ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]'
-                      : dueStatusOf === 'today'
-                        ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]'
-                        : 'text-[var(--text-tertiary)]'}"
+                    class="rounded-ui px-2.5 py-1 text-[length:var(--text-whisper-lg)] uppercase {dueStatusOf === 'overdue' ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : dueStatusOf === 'today' ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : 'text-[var(--text-tertiary)]'} tracking-[0.12em]"
                   >
                     {dueLabelOf}
                   </span>
@@ -2197,7 +2193,7 @@
                       on:click={() => exportNote(format.id)}
                     >
                       <span class="text-[var(--text-primary)]">{format.label}</span>
-                      <span class="text-[length:var(--text-whisper-lg)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">.{format.extension}</span>
+                      <span class="text-[length:var(--text-whisper-lg)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">.{format.extension}</span>
                     </Button>
                   </li>
                 {/each}
@@ -2266,7 +2262,7 @@
 
 {#if imageRename}
   <ModalShell title={$localizedText.editor.renameImageTitle} widthClass="w-[90%] lg:w-[30rem]" closeOnEscape={true} on:close={() => imageRename = null}>
-    <div class="space-y-5">
+    <div class="space-y-6">
       <p class="text-sm leading-relaxed text-[var(--text-secondary)]">
         {$localizedText.editor.renameImageHint}
       </p>
@@ -2293,7 +2289,7 @@
 {#if formatToast}
   <!-- Above the note's bottom bar, not over its Export button. -->
   <div class="fixed bottom-16 right-6 z-[200] animate-toast-in max-sm:bottom-20 max-sm:left-4 max-sm:right-4" role="status" data-testid="editor-toast">
-    <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-5 py-3 max-w-xs text-sm shadow-2xl max-sm:max-w-none">
+    <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 max-w-xs text-sm shadow-2xl max-sm:max-w-none">
       {formatToast}
     </div>
   </div>

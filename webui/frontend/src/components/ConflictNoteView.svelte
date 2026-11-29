@@ -142,7 +142,7 @@
   {#if conflictCount > 0}
     <!-- The most common choice, so it reads as one: "Keep the whole note as on: PHONE  LAPTOP", the names
          underlined as links are, right next to the words they finish. -->
-    <div class="rounded-ui flex flex-wrap items-baseline gap-x-5 gap-y-2 border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-3">
+    <div class="rounded-ui flex flex-wrap items-baseline gap-x-4 gap-y-2 border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-3">
       <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
         {$localizedText.editor.conflictResolveHint}
       </p>
@@ -158,7 +158,7 @@
     {:else}
       <section class="rounded-ui border border-[color-mix(in_srgb,var(--red)_30%,transparent)]">
         <header class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--red)_8%,transparent)] px-4 py-2">
-          <p class="text-[length:var(--text-whisper)] uppercase tracking-[0.16em] text-[var(--red-text)]">
+          <p class="text-[length:var(--text-whisper)] uppercase text-[var(--red-text)] tracking-[0.12em]">
             {segment.property ? $localizedText.editor.conflictPropertiesLabel : $localizedText.editor.conflictRegionLabel}
           </p>
           <div class="ml-auto flex flex-wrap items-center gap-3">
@@ -209,7 +209,7 @@
           {#if hasBase}
             <!-- On a phone the two versions come first; where they started from is context, read after. -->
             <div class="order-last bg-[var(--bg-primary)] p-4 sm:order-none">
-              <p class="mb-2 text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+              <p class="mb-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
                 {$localizedText.editor.conflictBase}
               </p>
               <pre class="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--text-tertiary)]">{segment.shown.base || $localizedText.app.emptyValue}</pre>
@@ -218,7 +218,7 @@
 
           <!-- The dropped side dims its text, not its cell: a see-through cell lets the grid lines show through. -->
           <div class="bg-[var(--bg-primary)] p-4" data-testid="conflict-ours-cell"><div class="transition-opacity" class:opacity-40={!keeps(choices[segment.conflictNo], 'ours')}>
-            <p class="mb-2 text-[length:var(--text-whisper)] uppercase tracking-[0.14em] font-bold text-[var(--text-primary)]" data-testid="conflict-ours-label">
+            <p class="mb-2 text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-primary)] tracking-[0.12em]" data-testid="conflict-ours-label">
               {oursName}{#if sides?.ours?.device}<span class="font-normal normal-case tracking-normal text-[var(--text-tertiary)]">{' ('}{$localizedText.editor.conflictThisDevice}{')'}</span>{/if}
             </p>
             {#if oursWhen}<p class="-mt-1 mb-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{oursWhen}</p>{/if}
@@ -227,7 +227,7 @@
 
           <!-- The dropped side dims its text, not its cell: a see-through cell lets the grid lines show through. -->
           <div class="bg-[var(--bg-primary)] p-4" data-testid="conflict-theirs-cell"><div class="transition-opacity" class:opacity-40={!keeps(choices[segment.conflictNo], 'theirs')}>
-            <p class="mb-2 text-[length:var(--text-whisper)] uppercase tracking-[0.14em] font-bold text-[var(--blue)]" data-testid="conflict-theirs-label">
+            <p class="mb-2 text-[length:var(--text-whisper)] uppercase font-bold text-[var(--blue)] tracking-[0.12em]" data-testid="conflict-theirs-label">
               {theirsName}
             </p>
             {#if theirsWhen}<p class="-mt-1 mb-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{theirsWhen}</p>{/if}
@@ -236,7 +236,7 @@
         </div>
         {#if choices[segment.conflictNo] === 'custom'}
           <div class="border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] p-4">
-            <label class="mb-2 block text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-secondary)]" for="conflict-own-{segment.conflictNo}">
+            <label class="mb-2 block text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]" for="conflict-own-{segment.conflictNo}">
               {$localizedText.editor.conflictOwnLabel}
             </label>
             <FieldControl

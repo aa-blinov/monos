@@ -257,6 +257,13 @@ test('the documented scales in DESIGN.md match the ones enforced here', () => {
   for (const px of [12, 14, 16, 20, 24]) {
     assert.ok(design.includes(`${px}px`), `DESIGN.md должен документировать иконку ${px}px`);
   }
+  // Отступы и межбуквенное расстояние проверяются ниже по шкале, поэтому шкала должна быть в документе.
+  for (const px of [48, 64]) {
+    assert.ok(design.includes(`${px}px`), `DESIGN.md должен документировать отступ ${px}px`);
+  }
+  for (const em of ['0.12em', '0.2em']) {
+    assert.ok(design.includes(em), `DESIGN.md должен документировать межбуквенное расстояние ${em}`);
+  }
   // Радиусы тоже. Проверки не было — и шкала разъехалась настолько, что
   // карточки скруглялись на 16/24px, а окна не скруглялись вовсе.
   // Смотрим только раздел про углы: `2xl` в таблице высот — другое измерение.
@@ -301,6 +308,49 @@ test('размер текста — только из шкалы: два ток�
     }
   }
   assert.deepEqual(offenders, [], `размер текста вне шкалы: ${offenders.join(', ')}`);
+});
+
+test('межбуквенное расстояние — два значения: подпись и надзаголовок', () => {
+  // 0.12em — подпись (метаданные, поле, чип, слово действия), 0.20em — надзаголовок группы,
+  // tracking-tight (-0.025em) — заголовок страницы, tracking-normal — сброс внутри подписи.
+  // Кнопка кита несёт 0.10em сама, поэтому в наших файлах его не повторяем.
+  // Восемь значений на одну роль (0.08, 0.14, 0.15, 0.16, 0.18, 0.22, 0.24, widest) читались как восемь ролей.
+  const ALLOWED = ['tracking-[0.12em]', 'tracking-[0.2em]', 'tracking-tight', 'tracking-normal'];
+  const offenders = [];
+  for (const file of files) {
+    for (const m of read(file).matchAll(/\btracking-(?:\[[0-9.]+em\]|widest|wider|wide|tighter|tight|normal)(?![\w-])/g)) {
+      if (ALLOWED.includes(m[0])) continue;
+      offenders.push(`${path.basename(file)} ${m[0]}`);
+    }
+  }
+  assert.deepEqual(offenders, [], `межбуквенное расстояние вне шкалы: ${offenders.join(', ')}`);
+});
+
+test('отступы — только роли из DESIGN.md, плюс поле страницы по горизонтали', () => {
+  // 20, 28, 40, 80 и 96 набирались по одному месту: у них не было роли, и один и тот же блок
+  // то дышал двадцатью пикселями, то двадцатью четырьмя. 48 — поле страницы: вертикальным
+  // отступом оно не бывает и живёт только как px-12 на колонке.
+  const ROLES = [0, 2, 4, 6, 8, 10, 12, 16, 24, 32, 64];
+  const PAGE_GUTTER = 48;
+  const HORIZONTAL = ['px', 'pl', 'pr'];
+  const map = { ...TW_SPACING, 5: 20, 7: 28, 9: 36, 10: 40, 12: 48, 14: 56, 16: 64, 20: 80, 24: 96 };
+  const offenders = [];
+  const PROP = /(?<![\w-])(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|space-y|space-x)-(\d+(?:\.\d+)?)(?![\w.-])/g;
+  for (const file of files) {
+    // Note text is a document, not a surface: its heading margins follow a reading ramp (DESIGN.md → Reading rhythm).
+    if (path.basename(file) === 'app.css') continue;
+    for (const m of read(file).matchAll(PROP)) {
+      const px = map[Number(m[2])];
+      if (px === undefined) {
+        offenders.push(`${path.basename(file)} ${m[0]} (нет такой ступени)`);
+        continue;
+      }
+      if (ROLES.includes(px)) continue;
+      if (px === PAGE_GUTTER && HORIZONTAL.includes(m[1])) continue;
+      offenders.push(`${path.basename(file)} ${m[0]} (${px}px)`);
+    }
+  }
+  assert.deepEqual(offenders, [], `отступ вне ролей: ${offenders.join(', ')}`);
 });
 
 test('окна и карточки делят один радиус', () => {

@@ -482,7 +482,7 @@
         {counts}{#if info.truncated}. {$localizedText.map.truncated(nodes.length, info.noteCount)}{/if}
       </p>
     {:else if status === 'loading'}
-      <p class="absolute inset-0 flex items-center justify-center text-xs uppercase tracking-widest text-[var(--text-secondary)]" role="status">{$localizedText.map.loading}</p>
+      <p class="absolute inset-0 flex items-center justify-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]" role="status">{$localizedText.map.loading}</p>
     {:else if status === 'empty'}
       <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center" data-testid="map-empty">
         <p class="font-serif text-xl text-[var(--text-primary)]">{$localizedText.map.emptyTitle}</p>
@@ -491,7 +491,7 @@
     {:else if status === 'error'}
       <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
         <p class="text-sm text-[var(--text-secondary)]">{$localizedText.map.loadFailed}</p>
-        <Button variant="text" size="md" type="button" class="inline-flex min-h-9 items-center text-xs font-bold uppercase tracking-widest text-[var(--text-primary)] hover:opacity-60" on:click={load}>{$localizedText.map.retry}</Button>
+        <Button variant="text" size="md" type="button" class="inline-flex min-h-9 items-center text-xs font-bold uppercase text-[var(--text-primary)] hover:opacity-60" on:click={load}>{$localizedText.map.retry}</Button>
       </div>
     {/if}
   </div>

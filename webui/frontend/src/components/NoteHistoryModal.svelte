@@ -116,13 +116,13 @@
   {:else}
     <div class="grid gap-6 lg:grid-cols-[minmax(0,18rem)_1fr]">
       <div class="max-h-[60vh] overflow-y-auto pr-2" data-testid="history-timeline">
-        <p class="mb-2 text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">↑ {$localizedText.history.newerEnd}</p>
+        <p class="mb-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">↑ {$localizedText.history.newerEnd}</p>
         <ol class="relative" aria-label={$localizedText.history.timeline}>
           {#each groups as group, groupIndex (`${group.key}:${groupIndex}`)}
             <li class="relative {groupIndex > 0 ? 'mt-4' : ''}">
               <!-- One rail per day, running on into the next; it starts at the first dot and ends at the last. -->
               <span class="absolute left-[5.5px] w-px bg-[var(--border-subtle)] {groupIndex === 0 ? 'top-[3.4rem]' : '-top-4'} {groupIndex === groups.length - 1 ? 'bottom-[2.1rem]' : '-bottom-4'}" aria-hidden="true"></span>
-              <p class="mb-2 pl-6 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]" data-testid="history-day">{dayLabel(group.date, $localizedText.history)}</p>
+              <p class="mb-2 pl-6 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]" data-testid="history-day">{dayLabel(group.date, $localizedText.history)}</p>
               <ol>
                 {#each group.revisions as revision, index (revision.sha)}
                   {@const latest = groupIndex === 0 && index === 0}
@@ -143,7 +143,7 @@
                         <span class="text-xs font-bold text-[var(--text-primary)]">{revisionTitle(revision.message, $localizedText.history.messages) || $localizedText.history.noMessage}</span>
                         <span class="shrink-0 text-[length:var(--text-whisper)] tabular-nums text-[var(--text-secondary)]">{formatTime(revision.date)}</span>
                       </span>
-                      <span class="mt-1 block text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">
+                      <span class="mt-1 block text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
                         {revision.author}, {revision.short}{#if latest}{', '}{$localizedText.history.newest}{/if}
                       </span>
                     </Button>
@@ -153,7 +153,7 @@
             </li>
           {/each}
         </ol>
-        <p class="mt-2 text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">↓ {$localizedText.history.olderEnd}</p>
+        <p class="mt-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">↓ {$localizedText.history.olderEnd}</p>
       </div>
 
       <div class="min-w-0">
@@ -166,7 +166,7 @@
           <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.loading}</p>
         {:else if selectedContent}
           <div class="flex items-center justify-between gap-4">
-            <p class="text-[length:var(--text-whisper)] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+            <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
               {$localizedText.history.diffTitle}
             </p>
             <Button variant="primary" size="sm" on:click={restore} disabled={restoring || !selectedContent.changed}>

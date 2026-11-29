@@ -46,12 +46,24 @@ typography:
     fontWeight: 400
     lineHeight: 1.625
     letterSpacing: "normal"
+  dense:
+    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 400
+    lineHeight: 1.5
+    letterSpacing: "normal"
   label:
     fontFamily: "Medeo Sans, system-ui, sans-serif"
-    fontSize: "10px"
+    fontSize: "11px"
     fontWeight: 400
     lineHeight: 1.45
     letterSpacing: "0.12em"
+  eyebrow:
+    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 700
+    lineHeight: 1.45
+    letterSpacing: "0.2em"
 rounded:
   none: "0px"
   ui: "6px"
@@ -189,6 +201,8 @@ One 4px grid. Nothing is an arbitrary value, and nothing is off-grid.
 | `comfortable` | 16px | Gap between sibling blocks, panel padding |
 | `roomy` | 24px | Gap between sections inside a surface |
 | `section` | 32px | Modal padding, space between page sections |
+| `page` | 48px | The horizontal gutter of every page column. Never a vertical step |
+| `empty` | 64px | The one box that stands alone: an empty state, a screen with nothing in it |
 
 The rule that keeps this from drifting: **the same role gets the same number
 everywhere.** A modal is 32px on all four sides in every dialog; a note card is
@@ -200,6 +214,46 @@ a card is a `base`), not the number.
 Numbers like 28px, 36px and 40px are not part of this system. They appeared by
 accumulation rather than by decision and have been folded back into the grid;
 `space-y-7`→24, `space-y-10`→32, `gap-9`→16.
+
+A later pass found the same thing one step over: 20px was used fifty-five times
+as a gap between blocks and as panel padding, which the roles already answer
+with 16 and 24, and the Settings page stacked its sections with 16 in three
+places and 20 in ten. `space-y-5`→24, `pt-5`/`mt-5`/`mb-5`→24, `p-5`/`px-5`→16,
+`pl-5`→16, `gap-x-5`→16. 80px became 64, and the 28px and 48px that appeared
+vertically became 24 and 32. `webui/frontend/src/lib/design-tokens.test.js`
+now fails on any step that is not on this table, so a number can no longer walk
+in with one component.
+
+The one place the interface grid does not reach is the text of a note, which is
+a document and not a surface: `app.css` sets its own reading rhythm (h1 40/24,
+h2 32/20, h3 24/16, paragraph 8) because a page of prose answers to the reader's
+eye, not to the grid the controls sit on.
+
+### Type scale
+
+Five steps, and a label that reads as a label because of its tracking, not
+because of a sixth size.
+
+| Step | Size | Where |
+|---|---|---|
+| `display` | 30px / 1.25 / -0.025em | The page title: Board, Settings, Help |
+| `headline` | 24px / 1.25 / -0.025em | A dialog's title |
+| `title` | 20px / 1.3 / -0.025em | A note's title: the card, the editor's first line |
+| `body` | 14px / 1.625 | Every readable sentence |
+| `dense` | 12px | A row in a tree, a field's label, a settings row |
+| `meta` | 11px | Metadata: a date, a path, a count, a chip |
+
+Uppercase text carries one of two trackings, and there is no third:
+
+- **0.12em** — a label: metadata, a field's label, a chip, an action word.
+- **0.20em** — an eyebrow: the heading of a group of the page or of the surface
+  ("Appearance" in Settings, "Start from" in a dialog, the sections of the palette).
+
+A kit `Button` brings its own `uppercase` and `0.10em`, so app code does not
+repeat a tracking on one. Before this pass the app carried eight values —
+0.08, 0.10, 0.14, 0.15, 0.16, 0.18, 0.22, 0.24 — for the single label role,
+which read as eight roles that nobody had decided on. `design-tokens.test.js`
+holds the two.
 
 ### Control sizes
 

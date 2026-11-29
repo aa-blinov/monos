@@ -37,8 +37,8 @@
 </script>
 
 <section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="favorites-view">
-  <div class="mx-auto max-w-5xl space-y-5">
-    <div class="mb-5">
+  <div class="mx-auto max-w-5xl space-y-6">
+    <div class="mb-6">
       <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.favorites.title}</h1>
       <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.favorites.hint}</p>
     </div>
@@ -59,7 +59,7 @@
               on:click={() => open(row)}
             >
               <span class="block truncate text-sm font-bold text-[var(--text-primary)]">{row.title}</span>
-              <span class="block truncate text-[length:var(--text-whisper)] uppercase tracking-[0.1em] text-[var(--text-tertiary)]">
+              <span class="block truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
                 {row.category || ''}{row.category && row.modified ? ', ' : ''}{row.modified ? localeDate(new Date(row.modified), $locale) : ''}
               </span>
             </Button>

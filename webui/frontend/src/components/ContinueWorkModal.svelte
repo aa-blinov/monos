@@ -29,7 +29,7 @@
           on:click={() => onOpenNote(note)}
         >
           <span class="block truncate text-sm font-semibold tracking-tight">{displayNoteName(note)}</span>
-          <span class="mt-1 block truncate text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{recentPathLabel(note, $localizedText.sidebar?.modals?.root)}</span>
+          <span class="mt-1 block truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{recentPathLabel(note, $localizedText.sidebar?.modals?.root)}</span>
         </Card>
       {/each}
     </div>

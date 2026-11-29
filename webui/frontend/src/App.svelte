@@ -1239,7 +1239,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                     </Button>
                   </div>
                 {:else if $homeRecentLoading}
-                  <div class="py-16 text-center text-xs uppercase tracking-widest text-[var(--text-secondary)]">
+                  <div class="py-16 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
                     {$localizedText.searchResults.searching}
                   </div>
                 {:else}
@@ -1268,7 +1268,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   on:noteTouched={(e) => promoteRecentNote(e.detail)}
                 />
                 {#if $homeRecentLoading}
-                  <div class="py-8 text-center text-xs uppercase tracking-widest text-[var(--text-secondary)]">
+                  <div class="py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
                     {$localizedText.searchResults.searching}
                   </div>
                 {/if}
@@ -1356,7 +1356,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:focusin={() => trashNoticeHeld = true}
           on:focusout={() => trashNoticeHeld = false}
         >
-          <div class="flex items-center gap-4 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-5 py-3 text-sm shadow-2xl">
+          <div class="flex items-center gap-4 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-sm shadow-2xl">
             {#if undoTrashError}
               <span class="min-w-0 flex-1 text-[var(--red-text)]">{undoTrashError}</span>
               <Button variant="text" size="sm" on:click={() => undoTrashError = ''}>{$localizedText.app.dismiss}</Button>
@@ -1369,7 +1369,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       {/if}
       {#if notice}
         <div class="pointer-events-auto max-w-xs animate-toast-in" role="status">
-          <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-5 py-3 text-sm shadow-2xl">{notice}</div>
+          <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-sm shadow-2xl">{notice}</div>
         </div>
       {/if}
     </div>

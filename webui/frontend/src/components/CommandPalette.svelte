@@ -442,17 +442,17 @@
       aria-label={mode === 'notes' ? $localizedText.commandPalette.quickSwitcher : $localizedText.commandPalette.title}
       on:keydown={keepFocusInDialog}
     >
-      <div class="border-b border-[var(--border-subtle)] px-5 py-4">
+      <div class="border-b border-[var(--border-subtle)] px-4 py-4">
         <div class="mb-3 flex items-center justify-between gap-4">
           <div>
-            <div class="text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.24em] text-[var(--text-secondary)]">
+            <div class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">
               {mode === 'notes' ? $localizedText.commandPalette.quickSwitcher : $localizedText.commandPalette.title}
             </div>
             <div class="mt-1 text-xs text-[var(--text-secondary)]">
               {mode === 'notes' ? $localizedText.commandPalette.quickSwitcherHint : $localizedText.commandPalette.commandHint}
             </div>
           </div>
-          <div class="hidden items-center gap-2 text-[length:var(--text-whisper)] uppercase tracking-widest text-[var(--text-tertiary)] sm:flex">
+          <div class="hidden items-center gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] sm:flex tracking-[0.12em]">
             <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">↑↓</span>
             <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">Enter</span>
             <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">Esc</span>
@@ -479,18 +479,18 @@
 
       <div id="command-palette-results" role="listbox" tabindex="-1" class="max-h-[55vh] overflow-y-auto py-2">
         {#if isLoading && !filteredItems.length}
-          <div class="px-5 py-8 text-center text-xs uppercase tracking-widest text-[var(--text-secondary)]">{$localizedText.commandPalette.loading}</div>
+          <div class="px-4 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
         {:else if filteredItems.length}
           {#each filteredItems as item, index (item.type + item.id)}
             {#if index === 0 || filteredItems[index - 1].section !== item.section}
-              <div class="px-5 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">
+              <div class="px-4 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
                 {$localizedText.commandPalette.sections[item.section]}
               </div>
             {/if}
             <Button variant="text" size="sm"
               id="command-palette-option-{index}"
               tabindex="-1"
-              class="flex w-full items-center justify-between gap-4 px-5 py-3 text-left transition {activeIndex === index ? 'bg-[var(--bg-secondary)]' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
+              class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition {activeIndex === index ? 'bg-[var(--bg-secondary)]' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
               role="option"
               aria-selected={activeIndex === index}
               on:mouseenter={() => activeIndex = index}
@@ -501,17 +501,17 @@
                 <span class="mt-0.5 block truncate text-xs text-[var(--text-secondary)]">{item.detail}</span>
               </span>
               {#if item.shortcut}
-                <span class="rounded-ui shrink-0 border border-[var(--border-subtle)] px-2 py-1 text-[length:var(--text-whisper)] uppercase tracking-widest text-[var(--text-tertiary)]">{item.shortcut}</span>
+                <span class="rounded-ui shrink-0 border border-[var(--border-subtle)] px-2 py-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{item.shortcut}</span>
               {/if}
             </Button>
           {/each}
           {#if isLoading}
-            <div class="px-5 py-3 text-[length:var(--text-whisper)] uppercase tracking-widest text-[var(--text-tertiary)]">{$localizedText.commandPalette.loading}</div>
+            <div class="px-4 py-3 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
           {/if}
         {:else if error}
-          <div class="px-5 py-8 text-sm text-[var(--red-text)]">{error}</div>
+          <div class="px-4 py-8 text-sm text-[var(--red-text)]">{error}</div>
         {:else}
-          <div class="px-5 py-8 text-center text-xs uppercase tracking-widest text-[var(--text-secondary)]">
+          <div class="px-4 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
             {$localizedText.commandPalette.noResults}
           </div>
         {/if}

@@ -259,9 +259,9 @@
 </script>
 
 <section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="properties-view">
-  <div class="mx-auto max-w-6xl space-y-5">
+  <div class="mx-auto max-w-6xl space-y-6">
     <div class="space-y-2">
-      <div class="mb-5">
+      <div class="mb-6">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.properties.tableTitle}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.properties.tableHint}</p>
       </div>
@@ -293,7 +293,7 @@
 
     {#if keys.length > 0}
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={$localizedText.properties.columns}>
-        <span class="text-[length:var(--text-whisper)] uppercase tracking-[0.15em] text-[var(--text-tertiary)]">{$localizedText.properties.columns}</span>
+        <span class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.properties.columns}</span>
         {#each visibleKeys as item (item.key)}
           <Button
             variant={columns?.includes(item.key) ? 'secondary' : 'text'}

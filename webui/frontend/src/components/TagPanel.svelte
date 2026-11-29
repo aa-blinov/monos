@@ -112,7 +112,7 @@
       {/if}
 
       {#if loading}
-        <p class="py-6 text-center text-[length:var(--text-whisper-lg)] uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+        <p class="py-6 text-center text-[length:var(--text-whisper-lg)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
           {$localizedText.tags.loading}
         </p>
       {:else if visible.length === 0}

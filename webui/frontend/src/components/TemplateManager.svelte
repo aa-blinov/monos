@@ -121,7 +121,7 @@
 
 <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
   <div class="mx-auto max-w-5xl">
-    <div class="mb-7">
+    <div class="mb-6">
       <div class="min-w-0">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.templates.title}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -130,7 +130,7 @@
       </div>
     </div>
 
-    <div class="mb-7">
+    <div class="mb-6">
       <SearchField bind:value={query} placeholder={$localizedText.templates.searchPlaceholder} />
     </div>
 
@@ -138,7 +138,7 @@
       <section>
         <div class="mb-4 flex items-center justify-between gap-4">
           <div>
-            <h2 class="text-xs font-bold uppercase tracking-[0.2em] text-[var(--text-secondary)]">{$localizedText.templates.myTemplates}</h2>
+            <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.myTemplates}</h2>
           </div>
           <Button variant="text" size="md" class="px-0" on:click={openNewTemplate}>
             <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
@@ -147,7 +147,7 @@
         </div>
 
         {#if filteredCustomTemplates.length === 0}
-          <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
+          <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
             {$localizedText.templates.noCustomTemplates}
           </div>
         {:else}
@@ -186,7 +186,7 @@
 
       <section>
         <div class="mb-4">
-          <h2 class="text-xs font-bold uppercase tracking-[0.2em] text-[var(--text-secondary)]">{$localizedText.templates.libraryTitle}</h2>
+          <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.libraryTitle}</h2>
         </div>
 
         <div class="space-y-6">
@@ -194,7 +194,7 @@
             <section>
               <div class="mb-3">
                 <div class="flex items-center gap-3">
-                  <h3 class="shrink-0 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.22em] text-[var(--text-tertiary)]">{group.title}</h3>
+                  <h3 class="shrink-0 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{group.title}</h3>
                   <span class="h-px flex-1 bg-[var(--border-subtle)]"></span>
                 </div>
               </div>

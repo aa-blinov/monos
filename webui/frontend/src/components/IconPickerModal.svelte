@@ -21,7 +21,7 @@
 >
   <div class="mb-6">
     <fieldset>
-      <legend class="block text-xs uppercase tracking-widest text-[var(--text-secondary)] mb-2">{$localizedText.sidebar.modals.color}</legend>
+      <legend class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.color}</legend>
       <div class="flex gap-2 flex-wrap">
         {#each colorOptions as c}
           <TooltipIconButton
@@ -38,7 +38,7 @@
   <div class="grid grid-cols-6 gap-3">
     <TooltipIconButton
       on:click={() => dispatch('icon', null)}
-      class="rounded-ui w-full aspect-square flex items-center justify-center border border-[var(--border-subtle)] hover:bg-[var(--border-subtle)] transition text-[length:var(--text-whisper)] uppercase tracking-tighter opacity-50"
+      class="rounded-ui w-full aspect-square flex items-center justify-center border border-[var(--border-subtle)] hover:bg-[var(--border-subtle)] transition text-[length:var(--text-whisper)] uppercase opacity-50 tracking-[0.12em]"
       label={noneLabel}
     >{noneLabel}</TooltipIconButton>
     {#each iconOptions as icon}
@@ -55,6 +55,6 @@
     {/each}
   </div>
   <div class="mt-8">
-    <Button variant="text" size="sm" on:click={() => dispatch('close')} class="w-full text-sm font-medium uppercase tracking-widest hover:opacity-60 transition">{$localizedText.sidebar.modals.cancel}</Button>
+    <Button variant="text" size="sm" on:click={() => dispatch('close')} class="w-full text-sm font-medium uppercase hover:opacity-60 transition">{$localizedText.sidebar.modals.cancel}</Button>
   </div>
 </ModalShell>

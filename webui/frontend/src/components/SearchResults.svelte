@@ -17,7 +17,7 @@
     <div class="mx-auto max-w-6xl">
       <div class="mb-6 flex items-baseline justify-between gap-4">
         <div>
-          <div class="text-[length:var(--text-whisper)] uppercase tracking-[0.22em] text-[var(--text-secondary)]">{$localizedText.searchResults.heading}</div>
+          <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.searchResults.heading}</div>
           <div class="mt-1 text-sm text-[var(--text-secondary)]" role="status">{$localizedText.searchResults.matches(results.length, query)}</div>
         </div>
       </div>
@@ -32,11 +32,11 @@
     </div>
   {:else if !isSearching}
     <div class="flex h-32 flex-col items-center justify-center gap-3 px-4 text-center" role="status">
-      <span class="text-xs uppercase tracking-widest opacity-70">{$localizedText.searchResults.noResults}</span>
+      <span class="text-xs uppercase opacity-70 tracking-[0.12em]">{$localizedText.searchResults.noResults}</span>
       <p class="max-w-md text-sm text-[var(--text-secondary)]">{$localizedText.searchResults.noResultsHint}</p>
       <Button variant="text" size="md"
         type="button"
-        class="inline-flex min-h-9 items-center text-xs uppercase tracking-widest text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+        class="inline-flex min-h-9 items-center text-xs uppercase text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
         on:click={() => dispatch('clear')}
       >{$localizedText.searchResults.clear}</Button>
     </div>

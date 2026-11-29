@@ -64,7 +64,7 @@
 </script>
 
 <section class="space-y-2 border-t border-[var(--border-subtle)] pt-3" data-testid="note-lock">
-  <p class="mb-2 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">{$localizedText.lock.title}</p>
+  <p class="mb-2 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.lock.title}</p>
   {#if !locked}
     <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.lock.lockHint}</p>
     <FieldControl type="password" bind:value={passphrase} disabled={busy} autocomplete="new-password" placeholder={$localizedText.lock.passphrase} aria-label={$localizedText.lock.passphrase} class="w-full" />

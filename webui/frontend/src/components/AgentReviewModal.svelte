@@ -81,7 +81,7 @@
             class="w-full flex flex-row items-start justify-start gap-2 px-2 py-1.5 text-left normal-case"
             data-testid="agent-review-item"
           >
-            <span class="mt-0.5 w-16 shrink-0 text-[length:var(--text-whisper)] uppercase tracking-[0.12em] {change.status === 'added' ? 'text-[var(--green-text)]' : change.status === 'deleted' ? 'text-[var(--red-text)]' : 'text-[var(--blue)]'}">{$localizedText.agentReview.status[change.status]}</span>
+            <span class="mt-0.5 w-16 shrink-0 text-[length:var(--text-whisper)] uppercase {change.status === 'added' ? 'text-[var(--green-text)]' : change.status === 'deleted' ? 'text-[var(--red-text)]' : 'text-[var(--blue)]'} tracking-[0.12em]">{$localizedText.agentReview.status[change.status]}</span>
             <span class="min-w-0">
               <span class="block truncate text-sm text-[var(--text-primary)]">{label(change.path).name}</span>
               {#if label(change.path).folder}<span class="block truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{label(change.path).folder}</span>{/if}
@@ -92,7 +92,7 @@
     </ul>
     <div class="flex min-w-0 flex-col">
       {#if current}
-        <div class="mb-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <p class="mr-auto min-w-0 truncate text-sm font-bold text-[var(--text-primary)]">{label(current.path).name}</p>
           {#if current.status !== 'deleted'}
             <Button variant="quiet" size="sm" on:click={() => dispatch('open', current.path)}>{$localizedText.agentReview.open}</Button>

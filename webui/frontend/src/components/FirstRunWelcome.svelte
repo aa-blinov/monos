@@ -34,7 +34,7 @@
   <p class="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{text.lead}</p>
 
   <div class="mt-8 grid gap-4 {thisComputer ? 'md:grid-cols-3' : ''}">
-    <section class="flex flex-col rounded-ui border border-[var(--text-secondary)] p-5" data-testid="welcome-write">
+    <section class="flex flex-col rounded-ui border border-[var(--text-secondary)] p-4" data-testid="welcome-write">
       <PenLine size="20" strokeWidth="1.7" class="text-[var(--text-secondary)]" aria-hidden="true" />
       <h2 class="mt-4 text-base font-bold text-[var(--text-primary)]">{text.writeTitle}</h2>
       <p class="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">{text.writeText}</p>
@@ -44,7 +44,7 @@
     </section>
 
     {#if thisComputer}
-      <section class="flex flex-col rounded-ui border border-[var(--border-subtle)] p-5" data-testid="welcome-have">
+      <section class="flex flex-col rounded-ui border border-[var(--border-subtle)] p-4" data-testid="welcome-have">
         <FolderOpen size="20" strokeWidth="1.7" class="text-[var(--text-secondary)]" aria-hidden="true" />
         <h2 class="mt-4 text-base font-bold text-[var(--text-primary)]">{text.haveTitle}</h2>
         <p class="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">{text.haveText}</p>
@@ -56,7 +56,7 @@
         {#if importError}<p class="mt-3 text-xs text-[var(--red-text)]" role="alert">{importError}</p>{/if}
       </section>
 
-      <section class="flex flex-col rounded-ui border border-[var(--border-subtle)] p-5" data-testid="welcome-sync">
+      <section class="flex flex-col rounded-ui border border-[var(--border-subtle)] p-4" data-testid="welcome-sync">
         <RefreshCw size="20" strokeWidth="1.7" class="text-[var(--text-secondary)]" aria-hidden="true" />
         <h2 class="mt-4 text-base font-bold text-[var(--text-primary)]">{text.syncTitle}</h2>
         <p class="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">{text.syncText}</p>

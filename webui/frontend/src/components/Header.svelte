@@ -152,7 +152,7 @@
     </SearchField>
     {#if showTagSuggestions}
       <div class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
-        <div class="px-3 pb-1 pt-2.5 text-[length:var(--text-whisper-lg)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">{$localizedText.tags.title}</div>
+        <div class="px-3 pb-1 pt-2.5 text-[length:var(--text-whisper-lg)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.tags.title}</div>
         {#each filteredTags as tag}
           <Button variant="text" size="sm"
             on:click={() => { clearTimeout(searchTimer); $searchQuery = `#${tag} `; doSearch(); }}

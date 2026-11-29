@@ -563,7 +563,7 @@
       on:dblclick={resetHeight}
       title={$localizedText.terminal.resize}
     ></div>
-    <header class="flex h-8 shrink-0 items-center gap-2 px-3 text-[length:var(--text-whisper)] uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+    <header class="flex h-8 shrink-0 items-center gap-2 px-3 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
       <span class="shrink-0 font-bold text-[var(--text-secondary)]">{$localizedText.terminal.title}</span>
       <!-- Tabs: each its own shell. They take the room that is left and scroll in it, so the buttons at the right
            stay where they are however many shells are open. -->

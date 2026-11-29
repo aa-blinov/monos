@@ -287,9 +287,9 @@
 </script>
 
 <section bind:this={scroller} class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="attachments-view">
-  <div class="mx-auto max-w-6xl space-y-5">
+  <div class="mx-auto max-w-6xl space-y-6">
     <div class="space-y-2">
-      <div class="mb-5">
+      <div class="mb-6">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.attachments.title}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.attachments.hint}</p>
       </div>
@@ -406,8 +406,8 @@
               {/if}
               <div class="min-w-0 space-y-1 p-3">
                 <p class="truncate text-xs font-bold text-[var(--text-primary)]" title={item.name}>{item.name}</p>
-                <p class="truncate text-[length:var(--text-whisper)] uppercase tracking-[0.1em] text-[var(--text-tertiary)]" title={item.folder || '/'} data-testid="attachment-folder">{folderTail(item.folder)}</p>
-                <p class="text-[length:var(--text-whisper)] uppercase tracking-[0.1em] text-[var(--text-tertiary)]">
+                <p class="truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" title={item.folder || '/'} data-testid="attachment-folder">{folderTail(item.folder)}</p>
+                <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
                   {formatAttachmentSize(item.size, $locale)}, {localeDate(new Date(item.modified), $locale)}
                 </p>
                 {#if item.usedBy.length === 0}
@@ -493,7 +493,7 @@
         <div class="max-h-[50vh] space-y-4 overflow-y-auto">
           {#each trashData.batches as entry (entry.batch)}
             <div>
-              <div class="mb-1 flex items-center justify-between gap-3 text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">
+              <div class="mb-1 flex items-center justify-between gap-3 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
                 <span>{localeDate(new Date(entry.at), $locale)}, {entry.files.length}</span>
                 <Button variant="text" size="sm" type="button" disabled={busy} on:click={() => restoreFromTrash(entry.batch)} class="min-h-8">{$localizedText.attachments.restoreAll}</Button>
               </div>
@@ -528,12 +528,12 @@
               <img src={rawUrl(viewing)} alt={viewing.name} on:load={(event) => { viewerAspect = event.currentTarget.naturalWidth / (event.currentTarget.naturalHeight || 1); }} on:error={() => { broken = new Set([...broken, viewing.path]); }} class={zoomed ? 'max-w-none' : viewerAspect < 0.5 ? 'h-auto w-full' : 'max-h-[55vh] max-w-full object-contain'} />
             </IconButton>
           {:else if viewing.kind === 'image'}
-            <p class="p-10 text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.brokenImage}</p>
+            <p class="p-8 text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.brokenImage}</p>
           {:else if !broken.has(viewing.path)}
             <!-- The first page, as a picture: the page-in-a-page viewer does not draw inside the app's dialog. "Open file" shows the whole document. -->
             <img src={thumbUrl(viewing, 1000)} alt={viewing.name} data-testid="attachment-pdf-page" on:error={() => { broken = new Set([...broken, viewing.path]); }} class="h-auto w-full max-w-full" />
           {:else}
-            <p class="p-10 text-center text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.pdfNoPreview}</p>
+            <p class="p-8 text-center text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.pdfNoPreview}</p>
           {/if}
         </div>
         {#if at > 0}
@@ -543,11 +543,11 @@
           <IconButton bare tooltipText="" data-testid="attachment-next" label={$localizedText.attachments.next} class="absolute right-2 top-1/2 h-10 w-10 -translate-y-1/2 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] text-[var(--text-primary)] hover:opacity-70" on:click={() => step(1)}><ChevronRight size="20" strokeWidth="1.7" aria-hidden="true" /></IconButton>
         {/if}
       </div>
-      <p class="text-[length:var(--text-whisper)] uppercase tracking-[0.1em] text-[var(--text-tertiary)]" title={viewing.path}>
+      <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" title={viewing.path}>
         {at >= 0 ? `${$localizedText.attachments.position(at + 1, filtered.length)}, ` : ''}{folderTail(viewing.folder, 3)}, {formatAttachmentSize(viewing.size, $locale)}, {localeDate(new Date(viewing.modified), $locale)} {new Date(viewing.modified).toLocaleTimeString($locale === 'ru' ? 'ru-RU' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}
       </p>
       <div>
-        <h3 class="mb-1 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.16em] text-[var(--text-secondary)]">{$localizedText.attachments.notesTitle}</h3>
+        <h3 class="mb-1 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.attachments.notesTitle}</h3>
         {#if viewing.usedBy.length === 0}
           <p class="text-xs text-[var(--text-tertiary)]">{lockedNotes > 0 ? $localizedText.attachments.lockedHint : $localizedText.attachments.unused}</p>
         {:else}
@@ -560,7 +560,7 @@
           </ul>
         {/if}
       </div>
-      <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs uppercase tracking-widest">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs uppercase tracking-[0.12em]">
         <a href={rawUrl(viewing)} target="_blank" rel="noopener" class="inline-flex min-h-9 items-center font-bold text-[var(--text-primary)] transition hover:opacity-60">{$localizedText.attachments.open}</a>
         <Button variant="text" size="md" data-testid="attachment-copy" on:click={() => copyEmbed(viewing)}>{copied ? $localizedText.attachments.copied : $localizedText.attachments.copyEmbed}</Button>
         {#if isUnused(viewing)}

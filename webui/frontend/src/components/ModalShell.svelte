@@ -32,7 +32,7 @@
   {closeOnEscape}
   closeLabel={$localizedText.modal.close}
   titleClass="break-words font-serif text-2xl leading-tight tracking-tight"
-  descriptionClass="mb-5 text-sm leading-relaxed text-[var(--text-secondary)]"
+  descriptionClass="mb-6 text-sm leading-relaxed text-[var(--text-secondary)]"
   on:close={() => dispatch('close')}
 >
   <slot />
