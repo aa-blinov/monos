@@ -13,6 +13,17 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.3 — 2026-11-29
+
+### Added
+
+- Signing in with GitHub, for a build that carries its own OAuth app: the app shows a short code, the person types it on github.com and the key stops being the only way in. No client secret is stored, and the token goes into the same keychain entry the key used — a vault that already had a key still sees the button, because that is exactly who needs to replace it.
+
+### Changed
+
+- Settings are a page of the window, not a window of their own: the note list stays beside them, the back button is where every other page has it, and ⌘W on that page returns to the board instead of closing a second window.
+- A link to the outside world opens in the person's browser from every window of the app. The settings window had no such rule, so the GitHub sign-in page opened inside a window with the app's own traffic lights and no address bar — which reads as the app asking for a password.
+
 ## 1.23.2 — 2026-11-29
 
 ### Changed
