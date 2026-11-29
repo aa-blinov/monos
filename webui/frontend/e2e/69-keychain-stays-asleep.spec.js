@@ -35,7 +35,8 @@ test('открытие приложения и настроек не проси�
 
     await page.locator('#settings-sync').scrollIntoViewIfNeeded();
     await expect.poll(() => asked.some((url) => url.includes('/api/settings/secret'))).toBe(true);
-    await expect(page.getByLabel('Repository')).toContainText('alice/notes');
+    // Exact: the create card below the fields carries a name field of its own, "Repository name".
+    await expect(page.getByLabel('Repository', { exact: true })).toContainText('alice/notes');
   } finally {
     await page.request.post('/api/settings', { data: { git_token: null } });
   }

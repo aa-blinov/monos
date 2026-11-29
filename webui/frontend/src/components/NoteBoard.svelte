@@ -96,8 +96,9 @@
     }
   }
 
+  // One column on the narrowest phone: two cards of 170px held a title and half a line, and every note looked cut.
   $: gridClass = mobile
-    ? 'grid grid-cols-2 items-stretch gap-3 md:grid-cols-3'
+    ? 'grid grid-cols-1 items-stretch gap-3 min-[420px]:grid-cols-2 md:grid-cols-3'
     : 'grid items-start gap-4';
   // Only the counts that fit are offered; the chosen one is kept, and comes back when the board widens.
   $: availableColumnCounts = fittingColumnCounts(boardWidth);

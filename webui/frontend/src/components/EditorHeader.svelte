@@ -16,6 +16,11 @@
   export let taskProgress = null;
   export let outlineOpen = false;
   export let onToggleOutline = () => {};
+  // The file itself, as text: it lived only in the ⋯ menu, and the person who wants to see the Markdown never
+  // looked there.
+  export let onToggleSource = () => {};
+  export let sourceMode = false;
+  export let sourceAvailable = false;
   /** False while the note is in a sync conflict: there is no outline to show then. */
   export let outlineAvailable = true;
   /** The note is in a sync conflict: renaming it would move a file git is still merging. */
@@ -106,6 +111,16 @@
     {/if}
     <!-- The right column is opened and closed from here: the note's actions sit at one end of one row,
          and the line under the title stays a sentence. -->
+    {#if sourceAvailable && !focusMode}
+      <Button
+        variant="text"
+        size="sm"
+        data-testid="source-toggle"
+        aria-pressed={sourceMode}
+        class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'bg-surface text-ink' : ''}"
+        on:click={onToggleSource}
+      >{$localizedText.editor.rawMode}</Button>
+    {/if}
     {#if outlineAvailable && !focusMode}
       <TooltipIconButton
         on:click={onToggleOutline}

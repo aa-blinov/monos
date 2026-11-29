@@ -125,6 +125,12 @@
 
   let gitStatus = null;
   let gitRepos = [];
+  // Making the repository from here: the setup asks for one the person may not have, and sending them to GitHub
+  // for five steps is where the sync stopped being worth it.
+  let newRepoName = 'monos-notes';
+  let creatingRepo = false;
+  let createRepoError = '';
+  let createRepoMessage = '';
   let gitBranches = [];
   let gitConflicts = [];
   let conflictDetails = [];
@@ -535,6 +541,42 @@
       if (r.ok) gitRepos = normalizeRepoList(await r.json());
     } catch (e) { console.error(e); }
     finally { isLoadingRepos = false; }
+  }
+
+  async function createRepository() {
+    if (creatingRepo) return;
+    const token = await ensureGitToken();
+    if (!token) { createRepoError = $localizedText.settings.invalidToken; return; }
+    creatingRepo = true;
+    createRepoError = '';
+    createRepoMessage = '';
+    try {
+      const answer = await fetch('/api/git/create-repo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, name: newRepoName }),
+      });
+      const data = await answer.json().catch(() => ({}));
+      if (!answer.ok) {
+        createRepoError = gitFailureText(data, $localizedText.settings, $localizedText.settings.createRepoFailed, { useDetail: true });
+        return;
+      }
+      const fullName = String(data.full_name || '');
+      settings.git_owner = fullName.split('/')[0] || settings.git_owner;
+      await fetchRepos();
+      const option = gitRepos.find((repo) => getRepoOptionValue(repo) === fullName);
+      if (option) {
+        settings.git_repo = getRepoOptionValue(option);
+        await saveSettings();
+        await loadBranches();
+        await checkRepoSafety();
+      }
+      createRepoMessage = $localizedText.settings.createRepoDone(fullName);
+    } catch (error) {
+      createRepoError = error?.message || $localizedText.settings.createRepoFailed;
+    } finally {
+      creatingRepo = false;
+    }
   }
 
   async function authenticate() {
@@ -1179,6 +1221,25 @@
             disabled={!gitRepos.length}
           />
         </div>
+      </div>
+
+      <!-- One button instead of five GitHub steps: a key allowed to create repositories makes one here. -->
+      <div class="rounded-ui border border-[var(--border-subtle)] px-4 py-3" data-testid="create-repo">
+        <p class="text-xs font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">{$localizedText.settings.createRepoLabel}</p>
+        <p class="mt-1 max-w-xl text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.createRepoHint}</p>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+          <label for="new-repo-name" class="sr-only">{$localizedText.settings.createRepoNameLabel}</label>
+          <FieldControl id="new-repo-name" type="text" maxlength="100" bind:value={newRepoName} placeholder="monos-notes" class="w-56" />
+          <Button variant="secondary" size="sm" disabled={creatingRepo || !newRepoName.trim()} on:click={createRepository}>
+            {creatingRepo ? $localizedText.settings.createRepoBusy : $localizedText.settings.createRepoAction}
+          </Button>
+        </div>
+        {#if createRepoError}
+          <p role="alert" class="mt-2 text-xs text-[var(--red-text)]">{createRepoError}</p>
+        {/if}
+        {#if createRepoMessage}
+          <p role="status" class="mt-2 text-xs text-[var(--green-text,var(--text-secondary))]">{createRepoMessage}</p>
+        {/if}
       </div>
 
       <div class="grid grid-cols-2 gap-6">

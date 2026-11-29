@@ -497,7 +497,7 @@
               on:click={() => selectItem(item)}
             >
               <span class="min-w-0">
-                <span class="block truncate text-sm font-medium">{item.label}</span>
+                <span class="block truncate text-sm font-medium normal-case">{item.label}</span>
                 <span class="mt-0.5 block truncate text-xs text-[var(--text-secondary)]">{item.detail}</span>
               </span>
               {#if item.shortcut}

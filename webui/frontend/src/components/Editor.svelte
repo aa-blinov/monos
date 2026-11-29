@@ -1632,6 +1632,9 @@
     outlineOpen={wideWindow ? outlineColumnShown : outlineOpen}
     onToggleOutline={toggleOutline}
     outlineAvailable={!inConflict}
+    sourceMode={rawMode}
+    sourceAvailable={Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked}
+    onToggleSource={() => { flushEditorMarkdown(); chooseRawMode(!rawMode); }}
     titleLocked={inConflict}
     compact={headerCompact || focusMode}
     {focusMode}

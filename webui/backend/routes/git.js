@@ -6,6 +6,7 @@ import os from 'os';
 import { execFile, execFileSync } from 'child_process';
 import { NOTES_DIR, ROOT_DIR } from '../config.js';
 import { revealSecret } from './secret-store.js';
+import { createRepoBody, createRepoFailure, repoNameFromTitle } from '../github-repo.js';
 import { getDb } from '../database.js';
 import { httpError, notesRelativePath, readTextFile, writeFileAtomic } from '../utils.js';
 import { sendError } from './helpers.js';
@@ -1155,6 +1156,55 @@ export function registerGitRoutes(app) {
         // Whether the token may push. `null` when GitHub did not say; a token left at Contents "Read-only" is false.
         canPush: data?.permissions && typeof data.permissions.push === 'boolean' ? data.permissions.push : null,
       });
+    } catch (error) {
+      githubFailure(res, error);
+    }
+  });
+
+  /**
+   * A repository made from inside the app.
+   *
+   * The setup asks for a repository the person may not have yet, and every way of explaining how to make one ends
+   * with five GitHub steps. A key allowed to create repositories does it here; a key that is not says which
+   * permission is missing, in the words of the answer, not GitHub's.
+   */
+  app.post('/api/git/create-repo', async (req, res) => {
+    try {
+      const sent = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+      const token = sent || (await readStoredGitToken());
+      if (!token) throw httpError(400, 'A key is required to create a repository', 'token_required');
+      const name = repoNameFromTitle(req.body?.name);
+
+      let answer;
+      try {
+        answer = await fetch('https://api.github.com/user/repos', {
+          method: 'POST',
+          headers: {
+            'User-Agent': 'Monos',
+            Authorization: `token ${token}`,
+            Accept: 'application/vnd.github.v3+json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(createRepoBody(name)),
+        });
+      } catch {
+        throw httpError(502, 'GitHub could not be reached. Check the connection and try again.', 'repo_unreachable');
+      }
+
+      let data = {};
+      try {
+        data = await answer.json();
+      } catch {
+        data = {};
+      }
+      if (!answer.ok) {
+        const failure = createRepoFailure(answer.status, data);
+        throw httpError(failure.status, failure.message, failure.code);
+      }
+      if (typeof data?.full_name !== 'string' || !data.full_name) {
+        throw httpError(502, 'GitHub answered something unexpected', 'github_unexpected');
+      }
+      res.json({ full_name: data.full_name, private: data.private === true });
     } catch (error) {
       githubFailure(res, error);
     }

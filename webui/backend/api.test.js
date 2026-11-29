@@ -1104,6 +1104,53 @@ apiTest('PUT /api/templates сохраняет пользовательские 
   assert.deepEqual(loaded.data.hiddenLibraryTemplateIds, ['daily-note']);
 });
 
+apiTest('POST /api/git/create-repo заводит приватный репозиторий и объясняет отказ', async () => {
+  const calls = [];
+  const answer = (status, body) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(),
+    async json() { return body; },
+  });
+
+  await withMockedFetch(async (input, init = {}) => {
+    calls.push({ url: String(input), method: init.method, body: init.body });
+    if (calls.length === 1) return answer(201, { full_name: 'aa-blinov/my-notes', private: true });
+    if (calls.length === 2) return answer(422, { errors: [{ code: 'already_exists' }] });
+    return answer(403, { message: 'Resource not accessible by personal access token' });
+  }, async () => {
+    const created = await requestJson(buildUrl('/api/git/create-repo'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'ghp_test', name: 'My Notes' }),
+    });
+    assert.equal(created.response.status, 200);
+    assert.equal(created.data.full_name, 'aa-blinov/my-notes');
+    assert.equal(created.data.private, true);
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(JSON.parse(calls[0].body).name, 'my-notes');
+    assert.equal(JSON.parse(calls[0].body).private, true);
+    // Its own first commit would make the notes push look like an unrelated history.
+    assert.equal(JSON.parse(calls[0].body).auto_init, false);
+
+    const taken = await requestJson(buildUrl('/api/git/create-repo'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'ghp_test', name: 'taken' }),
+    });
+    assert.equal(taken.response.status, 409);
+    assert.equal(taken.data.code, 'repo_exists');
+
+    const refused = await requestJson(buildUrl('/api/git/create-repo'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'ghp_test', name: 'x' }),
+    });
+    assert.equal(refused.response.status, 403);
+    assert.equal(refused.data.code, 'token_cannot_create');
+  });
+});
+
 apiTest('git-маршруты валидируют обязательные параметры до инициализации репозитория', async () => {
   const setup = await requestJson(buildUrl('/api/git/setup'), {
     method: 'POST',

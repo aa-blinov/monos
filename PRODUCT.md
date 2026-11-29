@@ -44,7 +44,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - On startup the Electron main process resolves the operating system's application data directory, starts the Express backend on a random free port, serves the built Svelte frontend through it, and opens a BrowserWindow at that address.
 - User data lives in `%APPDATA%/Monos/MonosData` on Windows and `~/Library/Application Support/Monos/MonosData` on macOS: `notes/` with the Markdown files and the attachments, and `.data/notes.db` with the index.
 - The daily loop: take a quick note from the sidebar, scan recent notes on the board, edit with wiki links and backlinks, search across titles, tags and bodies, and adjust the settings.
-- Git sync is optional and operates on the person's own notes folder, never on the application source repository. Conflict resolution is a first-class screen, because the sync is user-driven and two devices really can disagree.
+- Git sync is optional and operates on the person's own notes folder, never on the application source repository. The app can make that repository itself when the key allows it: a private repository with no first commit, under the person's own account. Conflict resolution is a first-class screen, because the sync is user-driven and two devices really can disagree.
 - The agent terminal runs on the device that holds the notes. It is a shell in the desktop app's main process, the page reaches it through a preload bridge, and the backend has no terminal route. The Wi-Fi view carries notes only.
 - Distribution of the software: GitHub Releases for the installers, GitHub Pages for the landing page.
 - The interface ships in English and Russian, both complete.
