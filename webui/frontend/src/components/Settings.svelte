@@ -1157,7 +1157,7 @@
       <!-- Where the sync stands, in one line: after the setup the person had no way to tell "connected" from
            "waiting for me", and the state lived in a section they had to scroll to. -->
       <p class="flex items-center gap-2 text-xs {gitStatus?.initialized ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}" data-testid="sync-state">
-        <span class="h-2 w-2 shrink-0 rounded-full {gitStatus?.initialized ? 'bg-[var(--green)]' : 'bg-[var(--border)]'}" aria-hidden="true"></span>
+        <span class="h-2 w-2 shrink-0 rounded-full {gitStatus?.initialized ? 'bg-[var(--green)]' : 'bg-[var(--text-tertiary)]'}" aria-hidden="true"></span>
         {gitStatus?.initialized
           ? $localizedText.settings.syncStateConnected(gitStatus.repo || connectedTarget.repo || `${settings.git_owner}/${settings.git_repo}`, gitStatus.last_sync ? relativeDay(gitStatus.last_sync, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday }) : '')
           : $localizedText.settings.syncStatePending}
