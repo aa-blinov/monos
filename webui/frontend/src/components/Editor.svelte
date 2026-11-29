@@ -2240,6 +2240,7 @@
             label={$localizedText.editor.moreActions}
             placement="top"
             align="end"
+            width="auto"
             menuTestid="editor-more-menu"
             on:select={(event) => footerMenuPick(event.detail.value)}
           >

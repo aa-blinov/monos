@@ -5,7 +5,7 @@
   import SearchField from './SearchField.svelte';
   import { searchQuery, searchResults, isSearching } from '../stores.js';
   import { localizedText } from '../lib/strings.js';
-  import { Bookmark, Clipboard, ArrowLeft, PanelLeftClose, PanelLeftOpen } from 'lucide-svelte';
+  import { Bookmark, Clipboard, ArrowLeft, Menu } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
 
@@ -99,11 +99,8 @@
       tooltip={sidebarToggleLabel}
       tooltipAlign="start"
     >
-      {#if sidebarOpen}
-        <PanelLeftClose class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
-      {:else}
-        <PanelLeftOpen class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
-      {/if}
+      <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
+      <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
     </TooltipIconButton>
   {:else}
     <TooltipIconButton
@@ -113,11 +110,8 @@
       tooltip={sidebarToggleLabel}
       tooltipAlign="start"
     >
-      {#if sidebarOpen}
-        <PanelLeftClose class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
-      {:else}
-        <PanelLeftOpen class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
-      {/if}
+      <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
+      <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
     </TooltipIconButton>
   {/if}
 

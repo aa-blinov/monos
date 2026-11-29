@@ -393,7 +393,7 @@
                does not weigh like a blank card. -->
           <Button variant="text" size="sm"
             type="button"
-            class="{mobile ? 'h-36 px-3 py-3' : 'h-48 px-4 py-4 sm:px-4'} group flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-ui border border-dashed border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-secondary)_18%,transparent)] text-center text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
+            class="{mobile ? 'h-14 flex-row gap-2 px-3' : 'h-48 flex-col gap-2 px-4 py-4 sm:px-4'} group flex w-full items-center justify-center overflow-hidden rounded-ui border border-dashed border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-secondary)_18%,transparent)] text-center text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
             on:click={createNote}
           >
             <span class="flex h-8 w-8 items-center justify-center rounded-ui border border-current">
