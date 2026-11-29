@@ -26,7 +26,9 @@ test('настройки: внизу страницы отмечена та ча
   await page.evaluate(() => { const sc = document.querySelector('main [class*="overflow-y-auto"]'); sc.scrollTop = sc.scrollHeight; });
   // The marked part is on screen: the list used to mark the last part in the list even when the window showed
   // sync settings, and the mark then named something the reader could not see.
-  const markedInView = await page.evaluate(() => {
+  // Polled, because a scroll event is delivered on the next frame and the page cannot mark a section inside the
+  // same evaluate that scrolled it; reading at once measured the mark from before the scroll.
+  await expect.poll(() => page.evaluate(() => {
     const sc = document.querySelector('main [class*="overflow-y-auto"]');
     const marked = document.querySelector('[data-testid="settings-nav"] [aria-current="true"]');
     const id = marked?.getAttribute('data-nav-id') || '';
@@ -35,8 +37,7 @@ test('настройки: внизу страницы отмечена та ча
     const a = section.getBoundingClientRect();
     const b = sc.getBoundingClientRect();
     return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 40;
-  });
-  expect(markedInView).toBe(true);
+  }), { timeout: 5000, message: 'the marked part of Settings is the part on screen' }).toBe(true);
   await buttons.nth(count - 2).click();
   await page.waitForTimeout(1300);
   await expect(buttons.nth(count - 2)).toHaveAttribute('aria-current', 'true');

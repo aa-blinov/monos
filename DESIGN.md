@@ -283,6 +283,17 @@ There is no "standard button" size, because there was never one: the scale is
 six even steps and each component picks by density. What is forbidden is a
 number that is not one of these.
 
+### The top row
+
+One row sits above everything else: the app bar, the note's own top row and the
+sidebar's heading are side by side, so they are one height — **56px**, which is
+an `xl` (40px) control with 8px above and below. A phone keeps the same 56px
+with a `2xl` (44px) control centred in it, 6px each side. The back arrow and the
+sidebar toggle are therefore the same button in the same place on every screen:
+before this the bar was 53px with 36px buttons while the note's row was 56px
+with 40px ones, and the toggle stepped down four pixels whenever a note opened.
+`e2e/77-one-top-row.spec.js` measures all three rows and fails when they part.
+
 ### Icon sizes
 
 Four optical sizes, one stroke weight:
@@ -447,7 +458,7 @@ Field underlines have zero radius by definition; they are a single border line.
 
 ### Inputs / Fields
 
-- **Every search looks like the board's.** One `SearchField` (the header uses the same classes): 40px (44px on a phone), `--bg-secondary`, a hairline border that darkens on focus, a 16px magnifier inside on the left, text-sm with a `--text-secondary` placeholder, and × to clear (Esc clears first, a second Esc closes what holds it). The notes table, templates, the template library, tags, the help, the command palette (⌘K, ⌘O) use it; the terminal's find bar (⌘F) is the same box a size down (32px, text-xs, 28px arrows and ×), because it shares a crowded row.
+- **Every search looks like the board's.** One `SearchField` (the header uses the same classes): 36px (44px on a phone), `--bg-secondary`, a hairline border that darkens on focus, a 16px magnifier inside on the left, text-sm with a `--text-secondary` placeholder, and × to clear (Esc clears first, a second Esc closes what holds it). The notes table, templates, the template library, tags, the help, the command palette (⌘K, ⌘O) use it; the terminal's find bar (⌘F) is the same box a size down (32px, text-xs, 28px arrows and ×), because it shares a crowded row.
 
 - **Style:** underline only, with a transparent background, 1px `--border-subtle` bottom border, no radius, `h-9 text-sm leading-6`. Shared via `formFieldClass()` so `<input>` and `<select>` sit on the same baseline.
 - **Height is declared, never derived:** `h-9`, not `py-* + leading-*`. A derived height silently grew by the 1px border and measured 37px against 36px elsewhere. The base rule in `app.css` sets colour and focus only; it carries no vertical geometry on purpose, and it lives inside `@layer base` so component utilities still apply. Any text field that needs its own height says so with `h-*` or `py-*`.

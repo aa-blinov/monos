@@ -1174,8 +1174,7 @@
     on:contextmenu={handleBackgroundRightClick}
   >
     <!-- Mobile Navigation Sheet Header -->
-    <div class="px-4 pb-1 pt-3 lg:hidden">
-      <div class="flex min-h-11 items-center justify-between gap-3">
+    <div class="flex min-h-14 items-center px-4 lg:hidden">
         <TooltipIconButton
           on:click={() => dispatch('toggleSidebar')}
           class="h-11 w-11 shrink-0 justify-center rounded-ui border border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -1185,7 +1184,6 @@
         >
           <Icon.X class="mx-auto h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
         </TooltipIconButton>
-      </div>
     </div>
 
   <!-- Pinned Notes Section -->
@@ -1221,15 +1219,16 @@
 
   <!-- Tree View Header -->
     <div class="mb-2 shrink-0 px-4 lg:mb-4">
-      <!-- With nothing pinned this is the first row: it takes the height of the "Pinned" row, so "Create" does not sit on the top edge. -->
-      <div class="flex items-center justify-between gap-3 pb-1.5 {$pinnedNotes.length === 0 ? 'lg:min-h-10 lg:pb-0' : 'lg:pb-2'}">
+      <!-- The heading row is the height of the app's top row, so "Create" sits on the same line as the sidebar
+           toggle and the divider under the bar continues across the sidebar without a step. -->
+      <div class="flex min-h-14 items-center justify-between gap-3">
         <p class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] lg:text-[length:var(--text-whisper-lg)] lg: tracking-[0.2em]">{$localizedText.sidebar.knowledgeTree}</p>
         <Button
           variant="text"
           size="sm"
           data-testid="tree-new-note"
           on:click={() => dispatch('openCreateNote')}
-          class="absolute right-4 top-3 min-h-11 shrink-0 justify-start rounded-ui px-2 lg:static lg:min-h-8 lg:px-2.5"
+          class="absolute right-4 top-1.5 min-h-11 shrink-0 justify-start rounded-ui px-2 lg:static lg:min-h-8 lg:px-2.5"
         >
           <span class="text-sm leading-none">+</span>
           <span class="whitespace-nowrap">{$localizedText.sidebar.new.replace(/^\+\s*/, '')}</span>

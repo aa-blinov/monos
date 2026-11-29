@@ -81,11 +81,14 @@
   }
 </script>
 
-<header class="relative flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-2">
+<!-- The top row is one height with the note's own top row and the sidebar's heading: 56px, a 40px control
+     with 8px above and below. The back arrow and the sidebar toggle are the same button in the same place, so
+     they must not step down by four pixels when the screen changes. -->
+<header class="relative flex min-h-14 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4">
   {#if showBack}
     <TooltipIconButton
       on:click={goHome}
-      class="inline-flex h-11 w-11 lg:h-9 lg:w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
       label={$localizedText.header.back}
       tooltip={$localizedText.header.back}
       tooltipAlign="start"
@@ -94,7 +97,7 @@
     </TooltipIconButton>
     <TooltipIconButton
       on:click={toggleSidebar}
-      class="inline-flex h-11 w-11 lg:h-9 lg:w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
       label={sidebarToggleLabel}
       tooltip={sidebarToggleLabel}
       tooltipAlign="start"
@@ -105,7 +108,7 @@
   {:else}
     <TooltipIconButton
       on:click={toggleSidebar}
-      class="inline-flex h-11 w-11 lg:h-9 lg:w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
       label={sidebarToggleLabel}
       tooltip={sidebarToggleLabel}
       tooltipAlign="start"
@@ -159,7 +162,7 @@
   <TooltipIconButton
     data-testid="header-quick-note"
     on:click={createQuickNote}
-    class="inline-flex h-11 w-11 lg:h-9 lg:w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+    class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
     label={$localizedText.sidebar.quickNoteFromClipboard}
     tooltip={$localizedText.sidebar.quickNoteFromClipboard}
     tooltipAlign="end"
