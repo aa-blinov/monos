@@ -168,7 +168,8 @@ test('Settings не запускает git setup без явного дейст�
 
   const tokenInput = screen.getByLabelText(uiText.settings.personalAccessToken);
   await fireEvent.input(tokenInput, { target: { value: 'ghp_test' } });
-  await fireEvent.click(screen.getByRole('button', { name: uiText.settings.authenticate }));
+  // The key checks itself a moment after the field is filled: there is no button to press.
+  await fireEvent.change(tokenInput);
 
   await waitFor(() => expect(screen.getByRole('option', { name: 'alice/wiki' })).toBeTruthy());
   expect(fetchMock).not.toHaveBeenCalledWith('/api/git/setup', expect.anything());

@@ -2,7 +2,7 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ArrowLeft, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
+  import { ArrowLeft, Menu, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
   import TooltipIconButton from './TooltipIconButton.svelte';
   import { Button, FieldControl } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
@@ -86,7 +86,8 @@
       {#if $sidebarOpen}
         <PanelLeftClose class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
       {:else}
-        <PanelLeftOpen class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+        <!-- Opening navigation is a menu, and three lines say that where two panes read as "two pictures". -->
+        <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
       {/if}
     </TooltipIconButton>
     {#if folded}

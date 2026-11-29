@@ -590,7 +590,8 @@
 
   async function checkTypedToken() {
     if (isAuthenticated || isConnecting) return;
-    if (!settings.git_token.trim() || settings.git_token.trim().length < 20) return;
+    // A short string is someone still typing; a key is long, and a paste arrives whole.
+    if (settings.git_token.trim().length < 8) return;
     await authenticate();
   }
 
@@ -1155,7 +1156,8 @@
       <p class="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.syncLead}</p>
       <!-- Where the sync stands, in one line: after the setup the person had no way to tell "connected" from
            "waiting for me", and the state lived in a section they had to scroll to. -->
-      <p class="text-xs {gitStatus?.initialized ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}" data-testid="sync-state">
+      <p class="flex items-center gap-2 text-xs {gitStatus?.initialized ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}" data-testid="sync-state">
+        <span class="h-2 w-2 shrink-0 rounded-full {gitStatus?.initialized ? 'bg-[var(--green)]' : 'bg-[var(--border)]'}" aria-hidden="true"></span>
         {gitStatus?.initialized
           ? $localizedText.settings.syncStateConnected(gitStatus.repo || connectedTarget.repo || `${settings.git_owner}/${settings.git_repo}`, gitStatus.last_sync ? relativeDay(gitStatus.last_sync, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday }) : '')
           : $localizedText.settings.syncStatePending}
@@ -1191,10 +1193,9 @@
                 on:cancel={() => confirmingGitReset = false}
               />
             {/if}
-          {:else}
-            <Button type="submit" variant="text" size="sm" disabled={isConnecting || !settings.git_token} class="shrink-0">
-              {isConnecting ? $localizedText.settings.connecting : $localizedText.settings.authenticate}
-            </Button>
+          {:else if isConnecting}
+            <!-- The button went away: the key checks itself, and the only thing left to say is that it is doing so. -->
+            <span class="shrink-0 self-center text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]" role="status">{$localizedText.settings.connecting}</span>
           {/if}
         </div>
         {#if !isAuthenticated}
