@@ -26,10 +26,11 @@
     List, ListOrdered, Quote, Code2, Minus, Link, Table2, CheckSquare,
     Highlighter, Subscript, Superscript,
     MoreHorizontal, ArrowUpRight, FilePlus,
-    Maximize2, WrapText, ALargeSmall, Check,
+    Maximize2, WrapText, ALargeSmall, Check, Feather,
     Search, ChevronUp, ChevronDown, X
   } from 'lucide-svelte';
-  import { contentWidth, lineHeight, editorFontSize } from '../stores.js';
+  import { contentWidth, lineHeight, editorFontSize, fontFamily } from '../stores.js';
+  import { applyWritingPreset as applyWritingPresetToStores } from '../lib/writing-preset.js';
   import { contentWidthOptions, lineHeightOptions, editorFontSizeOptions } from '../lib/fonts.js';
   import { externalLinkAt, wikiLinksKey } from '../lib/richEditorExtras.js';
   import { isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from '../lib/wiki-link-decorations.js';
@@ -1083,6 +1084,17 @@
 
     <!-- The view of the text: its width and the line spacing. Pinned at the right, so they are always at hand. -->
     <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5 shrink-0"></span>
+    <!-- The preset is one press, not four panels: prose wants its own face, measure and leading, and the person
+         who writes prose should not hunt for three settings before the first paragraph. -->
+    <TooltipIconButton
+      on:click={() => applyWritingPresetToStores({ fontFamily, editorFontSize, contentWidth, lineHeight })}
+      class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition"
+      data-testid="writing-preset-button"
+      label={$localizedText.settings.presetWriting}
+      tooltip={$localizedText.settings.presetWritingHint}
+    >
+      <Feather size="16" strokeWidth="1.7" aria-hidden="true" />
+    </TooltipIconButton>
     {#each viewControls as control (control.id)}
       <div class="relative shrink-0" data-view-panel={control.id}>
         <TooltipIconButton

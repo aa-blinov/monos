@@ -1,6 +1,6 @@
 {
   "name": "monos",
-  "version": "1.23.5",
+  "version": "1.23.6",
   "engines": {
     "node": ">=22"
   },

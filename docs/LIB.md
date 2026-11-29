@@ -42,6 +42,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `tabs.test.js` | Tab stops, fences kept, the save path |
 | `note-mode.js` | `noteMode` — the mode a note opens in, `rich` or `source`, kept as a setting; `modeForNote` makes a note with raw HTML open as source whatever was chosen |
 | `note-mode.test.js` | The two modes, the fallback, and raw HTML forcing source |
+| `writing-preset.js` | `WRITING_PRESET` and `applyWritingPreset(stores)` — serif, a measure of about 65 characters, ordinary leading; one press from Settings and from the row over the text |
+| `writing-preset.test.js` | The preset's parts, one write per part, and a missing store not breaking the press |
 | `fonts.js` | Available font families and size presets; consumed by `Settings.svelte` |
 
 ## Markdown and content

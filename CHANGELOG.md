@@ -13,6 +13,20 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.6 — 2026-11-29
+
+### Added
+
+- The writing preset is one press above the text, not a trip to Settings: the row over the note carries a feather that turns it into a page — serif, a measure of about 65 characters, ordinary leading. A person writing prose had to gather three settings from two panels before the first paragraph.
+- The sidebar's foot says where you are: the place behind "Library" takes a checkmark in its menu and the row itself takes the surface while you stand inside it, and Settings marks the open settings screen. Four different screens lived behind one row that looked the same everywhere.
+
+### Changed
+
+- The four rows of the sidebar's foot are set the same way. The sync row was 12px in a 14px foot and read as a different screen's text.
+- Phone footer buttons share the width of the bar instead of standing 44px each, so "История" is no longer cut to "Истор…". A cut word names nothing, and the bar exists to name its buttons.
+- Settings' strip marks the open part with a strip of colour on its left; hovering a neighbouring part no longer looks like a second selection.
+- The favourites list reads from its left edge. The name sat in the middle of the row, where nothing else in the app is.
+
 ## 1.23.5 — 2026-11-29
 
 ### Added

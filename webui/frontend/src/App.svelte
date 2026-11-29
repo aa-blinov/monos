@@ -105,6 +105,19 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   $: isDashboardRoute = routePath === '/';
   $: isNoteOpen = routePath.startsWith('/notes/');
   $: showHeaderBack = !isDashboardRoute;
+  // Which place behind the sidebar's Library row the open screen is, and whether it is the settings screen. The foot
+  // marks both: without a mark the row looked the same on the board and inside the trash, and the place one had just
+  // opened could not be found again.
+  const placeByRoute = {
+    '/map': 'openMap',
+    '/favorites': 'openFavorites',
+    '/attachments': 'openAttachments',
+    '/properties': 'openProperties',
+    '/templates': 'openTemplatesManager',
+    '/trash': 'openTrash',
+  };
+  $: currentPlace = placeByRoute[routePath] || '';
+  $: settingsOpen = routePath === '/settings';
 
   let boardScrollContainer = null;
   let boardScrollTop = 0;
@@ -1139,6 +1152,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           mobile={isMobile}
           autoPullState={autoPullState}
           gitConfigured={$gitConnected}
+          {currentPlace}
+          {settingsOpen}
         />
         {#if !isMobile && $sidebarOpen}
           <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-px bg-[var(--border-subtle)]"></span>

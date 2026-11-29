@@ -20,6 +20,7 @@
   import { noteMode } from '../lib/note-mode.js';
   import ConnectStatus from './ConnectStatus.svelte';
   import SettingsNav from './SettingsNav.svelte';
+  import { applyWritingPreset as applyWritingPresetToStores } from '../lib/writing-preset.js';
   import { exportNotesArchive, importNotesArchive } from '../lib/backup.js';
     import { printTreeToPdf } from '../lib/print.js';
   import { fetchClipperToken } from '../lib/clipper.js';
@@ -804,10 +805,7 @@
   // Writing: a serif face, 34rem of measure (about 65-70 characters), ordinary leading. One press, and the note reads
   // like a page instead of a terminal.
   function applyWritingPreset() {
-    $fontFamily = 'Georgia';
-    $editorFontSize = 'md';
-    $contentWidth = 'narrow';
-    $lineHeight = 'normal';
+    applyWritingPresetToStores({ fontFamily, editorFontSize, contentWidth, lineHeight });
     saveSettings();
   }
 

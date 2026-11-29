@@ -59,7 +59,7 @@ test('на телефоне все нажимаемые элементы не м
 });
 
 for (const [width, height] of [[390, 844], [360, 740], [390, 420]]) {
-  test(`подвал заметки на ${width}x${height}: один ровный ряд значков по 44px`, async ({ page }) => {
+  test(`подвал заметки на ${width}x${height}: один ряд кнопок не уже пальца, подписи целые`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const route = await makeNote(page, `Foot ${Date.now()}`, ['a', 'b']);
     await page.goto(route);
@@ -76,10 +76,17 @@ for (const [width, height] of [[390, 844], [360, 740], [390, 420]]) {
       expect(box.h, box.id).toBeGreaterThanOrEqual(44);
       expect(box.x + box.w, box.id).toBeLessThanOrEqual(width);
     }
-    // Equal steps between neighbours inside each group (the left group and the right one).
+    // The buttons share the width instead of standing 44px each, so that a word like «История» is not cut; the rhythm
+    // inside each group stays even to the eye, and a rounding step of a couple of pixels is not a broken row.
     const steps = boxes.slice(1).map((box, index) => box.x - boxes[index].x);
     const left = steps.filter((step) => step <= 50);
-    expect(Math.max(...left) - Math.min(...left)).toBeLessThanOrEqual(1);
+    expect(Math.max(...left) - Math.min(...left)).toBeLessThanOrEqual(4);
+    // And no name is cut: a label that reads «Истор…» names nothing.
+    const cut = await footer.evaluate((node) => [...node.querySelectorAll('button span.w-full')]
+      .filter((label) => label.textContent.trim() && getComputedStyle(label).display !== 'none')
+      .filter((label) => label.scrollWidth > label.clientWidth + 1)
+      .map((label) => label.textContent.trim()));
+    expect(cut).toEqual([]);
   });
 }
 

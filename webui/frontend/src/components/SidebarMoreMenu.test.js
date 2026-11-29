@@ -27,6 +27,21 @@ test('«Прочее»: инструменты идут по порядку, к�
   expect(trash).toHaveBeenCalledTimes(1);
 });
 
+test('открытое место отмечено в меню, а строка «Библиотека» показывает, что мы внутри', async () => {
+  render(SidebarMoreMenu, { currentPlace: 'openTemplatesManager' });
+
+  // The row took no surface before, so a reader inside the templates had no way back to where they were.
+  expect(screen.getByTestId('open-more').getAttribute('aria-current')).toBe('page');
+
+  await fireEvent.click(screen.getByTestId('open-more'));
+  // The open place is the one in bold, and its own icon gives way to a check; the others keep theirs.
+  const templates = screen.getByTestId('open-templates');
+  const trash = screen.getByTestId('open-trash');
+  expect(templates.className).toContain('font-bold');
+  expect(trash.className).not.toContain('font-bold');
+  expect(templates.querySelectorAll('svg').length).toBe(1);
+});
+
 test('на телефоне выбранный пункт закрывает боковую панель', async () => {
   const { component } = render(SidebarMoreMenu, { mobile: true });
   const picked = vi.fn();

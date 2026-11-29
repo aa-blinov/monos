@@ -45,6 +45,9 @@
 
   export let mobile = false;
   export let gitConfigured = true;
+  /** The place behind the Library row that the open screen is, as the menu names it; empty when the screen is a note. */
+  export let currentPlace = '';
+  export let settingsOpen = false;
 
   import {
     createFolderRequest,
@@ -1320,6 +1323,7 @@
           {showTagsLink}
           {showPropertiesLink}
           {showSavedSearchesLink}
+          {currentPlace}
           on:picked={() => dispatch('toggleSidebar')}
           on:openMap={() => dispatch('openMap')}
           on:openFavorites={() => dispatch('openFavorites')}
@@ -1343,6 +1347,7 @@
         {/if}
         <SidebarItem
           label={$localizedText.sidebar.settings}
+          active={settingsOpen}
           on:click={() => { dispatch('openSettings'); dispatch('toggleSidebar'); }}
           class="min-h-11 gap-4"
         >
@@ -1361,7 +1366,7 @@
             size="sm"
             data-testid="sync-blocked-review"
             on:click={() => agentReviewOpen.set(true)}
-            class="h-7 w-full justify-start gap-2 px-2 normal-case text-[var(--blue)] hover:bg-[color-mix(in_srgb,var(--blue)_10%,transparent)]"
+            class="min-h-8 w-full justify-start gap-2 px-2 text-sm normal-case tracking-normal text-[var(--blue)] hover:bg-[color-mix(in_srgb,var(--blue)_10%,transparent)]"
             title={$localizedText.agentReview.syncBlocked($syncBlockedByReview)}
           >
             <span class="h-2 w-2 shrink-0 rounded-full bg-[var(--blue)]" aria-hidden="true"></span>
@@ -1375,7 +1380,7 @@
             size="sm"
             data-testid="open-conflict"
             on:click={openFirstConflict}
-            class="h-7 w-full justify-start gap-2 px-2 normal-case text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)]"
+            class="min-h-8 w-full justify-start gap-2 px-2 text-sm normal-case tracking-normal text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)]"
           >
             <span class="h-2 w-2 shrink-0 rounded-full bg-[var(--red)]" aria-hidden="true"></span>
             <span class="truncate">{$conflictedNotes.size > 0 ? $localizedText.sidebar.conflictNotice($conflictedNotes.size) : $localizedText.sidebar.conflictFilesNotice($conflictedFiles.size)}</span>
@@ -1387,7 +1392,7 @@
           <TooltipIconButton
             on:click={handleSync}
             disabled={isSyncing || $editorState.saving || $editorState.dirty}
-            class="flex h-7 w-full !justify-start gap-2 px-2 text-left text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-30"
+            class="flex min-h-8 w-full !justify-start gap-2 px-2 text-left text-sm normal-case tracking-normal text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-30"
             label={syncRowLabel}
             tooltip={syncRowTooltip}
             tooltipAlign="end"
@@ -1408,6 +1413,7 @@
           {showTagsLink}
           {showPropertiesLink}
           {showSavedSearchesLink}
+          {currentPlace}
           on:openMap={() => dispatch('openMap')}
           on:openFavorites={() => dispatch('openFavorites')}
           on:openAttachments={() => dispatch('openAttachments')}
@@ -1433,6 +1439,7 @@
         {/if}
         <SidebarItem
           on:click={() => dispatch('openSettings')}
+          active={settingsOpen}
           label={$localizedText.sidebar.settings}
         >
           <svelte:fragment slot="icon">
