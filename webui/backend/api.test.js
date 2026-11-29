@@ -1106,6 +1106,10 @@ apiTest('PUT /api/templates сохраняет пользовательские 
 
 apiTest('OAuth device flow: код, ожидание и токен, без своего client id — честный отказ', async () => {
   const had = process.env.MONOS_GITHUB_CLIENT_ID;
+  // The build carries its own client id in github-oauth.json, so the "no app" case is made by emptying that file
+  // for the length of this test and putting it back: a repository copy of a real id must not decide the outcome.
+  const configFile = new URL('./github-oauth.json', import.meta.url);
+  const savedConfig = fs.readFileSync(configFile, 'utf-8');
   const answer = (status, body) => ({
     ok: status >= 200 && status < 300,
     status,
@@ -1115,6 +1119,7 @@ apiTest('OAuth device flow: код, ожидание и токен, без св�
 
   try {
     delete process.env.MONOS_GITHUB_CLIENT_ID;
+    fs.writeFileSync(configFile, JSON.stringify({ client_id: '' }));
     const bare = await requestJson(buildUrl('/api/git/device-available'));
     assert.equal(bare.data.configured, false);
     const refused = await requestJson(buildUrl('/api/git/device-code'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -1154,6 +1159,7 @@ apiTest('OAuth device flow: код, ожидание и токен, без св�
       assert.equal(done.data.token, 'gho_test');
     });
   } finally {
+    fs.writeFileSync(configFile, savedConfig);
     if (had === undefined) delete process.env.MONOS_GITHUB_CLIENT_ID;
     else process.env.MONOS_GITHUB_CLIENT_ID = had;
   }

@@ -1,4 +1,4 @@
 {
   "_note": "The client id of this build's GitHub OAuth App (Settings → Developer settings → OAuth Apps, with Enable Device Flow ticked). It is public by design and travels in the address; there is no client secret in the device flow. Empty means this build offers no sign-in button and the key field is the whole way in. MONOS_GITHUB_CLIENT_ID overrides it.",
-  "client_id": ""
+  "client_id": "Ov23litsvdPM8n5CG1NH"
 }
