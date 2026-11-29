@@ -843,11 +843,15 @@ const enText = {
       return `Backup error: ${message}`;
     },
     githubConnection: 'GitHub Connection',
-    syncLead: 'The notes go into a repository of your own on GitHub, and the three fields below are the whole setup: the key that opens it, the repository, and the name this computer goes by. No repository yet? Create a private one on GitHub first, then come back.',
+    syncLead: 'The notes go into a repository of your own on GitHub, and the three fields below are the whole setup: the key that opens it, the repository (make it right here, in step 2, or point at one you already have), and the name this computer goes by.',
     syncStepToken: '1. The key',
     syncStepRepo: '2. The repository',
     syncStepDevice: '3. This computer',
     tokenHelp: 'How to get a token?',
+    tokenOpenPage: 'Open GitHub and make a key',
+    tokenPasteHint: 'Paste the key here: it is checked as soon as the field is filled',
+    syncStatePending: 'Not connected yet',
+    syncStateConnected: (repo, when) => `Connected to ${repo}${when ? `, last sync ${when}` : ''}`,
     tokenHelpUrl: 'a new fine-grained token on GitHub',
     tokenHelpSteps: [
       '1. Open',
@@ -2183,11 +2187,15 @@ const ruText = {
       return `Ошибка резервной копии: ${message}`;
     },
     githubConnection: 'Подключение GitHub',
-    syncLead: 'Заметки уходят в ваш собственный репозиторий на GitHub. Настройка состоит из трёх полей ниже: ключ, который его открывает, сам репозиторий и имя, под которым виден этот компьютер. Репозитория ещё нет? Сначала заведите приватный на GitHub и возвращайтесь.',
+    syncLead: 'Заметки уходят в ваш собственный репозиторий на GitHub. Настройка состоит из трёх полей ниже: ключ, который его открывает, сам репозиторий (его можно завести здесь же, во втором поле, или указать тот, что уже есть) и имя, под которым виден этот компьютер.',
     syncStepToken: '1. Ключ',
     syncStepRepo: '2. Репозиторий',
     syncStepDevice: '3. Этот компьютер',
     tokenHelp: 'Как получить токен?',
+    tokenOpenPage: 'Открыть GitHub и завести ключ',
+    tokenPasteHint: 'Вставьте ключ сюда, он проверяется сам, как только поле заполнено',
+    syncStatePending: 'Пока не подключено',
+    syncStateConnected: (repo, when) => `Подключено к ${repo}${when ? `, последняя синхронизация ${when}` : ''}`,
     tokenHelpUrl: 'страницу нового fine-grained токена на GitHub',
     tokenHelpSteps: [
       '1. Откройте',

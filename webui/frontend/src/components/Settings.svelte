@@ -579,6 +579,27 @@
     }
   }
 
+  // A key is checked by itself: two buttons, one after the other, left the person guessing which one to press.
+  let tokenCheckTimer = null;
+
+  function scheduleTokenCheck() {
+    if (isAuthenticated) return;
+    if (tokenCheckTimer) clearTimeout(tokenCheckTimer);
+    tokenCheckTimer = setTimeout(() => { void checkTypedToken(); }, 700);
+  }
+
+  async function checkTypedToken() {
+    if (isAuthenticated || isConnecting) return;
+    if (!settings.git_token.trim() || settings.git_token.trim().length < 20) return;
+    await authenticate();
+  }
+
+  function openTokenPage() {
+    // Made with the classic recipe: a fine-grained key needs a page of choices, and this one is a single button
+    // with the scope the app needs already in the address.
+    window.open('https://github.com/settings/tokens/new?description=Monos%20notes&scopes=repo', '_blank', 'noopener');
+  }
+
   async function authenticate() {
     if (!settings.git_token.trim()) return;
     isConnecting = true; gitError = '';
@@ -1132,6 +1153,13 @@
            threat when the sentence says the repository is the person's own. The five GitHub steps stay behind
            one click, because only the person who does not have a token yet needs them. -->
       <p class="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.syncLead}</p>
+      <!-- Where the sync stands, in one line: after the setup the person had no way to tell "connected" from
+           "waiting for me", and the state lived in a section they had to scroll to. -->
+      <p class="text-xs {gitStatus?.initialized ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}" data-testid="sync-state">
+        {gitStatus?.initialized
+          ? $localizedText.settings.syncStateConnected(gitStatus.repo || connectedTarget.repo || `${settings.git_owner}/${settings.git_repo}`, gitStatus.last_sync ? relativeDay(gitStatus.last_sync, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday }) : '')
+          : $localizedText.settings.syncStatePending}
+      </p>
 
       <!-- Help -->
       <details class="text-xs text-[var(--text-secondary)] group">
@@ -1150,7 +1178,7 @@
         <label for="git-token" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.personalAccessToken}</label>
         <div class="flex gap-3">
           <input type="text" name="username" autocomplete="username" value="token" class="hidden" aria-hidden="true" tabindex="-1" />
-          <FieldControl type="password" name="token" id="git-token" autocomplete="new-password" bind:value={settings.git_token} placeholder={isAuthenticated ? '••••••••••••••••' : $localizedText.settings.tokenPlaceholder} class="flex-1" disabled={isAuthenticated} />
+          <FieldControl type="password" name="token" id="git-token" autocomplete="new-password" bind:value={settings.git_token} on:input={scheduleTokenCheck} on:change={() => void checkTypedToken()} placeholder={isAuthenticated ? '••••••••••••••••' : $localizedText.settings.tokenPlaceholder} class="flex-1" disabled={isAuthenticated} />
           {#if isAuthenticated}
             <Button variant="text" size="sm" class="shrink-0 text-danger-text" on:click={() => confirmingGitReset = true}>{$localizedText.settings.reset}</Button>
             {#if confirmingGitReset}
@@ -1169,6 +1197,12 @@
             </Button>
           {/if}
         </div>
+        {#if !isAuthenticated}
+          <p class="text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]">{$localizedText.settings.tokenPasteHint}</p>
+          <div>
+            <Button variant="text" size="sm" class="normal-case underline underline-offset-2" on:click={openTokenPage}>{$localizedText.settings.tokenOpenPage}</Button>
+          </div>
+        {/if}
       </form>
 
       {#if repoSafety && !repoSafety.safe}

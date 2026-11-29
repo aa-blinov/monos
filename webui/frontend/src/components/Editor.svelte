@@ -1773,7 +1773,7 @@
             aria-haspopup="dialog"
             aria-expanded={propertyPanel === 'category'}
             aria-label={`${$localizedText.editor.propertyCategory}: ${currentFolderLabel}`}
-            class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case max-sm:!h-11 max-sm:!min-h-11 max-sm:!w-11 max-sm:!min-w-9 max-sm:justify-center max-sm:px-0 {propertyPanel === 'category' ? 'bg-surface text-ink' : 'text-ink-soft'}"
+            class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case sm:min-w-20 lg:min-w-28 max-sm:!h-11 max-sm:!min-h-11 max-sm:!w-11 max-sm:!min-w-9 max-sm:justify-center max-sm:px-0 {propertyPanel === 'category' ? 'bg-surface text-ink' : 'text-ink-soft'}"
             on:click={() => togglePropertyPanel('category')}
           >
             <Folder size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />

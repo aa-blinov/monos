@@ -102,7 +102,7 @@
     on:keydown
   >
     <slot />
-    {#if showLabel}<span class="hidden whitespace-nowrap text-xs normal-case tracking-normal lg:inline">{shortLabel || label}</span>{/if}
+    {#if showLabel}<span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{shortLabel || label}</span>{/if}
   </KitIconButton>
 
   {#if tooltipVisible}

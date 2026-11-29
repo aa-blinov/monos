@@ -119,7 +119,7 @@
         aria-pressed={sourceMode}
         class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'bg-surface text-ink' : ''}"
         on:click={onToggleSource}
-      >{$localizedText.editor.rawMode}</Button>
+      >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
     {/if}
     {#if outlineAvailable && !focusMode}
       <TooltipIconButton
