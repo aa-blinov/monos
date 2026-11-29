@@ -13,6 +13,13 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.4 — 2026-11-29
+
+### Changed
+
+- One top row on every screen. The app bar was 53px with 36px icon buttons while a note's own top row was 56px with 40px ones, so the same button (the sidebar toggle becomes the back arrow) stepped down four pixels and moved sideways whenever a note opened. Both are 56px now, with 40px controls on a computer and 44px centred on a phone, and the sidebar's heading takes the same row instead of ending thirteen pixels above the bar's edge.
+- A phone's app bar was 61px against the 56px of a note's row; the sidebar's sheet put its close button six pixels below the button beside it. Both sit on the one row now.
+
 ## 1.23.3 — 2026-11-29
 
 ### Added
