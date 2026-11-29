@@ -18,6 +18,10 @@ test('избранное: пометка в меню заметки, отдел�
   await page.getByTestId('open-favorites').click();
   const row = page.getByTestId('favorite-row').filter({ hasText: title });
   await expect(row).toHaveCount(1);
+  // A list reads from its left edge: the name sat in the middle of the row, where nothing else in the app is.
+  const rowBox = await row.boundingBox();
+  const nameBox = await row.getByText(title, { exact: true }).boundingBox();
+  expect(nameBox.x - rowBox.x).toBeLessThan(rowBox.width / 4);
   // A favourite is not a pin: the pinned list of the sidebar does not hold it.
   await expect(page.getByTestId('pinned-list').getByText(title)).toHaveCount(0);
 

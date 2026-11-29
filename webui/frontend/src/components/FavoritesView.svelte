@@ -55,12 +55,14 @@
           <li class="flex items-center gap-1" data-testid="favorite-row">
             <Button variant="text" size="md"
               type="button"
-              class="min-h-11 min-w-0 flex-1 border-0 bg-transparent px-4 py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]"
+              class="min-h-11 min-w-0 flex-1 justify-start border-0 bg-transparent px-4 py-2 text-left normal-case transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]"
               on:click={() => open(row)}
             >
-              <span class="block truncate text-sm font-bold text-[var(--text-primary)]">{row.title}</span>
-              <span class="block truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
-                {row.category || ''}{row.category && row.modified ? ', ' : ''}{row.modified ? localeDate(new Date(row.modified), $locale) : ''}
+              <span class="min-w-0 text-left">
+                <span class="block truncate text-sm font-bold text-[var(--text-primary)]">{row.title}</span>
+                <span class="block truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
+                  {row.category || ''}{row.category && row.modified ? ', ' : ''}{row.modified ? localeDate(new Date(row.modified), $locale) : ''}
+                </span>
               </span>
             </Button>
             <Button variant="text" size="sm"
