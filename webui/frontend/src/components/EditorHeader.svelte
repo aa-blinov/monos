@@ -2,7 +2,7 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ArrowLeft, Menu, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
+  import { ArrowLeft, Menu, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
   import TooltipIconButton from './TooltipIconButton.svelte';
   import { Button, FieldControl } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
@@ -83,12 +83,9 @@
       <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
     </TooltipIconButton>
     <TooltipIconButton on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel} tooltip={sidebarToggleLabel} tooltipAlign="start">
-      {#if $sidebarOpen}
-        <PanelLeftClose class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-      {:else}
-        <!-- Opening navigation is a menu, and three lines say that where two panes read as "two pictures". -->
-        <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-      {/if}
+      <!-- Three lines in both states: the toggle is navigation, and a panel drawn with a fold in it read as a
+           picture of two panes next to the outline's own panel icon. -->
+      <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
     </TooltipIconButton>
     {#if folded}
       <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>

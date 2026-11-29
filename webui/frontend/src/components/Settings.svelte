@@ -1243,6 +1243,11 @@
         <div>
           <label for="git-owner" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.owner}</label>
           <FieldControl type="text" id="git-owner" bind:value={settings.git_owner} placeholder={$localizedText.settings.ownerPlaceholder} class={isAuthenticated ? 'opacity-50' : ''} disabled={isAuthenticated} />
+          {#if settings.git_owner}
+            <!-- The login comes from the key, and a grey field with a name in it looks like something still to fill
+                 in. Say where it came from, once, in small type. -->
+            <p class="mt-1.5 text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]">{$localizedText.settings.ownerFromKey}</p>
+          {/if}
         </div>
         <div>
           <label for="git-repository" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.repository}</label>
