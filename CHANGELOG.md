@@ -13,6 +13,19 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.23.2 — 2026-11-29
+
+### Changed
+
+- Upper-case labels come in one letter-spacing and the small heading above a section in a second one. Eight to twelve values had grown for the same look, so a label on the board, a label in Settings and a label in a dialog were spaced three ways. Barely visible one at a time; the interface read as slightly out of tune.
+- The gaps between things are 4, 8, 12, 16, 24, 32 and 64 pixels, and 48 stays as the page's side margin. A gap of 20 had no role and showed up 55 times — Settings mixed 16 and 20 between sections of one list — and 28, 40 and 80 stood in a few places where nothing else did. A card is 16 everywhere, and 12 on a phone for the card and the gap around it together.
+
+### Fixed
+
+- The map was the only page whose title was smaller than the title everywhere else.
+- The sub-headings on the welcome screen, in the help, on a locked note and in the sidebar sat between the text and a title, at a size of their own; they take the size in between.
+- A card in the trash carried a single size while a card on the board stepped up on a wide screen.
+
 ## 1.23.1 — 2026-11-29
 
 ### Fixed
