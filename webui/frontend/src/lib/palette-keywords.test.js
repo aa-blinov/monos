@@ -15,7 +15,7 @@ test('неизвестная команда — пустые слова, а не
 });
 
 test('«коммит» находит синхронизацию, хотя этого слова нет в подписи', () => {
-  const item = { label: 'Синхронизировать', detail: 'Коммит, затем получить и отправить', keywords: keywordsFor('syncNow') };
+  const item = { label: 'Синхронизировать', detail: 'Отправить изменения и получить новые', keywords: keywordsFor('syncNow') };
   assert.ok(searchText(item).includes('коммит'));
   const без = { label: 'Синхронизировать', detail: 'Отправить изменения', keywords: '' };
   assert.ok(!searchText(без).includes('commit'));

@@ -12,6 +12,8 @@ test('нажатие на тег в панели «Теги» показывае
   await page.goto('/');
   await openSidebarMore(page);
   await page.getByTestId('open-tags').first().click();
+  // The panel is a Library place too: the row must say where the reader is while it is open.
+  await expect(page.getByTestId('open-more').first()).toHaveAttribute('aria-current', 'page');
   await page.getByRole('dialog').getByRole('button', { name: tag, exact: true }).click();
 
   // Inside the results, not the sidebar tree, which lists the note anyway.
@@ -29,6 +31,7 @@ test('сохранённый поиск запускается сразу', asyn
   await page.goto('/');
   await openSidebarMore(page);
   await page.getByTestId('open-saved-searches').first().click();
+  await expect(page.getByTestId('open-more').first()).toHaveAttribute('aria-current', 'page');
   await page.getByTestId('saved-search-run').first().click();
 
   await expect(page.locator('main').getByRole('status')).toContainText('1');

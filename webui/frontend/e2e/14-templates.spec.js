@@ -4,7 +4,7 @@ import { createBlankNote, openBoardCard, openSidebarMore, prepareMonos, uniqueTi
 test.beforeEach(async ({ page }) => {
   await prepareMonos(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '+ New' }).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('tree-new-note')).toBeVisible({ timeout: 20000 });
 });
 
 async function fileContent(page, notePath) {
@@ -13,7 +13,7 @@ async function fileContent(page, notePath) {
 }
 
 async function openTemplateModal(page) {
-  await page.getByRole('button', { name: '+ New' }).first().click();
+  await page.getByTestId('tree-new-note').click();
   await page.getByRole('button', { name: 'Note from template' }).click();
   await expect(page.getByTestId('template-list-scroll')).toBeVisible();
 }

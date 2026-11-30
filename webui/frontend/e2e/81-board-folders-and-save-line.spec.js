@@ -16,6 +16,8 @@ test('доска по папкам: у каждой папки свой заго
   const headings = page.locator('main section > div span').filter({ hasText: /Folders A|Folders B|No folder|Без папки/ });
   await expect(headings.filter({ hasText: /Folders A/ }).first()).toBeVisible();
   await expect(headings.filter({ hasText: /Folders B/ }).first()).toBeVisible();
+  // The invitation is not a note in the first folder: inside «Folders A» it read as if that folder were chosen.
+  await expect(page.getByTestId('board-create-card')).toHaveCount(0);
 
   // The two groupings are one choice: colour goes off when folders come on.
   await expect(page.getByTestId('board-group-folder')).toHaveAttribute('aria-pressed', 'true');

@@ -11,11 +11,11 @@ test('the palette finds a command by a word its label does not contain', async (
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('dialog')).toBeVisible();
 
-  // "commit" is nowhere in "Sync now": before, such a word answered with notes and templates only.
+  // "commit" is nowhere in the plain "Sync now" label: before, such a word answered with notes and templates only.
   await search.fill('commit');
   const sync = page.getByRole('option', { name: /Sync now/i });
   await expect(sync).toBeVisible();
-  await expect(sync).toContainText(/Commit, then receive/i);
+  await expect(sync).toContainText(/Send changes and receive/i);
 
   await search.fill('git');
   await expect(page.getByRole('option', { name: /Sync now/i })).toBeVisible();

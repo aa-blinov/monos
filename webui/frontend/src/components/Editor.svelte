@@ -199,6 +199,9 @@
       ? { value: 'history', label: $localizedText.editor.history, icon: History, testid: 'menu-history' }
       : null,
     { value: 'export', label: $localizedText.editor.exportLabel, icon: Download, testid: 'menu-export' },
+    // The file itself has its own view, away from the reading mode: «Показать файл» is for seeing the exact bytes,
+    // while «Только текст» is a quiet place to read. They are not two names for the same choice.
+    { value: 'raw', label: rawMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
     // The file itself: a person who wants to open the note in vim, or to check it with `cat`, asks where it is. A phone
     // has no Finder and nothing to paste a disk path into, so these two stay on the computer.
     loadedFilePath && !footerPhone
@@ -220,7 +223,6 @@
       : null,
     { separator: true, value: 'sep-file' },
     { value: 'focus', label: focusMode ? $localizedText.editor.focusOff : $localizedText.editor.focusOn, icon: Focus, testid: 'toggle-focus-mode' },
-    { value: 'raw', label: rawMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
     { separator: true, value: 'sep-view' },
     { value: 'trash', label: $localizedText.editor.moveToTrash, icon: Trash2, danger: true, testid: 'menu-trash' },
   ].filter(Boolean);
@@ -2374,3 +2376,11 @@
     </div>
   </div>
 {/if}
+
+<style>
+  /* The phone menu keeps every action reachable without covering the note from title to footer. */
+  :global([data-testid="editor-more-menu"]) {
+    max-height: min(70vh, 32rem);
+    overscroll-behavior: contain;
+  }
+</style>

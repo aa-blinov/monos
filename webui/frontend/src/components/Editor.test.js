@@ -868,7 +868,7 @@ test('Editor не очищает текущую поверхность, если
   expect(fetchMock.mock.calls.filter(([url]) => url === `/api/file?path=${encodeURIComponent(betaPath)}`).length).toBe(1);
 });
 
-test('переключатель показывает исходный Markdown и возвращает визуальный редактор', async () => {
+test('переключатель показывает файл и возвращает заметку, а режим чтения стоит отдельно', async () => {
   const notePath = 'notes/Work/Alpha.md';
   const encodedPath = encodeURIComponent(notePath);
   const saved = [];
@@ -896,7 +896,15 @@ test('переключатель показывает исходный Markdown 
   await waitFor(() => expect(screen.getByTestId('rich-editor-input')).toBeTruthy());
 
   await fireEvent.click(screen.getByRole('button', { name: uiText.editor.moreActions }));
-  const toggle = screen.getByTestId('toggle-raw-mode');
+  const menu = screen.getByTestId('editor-more-menu');
+  const toggle = within(menu).getByTestId('toggle-raw-mode');
+  const focus = within(menu).getByTestId('toggle-focus-mode');
+  expect(toggle.textContent).toContain(uiText.editor.rawMode);
+  expect(toggle.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect([...menu.querySelectorAll('[role="separator"]')].some((separator) => (
+    toggle.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING
+    && separator.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING
+  ))).toBe(true);
   expect(screen.queryByTestId('raw-source')).toBeNull();
 
   await fireEvent.click(toggle);

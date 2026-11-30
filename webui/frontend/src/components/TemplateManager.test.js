@@ -39,6 +39,15 @@ beforeEach(() => {
   globalThis.confirm = vi.fn(() => true);
 });
 
+test('TemplateManager shows the ready library before the empty personal section', () => {
+  render(TemplateManager);
+
+  const library = screen.getByRole('heading', { name: uiText.templates.libraryTitle });
+  const personal = screen.getByRole('heading', { name: uiText.templates.myTemplates });
+  expect(library.compareDocumentPosition(personal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: uiText.templates.newTemplate })).toHaveLength(1);
+});
+
 test('TemplateManager creates custom templates and hides library templates', async () => {
   render(TemplateManager);
 

@@ -5,6 +5,7 @@
    * the topics on the right; the search above finds a topic by any of its words and shows why it matched.
    */
   import { onMount, tick } from 'svelte';
+  import { ChevronRight } from 'lucide-svelte';
   import { Button, Card, FilterChip } from '@monos/ui';
   import SearchField from './SearchField.svelte';
   import { locale, localizedText } from '../lib/strings.js';
@@ -20,6 +21,8 @@
   let scroller;
   let rootEl;
   let chipsEl;
+  let chipsOverflow = false;
+  let chipsAtEnd = false;
   // Wide: the topics scroll under a fixed header. A phone has no room for a fixed header: the page scrolls as one.
   const wide = () => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)')?.matches;
   const container = () => (wide() ? scroller : rootEl);
@@ -46,6 +49,25 @@
       else if (right > chipsEl.scrollLeft + chipsEl.clientWidth) chipsEl.scrollLeft = right - chipsEl.clientWidth;
     });
   }
+
+  function updateChipsOverflow() {
+    if (!chipsEl) return;
+    chipsOverflow = chipsEl.scrollWidth > chipsEl.clientWidth + 4;
+    chipsAtEnd = chipsEl.scrollLeft + chipsEl.clientWidth >= chipsEl.scrollWidth - 4;
+  }
+
+  function scrollChips() {
+    chipsEl?.scrollBy({ left: chipsEl.clientWidth * 0.7, behavior: scrollBehavior() });
+  }
+
+  onMount(() => {
+    const update = () => updateChipsOverflow();
+    update();
+    if (typeof ResizeObserver === 'undefined' || !chipsEl) return undefined;
+    const observer = new ResizeObserver(update);
+    observer.observe(chipsEl);
+    return () => observer.disconnect();
+  });
 
   onMount(() => {
     const topic = new URLSearchParams(window.location.search).get('topic');
@@ -145,18 +167,34 @@
     </div>
   </div>
 
-  <!-- On a phone the sections sit in one scrolling row under the search: there is no side list there. -->
-  <nav class="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-2 md:hidden" bind:this={chipsEl} aria-label={$localizedText.help.sections} data-testid="help-chips">
-    {#each sections as section (section.id)}
-      <FilterChip
-        active={activeSection === section.id && !query}
-        data-testid="help-chip"
-        aria-current={activeSection === section.id && !query ? 'true' : undefined}
-        on:click={() => go(section.id)}
-        class="min-h-10 shrink-0 whitespace-nowrap"
-      >{section.title}</FilterChip>
-    {/each}
-</nav>
+  <!-- On a phone the sections sit in one scrolling row under the search: there is no side list there. The arrow says
+       that the row continues, because a clipped last chip alone read as a broken tab strip. -->
+  <div class="sticky top-0 z-10 md:hidden">
+    <nav class="relative flex gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-2 pr-16" bind:this={chipsEl} aria-label={$localizedText.help.sections} data-testid="help-chips" on:scroll={updateChipsOverflow}>
+      {#each sections as section (section.id)}
+        <FilterChip
+          active={activeSection === section.id && !query}
+          data-testid="help-chip"
+          aria-current={activeSection === section.id && !query ? 'true' : undefined}
+          on:click={() => go(section.id)}
+          class="min-h-10 shrink-0 whitespace-nowrap"
+        >{section.title}</FilterChip>
+      {/each}
+    </nav>
+    {#if chipsOverflow}
+      <button
+        type="button"
+        data-testid="help-chips-next"
+        aria-label={$localizedText.help.nextSections}
+        title={$localizedText.help.nextSections}
+        disabled={chipsAtEnd}
+        on:click={scrollChips}
+        class="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-30"
+      >
+        <ChevronRight size="16" strokeWidth="1.7" aria-hidden="true" />
+      </button>
+    {/if}
+  </div>
 
   <div class="px-4 py-6 md:min-h-0 md:flex-1 md:overflow-y-auto lg:px-12" bind:this={scroller} on:scroll={trackSection}>
     <div class="mx-auto flex max-w-5xl gap-8">

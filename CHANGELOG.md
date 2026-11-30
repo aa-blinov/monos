@@ -13,6 +13,21 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.15 — 2026-12-01
+
+### Changed
+
+- The template library opens with the ready sheets and puts personal templates after them. «Topic map» and «Atomic note» replace MOC and Zettel, the Russian tags are translated, and creating a note from a card is a bold word rather than a sixth filled button; «New template» is the page's one filled action.
+- The board has one clear way to write. The sidebar's create control is a quiet icon, and the dashed invitation is not drawn inside a folder group, where it read as if that folder were already chosen.
+- The Settings strip calls its second question «Sync» and offers «Set up sync» when it is not connected. The sync section says plainly that devices meet through the person's own private GitHub repository, and the palette describes the action as sending changes and receiving new ones.
+- «Show file» sits with the note's file actions, apart from the reading mode «Text only». The note menu scrolls inside a bounded height on a phone instead of covering the note from title to footer.
+- Help names the phone's header «+», keeps keyboard keys in the shortcut table, and gives the phone's scrolling section strip a visible next control.
+
+### Fixed
+
+- The Library row now marks Tags and Saved Searches as the current place while their panels are open, instead of leaving the row unmarked on the board.
+- Phone help no longer sends a reader to the «+ Note» button in the filter bar: that button exists on a computer, while a phone creates from the «+» in its header.
+
 ## 1.24.14 — 2026-11-30
 
 ### Changed

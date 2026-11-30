@@ -245,14 +245,14 @@ test('Sidebar загружает дерево и открывает заметк
   });
 });
 
-test('Sidebar диспатчит openCreateNote при клике на + New', async () => {
+test('Sidebar диспатчит openCreateNote при клике на тихий значок New note', async () => {
   const { component } = render(Sidebar);
   await treeLoaded();
   const handler = vi.fn();
   component.$on('openCreateNote', handler);
 
   await waitFor(() => expect(screen.getByText(uiText.sidebar.knowledgeTree)).toBeTruthy());
-  await fireEvent.click(screen.getByRole('button', { name: uiText.sidebar.new }));
+  await fireEvent.click(screen.getByTestId('tree-new-note'));
   expect(handler).toHaveBeenCalled();
 });
 

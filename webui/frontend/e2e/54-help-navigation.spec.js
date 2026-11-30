@@ -42,6 +42,12 @@ test('справка на телефоне: разделы чипами под �
   await expect(chips.nth(3)).toHaveAttribute('aria-current', 'true');
   const first = await chips.nth(0).boundingBox();
   expect(first.height).toBeGreaterThanOrEqual(40);
+
+  // The row continues past the phone's edge, and says so with a control rather than a clipped chip.
+  const next = page.getByTestId('help-chips-next');
+  await expect(next).toBeVisible();
+  await next.click();
+  await expect.poll(() => page.getByTestId('help-chips').evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
 });
 
 test('справка: новые темы находятся поиском, «/» ставит курсор в поиск, Esc очищает, «Наверх» в конце раздела возвращает к началу', async ({ page }) => {

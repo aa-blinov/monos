@@ -452,11 +452,12 @@
         </div>
       {/if}
       <div class={gridClass} style={gridStyle} role="list">
-        {#if showCreateCard && !mobile && group.id === createGroupId && !query.trim()}
+        {#if showCreateCard && !mobile && !shouldGroupByFolder && group.id === createGroupId && !query.trim()}
           <!-- An invitation, not a note: a dashed outline that steps forward on hover, so the first slot
-               does not weigh like a blank card. -->
+               does not weigh like a blank card. Inside a folder group it looked as if that folder were already chosen. -->
           <Button variant="text" size="sm"
             type="button"
+            data-testid="board-create-card"
             class="{mobile ? 'h-14 flex-row gap-2 px-3' : 'h-48 flex-col gap-2 px-4 py-4 sm:px-4'} group flex w-full items-center justify-center overflow-hidden rounded-ui border border-dashed border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-secondary)_18%,transparent)] text-center text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
             on:click={createNote}
           >

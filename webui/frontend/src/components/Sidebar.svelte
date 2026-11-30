@@ -1265,11 +1265,13 @@
           variant="text"
           size="sm"
           data-testid="tree-new-note"
+          aria-label={$localizedText.app.board.newNoteAria}
+          title={$localizedText.app.board.newNoteAria}
           on:click={() => dispatch('openCreateNote')}
-          class="absolute right-4 top-1.5 min-h-11 shrink-0 justify-start rounded-ui px-2 lg:static lg:min-h-8 lg:px-2.5"
+          class="absolute right-4 top-1.5 min-h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:static lg:min-h-8 lg:w-8"
         >
-          <span class="text-sm leading-none">+</span>
-          <span class="whitespace-nowrap">{$localizedText.sidebar.new.replace(/^\+\s*/, '')}</span>
+          <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
+          <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
         </Button>
       </div>
     </div>

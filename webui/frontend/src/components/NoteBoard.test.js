@@ -5,7 +5,7 @@ import NoteBoard from './NoteBoard.svelte';
 import { conflictedNotes } from '../lib/git-conflicts.js';
 import { locale, uiText } from '../lib/strings.js';
 import { boardSort } from '../lib/dashboard.js';
-import { boardColumns, boardGroupByColor } from '../stores.js';
+import { boardColumns, boardGroupByColor, boardGroupByFolder } from '../stores.js';
 
 function jsonResponse(data, ok = true) {
   return {
@@ -42,6 +42,7 @@ beforeEach(() => {
   locale.set('en');
   boardColumns.set('3');
   boardGroupByColor.set(false);
+  boardGroupByFolder.set(false);
   boardSort.set('modified');
   const fetchMock = vi.fn(async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -233,12 +234,20 @@ test('NoteBoard показывает псевдо-карточку создан�
   const createNote = vi.fn();
   component.$on('createNote', createNote);
 
-  const createCard = screen.getByRole('button', { name: /^(\+ )?New note$/ });
+  const createCard = screen.getByTestId('board-create-card');
   const alphaCard = screen.getByRole('button', { name: /Alpha/ });
   expect(createCard.compareDocumentPosition(alphaCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   await fireEvent.click(createCard);
   expect(createNote).toHaveBeenCalledTimes(1);
+});
+
+test('NoteBoard не рисует псевдо-карточку внутри группировки по папкам', () => {
+  boardGroupByFolder.set(true);
+  render(NoteBoard, { notes, showCreateCard: true });
+
+  expect(screen.queryByTestId('board-create-card')).toBeNull();
+  expect(screen.getAllByText('Work').length).toBeGreaterThan(0);
 });
 
 test('NoteBoard переносит карточку на папку, но ручной порядок не трогает', async () => {

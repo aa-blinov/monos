@@ -46,7 +46,7 @@
     return index === -1 ? APPROACH_ORDER.length : index;
   };
   // Inside the first group the plain sheets come first: a chapter and a lecture note are what a person who writes asks
-  // for, and «Тема / MOC» и «Zettel» — приёмы заметковедения, до которых доходят позже.
+  // for, and a topic map or an atomic note is a technique they reach later.
   const FIRST_SHEETS = ['chapter-draft', 'lecture-notes', 'book-notes', 'research-note'];
   const sheetRank = (template) => {
     const index = FIRST_SHEETS.indexOf(template.id);
@@ -137,13 +137,17 @@
 
 <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
   <div class="mx-auto max-w-5xl">
-    <div class="mb-6">
+    <div class="mb-6 flex items-start justify-between gap-4">
       <div class="min-w-0">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.templates.title}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
           {$localizedText.templates.hint}
         </p>
       </div>
+      <Button variant="primary" size="md" class="shrink-0" on:click={openNewTemplate}>
+        <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+        <span>{$localizedText.templates.newTemplate}</span>
+      </Button>
     </div>
 
     <div class="mb-6">
@@ -152,14 +156,62 @@
 
     <div class="grid gap-4">
       <section>
-        <div class="mb-4 flex items-center justify-between gap-4">
-          <div>
-            <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.myTemplates}</h2>
-          </div>
-          <Button variant="text" size="md" class="px-0" on:click={openNewTemplate}>
-            <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-            <span>{$localizedText.templates.newTemplate}</span>
-          </Button>
+        <div class="mb-4">
+          <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.libraryTitle}</h2>
+        </div>
+
+        <div class="space-y-6">
+          {#each libraryGroups as group (group.key)}
+            <section>
+              <div class="mb-3">
+                <div class="flex items-center gap-3">
+                  <h3 class="shrink-0 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{group.title}</h3>
+                  <span class="h-px flex-1 bg-[var(--border-subtle)]"></span>
+                </div>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+                {#each group.templates as template (template.id)}
+                  <article class="rounded-ui border border-[var(--border-subtle)] p-4 opacity-100 {template.hidden ? 'opacity-55' : ''}">
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <h4 class="break-words font-serif text-lg tracking-tight">{template.title}</h4>
+                      </div>
+                    </div>
+                    <div class="mt-3 flex flex-wrap gap-1.5">
+                      {#each template.tags as tag}
+                        <span class="rounded-ui border border-[var(--border-subtle)] px-2 py-0.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">#{tag}</span>
+                      {/each}
+                    </div>
+                    <!-- The card is for making a note: creation is the first, bold word; hiding waits after it as a quiet
+                         word. Six framed create buttons made the library shout, so the page keeps one filled action —
+                         «Новый шаблон» above — and the cards stay words. -->
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+                      {#if !template.hidden}
+                        <Button variant="text" size="sm" class="px-0 font-bold" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                      {:else}
+                        <span></span>
+                      {/if}
+                      <Button variant="quiet" size="sm" on:click={() => toggleLibraryTemplate(template)}>
+                        {#if template.hidden}
+                          <EyeOff size="14" strokeWidth="1.7" aria-hidden="true" />
+                          <span>{$localizedText.templates.show}</span>
+                        {:else}
+                          <Eye size="14" strokeWidth="1.7" aria-hidden="true" />
+                          <span>{$localizedText.templates.hide}</span>
+                        {/if}
+                      </Button>
+                    </div>
+                  </article>
+                {/each}
+              </div>
+            </section>
+          {/each}
+        </div>
+      </section>
+
+      <section>
+        <div class="mb-4">
+          <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.myTemplates}</h2>
         </div>
 
         {#if filteredCustomTemplates.length === 0}
@@ -198,60 +250,6 @@
             {/each}
           </div>
         {/if}
-      </section>
-
-      <section>
-        <div class="mb-4">
-          <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.libraryTitle}</h2>
-        </div>
-
-        <div class="space-y-6">
-          {#each libraryGroups as group (group.key)}
-            <section>
-              <div class="mb-3">
-                <div class="flex items-center gap-3">
-                  <h3 class="shrink-0 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{group.title}</h3>
-                  <span class="h-px flex-1 bg-[var(--border-subtle)]"></span>
-                </div>
-              </div>
-              <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-                {#each group.templates as template (template.id)}
-                  <article class="rounded-ui border border-[var(--border-subtle)] p-4 opacity-100 {template.hidden ? 'opacity-55' : ''}">
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="min-w-0">
-                        <h4 class="break-words font-serif text-lg tracking-tight">{template.title}</h4>
-                      </div>
-                    </div>
-                    <div class="mt-3 flex flex-wrap gap-1.5">
-                      {#each template.tags as tag}
-                        <span class="rounded-ui border border-[var(--border-subtle)] px-2 py-0.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">#{tag}</span>
-                      {/each}
-                    </div>
-                    <!-- The card is for making a note: hiding the template is a quiet word that comes after, and the note
-                         button keeps its name in bold. «Скрыть шаблон» stood first, in the same caps and weight, and the
-                         eye caught the hiding before the creating. -->
-                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-                      {#if !template.hidden}
-                        <Button variant="secondary" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
-                      {:else}
-                        <span></span>
-                      {/if}
-                      <Button variant="quiet" size="sm" on:click={() => toggleLibraryTemplate(template)}>
-                        {#if template.hidden}
-                          <EyeOff size="14" strokeWidth="1.7" aria-hidden="true" />
-                          <span>{$localizedText.templates.show}</span>
-                        {:else}
-                          <Eye size="14" strokeWidth="1.7" aria-hidden="true" />
-                          <span>{$localizedText.templates.hide}</span>
-                        {/if}
-                      </Button>
-                    </div>
-                  </article>
-                {/each}
-              </div>
-            </section>
-          {/each}
-        </div>
       </section>
     </div>
   </div>

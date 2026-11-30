@@ -35,6 +35,20 @@ test('getTemplateById находит известный шаблон', () => {
   assert.equal(t.id, 'daily-note');
 });
 
+test('шаблоны знаний называют приёмы обычными словами и не оставляют латинские теги в русской библиотеке', () => {
+  const enTopic = getTemplateById('topic-moc', 'en');
+  const enAtomic = getTemplateById('zettel', 'en');
+  const ruTopic = getTemplateById('topic-moc', 'ru');
+  const ruAtomic = getTemplateById('zettel', 'ru');
+  assert.equal(enTopic.title, 'Topic map');
+  assert.equal(enAtomic.title, 'Atomic note');
+  assert.equal(ruTopic.title, 'Тема (оглавление)');
+  assert.equal(ruAtomic.title, 'Атомарная заметка');
+  assert.deepEqual(ruTopic.tags, ['тема', 'оглавление']);
+  assert.deepEqual(ruAtomic.tags, ['идея', 'заметка']);
+  assert.doesNotMatch(ruTopic.approachDescription, /MOC|Zettel|Cornell/i);
+});
+
 test('getTemplateById для неизвестного возвращает первый шаблон (fallback)', () => {
   // контракт: не падает, а возвращает хоть что-то разумное
   const t = getTemplateById('does-not-exist');

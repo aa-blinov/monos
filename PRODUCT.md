@@ -90,11 +90,14 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 
 - The command palette is one list of actions and notes behind ⌘K: every screen (tags, the notes table, the map, favourites, attachments, templates, saved searches, trash), the actions that work on the notes folder (new note, sync, the folder in Finder), the view (colour theme, light or dark, sidebar, help, the keyboard table), and the terminal and the agent where the shell exists. A command is found by the words a person types, not only by its own label: «коммит» and `git` reach Sync, «shell» reaches the terminal.
 - The note's bottom bar says where its changes are in the repository: a branch mark that is quiet grey when everything is sent, yellow with unsent changes and red in a conflict, with the branch, the count and the last sync in its tooltip, and a press syncs. The same answer is in the sidebar by the sync row. Trusting work notes to an app needs that answer while writing, not behind Settings.
-- On a phone the bar carries what changes the note (folder, tags, due, links) and the menu by the last button carries the rest (fields, history, export, trash, lock, colour). Labels stay whole words at that width.
+- The Settings strip calls the second question «Sync», not «Repository», and when it is not connected it offers one action, «Set up sync», that goes straight to that section. The section says plainly that sync between devices uses the person's own private GitHub repository.
+- On a phone the bar carries what changes the note (folder, tags, due, links) and the menu by the last button carries the rest (fields, history, export, trash, lock, colour). Labels stay whole words at that width. «Show file» sits with the file actions, apart from the reading mode «Text only», and the menu scrolls inside a bounded height instead of covering the whole note.
+- The template library opens with plain writing sheets and ordinary names: «Topic map» and «Atomic note», not MOC and Zettel. Personal templates come after the ready library, and the page has one filled action, «New template»; creating a note from a card is a bold word rather than another filled button.
+- Help names the phone's header «+» before the desktop filter button, keeps keyboard keys in the shortcut table, and gives the phone's scrolling section strip a visible next control.
 
 **The board and the trash**
 
-- The board always offers the way to write: a button in its sticky bar on a desktop and a large one at the bottom right on a phone. A person should never have to hunt for the first action of a notes app.
+- The board always offers the way to write: a primary button in its sticky bar on a desktop and a large one in the phone's header. The sidebar's create control is a quiet icon, not a third equal button. The dashed invitation card belongs to the ungrouped board; inside a folder group it looked as if that folder were already chosen, so it is not drawn there.
 - Pinned notes keep three rows on a phone, with the rest behind one press; on a desktop the list stays whole, capped at a third of the panel and scrolling inside.
 - The trash names its place and its rule before anything is pressed: the files wait in the hidden `.trash` folder inside the notes folder, nothing expires by itself, and every note carries the date it was deleted.
 

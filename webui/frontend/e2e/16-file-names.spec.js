@@ -4,11 +4,11 @@ import { prepareMonos } from './support/monos.js';
 test.beforeEach(async ({ page }) => {
   await prepareMonos(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '+ New' }).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('tree-new-note')).toBeVisible({ timeout: 20000 });
 });
 
 test('название с двоеточием не принимается до отправки: подсказка и кнопка заблокирована', async ({ page }) => {
-  await page.getByRole('button', { name: '+ New' }).first().click();
+  await page.getByTestId('tree-new-note').click();
   const title = page.locator('#create-note-title');
   const create = page.getByRole('button', { name: 'Create', exact: true });
 

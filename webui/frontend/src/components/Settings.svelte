@@ -1020,13 +1020,17 @@
     activeGroup = current;
   }
 
-  function goToGroup(event) {
-    const element = document.getElementById(event.detail);
+  function goToGroupId(id) {
+    const element = document.getElementById(id);
     if (!element) return;
     if (element.tagName === 'DETAILS') element.open = true;
     navLockUntil = Date.now() + 1000;
     element.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
-    activeGroup = event.detail;
+    activeGroup = id;
+  }
+
+  function goToGroup(event) {
+    goToGroupId(event.detail);
   }
 
   onMount(() => {
@@ -1085,9 +1089,12 @@
         <span class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.repoLine}</span>
         {#if !gitStatus?.initialized}
           <span class="text-xs text-[var(--text-tertiary)]" data-testid="settings-status-repo">{$localizedText.settings.repoNotSet}</span>
+          <Button variant="text" size="sm" class="px-0 text-xs normal-case underline underline-offset-2" data-testid="settings-status-sync" on:click={() => goToGroupId('settings-sync')}>
+            {$localizedText.settings.setUpSync}
+          </Button>
         {:else}
-          <span class="text-xs text-[var(--text-secondary)]" data-testid="settings-status-repo">
-            {gitStatus.current_branch ? `${$localizedText.settings.repoBranch(gitStatus.current_branch)}, ` : ''}{unsentCount > 0 ? $localizedText.settings.repoUnsent(unsentCount) : $localizedText.settings.repoClean}, {gitStatus.last_sync ? $localizedText.settings.lastSync(interfaceDateTime(new Date(gitStatus.last_sync), $locale)) : $localizedText.settings.repoNeverSynced}
+          <span class="text-xs text-[var(--text-secondary)]" data-testid="settings-status-repo" title={gitStatus.current_branch ? $localizedText.settings.repoBranch(gitStatus.current_branch) : undefined}>
+            {gitStatus.repo || connectedTarget.repo || `${settings.git_owner}/${settings.git_repo}`}{unsentCount > 0 ? `, ${$localizedText.settings.repoUnsent(unsentCount)}` : `, ${$localizedText.settings.repoClean}`}, {gitStatus.last_sync ? $localizedText.settings.lastSync(interfaceDateTime(new Date(gitStatus.last_sync), $locale)) : $localizedText.settings.repoNeverSynced}
           </span>
         {/if}
       </div>

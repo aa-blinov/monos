@@ -6,7 +6,7 @@ import { prepareMonos } from './support/monos.js';
 // screen, because the kit's Modal wraps its content in a block that did not take the height of the window.
 async function openTemplates(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: '+ New' }).first().click();
+  await page.getByTestId('tree-new-note').click();
   await page.getByRole('button', { name: 'Note from template' }).click();
   await expect(page.getByTestId('template-list-scroll')).toBeVisible();
   await page.getByTestId('template-list-scroll').getByText('Weekly Review', { exact: true }).click();

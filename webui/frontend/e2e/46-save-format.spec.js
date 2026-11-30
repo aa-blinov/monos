@@ -64,7 +64,7 @@ test('обычный режим при сохранении не перепис�
   expect(saved).toContain('Setext\n======\n\n* star\n* two\n\n__bold__ and _it_\n\n1) one\n2) twoQQ\n\n***');
 });
 
-test('режим «Исходный Markdown» сохраняет текст как написан', async ({ page }) => {
+test('режим «Показать файл» сохраняет текст как написан', async ({ page }) => {
   const title = uniqueTitle('Source Note');
   const body = 'Setext\n======\n\n* star   \n\n\n\nafter\n';
   const notePath = await make(page, title, body);

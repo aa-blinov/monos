@@ -57,6 +57,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   const initialRoutePath = typeof window !== 'undefined' ? window.location.pathname : '/';
 
   let tagPanelOpen = false;
+  let savedSearchPanelOpen = false;
   let isDarkMode = false;
   let isMobile = typeof window !== 'undefined' ? window.innerWidth < 1024 : false;
   // A phone hides the board's own create button, so the header carries it; from the tablet width up the bar has room and
@@ -122,7 +123,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/templates': 'openTemplatesManager',
     '/trash': 'openTrash',
   };
-  $: currentPlace = placeByRoute[routePath] || '';
+  $: currentPlace = placeByRoute[routePath]
+    || (tagPanelOpen ? 'openTags' : savedSearchPanelOpen ? 'openSavedSearches' : '');
   $: settingsOpen = routePath === '/settings';
 
   let boardScrollContainer = null;
@@ -858,7 +860,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     tagPanelOpen = true;
   }
 
-  let savedSearchPanelOpen = false;
   /** Запрос, который панель предложит сохранить. */
   let pendingSearchQuery = '';
 

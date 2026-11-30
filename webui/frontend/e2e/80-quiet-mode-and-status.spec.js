@@ -44,8 +44,10 @@ test('настройки: на первом экране путь к замет�
   const status = page.getByTestId('settings-status');
   await expect(status).toBeVisible();
   await expect(page.getByTestId('settings-status-folder')).not.toBeEmpty();
-  // No repository in the test vault: the line says so instead of staying silent.
-  await expect(page.getByTestId('settings-status-repo')).toContainText(/репозитория|repository/i);
+  // No repository in the test vault: the line says so instead of staying silent, and offers the one next step.
+  await expect(page.getByTestId('settings-status-repo')).toContainText(/не подключена|not connected/i);
+  await page.getByTestId('settings-status-sync').click();
+  await expect(page.getByTestId('sync-section')).toBeInViewport();
 });
 
 // The library no longer offers planning alone: a lecture and a chapter are notes people write too.

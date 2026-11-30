@@ -306,11 +306,11 @@ Confidence: Low / Medium / High
   {
     id: 'topic-moc',
     group: 'Knowledge',
-    title: 'Topic / MOC',
-    description: 'Map of content for a topic with entry points, key notes, and unanswered questions.',
-    category: 'Maps',
-    tags: ['moc', 'topic'],
-    suggestedTitle: () => 'MOC -',
+    title: 'Topic map',
+    description: 'A page for a topic: where to start, the key notes, and the questions still open.',
+    category: 'Topic maps',
+    tags: ['topic', 'map'],
+    suggestedTitle: () => 'Topic -',
     content: ({ title }) => `# ${title}
 
 ## Overview
@@ -336,10 +336,10 @@ Confidence: Low / Medium / High
   {
     id: 'zettel',
     group: 'Knowledge',
-    title: 'Atomic Note / Zettel',
+    title: 'Atomic note',
     description: 'One idea per note with context, claim, evidence, and links.',
-    category: 'Zettelkasten',
-    tags: ['zettel', 'idea'],
+    category: 'Atomic notes',
+    tags: ['idea', 'note'],
     suggestedTitle: () => 'Idea -',
     content: ({ title }) => `# ${title}
 
@@ -1225,7 +1225,7 @@ const approachDefinitions = {
   },
   knowledge: {
     title: 'Knowledge Work',
-    description: 'Zettelkasten, MOC, Cornell-style capture, reading, and research notes.',
+    description: 'Chapter drafts, lecture notes, book notes, research and atomic notes.',
   },
   work: {
     title: 'Workflows',
@@ -1252,7 +1252,7 @@ const ruApproachDefinitions = {
   },
   knowledge: {
     title: 'Работа со знаниями',
-    description: 'Zettelkasten, MOC, Cornell-подход, чтение и исследовательские заметки.',
+    description: 'Главы, конспекты, заметки по книгам, исследовательские и атомарные заметки.',
   },
   work: {
     title: 'Рабочие процессы',
@@ -1568,9 +1568,10 @@ const ruTemplateTranslations = {
   },
   'topic-moc': {
     group: 'Знания',
-    title: 'Тема / MOC',
-    description: 'Карта содержания по теме: точки входа, ключевые заметки и открытые вопросы.',
-    category: 'Карты',
+    title: 'Тема (оглавление)',
+    description: 'Страница по теме: с чего начать, ключевые заметки и открытые вопросы.',
+    category: 'Темы',
+    tags: ['тема', 'оглавление'],
     suggestedTitle: () => 'Тема -',
     content: ({ title }) => `# ${title}
 
@@ -1596,9 +1597,10 @@ const ruTemplateTranslations = {
   },
   zettel: {
     group: 'Знания',
-    title: 'Атомарная заметка / Zettel',
+    title: 'Атомарная заметка',
     description: 'Одна идея на заметку: контекст, тезис, доказательства и связи.',
-    category: 'Зеттелькастен',
+    category: 'Атомарные заметки',
+    tags: ['идея', 'заметка'],
     suggestedTitle: () => 'Идея -',
     content: ({ title }) => `# ${title}
 
