@@ -79,13 +79,15 @@ test('the notes folder in Settings is named, copyable, and changed in its own se
   expect(framed.pad).toBeGreaterThan(8);
   expect(framed.overflows).toBe(false);
 
-  // The backup actions are buttons, not headings: a bold caps line under a caption looked the same as the section title.
-  for (const id of ['storage-print-all', 'storage-export', 'storage-import']) {
-    const uppercase = await page.getByTestId(id).evaluate((el) => getComputedStyle(el).textTransform);
-    expect(uppercase).toBe('uppercase');
-    const framedExport = await page.getByTestId(id).evaluate((el) => getComputedStyle(el).borderTopWidth);
-    expect(parseFloat(framedExport)).toBeGreaterThan(0);
+  // The two archives are framed buttons; printing every note is a quiet word, because it is the rarest action of the
+  // block and a third frame made the pair of archives look like a row of equals.
+  for (const id of ['storage-export', 'storage-import']) {
+    const framed = await page.getByTestId(id).evaluate((el) => getComputedStyle(el).borderTopWidth);
+    expect(parseFloat(framed)).toBeGreaterThan(0);
   }
+  // A word button carries a transparent border for the hover plate, so the frame is told apart by its colour.
+  const printFrame = await page.getByTestId('storage-print-all').evaluate((el) => getComputedStyle(el).borderTopColor);
+  expect(printFrame).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
 });
 
 // With a repository the bar answers the question the reader asked: has my writing reached it.

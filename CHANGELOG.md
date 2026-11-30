@@ -13,6 +13,17 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.14 — 2026-11-30
+
+### Changed
+
+- The note menu is grouped: state, the note itself, the file, the view, and «Move to trash» apart from all of them. Thirteen rows on one sheet put «Pin» beside «Copy file path» and left the destroying action telling itself apart by colour alone. On a phone the two rows that need a desktop — «Copy file path» and «Show file in Finder» — are gone, and so is the terminal.
+- «Print all notes as one PDF» is a quiet word again. Framed beside «Download ZIP» it was the loudest thing in the backup block while being its rarest action; the two archives keep their frames.
+- A template card offers making a note and not hiding the template: «Create note» stands first in a frame, «Hide template» follows as a quiet word. Inside the first group the plain sheets come first — a chapter, a lecture note, notes on a book — and «Topic / MOC» and «Zettel» moved down, where a person arrives later.
+- The board says where the notes live along the left edge the cards stand on, instead of in the middle of the row.
+- Settings opens its strip with a name of its own, «This computer», so on a phone the folder and the repository no longer read as the first block of whichever part is marked above them.
+- Help names the button before the key: «+ Note» and «New note», with ⌘N offered as the desktop way. It also answers what happens to the notes if the app is deleted, and what a locked note leaves in the file — the text is cipher, and another editor cannot read it.
+
 ## 1.24.13 — 2026-11-30
 
 ### Fixed

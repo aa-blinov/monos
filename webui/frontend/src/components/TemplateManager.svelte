@@ -45,8 +45,16 @@
     const index = APPROACH_ORDER.indexOf(key);
     return index === -1 ? APPROACH_ORDER.length : index;
   };
+  // Inside the first group the plain sheets come first: a chapter and a lecture note are what a person who writes asks
+  // for, and «Тема / MOC» и «Zettel» — приёмы заметковедения, до которых доходят позже.
+  const FIRST_SHEETS = ['chapter-draft', 'lecture-notes', 'book-notes', 'research-note'];
+  const sheetRank = (template) => {
+    const index = FIRST_SHEETS.indexOf(template.id);
+    return index === -1 ? FIRST_SHEETS.length : index;
+  };
   $: libraryGroups = groupTemplates(filteredLibraryTemplates, (template) => template.approach || 'system')
-    .sort((a, b) => approachRank(a.key) - approachRank(b.key));
+    .sort((a, b) => approachRank(a.key) - approachRank(b.key))
+    .map((group) => ({ ...group, templates: [...group.templates].sort((a, b) => sheetRank(a) - sheetRank(b)) }));
   function filterTemplates(templates, searchQuery) {
     if (!searchQuery) return templates;
     return templates.filter((template) => [
@@ -219,8 +227,16 @@
                         <span class="rounded-ui border border-[var(--border-subtle)] px-2 py-0.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">#{tag}</span>
                       {/each}
                     </div>
-                    <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
-                      <Button variant="text" size="sm" on:click={() => toggleLibraryTemplate(template)} class="mr-auto">
+                    <!-- The card is for making a note: hiding the template is a quiet word that comes after, and the note
+                         button keeps its name in bold. «Скрыть шаблон» stood first, in the same caps and weight, and the
+                         eye caught the hiding before the creating. -->
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+                      {#if !template.hidden}
+                        <Button variant="secondary" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                      {:else}
+                        <span></span>
+                      {/if}
+                      <Button variant="quiet" size="sm" on:click={() => toggleLibraryTemplate(template)}>
                         {#if template.hidden}
                           <EyeOff size="14" strokeWidth="1.7" aria-hidden="true" />
                           <span>{$localizedText.templates.show}</span>
@@ -229,9 +245,6 @@
                           <span>{$localizedText.templates.hide}</span>
                         {/if}
                       </Button>
-                      {#if !template.hidden}
-                        <Button variant="text" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
-                      {/if}
                     </div>
                   </article>
                 {/each}

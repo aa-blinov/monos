@@ -170,38 +170,58 @@
   let dueFocused = false;
   let dueInvalid = false;
   let footerMoreOpen = false;
+  // Меню «…» разбито на группы: тринадцать пунктов одной простынёй ставили «Закрепить» рядом со «Скопировать путь»,
+  // а «В корзину» отличалась только красным цветом. Группы — состояние, сама заметка, файл, инструменты, вид, — и
+  // разделитель между ними; на телефоне из файла остаются только те пункты, у которых на телефоне есть адресат.
+  const PHONE_QUERY = '(max-width: 639px)';
+  let footerPhone = typeof window !== 'undefined' && Boolean(window.matchMedia?.(PHONE_QUERY)?.matches);
+  const trackFooterPhone = (event) => { footerPhone = event.matches; };
+  onMount(() => {
+    const query = window.matchMedia?.(PHONE_QUERY);
+    if (!query) return;
+    footerPhone = query.matches;
+    query.addEventListener?.('change', trackFooterPhone);
+    return () => query.removeEventListener?.('change', trackFooterPhone);
+  });
+
   $: footerMenuItems = [
     { value: 'pin', label: pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo, icon: Pin, iconProps: { fill: pinnedNow ? 'currentColor' : 'none' }, class: 'sm:hidden', testid: 'menu-pin' },
     !fileInfo?.locked
       ? { value: 'favorite', label: favoriteNow ? $localizedText.editor.favoriteRemove : $localizedText.editor.favoriteAdd, icon: Star, iconProps: { fill: favoriteNow ? 'currentColor' : 'none' }, testid: 'menu-favorite' }
       : null,
-    terminalBridge
-      ? { value: 'terminal', label: $localizedText.terminal.open, icon: TerminalSquare, class: 'sm:hidden', testid: 'menu-terminal' }
-      : null,
-    terminalBridge && loadedFilePath && !fileInfo?.locked
-      ? { value: 'agent', label: $localizedText.terminal.askAboutNote, icon: AgentIcon, iconProps: { agent: $agentCommand }, testid: 'menu-ask-agent' }
-      : null,
-    { value: 'lock', label: $localizedText.editor.lockMenu, icon: Lock, testid: 'menu-lock' },
-    // On a phone the bar carries only what changes the note (folder, tags, due, links) plus this menu:
-    // eight cells of 44px do not fit into 390px, and the labels collided for exactly that reason.
+    { separator: true, value: 'sep-state' },
+    // Сама заметка: её поля, её цвет, её замок. На телефоне в ряду этого нет, поэтому названо здесь.
     { value: 'fields', label: $localizedText.properties.title, icon: SlidersHorizontal, testid: 'menu-fields' },
-    relatedCount > 0
-      ? { value: 'related', label: $localizedText.editor.localNavigation, icon: Link2, testid: 'menu-related' }
-      : null,
+    { value: 'color', label: $localizedText.editor.noteColor, icon: Palette, testid: 'toggle-note-color' },
+    { value: 'lock', label: $localizedText.editor.lockMenu, icon: Lock, testid: 'menu-lock' },
+    { separator: true, value: 'sep-note' },
     loadedFilePath && !inConflict
       ? { value: 'history', label: $localizedText.editor.history, icon: History, testid: 'menu-history' }
       : null,
     { value: 'export', label: $localizedText.editor.exportLabel, icon: Download, testid: 'menu-export' },
-    // The file itself: a person who wants to open the note in vim, or to check it with `cat`, asks where it is.
-    loadedFilePath
+    // The file itself: a person who wants to open the note in vim, or to check it with `cat`, asks where it is. A phone
+    // has no Finder and nothing to paste a disk path into, so these two stay on the computer.
+    loadedFilePath && !footerPhone
       ? { value: 'copy-path', label: $localizedText.editor.copyFilePath, icon: Copy, testid: 'menu-copy-path' }
       : null,
-    loadedFilePath && typeof window !== 'undefined' && window.monosMenu?.reveal
+    loadedFilePath && !footerPhone && typeof window !== 'undefined' && window.monosMenu?.reveal
       ? { value: 'reveal-file', label: $localizedText.editor.showFileInFinder, icon: FolderOpen, testid: 'menu-reveal-file' }
       : null,
+    relatedCount > 0
+      ? { value: 'related', label: $localizedText.editor.localNavigation, icon: Link2, testid: 'menu-related' }
+      : null,
+    // The terminal stays wherever the shell is: a narrowed desktop window still runs commands, and the footer's own
+    // button gives way to this row below `sm`.
+    terminalBridge
+      ? { value: 'terminal', label: $localizedText.terminal.open, icon: TerminalSquare, testid: 'menu-terminal' }
+      : null,
+    terminalBridge && loadedFilePath && !fileInfo?.locked
+      ? { value: 'agent', label: $localizedText.terminal.askAboutNote, icon: AgentIcon, iconProps: { agent: $agentCommand }, testid: 'menu-ask-agent' }
+      : null,
+    { separator: true, value: 'sep-file' },
     { value: 'focus', label: focusMode ? $localizedText.editor.focusOff : $localizedText.editor.focusOn, icon: Focus, testid: 'toggle-focus-mode' },
     { value: 'raw', label: rawMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
-    { value: 'color', label: $localizedText.editor.noteColor, icon: Palette, testid: 'toggle-note-color' },
+    { separator: true, value: 'sep-view' },
     { value: 'trash', label: $localizedText.editor.moveToTrash, icon: Trash2, danger: true, testid: 'menu-trash' },
   ].filter(Boolean);
 

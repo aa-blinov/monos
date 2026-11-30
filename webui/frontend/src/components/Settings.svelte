@@ -1057,6 +1057,9 @@
     <!-- Two questions are asked before any setting: where the files are and whether they have left this computer. Both
          used to sit behind a tab, and a person opening Settings to answer them closed the app instead. -->
     <section class="space-y-2 border-b border-[var(--border-subtle)] pb-6" data-testid="settings-status" aria-label={$localizedText.settings.atAGlance}>
+      <!-- The strip has a name of its own, so it does not read as the first block of whichever part is marked above it:
+           on a phone «Данные» stood over the folder and the repository while the list marked «Внешний вид». -->
+      <p class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]" data-testid="settings-status-title">{$localizedText.settings.thisComputer}</p>
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.folderLine}</span>
         {#if storage && !storage.folder}
@@ -1279,7 +1282,7 @@
         <div class="min-w-0">
           <div class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.exportTitle}</div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button variant="secondary" size="sm" class="justify-start" data-testid="storage-print-all" on:click={printAllNotes} disabled={isExporting || isImporting}>
+          <Button variant="quiet" size="sm" class="justify-start" data-testid="storage-print-all" on:click={printAllNotes} disabled={isExporting || isImporting}>
             {$localizedText.settings.printAllNotes}
           </Button>
           <Button variant="secondary" size="sm" class="justify-start" data-testid="storage-export" on:click={exportNotes} disabled={isExporting}>

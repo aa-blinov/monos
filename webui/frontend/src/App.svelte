@@ -1336,7 +1336,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                          Caps, letter-spacing and a monospace line read as a diagnostic printout — the same words in a
                          sentence are a place, and a place is what the person came to check. -->
                     {#if isPhone}
-                      <p class="mb-3 flex items-center justify-center gap-x-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
+                      <p class="mb-3 flex items-center justify-start gap-x-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
                         <span>{$localizedText.app.board.storageWhere}</span>
                         <!-- The arrow is the whole point of the line on a phone: underlined grey text read as a caption,
                              and five of six readers of a review said they would never have tapped it. -->
@@ -1351,7 +1351,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                         </button>
                       </p>
                     {:else}
-                      <p class="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
+                      <p class="mb-4 flex flex-wrap items-center justify-start gap-x-3 gap-y-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
                         <span>{$localizedText.app.board.storageWhere}</span>
                         <button
                           type="button"
