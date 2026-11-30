@@ -1221,7 +1221,7 @@
       toggleTestid="pinned-toggle"
       bodyTestid="pinned-list"
       on:toggle={() => pinnedCollapsed.update((value) => !value)}
-      class="mb-4 shrink-0 px-4"
+      class="mb-2 shrink-0 px-4"
     >
       <!-- Three rows and a way to see the rest: with fifteen pinned notes the block took the whole panel on a phone, and
            the folders a person came for started below the fold. -->
@@ -1256,10 +1256,10 @@
   {/if}
 
   <!-- Tree View Header -->
-    <div class="mb-2 shrink-0 px-4 lg:mb-4">
-      <!-- The heading row is the height of the app's top row, so "Create" sits on the same line as the sidebar
-           toggle and the divider under the bar continues across the sidebar without a step. -->
-      <div class="flex min-h-14 items-center justify-between gap-3">
+    <div class="mb-2 shrink-0 px-4 {$pinnedNotes.length > 0 ? 'lg:mb-2' : 'lg:mb-4'}">
+      <!-- Without pins this is the app's top row, so "Create" lines up with the sidebar toggle. Once pins push the
+           tree down, a 56px row is just empty space: the heading keeps its 32px reading height instead. -->
+      <div class="flex min-h-14 items-center justify-between gap-3 {$pinnedNotes.length > 0 ? 'max-lg:min-h-8 lg:min-h-8' : ''}">
         <p class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] lg:text-[length:var(--text-whisper-lg)] lg: tracking-[0.2em]">{$localizedText.sidebar.knowledgeTree}</p>
         <Button
           variant="text"

@@ -56,6 +56,23 @@ test('дерево не несёт двойного левого отступа'
   expect(left).toBe(16);
 });
 
+test('закреплённые не отодвигают дерево большим пустым промежутком', async ({ page }) => {
+  await prepareMonos(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const title of ['Pin one', 'Pin two']) {
+    const note = await (await page.request.post('/api/notes/create', { data: { title, category: 'Daily', tags: [], content: 'Текст.' } })).json();
+    await page.request.put(`/api/file/metadata?path=${encodeURIComponent(note.path)}`, { data: { pinned: true } });
+  }
+  await page.goto('/');
+  await expect(page.getByTestId('pinned-list')).toBeVisible();
+  const gap = await page.evaluate(() => {
+    const pinned = document.querySelector('[data-testid="pinned-list"]').getBoundingClientRect().bottom;
+    const first = document.querySelector('[data-testid="tree-drop-zone"] button').getBoundingClientRect().top;
+    return first - pinned;
+  });
+  expect(gap).toBeLessThanOrEqual(48);
+});
+
 // The phone's foot names its buttons under the icons: a word cut to «Истор…» names nothing, so no word is cut.
 test('телефон: подписи в нижней панели заметки не обрезаны', async ({ page }) => {
   await prepareMonos(page);

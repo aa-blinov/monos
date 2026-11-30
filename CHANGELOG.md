@@ -13,6 +13,12 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.18 — 2026-12-01
+
+### Fixed
+
+- Pinned notes no longer push the tree down through an 88px empty gap. With pins present the tree heading keeps its 32px reading height and the first row starts no more than 48px below the pinned list; without pins the heading still lines up with the app's top row.
+
 ## 1.24.17 — 2026-12-01
 
 ### Fixed
