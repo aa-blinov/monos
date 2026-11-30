@@ -54,13 +54,14 @@ test('the note says nothing about git while there is no repository', async ({ pa
   await expect(page.getByTestId('footer-git-state')).toHaveCount(0);
 });
 
-// The notes folder in Settings is a place, not a dead line of text: both buttons are there.
-test('the notes folder in Settings has a "Change folder" button', async ({ page }) => {
+// The notes folder in Settings is a place, not a dead line of text: the strip names it and copies it, and the
+// section below is where it changes.
+test('the notes folder in Settings is named, copyable, and changed in its own section', async ({ page }) => {
   await prepareMonos(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
   await expect(page.getByTestId('settings-status-folder')).toBeVisible();
-  await page.getByTestId('settings-status-change-folder').click();
+  await page.getByTestId('settings-nav').getByRole('button', { name: /Data|Данные/ }).click();
   await expect(page.getByTestId('storage-section')).toBeInViewport();
   await expect(page.getByTestId('storage-choose')).toBeVisible();
 });

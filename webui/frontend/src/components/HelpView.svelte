@@ -222,7 +222,9 @@
                 {#each section.items as item (item.id)}
                   <article id="help-{section.id}-{item.id}" class="help-item scroll-mt-6 rounded-ui">
                     <h3 class="text-lg font-bold text-[var(--text-primary)]">{item.title}</h3>
-                    <div class="help-body mt-1.5" class:help-keys={item.id === 'shortcuts'}>{@html renderMarkdownPreview(item.body)}</div>
+                    <!-- The same measure as the note: one text read at three widths (95 characters in Help, 85 in a note,
+                         62 in quiet mode) made a reader relearn the line on every screen. -->
+                    <div class="help-body mt-1.5 max-w-[var(--content-width,46rem)]" class:help-keys={item.id === 'shortcuts'}>{@html renderMarkdownPreview(item.body)}</div>
                   </article>
                 {/each}
               </div>

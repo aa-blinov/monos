@@ -13,6 +13,13 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.10 — 2026-11-30
+
+### Changed
+
+- The strip Settings opens with asks two questions and offers no third answer. «Сменить папку» stood beside «Показать в Finder» and «Скопировать путь» as an equal command, so three buttons answered one question and a reader could not tell which of them the app expected. The folder is changed in «Данные», where the full path and its copy button already are, and the strip keeps the two things it can do to the path it names.
+- Help reads at the width of a note. Round after round its readers called it documentation, and the reason was the line: a paragraph across a 1440px window is two hundred characters. The text now follows the content width setting, as the note body does.
+
 ## 1.24.9 — 2026-11-30
 
 ### Changed
