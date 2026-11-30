@@ -53,7 +53,11 @@ export function uniqueTitle(prefix) {
 
 export async function createBlankNote(page, title) {
   await page.goto('/');
-  await page.locator('main').getByRole('button', { name: /^(\+\s*)?New note$/i }).click();
+  // On a phone the board has one way in: the large button at the bottom right. The invitation card among the
+  // cards is a desktop thing, because two buttons at once asked the person which one to press.
+  const fab = page.getByTestId('board-new-note-fab');
+  if (await fab.isVisible().catch(() => false)) await fab.click();
+  else await page.locator('main').getByRole('button', { name: /^(\+\s*)?New note$/i }).click();
   await page.getByLabel('Name', { exact: true }).fill(title);
   await page.getByRole('button', { name: /^Create$/ }).click();
   await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);

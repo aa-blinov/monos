@@ -23,7 +23,9 @@ All notable changes to monos. Versions are ordered newest first.
 
 ### Changed
 
-- Three pinned notes are shown, the rest wait behind "Показать все": fifteen pins took the whole panel on a phone, and the folders a person came for started below the fold.
+- On a phone the board has one way to write, not two: the large button at the bottom right, and the invitation card steps away there. Five of six readers asked which of the two they were supposed to press, and the floating one covered the last card.
+- On a phone the order of the board is named in a word that fits — «Недавние» instead of «НЕДАВН…».
+- Three pinned notes are shown on a phone, the rest wait behind "Показать все": fifteen pins took the whole panel, and the folders a person came for started below the fold.
 - The map no longer writes a name over a neighbouring dot. A label that would cover another note's dot is dropped, so a name means the dot under it.
 
 ## 1.23.9 — 2026-11-30

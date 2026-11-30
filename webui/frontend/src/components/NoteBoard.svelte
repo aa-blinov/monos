@@ -153,6 +153,10 @@
   }
 
   $: currentSortLabel = sortOptions.find(([value]) => value === $boardSort)?.[1] || '';
+  // The long name is cut to «НЕДАВН…» on a phone, and a cut word names nothing: the short form says what it is.
+  $: currentSortLabelShort = mobile
+    ? ($boardSort === 'title' ? $localizedText.app.board.sortTitleShort : $boardSort === 'opened' ? $localizedText.app.board.sortOpenedShort : $localizedText.app.board.sortModifiedShort)
+    : currentSortLabel;
   $: sortMenuItems = sortOptions.map(([value, label]) => ({ value, label, checked: $boardSort === value, testid: `board-sort-${value}` }));
   $: groupMode = $boardGroupByFolder ? 'folder' : $boardGroupByColor ? 'color' : 'none';
   $: groupOptions = [
@@ -357,10 +361,10 @@
           id="board-sort"
           {...triggerProps}
           aria-label={`${$localizedText.app.board.sortLabel}: ${currentSortLabel}`}
-          class="inline-flex h-7 max-sm:!h-11 max-sm:!min-h-11 max-sm:max-w-28 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-[length:var(--text-whisper-lg)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+          class="inline-flex h-7 max-sm:!h-11 max-sm:!min-h-11 max-sm:max-w-36 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-[length:var(--text-whisper-lg)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
           on:click={toggle}
         >
-          <span class="truncate">{currentSortLabel}</span>
+          <span class="truncate">{mobile ? currentSortLabelShort : currentSortLabel}</span>
           <ChevronDown size="12" strokeWidth="1.7" class="shrink-0 transition-transform {open ? 'rotate-180' : ''}" aria-hidden="true" />
         </Button>
       </svelte:fragment>
@@ -429,7 +433,7 @@
 </div>
 {/if}
 
-<div class="space-y-8" role="presentation" bind:clientWidth={boardWidth}>
+<div class="space-y-8 {mobile ? 'pb-16' : ''}" role="presentation" bind:clientWidth={boardWidth}>
   {#each displayGroups as group (group.id)}
     <section class="space-y-3">
       {#if group.showHeading}
@@ -444,7 +448,7 @@
         </div>
       {/if}
       <div class={gridClass} style={gridStyle} role="list">
-        {#if showCreateCard && group.id === createGroupId && !query.trim()}
+        {#if showCreateCard && !mobile && group.id === createGroupId && !query.trim()}
           <!-- An invitation, not a note: a dashed outline that steps forward on hover, so the first slot
                does not weigh like a blank card. -->
           <Button variant="text" size="sm"
@@ -487,7 +491,8 @@
     on:click={createNote}
   >
     <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-    <span class="text-sm">{$localizedText.app.board.newNoteShort}</span>
+    <!-- The long name: it is the board's only way in on a phone, and there is room for the whole phrase. -->
+    <span class="text-sm">{$localizedText.app.homeActions.newNote.replace(/^\+\s*/, '')}</span>
   </Button>
 {/if}
 
