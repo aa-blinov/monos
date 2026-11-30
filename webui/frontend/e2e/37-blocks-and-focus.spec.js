@@ -60,3 +60,27 @@ test('режим фокуса прячет сайдбар и нижнюю пан
   await expect(page.getByTestId('editor-footer')).toBeVisible();
   await expect.poll(sidebarWidth).toBe(before);
 });
+
+// A keyboard ring in the theme's ink, drawn 2px outside a filled button, made a frame inside a frame: two dark lines with
+// a light gap, and «+ Заметка» in focus read as a broken border. A ring is a ring when it is another colour.
+test('кольцо фокуса не повторяет рамку кнопки', async ({ page }) => {
+  await prepareMonos(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+
+  const button = page.getByTestId('board-new-note');
+  await button.focus();
+  const ring = await button.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      color: style.outlineColor,
+      width: parseFloat(style.outlineWidth),
+      offset: parseFloat(style.outlineOffset),
+      border: style.borderTopColor,
+    };
+  });
+
+  expect(ring.width).toBeGreaterThanOrEqual(2);
+  expect(ring.offset).toBeGreaterThan(0);
+  expect(ring.color).not.toBe(ring.border);
+});

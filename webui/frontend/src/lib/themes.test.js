@@ -340,20 +340,19 @@ test('--text-tertiary не проваливается и на чистой бу�
 });
 
 
-const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const blend = (fg, bg, alpha) => '#' + hexRgb(fg).map((c, i) => Math.round(c * alpha + hexRgb(bg)[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('');
 
-test('кольцо фокуса: не слабее 3:1 на обоих фонах во всех 12 парах палитра и режим', () => {
+// The ring is the theme's accent, not its ink: in ink the ring ran 2px outside a filled button's own border and the pair
+// read as one border drawn twice. The colour changed, the promise did not — 3:1 on both backgrounds in every pair.
+test('кольцо фокуса: цвет акцента темы, не слабее 3:1 на обоих фонах во всех 12 парах', () => {
   const css = fs.readFileSync(new URL('../app.css', import.meta.url), 'utf8');
-  const match = css.match(/:focus-visible\s*\{\s*outline:\s*[\d.]+px solid color-mix\(in srgb, var\(--text-primary\) (\d+)%, transparent\)/);
-  assert.ok(match, 'кольцо фокуса в app.css записано как color-mix от --text-primary');
-  const alpha = Number(match[1]) / 100;
+  const match = css.match(/:focus-visible\s*\{[^}]*outline:\s*[\d.]+px solid var\(--blue\)[^}]*outline-offset:\s*2px/);
+  assert.ok(match, 'кольцо фокуса в app.css — var(--blue) с отступом 2px');
   for (const [name, theme] of Object.entries(themes)) {
     for (const mode of ['light', 'dark']) {
       for (const bgKey of ['--bg-primary', '--bg-secondary']) {
         const bg = theme[mode][bgKey];
-        const ring = blend(theme[mode]['--text-primary'], bg, alpha);
-        assert.ok(contrastRatio(ring, bg) >= 3, `${name}.${mode} кольцо на ${bgKey}: ${contrastRatio(ring, bg).toFixed(2)}`);
+        const ratio = contrastRatio(theme[mode]['--blue'], bg);
+        assert.ok(ratio >= 3, `${name}.${mode} кольцо на ${bgKey}: ${ratio.toFixed(2)}`);
       }
     }
   }

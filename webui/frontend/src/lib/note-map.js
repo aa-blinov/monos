@@ -41,7 +41,9 @@ export function hopDistances(adj, start, maxHops = 2) {
 
 /** Dot radius in screen pixels: a hub is bigger, but never a blob. */
 export function nodeRadius(degree) {
-  return Math.min(11, 3.2 + Math.sqrt(Math.max(0, degree || 0)) * 1.5);
+  // A dot is what the eye lands on first: at 3.2–4.5px a map of six notes read as dust, so the base is bigger and the
+  // hub still stops short of a blob.
+  return Math.min(13, 5 + Math.sqrt(Math.max(0, degree || 0)) * 1.8);
 }
 
 /**

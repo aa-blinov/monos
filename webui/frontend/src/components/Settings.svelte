@@ -1279,7 +1279,7 @@
         <div class="min-w-0">
           <div class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.exportTitle}</div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button variant="quiet" size="sm" class="justify-start" on:click={printAllNotes} disabled={isExporting || isImporting}>
+          <Button variant="secondary" size="sm" class="justify-start" data-testid="storage-print-all" on:click={printAllNotes} disabled={isExporting || isImporting}>
             {$localizedText.settings.printAllNotes}
           </Button>
           <Button variant="secondary" size="sm" class="justify-start" data-testid="storage-export" on:click={exportNotes} disabled={isExporting}>

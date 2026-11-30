@@ -1330,19 +1330,19 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   {#if notesFolderPath}
                     <!-- Said on the board, not only in Settings → Data: a person deciding whether to trust an app with
                          their notes asks this first, and the answer belongs where they already are. Under the filters
-                         and above the cards, because at the foot of a long board nobody reached it. The whole path and
-                         not its last steps: `…/monos-e2e-…/notes` named nothing a person could check in Finder.
-                         A phone gets one line of it: the same answer in four rows pushed the first card to the middle
-                         of the screen, and five of six readers of a review asked for it to be folded away. The line
-                         still leads to the whole path, its copy button and Finder, in Settings → Data. -->
+                         and above the cards, because at the foot of a long board nobody reached it.
+                         It is a sentence about a place, not a path dump: the folder's last steps in the interface's own
+                         letter, the whole path in the tooltip and one tap away in Settings → Data, and Finder beside it.
+                         Caps, letter-spacing and a monospace line read as a diagnostic printout — the same words in a
+                         sentence are a place, and a place is what the person came to check. -->
                     {#if isPhone}
-                      <p class="mb-3 flex items-center justify-center gap-x-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
-                        <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
+                      <p class="mb-3 flex items-center justify-center gap-x-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
+                        <span>{$localizedText.app.board.storageWhere}</span>
                         <!-- The arrow is the whole point of the line on a phone: underlined grey text read as a caption,
                              and five of six readers of a review said they would never have tapped it. -->
                         <button
                           type="button"
-                          class="inline-flex min-w-0 items-center gap-1 truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)] underline underline-offset-2"
+                          class="inline-flex min-w-0 items-center gap-1 truncate font-sans text-[var(--text-secondary)] underline decoration-[var(--border)] underline-offset-4 hover:decoration-current"
                           title={notesFolderPath}
                           on:click={() => openSettingsAt('storage')}
                         >
@@ -1351,9 +1351,18 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                         </button>
                       </p>
                     {:else}
-                      <p class="mb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
-                        <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
-                        <code class="max-w-full break-all font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{notesFolderPath}</code>
+                      <p class="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
+                        <span>{$localizedText.app.board.storageWhere}</span>
+                        <button
+                          type="button"
+                          class="inline-flex max-w-full min-w-0 items-center gap-1 truncate font-sans text-sm text-[var(--text-primary)] underline decoration-[var(--border)] underline-offset-4 hover:decoration-current"
+                          title={notesFolderPath}
+                          data-testid="board-storage-path"
+                          on:click={() => openSettingsAt('storage')}
+                        >
+                          <span class="truncate">{pathTail(notesFolderPath)}</span>
+                          <ChevronRight size="12" strokeWidth="1.7" aria-hidden="true" class="shrink-0 text-[var(--text-tertiary)]" />
+                        </button>
                         <span class="flex items-center gap-3">
                           <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
                           <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>

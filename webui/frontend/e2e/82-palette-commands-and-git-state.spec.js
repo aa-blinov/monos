@@ -80,7 +80,7 @@ test('the notes folder in Settings is named, copyable, and changed in its own se
   expect(framed.overflows).toBe(false);
 
   // The backup actions are buttons, not headings: a bold caps line under a caption looked the same as the section title.
-  for (const id of ['storage-export', 'storage-import']) {
+  for (const id of ['storage-print-all', 'storage-export', 'storage-import']) {
     const uppercase = await page.getByTestId(id).evaluate((el) => getComputedStyle(el).textTransform);
     expect(uppercase).toBe('uppercase');
     const framedExport = await page.getByTestId(id).evaluate((el) => getComputedStyle(el).borderTopWidth);

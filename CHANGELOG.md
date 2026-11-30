@@ -13,6 +13,15 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.12 — 2026-11-30
+
+### Changed
+
+- The board names the notes folder as a place, not as a printout. A caps label, wide letter-spacing and a monospace `/var/folders/…` line read as diagnostics; the sentence now says where the notes live in the interface's own letter, shows the folder's last steps, and the whole path is one tap away — tooltip, «Данные», «Скопировать путь», «Показать в Finder».
+- The map fills its field. The fit stopped at a scale of 2.2 however much room was left, so six notes sat in one blob in the middle of a thousand pixels of emptiness; four readers of a review said the map answered nothing. Dots start at 5px instead of 3.2, and the count under the field is written at reading size instead of a whisper.
+- The keyboard ring is the theme's accent, drawn away from the edge. In the theme's own ink it made a filled button look like a frame inside a frame — two dark lines with a light gap — and «+ Заметка» under the keyboard read as a broken border. A ring in another colour is a ring.
+- «Печать всех заметок одним PDF» is a framed button again. Made a quiet word last round, it read as a caption to the button beside it, and two readers said they would walk past the export they were looking for.
+
 ## 1.24.11 — 2026-11-30
 
 ### Fixed

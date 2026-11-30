@@ -161,8 +161,13 @@
     requestDraw();
   }
 
+  // The field is the whole point of the map: a handful of notes used to sit in one blob in the middle of a thousand
+  // pixels of emptiness, because the fit stopped at a scale of 2.2 (`fitView`'s cap) whatever room was left. Four
+  // readers of a review said the map answered nothing for that reason.
+  const FIT = { padding: 72, maxScale: 4 };
+
   function fitAll(mark = true) {
-    view = fitView(nodes, width, height);
+    view = fitView(nodes, width, height, FIT);
     if (mark) userMoved = false;
     requestDraw();
   }
@@ -172,7 +177,7 @@
     const hops = hopDistances(adj, focusPath, 2);
     const around = nodes.filter((node) => hops.has(node.path));
     if (!around.length) return;
-    view = fitView(around, width, height, { padding: 70, maxScale: 1.6 });
+    view = fitView(around, width, height, FIT);
     userMoved = true;
     requestDraw();
   }
@@ -193,7 +198,7 @@
     canvas.height = Math.round(height * ratio);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
-    if (nodes.length && !userMoved) view = focusPath && settled ? view : fitView(nodes, width, height);
+    if (nodes.length && !userMoved) view = focusPath && settled ? view : fitView(nodes, width, height, FIT);
     requestDraw();
   }
 
@@ -480,7 +485,7 @@
     {/if}
 
     {#if status === 'ready'}
-      <p class="pointer-events-none absolute bottom-2 left-3 right-3 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="map-counts">
+      <p class="pointer-events-none absolute bottom-2 left-3 right-3 text-xs text-[var(--text-secondary)]" data-testid="map-counts">
         {counts}{#if info.truncated}. {$localizedText.map.truncated(nodes.length, info.noteCount)}{/if}
       </p>
     {:else if status === 'loading'}

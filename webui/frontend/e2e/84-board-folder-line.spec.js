@@ -23,9 +23,20 @@ test('доска называет папку заметок на первом э
 
   const line = page.getByTestId('board-storage');
   await expect(line).toBeVisible();
-  // The whole path, not its last steps: a path cut by `…` was one nobody could check in Finder.
-  await expect(line).toContainText('/notes');
-  await expect(line).toContainText('/');
+  // A sentence about a place, not a path dump: the folder's last steps, and the whole path in the tooltip. A monospace
+  // line in caps read as a diagnostic printout, and the person came to check a place, not a string.
+  const path = page.getByTestId('board-storage-path');
+  await expect(path).toContainText('/notes');
+  await expect(path).toHaveAttribute('title', /notes/);
+  await expect(path).toHaveAttribute('title', /\//);
+  // Set in the interface's letter, not the code letter: a path in a mono line read as a printout. The stand runs on the
+  // mono family, so the check is that the place and the sentence beside it share one letter.
+  const letters = await page.evaluate(() => {
+    const place = document.querySelector('[data-testid="board-storage-path"]');
+    const sentence = place.parentElement.querySelector('span');
+    return { place: getComputedStyle(place).fontFamily, sentence: getComputedStyle(sentence).fontFamily };
+  });
+  expect(letters.place).toBe(letters.sentence);
 
   const lineBox = await line.boundingBox();
   const firstCard = await page.getByRole('button', { name: /Alpha/ }).first().boundingBox();

@@ -67,12 +67,14 @@
     font-size: var(--font-size-base, 16px);
   }
 
-  /* Keyboard focus is shown in the theme's own ink, quietly: the system's accent ring (bright orange on some
-     Macs) was the loudest thing on a calm page. A mouse click never shows it. Utilities still override this.
-     Ink at 85% keeps 3:1 against both page backgrounds in all twelve palette and mode pairs (45% fell to 1.8:1
-     on Solarized light); 2px is the thinnest line that still reads on a 16px checkbox. */
+  /* Keyboard focus is the theme's own accent, quietly, and it stands away from the edge: the ring used to be drawn in
+     the theme's ink 2px out, which made a filled button read as a frame inside a frame — two dark lines with a light gap,
+     and «+ ЗАМЕТКА» in focus looked broken. A ring in a different colour is a ring, and a duplicate border is not.
+     A mouse click never shows it. Utilities still override this. `--blue` keeps 3:1 on both page backgrounds in the
+     twelve palette and mode pairs (ink at 45% fell to 1.8:1 on Solarized light); 2px is the thinnest line that still
+     reads on a 16px checkbox. */
   :focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--text-primary) 85%, transparent);
+    outline: 2px solid var(--blue);
     outline-offset: 2px;
   }
   :focus:not(:focus-visible) {

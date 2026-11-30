@@ -24,7 +24,7 @@ test('расстояние в шагах от заметки в фокусе, д
 test('радиус растёт с числом связей, но ограничен', () => {
   assert.ok(nodeRadius(0) < nodeRadius(4));
   assert.ok(nodeRadius(4) < nodeRadius(25));
-  assert.equal(nodeRadius(100000), 11);
+  assert.equal(nodeRadius(100000), 13);
   assert.ok(nodeRadius(undefined) > 0);
 });
 

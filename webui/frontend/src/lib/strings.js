@@ -1699,7 +1699,7 @@ const ruText = {
       loadFailedHint: 'Файлы на диске в порядке. Это только проблема отображения',
       retry: 'Повторить',
       filter: 'Поиск по заметкам',
-      storageWhere: 'Заметки лежат в',
+      storageWhere: 'Заметки лежат в папке',
       newFolder: 'Новая папка',
       filterPlaceholder: 'Искать заметки...',
       opened: 'Открыта',
