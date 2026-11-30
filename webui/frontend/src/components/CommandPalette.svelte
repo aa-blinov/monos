@@ -422,6 +422,16 @@
         {#if isLoading && !filteredItems.length}
           <div class="px-4 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
         {:else if filteredItems.length}
+          {#if mode !== 'notes' && freeTerm && !commandItems.length}
+            <!-- A palette that answers nothing about commands leaves the person guessing whether there are none, or
+                 whether the wrong thing was typed. The word «commands» and the way back are both said. -->
+            <div class="px-4 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]" data-testid="palette-no-commands-section">
+              {$localizedText.commandPalette.sections.commands}
+            </div>
+            <div class="px-4 pb-2 text-xs normal-case text-[var(--text-tertiary)]" data-testid="palette-no-commands">
+              {$localizedText.commandPalette.noCommands(freeTerm)}
+            </div>
+          {/if}
           {#each filteredItems as item, index (item.type + item.id)}
             {#if index === 0 || filteredItems[index - 1].section !== item.section}
               <div class="px-4 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">

@@ -402,7 +402,7 @@ const enText = {
   },
   header: {
     search: 'Search',
-    searchHint: 'Search. Operators: body:word — inside the note, path:folder — inside a folder, tag:word — by tag, updated:2026-10 — changed that month, -tag:word — exclude (a minus works before any operator). Values with spaces go in quotes',
+    searchHint: 'Search names, folders, tags and text. Operators like tag: or path: live in Help',
     closeSearch: 'Close search',
     toggleSidebar: 'Toggle Sidebar',
     openSidebar: 'Open sidebar',
@@ -429,6 +429,9 @@ const enText = {
     commandHint: 'Run commands or jump to a note',
     quickSwitcherHint: 'Open a note by title or path',
     placeholder: 'Type a command or note...',
+    noCommands(term) {
+      return `No command matches “${term}”. Clear the field to see them all`;
+    },
     quickSwitcherPlaceholder: 'Open note...',
     loading: 'Loading notes',
     noResults: 'No results',
@@ -1794,7 +1797,7 @@ const ruText = {
   },
   header: {
     search: 'Поиск',
-    searchHint: 'Поиск. Операторы: body:слово (внутри заметки); path:папка (внутри папки); tag:слово (по тегу); updated:2026-10 (изменённые в этом месяце); -tag:слово (исключить; минус ставится перед любым оператором). Значения с пробелами берите в кавычки',
+    searchHint: 'Поиск по названиям, папкам, тегам и тексту. Операторы вроде tag: или path: живут в справке',
     closeSearch: 'Закрыть поиск',
     toggleSidebar: 'Показать или скрыть боковую панель',
     openSidebar: 'Открыть боковую панель',
@@ -1823,6 +1826,9 @@ const ruText = {
     quickSwitcherHint: 'Откройте заметку по названию или пути',
     placeholder: 'Введите команду или заметку...',
     quickSwitcherPlaceholder: 'Открыть заметку...',
+    noCommands(term) {
+      return `Ни одна команда не подходит под «${term}». Пустое поле покажет все`;
+    },
     loading: 'Загрузка заметок',
     noResults: 'Ничего не найдено',
     close: 'Закрыть палитру команд',

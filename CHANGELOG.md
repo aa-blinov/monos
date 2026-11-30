@@ -13,6 +13,14 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.4 — 2026-11-30
+
+### Changed
+
+- On a phone the notes folder is one line with the folder's last steps, and a tap leads to the whole path in Settings → Data. The same answer in four rows pushed the first card to the middle of the screen, and five of six readers of a review asked for it to be folded away.
+- The palette says when a query matches no command: «No command matches «глав». Clear the field to see them all». Silence read as «there are no commands here», and two readers said so.
+- The search field's tooltip is one sentence. The operators were printed there in full, and four readers read the hover as the app teaching them syntax instead of searching. The table lives in Help, where a person looks for it.
+
 ## 1.24.3 — 2026-11-30
 
 ### Changed

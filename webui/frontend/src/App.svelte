@@ -21,6 +21,7 @@ import { get } from 'svelte/store';
   import TooltipIconButton from './components/TooltipIconButton.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { refreshGitState } from './lib/git-state.js';
+  import { pathTail } from './lib/folder-path.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
   import { applyTheme, applyTypographyVars, detectDarkMode, normalizeNotePath } from './lib/app-shell.js';
   import { noteRoute } from './lib/note-url.js';
@@ -1329,15 +1330,30 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                     <!-- Said on the board, not only in Settings → Data: a person deciding whether to trust an app with
                          their notes asks this first, and the answer belongs where they already are. Under the filters
                          and above the cards, because at the foot of a long board nobody reached it. The whole path and
-                         not its last steps: `…/monos-e2e-…/notes` named nothing a person could check in Finder. -->
-                    <p class="mb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
-                      <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
-                      <code class="max-w-full break-all font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{notesFolderPath}</code>
-                      <span class="flex items-center gap-3">
-                        <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
-                        <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>
-                      </span>
-                    </p>
+                         not its last steps: `…/monos-e2e-…/notes` named nothing a person could check in Finder.
+                         A phone gets one line of it: the same answer in four rows pushed the first card to the middle
+                         of the screen, and five of six readers of a review asked for it to be folded away. The line
+                         still leads to the whole path, its copy button and Finder, in Settings → Data. -->
+                    {#if isPhone}
+                      <p class="mb-3 flex items-center justify-center gap-x-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
+                        <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
+                        <button
+                          type="button"
+                          class="min-w-0 truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)] underline decoration-[var(--border-subtle)] underline-offset-2"
+                          title={notesFolderPath}
+                          on:click={() => openSettingsAt('storage')}
+                        >{pathTail(notesFolderPath)}</button>
+                      </p>
+                    {:else}
+                      <p class="mb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
+                        <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
+                        <code class="max-w-full break-all font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{notesFolderPath}</code>
+                        <span class="flex items-center gap-3">
+                          <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
+                          <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>
+                        </span>
+                      </p>
+                    {/if}
                   {/if}
                   </svelte:fragment>
                 </NoteBoard>

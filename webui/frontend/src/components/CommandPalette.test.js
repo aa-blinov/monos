@@ -102,3 +102,14 @@ test('CommandPalette показывает шаблоны на русском я�
   await fireEvent.click(await screen.findByText('Заметка встречи'));
   expect(commandHandler.mock.calls[0][0].detail).toEqual({ id: 'openTemplate', templateId: 'meeting-note' });
 });
+
+test('CommandPalette говорит, что команд по запросу нет, вместо пустоты', async () => {
+  render(CommandPalette, { open: true, mode: 'commands' });
+
+  const field = await waitFor(() => screen.getByRole('combobox'));
+  await fireEvent.input(field, { target: { value: 'Research' } });
+
+  // Запрос совпал с заметкой, но ни с одной командой: молчание читалось как «команд в приложении нет».
+  await waitFor(() => expect(screen.getByTestId('palette-no-commands')).toBeTruthy());
+  expect(screen.getByTestId('palette-no-commands').textContent).toContain('Research');
+});
