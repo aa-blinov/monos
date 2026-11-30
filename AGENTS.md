@@ -50,7 +50,17 @@ npm run test:electron  # из корня: тесты меню на node:test
 
 # Документация (модули и их тесты должны быть описаны)
 npm run test:docs  # из корня: docs-freshness сверяет код с документацией
+
+# Домашний стиль (house style) — тот же чек, что гоняет CI
+gh api "repos/aa-blinov/golden-repo/contents/scripts/housecheck.py?ref=$(gh api repos/aa-blinov/golden-repo/commits/main --jq .sha)" --jq .content | base64 -d > /tmp/housecheck.py
+gh api "repos/aa-blinov/golden-repo/contents/standard.json?ref=$(gh api repos/aa-blinov/golden-repo/commits/main --jq .sha)" --jq .content | base64 -d > /tmp/standard.json
+python3 /tmp/housecheck.py .
 ```
+
+Проверка стиля живёт в CI отдельным workflow и в локальный список не входила: с 1.23.9 она девять коммитов
+подряд была красной на двух строках `note-templates.js` с пробелом после `>`, и никто этого не видел, потому
+что смотрели только на `ci`. Чекер не вендорится намеренно — он тянется из `aa-blinov/golden-repo` по пину,
+поэтому локальный прогон берёт его оттуда же, командой выше.
 
 Тесты лежат рядом с тем, что проверяют, и запускаются по одному:
 
