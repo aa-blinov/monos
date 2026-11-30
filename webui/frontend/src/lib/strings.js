@@ -320,7 +320,7 @@ const enText = {
         return `${count} columns`;
       },
       groupByColor: 'Group by color',
-      newNoteShort: '+ Note',
+      newNoteShort: 'Note',
       groupByColorShort: 'By color',
       groupLabel: 'Group the board',
       groupNone: 'No grouping',
@@ -1706,7 +1706,7 @@ const ruText = {
         return `${count} колонок`;
       },
       groupByColor: 'Группировать по цветам',
-      newNoteShort: '+ Заметка',
+      newNoteShort: 'Заметка',
       groupByColorShort: 'По цветам',
       groupLabel: 'Группировка доски',
       groupNone: 'Без группировки',
