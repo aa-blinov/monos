@@ -40,6 +40,12 @@ vi.mock('./components/TemplateManager.svelte', async () => ({
   default: (await import('./components/__mocks__/TemplateManagerStub.svelte')).default,
 }));
 
+// A phone carries the way to write in the header, a wider window in the board's bar, and one of the two can linger
+// from an earlier width in the module's state; a test only needs one way in, whichever is on screen.
+function createNoteButtons() {
+  return screen.queryAllByRole('button', { name: /^(\+ )?(New note|Note)$/ });
+}
+
 function jsonResponse(data, ok = true) {
   return {
     ok,
@@ -376,7 +382,7 @@ test('App возвращается на главную по клику на ло
   const { default: App } = await import('./App.svelte');
   render(App);
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy());
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
   await tick();
   await fireEvent.click(screen.getByText('sidebar navigate'));
   await waitFor(() => expect(window.location.pathname).toBe('/notes/FromSidebar.md'));
@@ -384,7 +390,7 @@ test('App возвращается на главную по клику на ло
   await waitFor(() => expect(screen.getByText('go home')).toBeTruthy());
   await fireEvent.click(screen.getByText('go home'));
   await waitFor(() => expect(window.location.pathname).toBe('/'));
-  expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy();
+  expect(createNoteButtons().length).toBeGreaterThan(0);
 });
 
 test('App сохраняет scroll дашборда при возврате кнопкой назад из заметки', async () => {
@@ -392,7 +398,7 @@ test('App сохраняет scroll дашборда при возврате к�
   const { default: App } = await import('./App.svelte');
   render(App);
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy());
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
   const boardScroll = document.querySelector('[data-board-scroll]');
   boardScroll.scrollTop = 420;
   await fireEvent.scroll(boardScroll);
@@ -412,7 +418,7 @@ test('App обновляет дашборд после фонового сохр
   const { default: App } = await import('./App.svelte');
   render(App);
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy());
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
   const boardScroll = document.querySelector('[data-board-scroll]');
   boardScroll.scrollTop = 420;
   await fireEvent.scroll(boardScroll);
@@ -437,7 +443,7 @@ test('App показывает дашборд на главной даже пр�
   const { default: App } = await import('./App.svelte');
   render(App);
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy());
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
   expect(screen.queryByText(uiText.app.emptyMobile)).toBeNull();
   expect(screen.queryByText(uiText.app.welcome.lead)).toBeNull();
   expect(screen.queryByRole('heading', { name: uiText.app.board.title })).toBeNull();
@@ -451,7 +457,7 @@ test('App скрывает заголовок dashboard на tablet ширине
   const { default: App } = await import('./App.svelte');
   render(App);
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy());
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
   expect(screen.queryByRole('heading', { name: uiText.app.board.title })).toBeNull();
   expect(screen.queryByText(uiText.app.board.hint)).toBeNull();
 });
@@ -550,10 +556,10 @@ test('App открывает создание заметки из карточк
   const { default: App } = await import('./App.svelte');
   render(App);
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy());
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
   expect(screen.queryByText(uiText.app.homeActions.today)).toBeNull();
 
-  await fireEvent.click(screen.getByRole('button', { name: /^(\+ )?New note$/ }));
+  await fireEvent.click(createNoteButtons()[0]);
   await waitFor(() => expect(screen.getByLabelText(uiText.sidebar.modals.title)).toBeTruthy());
 });
 
@@ -593,8 +599,8 @@ test('App создаёт today note из центрального действи
   const { default: App } = await import('./App.svelte');
   render(App);
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /^(\+ )?New note$/ })).toBeTruthy());
-  await fireEvent.click(screen.getByRole('button', { name: /^(\+ )?New note$/ }));
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
+  await fireEvent.click(createNoteButtons()[0]);
   await waitFor(() => expect(screen.getByText(uiText.sidebar.modals.todayNote)).toBeTruthy());
   await fireEvent.click(screen.getByText(uiText.sidebar.modals.todayNote));
 

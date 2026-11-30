@@ -21,7 +21,6 @@ import { get } from 'svelte/store';
   import TooltipIconButton from './components/TooltipIconButton.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { refreshGitState } from './lib/git-state.js';
-  import { readablePath } from './lib/folder-path.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
   import { applyTheme, applyTypographyVars, detectDarkMode, normalizeNotePath } from './lib/app-shell.js';
   import { noteRoute } from './lib/note-url.js';
@@ -58,6 +57,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let tagPanelOpen = false;
   let isDarkMode = false;
   let isMobile = typeof window !== 'undefined' ? window.innerWidth < 1024 : false;
+  // A phone hides the board's own create button, so the header carries it; from the tablet width up the bar has room and
+  // two buttons for one action would read as two different actions.
+  let isPhone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
   let headerComponent;
   // Where the notes live, said on the board: the one thing a careful person wants to know before trusting an app with
   // their files. The route answers to this computer only, so a phone shows no line rather than a wrong one.
@@ -204,6 +206,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   function updateMobileState() {
     const wasMobile = isMobile;
     isMobile = window.innerWidth < 1024;
+    isPhone = window.innerWidth < 640;
     if (isMobile && $sidebarOpen) setSidebarOpen(false);
     if (wasMobile && !isMobile) setSidebarOpen(desktopSidebarOpen);
     // Fit the width to the window without saving it: only the person's own resize is remembered.
@@ -1211,6 +1214,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           showBack={showHeaderBack}
           showSearch={isDashboardRoute}
           sidebarOpen={$sidebarOpen}
+          newNoteInHeader={isDashboardRoute && isPhone}
+          on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
         />
         {/if}
@@ -1321,10 +1326,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                 />
                 {#if notesFolderPath}
                   <!-- Said on the board, not only in Settings → Data: a person deciding whether to trust an app with
-                       their notes asks this first, and the answer belongs where they already are. -->
+                       their notes asks this first, and the answer belongs where they already are. The whole path and
+                       not its last steps: `…/monos-e2e-…/notes` named nothing a person could check in Finder, and two
+                       readers said they could not tell where their notes had gone. A long path wraps to a second line
+                       here, where there is room for one. -->
                   <p class="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
                     <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
-                    <code class="max-w-full truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{readablePath(notesFolderPath)}</code>
+                    <code class="max-w-full break-all font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{notesFolderPath}</code>
                     <span class="flex items-center gap-3">
                       <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
                       <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>

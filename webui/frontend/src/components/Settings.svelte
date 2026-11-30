@@ -297,6 +297,22 @@
     }
   }
 
+  // The folder is the one thing a person can check outside the app: a path they can copy is a path they can paste
+  // into Finder, a backup script or a question to support, instead of retyping it from a screenshot.
+  let storageCopied = false;
+  let storageCopyTimer;
+  async function copyStoragePath() {
+    if (!storage?.folder) return;
+    try {
+      await navigator.clipboard.writeText(storage.folder);
+      storageCopied = true;
+      clearTimeout(storageCopyTimer);
+      storageCopyTimer = setTimeout(() => { storageCopied = false; }, 2000);
+    } catch {
+      storageCopied = false;
+    }
+  }
+
   async function copyLanUrl(url) {
     lanError = '';
     try {
@@ -1241,8 +1257,12 @@
         {#if storage.unreadable?.length}
           <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.settings.storageUnreadable.replace('{files}', storage.unreadable.join(', '))}</p>
         {/if}
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" class="justify-start px-0" disabled={storageBusy} data-testid="storage-choose" on:click={chooseStorage}>{$localizedText.settings.storageChoose}</Button>
+          <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="storage-copy-path" on:click={copyStoragePath}>{storageCopied ? $localizedText.settings.storageCopied : $localizedText.settings.storageCopyPath}</Button>
+          {#if storage.folder}
+            <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="storage-reveal" on:click={() => window.monosMenu?.reveal?.(storage.folder)}>{$localizedText.settings.showFolderInFinder}</Button>
+          {/if}
           {#if storage.target !== storage.defaultFolder}
             <Button variant="secondary" size="sm" disabled={storageBusy} data-testid="storage-reset" on:click={useDefaultStorage}>{$localizedText.settings.storageReset}</Button>
           {/if}

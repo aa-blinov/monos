@@ -13,6 +13,14 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.2 — 2026-11-30
+
+### Changed
+
+- On a phone the board writes through one button in the header, and the floating one is gone. It sat over the last card, and three readers caught themselves tapping it while scrolling. The filter row keeps its own «Заметка» from the tablet width up, so a screen never shows two ways to the same thing.
+- The board names the notes folder in full instead of its last steps. `…/monos-e2e-…/notes` was a path nobody could check in Finder, and two readers said it left them unable to tell where their notes were. A long path wraps to a second line there, where there is room for one.
+- Settings → Data copies the folder path with one button, next to the one that shows it in Finder. A path a person can paste is a path they can check, back up or quote, and retyping it from a screenshot is not that.
+
 ## 1.24.1 — 2026-11-30
 
 ### Changed

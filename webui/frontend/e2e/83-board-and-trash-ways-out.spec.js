@@ -12,14 +12,16 @@ test('the board offers a way to write on a phone and on a desktop', async ({ pag
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  // Phone: the same action, large, at the bottom right, under the thumb.
-  const fab = page.getByTestId('board-new-note-fab');
-  await expect(fab).toBeVisible();
-  // The desktop button stays in the markup but gives way to the large one.
+  // Phone: the same action in the one bar that is always on screen. A floating button over the cards covered the
+  // note it was meant to help with, and five readers said so about four rounds running.
+  const inHeader = page.getByTestId('header-new-note');
+  await expect(inHeader).toBeVisible();
+  // The desktop button stays in the markup but gives way to the header's own.
   await expect(page.getByTestId('board-new-note')).toBeHidden();
-  const box = await fab.boundingBox();
+  await expect(page.getByTestId('board-new-note-fab')).toHaveCount(0);
+  const box = await inHeader.boundingBox();
   expect(box.height).toBeGreaterThanOrEqual(44);
-  await fab.click();
+  await inHeader.click();
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 

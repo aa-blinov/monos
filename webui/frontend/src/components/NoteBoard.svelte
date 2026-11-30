@@ -433,7 +433,7 @@
 </div>
 {/if}
 
-<div class="space-y-8 {mobile ? 'pb-16' : ''}" role="presentation" bind:clientWidth={boardWidth}>
+<div class="space-y-8" role="presentation" bind:clientWidth={boardWidth}>
   {#each displayGroups as group (group.id)}
     <section class="space-y-3">
       {#if group.showHeading}
@@ -480,21 +480,6 @@
     </section>
   {/each}
 </div>
-
-{#if mobile && !query.trim()}
-  <Button
-    variant="primary"
-    size="md"
-    type="button"
-    data-testid="board-new-note-fab"
-    class="fixed bottom-20 right-4 z-40 inline-flex h-11 items-center gap-2 rounded-ui px-4 shadow-lg shadow-black/20"
-    on:click={createNote}
-  >
-    <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-    <!-- The long name: it is the board's only way in on a phone, and there is room for the whole phrase. -->
-    <span class="text-sm">{$localizedText.app.homeActions.newNote.replace(/^\+\s*/, '')}</span>
-  </Button>
-{/if}
 
 {#if !query.trim() && $homeRecentTotal !== null && orderedNotes.length > 0}
   <p class="mt-6 text-center text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" data-testid="board-count">

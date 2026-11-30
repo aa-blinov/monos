@@ -41,7 +41,7 @@ test.describe('application scale boundaries', () => {
 
       await page.goto('/');
       await expect(page.locator('main').getByRole('heading', { name: 'Notes' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: /New note/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /New note|^Note$/i }).first()).toBeVisible();
       await expectNoHorizontalOverflow(page);
 
       await openWelcomeNote(page);

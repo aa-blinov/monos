@@ -571,3 +571,23 @@ test('Settings: выход из GitHub просит сервер очистит�
     expect(clear && JSON.parse(clear[1].body).git_token).toBe(null);
   });
 });
+
+test('Settings копирует путь к папке заметок одной кнопкой', async () => {
+  const folder = '/Users/alice/Monos/notes';
+  const fetchMock = createFetchMock({
+    fallback: (url) => (url === '/api/storage' ? jsonResponse({ folder }) : jsonResponse({}, false)),
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+  const writeText = vi.fn(async () => {});
+  Object.assign(navigator, { clipboard: { writeText } });
+
+  render(Settings);
+
+  const copy = await waitFor(() => screen.getByTestId('storage-copy-path'));
+  await fireEvent.click(copy);
+
+  // The full path, not the shortened one the status line carries: it is meant to be pasted somewhere else.
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(folder));
+  await waitFor(() => expect(copy.textContent.trim()).toBe(uiText.settings.storageCopied));
+});

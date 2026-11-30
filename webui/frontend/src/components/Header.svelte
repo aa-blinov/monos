@@ -5,13 +5,16 @@
   import SearchField from './SearchField.svelte';
   import { searchQuery, searchResults, isSearching } from '../stores.js';
   import { localizedText } from '../lib/strings.js';
-  import { Bookmark, Clipboard, ArrowLeft, Menu } from 'lucide-svelte';
+  import { Bookmark, Clipboard, ArrowLeft, Menu, Plus } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
 
   export let showBack = false;
   export let showSearch = true;
   export let sidebarOpen = false;
+  // The way to write, in the one bar a phone always shows: a floating button over the cards covered what it was
+  // supposed to help with.
+  export let newNoteInHeader = false;
 
   let searchTimer;
   let searchRequestId = 0;
@@ -74,6 +77,7 @@
   function toggleSidebar() { dispatch('toggleSidebar'); }
   function goHome() { dispatch('goHome'); }
   function createQuickNote() { dispatch('createQuickNote'); }
+  function newNote() { dispatch('newNote'); }
   $: sidebarToggleLabel = sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
   export function openSearch() {
     if (!showSearch) return;
@@ -159,6 +163,19 @@
       </div>
     {/if}
   </div>
+  {#if newNoteInHeader}
+    <Button
+      variant="primary"
+      size="sm"
+      type="button"
+      data-testid="header-new-note"
+      class="inline-flex h-11 shrink-0 items-center gap-1.5 px-3 max-sm:min-h-11"
+      on:click={newNote}
+    >
+      <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+      <span class="whitespace-nowrap">{$localizedText.app.board.newNoteShort}</span>
+    </Button>
+  {/if}
   <TooltipIconButton
     data-testid="header-quick-note"
     on:click={createQuickNote}
