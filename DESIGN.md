@@ -469,7 +469,7 @@ Field underlines have zero radius by definition; they are a single border line.
 
 ### Navigation
 
-The sidebar is the app's left edge: a resizable column (`w-0` when collapsed) holding the file tree, search, and quick-note capture. Selected items are marked by `--text-primary` weight against `--text-secondary` siblings. No pill, no highlight bar. Below `1024px` it becomes a full-width overlay.
+The sidebar is the app's left edge: a resizable column (`w-0` when collapsed) holding the file tree, search, and quick-note capture. Selected items are marked by `--text-primary` weight against `--text-secondary` siblings. No pill, no highlight bar. The tree has one 8px outer gutter and the row's own 8px padding, so its icons sit 16px from the edge, level with the header. Below `1024px` it becomes a full-width overlay.
 
 ### Modals
 

@@ -13,6 +13,12 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.17 — 2026-12-01
+
+### Fixed
+
+- The notes tree no longer adds a second left gutter. Its icons now sit 16px from the sidebar edge, level with the header, instead of starting at 24px after the container padding and the row padding stacked.
+
 ## 1.24.16 — 2026-12-01
 
 ### Changed

@@ -1276,8 +1276,9 @@
       </div>
     </div>
 
-  <!-- Tree View or Search Results -->
-  <div class="min-h-0 flex-1 overflow-hidden px-3 pb-2 lg:px-4">
+  <!-- The row already owns 8px of inner padding. A second 12/16px gutter put tree icons at 20/24px while the
+       header sits at 16px; one 8px outer gutter keeps the tree on the same left edge. -->
+  <div class="min-h-0 flex-1 overflow-hidden px-2 pb-2">
     <div
       data-testid="tree-drop-zone"
       class="h-full overflow-y-auto overscroll-contain pr-2"

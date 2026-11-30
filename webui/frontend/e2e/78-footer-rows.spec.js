@@ -44,6 +44,18 @@ test('подвал боковой панели: строки одного раз
   }
 });
 
+test('дерево не несёт двойного левого отступа', async ({ page }) => {
+  await prepareMonos(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const left = await page.getByTestId('tree-drop-zone').evaluate((zone) => {
+    const row = zone.querySelector('button');
+    const style = getComputedStyle(row);
+    return row.getBoundingClientRect().x + Number.parseFloat(style.paddingLeft);
+  });
+  expect(left).toBe(16);
+});
+
 // The phone's foot names its buttons under the icons: a word cut to «Истор…» names nothing, so no word is cut.
 test('телефон: подписи в нижней панели заметки не обрезаны', async ({ page }) => {
   await prepareMonos(page);
