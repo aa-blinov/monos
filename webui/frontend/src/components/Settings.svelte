@@ -1077,6 +1077,9 @@
               {#if settingsCanReveal}
                 <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="settings-status-reveal" on:click={() => window.monosMenu.reveal(storage.folder)}>{$localizedText.settings.showFolderInFinder}</Button>
               {/if}
+              <!-- Copying works everywhere, showing in Finder does not: on a phone or over Wi-Fi the reveal has nothing
+                   to open. The path itself is one line up, and a person who wants it elsewhere takes it from here. -->
+              <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="settings-status-copy-path" on:click={copyStoragePath}>{storageCopied ? $localizedText.settings.storageCopied : $localizedText.settings.storageCopyPath}</Button>
               <!-- The folder is chosen further down the same page; a dead path gives no hint that it can change. -->
               <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="settings-status-change-folder" on:click={() => goToGroup({ detail: 'settings-data' })}>{$localizedText.settings.changeFolder}</Button>
             </span>

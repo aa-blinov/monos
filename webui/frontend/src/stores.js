@@ -79,18 +79,19 @@ export const outlineWidth = persisted('outlineWidth', clampOutlineWidth(), {
   deserialize: clampOutlineWidth,
 });
 
-// The default column is Medium (about 100 characters a line). Everyone who still has the old default, Very wide,
-// is moved once: a saved «wide» cannot be told from a choice, so the choice is made again in the three-dot menu.
-export const contentWidth = persisted('contentWidth', 'medium', {
+// The default column is Snug (about 74 characters a line). Medium was about a hundred, and a hundred is not a measure
+// to read prose in: two of six readers of a review asked for the narrow column of «Только текст» everywhere.
+// People who never chose keep the default that moves with the app; a saved choice from the menu is kept as it is.
+export const contentWidth = persisted('contentWidth', 'snug', {
   server: true,
   migrate: (saved, read) => {
-    if (!saved) return 'medium';
-    if (read('contentWidthDefaultMedium') !== 'true' && saved === 'wide') return 'medium';
+    if (!saved) return 'snug';
+    if (read('contentWidthDefaultSnug') !== 'true' && (saved === 'medium' || saved === 'wide')) return 'snug';
     return saved;
   },
 });
 contentWidth.subscribe(() => {
-  localStorage.setItem('contentWidthDefaultMedium', 'true');
+  localStorage.setItem('contentWidthDefaultSnug', 'true');
 });
 
 export const searchQuery = writable('');

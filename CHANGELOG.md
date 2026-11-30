@@ -13,6 +13,14 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.5 — 2026-11-30
+
+### Changed
+
+- A note opens in a narrower column by default: about 74 characters a line instead of a hundred. Two of six readers of a review asked for the measure «Только текст» gives, and a hundred characters is not a measure to read prose in. A width chosen in the menu is kept as it is.
+- The folder line on a phone ends with an arrow and is underlined. Underlined grey text read as a caption, and five of six readers said they would never have tapped it.
+- The top of Settings copies the folder path on any screen, next to the button that shows it in Finder. Copying works everywhere, showing in Finder does not: on a phone the reveal has nothing to open.
+
 ## 1.24.4 — 2026-11-30
 
 ### Changed

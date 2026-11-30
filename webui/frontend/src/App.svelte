@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
   import { Router, Route, navigate } from 'svelte-routing';
+  import { ChevronRight } from 'lucide-svelte';
   import { Button } from '@monos/ui';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
@@ -1337,12 +1338,17 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                     {#if isPhone}
                       <p class="mb-3 flex items-center justify-center gap-x-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
                         <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
+                        <!-- The arrow is the whole point of the line on a phone: underlined grey text read as a caption,
+                             and five of six readers of a review said they would never have tapped it. -->
                         <button
                           type="button"
-                          class="min-w-0 truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)] underline decoration-[var(--border-subtle)] underline-offset-2"
+                          class="inline-flex min-w-0 items-center gap-1 truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)] underline underline-offset-2"
                           title={notesFolderPath}
                           on:click={() => openSettingsAt('storage')}
-                        >{pathTail(notesFolderPath)}</button>
+                        >
+                          <span class="truncate">{pathTail(notesFolderPath)}</span>
+                          <ChevronRight size="12" strokeWidth="1.7" aria-hidden="true" class="shrink-0 text-[var(--text-tertiary)]" />
+                        </button>
                       </p>
                     {:else}
                       <p class="mb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
