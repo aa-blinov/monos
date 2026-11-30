@@ -430,7 +430,9 @@ const enText = {
     quickSwitcherHint: 'Open a note by title or path',
     placeholder: 'Type a command or note...',
     noCommands(term) {
-      return `No command matches “${term}”. Clear the field to see them all`;
+      // The subtitle already says an empty field shows every command: repeating it here read as two hints in one
+      // screen, and two readers said so.
+      return `No command matches “${term}”`;
     },
     quickSwitcherPlaceholder: 'Open note...',
     loading: 'Loading notes',
@@ -1827,7 +1829,7 @@ const ruText = {
     placeholder: 'Введите команду или заметку...',
     quickSwitcherPlaceholder: 'Открыть заметку...',
     noCommands(term) {
-      return `Ни одна команда не подходит под «${term}». Пустое поле покажет все`;
+      return `Ни одна команда не подходит под «${term}»`;
     },
     loading: 'Загрузка заметок',
     noResults: 'Ничего не найдено',

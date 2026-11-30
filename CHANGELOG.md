@@ -13,6 +13,13 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.7 — 2026-11-30
+
+### Fixed
+
+- The list of Settings sections marks one place again: hovering a neighbour painted the same box as the open section, and two readers of a review saw two sections marked at once. Hover moves the colour of the text only.
+- The palette says «an empty field shows every command» once, in its subtitle. Repeating it in the empty result put the same sentence twice within a hundred pixels.
+
 ## 1.24.6 — 2026-11-30
 
 ### Fixed
