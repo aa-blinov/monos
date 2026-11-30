@@ -426,7 +426,7 @@ const enText = {
   commandPalette: {
     title: 'Command Palette',
     quickSwitcher: 'Quick Switcher',
-    commandHint: 'Run commands or jump to a note',
+    commandHint: 'Run commands or jump to a note. An empty field shows every command',
     quickSwitcherHint: 'Open a note by title or path',
     placeholder: 'Type a command or note...',
     noCommands(term) {
@@ -1822,7 +1822,7 @@ const ruText = {
   commandPalette: {
     title: 'Палитра команд',
     quickSwitcher: 'Быстрое открытие',
-    commandHint: 'Запустите команду или перейдите к заметке',
+    commandHint: 'Запустите команду или перейдите к заметке. Пустое поле покажет все команды',
     quickSwitcherHint: 'Откройте заметку по названию или пути',
     placeholder: 'Введите команду или заметку...',
     quickSwitcherPlaceholder: 'Открыть заметку...',

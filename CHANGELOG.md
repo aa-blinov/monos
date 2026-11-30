@@ -13,6 +13,13 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.6 — 2026-11-30
+
+### Fixed
+
+- The marked part of Settings is the part on screen. The list named the last heading that crossed a line near the top, so half a screen of «Data» was labelled «Appearance», and three rounds of a review read the tabs as wrong.
+- The palette says in its own line that an empty field shows every command. The explanation after an empty result helped, but two readers still took the palette for a list of links.
+
 ## 1.24.5 — 2026-11-30
 
 ### Changed

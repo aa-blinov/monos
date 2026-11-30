@@ -999,29 +999,23 @@
   // A part chosen in the list stays marked while the page scrolls to it: a short part near the end cannot reach the
   // top, and the scroll would otherwise mark its neighbour.
   let navLockUntil = 0;
+  // The part that fills the window is the part named. The old rule marked the last heading that passed 140px from the
+  // top, and half a screen of «Данные» was labelled «Внешний вид» in three rounds of a review: the tab said one place
+  // while the person looked at another. Area counts, not the line a heading crossed.
   function updateActive() {
     if (!scroller || Date.now() < navLockUntil) return;
     const box = scroller.getBoundingClientRect();
-    const line = box.top + 140;
     let current = navItems[0]?.id || '';
+    let bestArea = 0;
     for (const item of navItems) {
       const element = document.getElementById(item.id);
-      if (element && element.getBoundingClientRect().top <= line) current = item.id;
-    }
-    // The end of the page marks the part the reader is looking at, not the last one in the list: sync and the
-    // devices fill the window at the bottom while the help's few lines take the mark, and the list then names a
-    // part that is not on screen.
-    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
-      let best = '';
-      let bestArea = 0;
-      for (const item of navItems) {
-        const element = document.getElementById(item.id);
-        if (!element) continue;
-        const rect = element.getBoundingClientRect();
-        const visible = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
-        if (visible > bestArea) { bestArea = visible; best = item.id; }
+      if (!element) continue;
+      const rect = element.getBoundingClientRect();
+      const visible = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
+      if (visible > bestArea) {
+        bestArea = visible;
+        current = item.id;
       }
-      if (best) current = best;
     }
     activeGroup = current;
   }
