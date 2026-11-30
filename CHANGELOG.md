@@ -13,6 +13,15 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.11 — 2026-11-30
+
+### Fixed
+
+- «Выбрать папку…» no longer runs into its own frame. The framed button carried a host `px-0` that beat the padding of the kit, so the label sat flush against the border and the ellipsis crossed it; three readers of a review took the one control that changes where notes live for a button already pressed, or a broken one. The frame now has air on both sides.
+- «Скачать ZIP», «Выбрать ZIP» and «Печать всех заметок одним PDF» in «Данные» read as actions again, not as section headings. Bold caps words without a frame looked the same as the title above them; the two archives are now framed buttons and printing is a word that takes a plate on hover.
+- The pair in «Новая заметка» stands at the right edge and is a size larger, with air around both words. «ОТМЕНА» ran along its own border and the two buttons sat at the left edge of a dialog whose form ends at the bottom right, so the last thing a person sees looked like the least finished.
+- Help is set in the letter of a note, not a size smaller. The measure came last round but not the type, so a line held about a hundred characters instead of eighty, and three readers said the text had become no narrower, only smaller. Lists and code inside Help follow the same letter as its paragraphs.
+
 ## 1.24.10 — 2026-11-30
 
 ### Changed

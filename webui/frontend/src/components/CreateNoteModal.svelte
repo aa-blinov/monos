@@ -267,19 +267,20 @@
             </div>
           {:else if duplicatePath}
             <div class="mt-3 flex flex-wrap gap-3">
-              <Button variant="secondary" size="md" class="!px-0" on:click={openExistingNote}>{$localizedText.sidebar.modals.openExisting}</Button>
-              <Button variant="secondary" size="md" class="!px-0" on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
+              <Button variant="secondary" size="sm" on:click={openExistingNote}>{$localizedText.sidebar.modals.openExisting}</Button>
+              <Button variant="secondary" size="sm" on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
             </div>
           {/if}
         {/if}
       </div>
     </div>
-    <div class="flex gap-6 mt-8">
-      <Button variant="secondary" size="md" class="!px-0" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
+    <!-- The pair sits at the right edge, where the eye looks for the end of a form, and the words keep air inside their
+         frames: `!px-0` was left from the days of the modal footer's own look, and «ОТМЕНА» ran into its border. -->
+    <div class="mt-8 flex flex-wrap items-center justify-end gap-3">
+      <Button variant="secondary" size="lg" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
       <Button
         variant="primary"
-        size="md"
-        class="!px-0"
+        size="lg"
         on:click={submitCreateNote}
         disabled={isCreating || blockedName}
       >

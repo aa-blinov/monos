@@ -238,9 +238,12 @@
 </div>
 
 <style>
-  .help-body :global(p) { margin: 0 0 0.6rem; font-size: 0.875rem; line-height: 1.7; color: var(--text-secondary); }
+  /* The letter is the note's letter (`--editor-font-size`), because the measure is the note's measure: at 14px inside
+     46rem a line held about a hundred characters, and three readers of a review said the text now runs as wide as
+     before, only smaller. */
+  .help-body :global(p) { margin: 0 0 0.6rem; font-size: var(--editor-font-size, 1rem); line-height: 1.7; color: var(--text-secondary); }
   .help-body :global(ul),
-  .help-body :global(ol) { margin: 0 0 0.6rem; padding-left: 1.3em; font-size: 0.875rem; line-height: 1.7; color: var(--text-secondary); }
+  .help-body :global(ol) { margin: 0 0 0.6rem; padding-left: 1.5em; font-size: var(--editor-font-size, 1rem); line-height: 1.7; color: var(--text-secondary); }
   .help-body :global(ul) { list-style: disc; }
   .help-body :global(ol) { list-style: decimal; }
   .help-body :global(strong) { color: var(--text-primary); }

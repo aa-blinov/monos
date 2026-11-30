@@ -63,7 +63,29 @@ test('the notes folder in Settings is named, copyable, and changed in its own se
   await expect(page.getByTestId('settings-status-folder')).toBeVisible();
   await page.getByTestId('settings-nav').getByRole('button', { name: /Data|Данные/ }).click();
   await expect(page.getByTestId('storage-section')).toBeInViewport();
-  await expect(page.getByTestId('storage-choose')).toBeVisible();
+  const choose = page.getByTestId('storage-choose');
+  await expect(choose).toBeVisible();
+
+  // The framed button keeps air around its words. Written flush against the frame (a host `px-0` beat the kit's own
+  // padding) the label ran over the border and «Выбрать папку…» read as a button already pressed, or a broken one.
+  const framed = await choose.evaluate((el) => {
+    const label = el.querySelector('span');
+    const style = getComputedStyle(el);
+    return {
+      pad: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight),
+      overflows: label.scrollWidth > label.clientWidth + 1,
+    };
+  });
+  expect(framed.pad).toBeGreaterThan(8);
+  expect(framed.overflows).toBe(false);
+
+  // The backup actions are buttons, not headings: a bold caps line under a caption looked the same as the section title.
+  for (const id of ['storage-export', 'storage-import']) {
+    const uppercase = await page.getByTestId(id).evaluate((el) => getComputedStyle(el).textTransform);
+    expect(uppercase).toBe('uppercase');
+    const framedExport = await page.getByTestId(id).evaluate((el) => getComputedStyle(el).borderTopWidth);
+    expect(parseFloat(framedExport)).toBeGreaterThan(0);
+  }
 });
 
 // With a repository the bar answers the question the reader asked: has my writing reached it.

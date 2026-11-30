@@ -1254,7 +1254,7 @@
           <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.settings.storageUnreadable.replace('{files}', storage.unreadable.join(', '))}</p>
         {/if}
         <div class="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" class="justify-start px-0" disabled={storageBusy} data-testid="storage-choose" on:click={chooseStorage}>{$localizedText.settings.storageChoose}</Button>
+          <Button variant="secondary" size="sm" disabled={storageBusy} data-testid="storage-choose" on:click={chooseStorage}>{$localizedText.settings.storageChoose}</Button>
           <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="storage-copy-path" on:click={copyStoragePath}>{storageCopied ? $localizedText.settings.storageCopied : $localizedText.settings.storageCopyPath}</Button>
           {#if storage.folder}
             <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="storage-reveal" on:click={() => window.monosMenu?.reveal?.(storage.folder)}>{$localizedText.settings.showFolderInFinder}</Button>
@@ -1278,11 +1278,11 @@
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
         <div class="min-w-0">
           <div class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.exportTitle}</div>
-          <div class="flex flex-wrap gap-x-6 gap-y-2">
-          <Button variant="text" size="md" class="justify-start px-0" on:click={printAllNotes} disabled={isExporting || isImporting}>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button variant="quiet" size="sm" class="justify-start" on:click={printAllNotes} disabled={isExporting || isImporting}>
             {$localizedText.settings.printAllNotes}
           </Button>
-          <Button variant="text" size="md" class="justify-start px-0" on:click={exportNotes} disabled={isExporting}>
+          <Button variant="secondary" size="sm" class="justify-start" data-testid="storage-export" on:click={exportNotes} disabled={isExporting}>
             {isExporting ? $localizedText.settings.exporting : $localizedText.settings.exportNotes}
           </Button>
           </div>
@@ -1301,7 +1301,7 @@
               on:change={handleImportChange}
               class="sr-only"
             />
-            <Button variant="text" size="md" class="justify-start px-0" on:click={openArchivePicker} disabled={isImporting}>
+            <Button variant="secondary" size="sm" class="justify-start" data-testid="storage-import" on:click={openArchivePicker} disabled={isImporting}>
               {isImporting ? $localizedText.settings.importing : $localizedText.settings.chooseArchive}
             </Button>
             <span class="max-w-full truncate text-xs text-[var(--text-secondary)]">{selectedArchiveName || $localizedText.settings.noArchiveSelected}</span>

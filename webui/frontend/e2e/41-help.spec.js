@@ -17,3 +17,26 @@ test('справка: открывается из настроек, ищет и 
   await expect(page.getByTestId('help-search')).toHaveValue('');
   await expect(page.locator('#help-faq-forgot-password')).toBeInViewport();
 });
+
+// The help is set at the measure of a note, and now in the note's letter too: at 14px inside the note's 46rem a line
+// held about a hundred characters, so three readers of a review said the text ran as wide as before, only smaller.
+test('справка набрана мерой и буквой заметки', async ({ page }) => {
+  await prepareMonos(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/help');
+
+  const measured = await page.locator('.help-body p').first().evaluate((el) => {
+    const body = el.closest('.help-body');
+    const style = getComputedStyle(el);
+    const root = getComputedStyle(document.documentElement);
+    return {
+      fontSize: parseFloat(style.fontSize),
+      noteFontSize: parseFloat(root.getPropertyValue('--editor-font-size')) || 16,
+      bodyWidth: body.getBoundingClientRect().width,
+    };
+  });
+
+  expect(measured.fontSize).toBe(measured.noteFontSize);
+  // 46rem is the «Snug» content width the note uses by default.
+  expect(measured.bodyWidth).toBeLessThanOrEqual(46 * measured.noteFontSize + 1);
+});
