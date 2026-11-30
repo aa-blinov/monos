@@ -37,7 +37,7 @@
     setLanAccessRequest,
   } from '../lib/editor-api.js';
   import { interfaceDateTime, localeDate } from '../lib/date-format.js';
-  import { readablePath } from '../lib/folder-path.js';
+  import { pathTail, shortenHomePath } from '../lib/folder-path.js';
   import appPackage from '../../../../package.json';
   import { qrPath } from '../lib/qr-code.js';
   import { relativeDay } from '../lib/date-format.js';
@@ -1068,9 +1068,10 @@
         {#if storage && !storage.folder}
           <span class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.folderRemoteOnly}</span>
         {:else}
-          <!-- The last steps of the path, the whole one in the tooltip: `/var/folders/…` printed in full read as
-               «your notes are in a temporary folder», and a person closed the app over it. -->
-          <code class="min-w-0 truncate text-xs text-[var(--text-primary)]" data-testid="settings-status-folder" title={storage?.folder || ''}>{storage?.folder ? readablePath(storage.folder) : '…'}</code>
+          <!-- The folder's own name and its parent, the whole path in the tooltip and in the section below: a path cut
+               by `…` in a strip read as a file that failed to open, and `/var/folders/…` in full read as «your notes
+               are in a temporary folder». Both made a person close the app. -->
+          <code class="min-w-0 truncate text-xs text-[var(--text-primary)]" data-testid="settings-status-folder" title={storage?.folder || ''}>{storage?.folder ? pathTail(shortenHomePath(storage.folder)) : '…'}</code>
           {#if storage?.folder}
             <span class="flex flex-wrap items-baseline gap-x-3">
               {#if settingsCanReveal}

@@ -41,3 +41,21 @@ export function readablePath(path, { home = '', maxLength = 44, keep = 2 } = {})
   const tail = parts.slice(-keep).join(SEPARATOR);
   return `${value.startsWith('~') ? '~/…' : '…'}${SEPARATOR}${tail}`;
 }
+
+/**
+ * The last steps of a path and nothing else: `Monos/notes` rather than `…/monos-e2e-ABU5ND/notes`.
+ *
+ * A strip of settings has a line, not a box: a path with its front cut by `…` reads there as a file that failed to
+ * open, and the full path belongs in the section that can copy it.
+ *
+ * @param {string} path
+ * @param {{ keep?: number }} [options]
+ * @returns {string}
+ */
+export function pathTail(path, { keep = 2 } = {}) {
+  const value = String(path ?? '');
+  if (!value) return '';
+  const parts = value.split(SEPARATOR).filter(Boolean);
+  if (!parts.length) return value;
+  return parts.slice(-keep).join(SEPARATOR);
+}

@@ -13,6 +13,15 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.3 — 2026-11-30
+
+### Changed
+
+- The board says where the notes live above the cards, under the filters. The line was at the foot of a long board, past the last card, and all six readers of a review said they could not tell where their notes were.
+- On a phone the way to write is a square plus in the header, not a labelled pill. The word took a third of the row and squeezed the search beside it into a strip; the name is still there for a screen reader and on hover.
+- The notes folder in the top of Settings is named by its last steps without a leading ellipsis: `Monos/notes`. `…/monos-e2e-ABU5ND/notes` read as a file that failed to open, while the whole path and its copy button wait in the Data section.
+- The review screenshots now stand in for the desktop shell, so the board's folder line, Show in Finder and Copy path appear in them at all, and the Data section is one of the frames.
+
 ## 1.24.2 — 2026-11-30
 
 ### Changed

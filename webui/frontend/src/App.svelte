@@ -1323,22 +1323,24 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   on:openFull={(e) => openRecentNote(e.detail)}
                   on:reveal={revealInTree}
                   on:noteTouched={(e) => promoteRecentNote(e.detail)}
-                />
-                {#if notesFolderPath}
-                  <!-- Said on the board, not only in Settings → Data: a person deciding whether to trust an app with
-                       their notes asks this first, and the answer belongs where they already are. The whole path and
-                       not its last steps: `…/monos-e2e-…/notes` named nothing a person could check in Finder, and two
-                       readers said they could not tell where their notes had gone. A long path wraps to a second line
-                       here, where there is room for one. -->
-                  <p class="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
-                    <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
-                    <code class="max-w-full break-all font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{notesFolderPath}</code>
-                    <span class="flex items-center gap-3">
-                      <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
-                      <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>
-                    </span>
-                  </p>
-                {/if}
+                >
+                  <svelte:fragment slot="above-grid">
+                  {#if notesFolderPath}
+                    <!-- Said on the board, not only in Settings → Data: a person deciding whether to trust an app with
+                         their notes asks this first, and the answer belongs where they already are. Under the filters
+                         and above the cards, because at the foot of a long board nobody reached it. The whole path and
+                         not its last steps: `…/monos-e2e-…/notes` named nothing a person could check in Finder. -->
+                    <p class="mb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
+                      <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
+                      <code class="max-w-full break-all font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{notesFolderPath}</code>
+                      <span class="flex items-center gap-3">
+                        <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
+                        <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>
+                      </span>
+                    </p>
+                  {/if}
+                  </svelte:fragment>
+                </NoteBoard>
                 {#if $homeRecentLoading}
                   <div class="py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
                     {$localizedText.searchResults.searching}

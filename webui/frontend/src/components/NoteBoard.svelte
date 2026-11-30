@@ -433,6 +433,10 @@
 </div>
 {/if}
 
+<!-- The folder on disk belongs above the cards, in the first screen a person sees. At the bottom of a long board it
+     sat past the last card, and six readers of a review said they could not tell where their notes were. -->
+<slot name="above-grid" />
+
 <div class="space-y-8" role="presentation" bind:clientWidth={boardWidth}>
   {#each displayGroups as group (group.id)}
     <section class="space-y-3">

@@ -164,16 +164,21 @@
     {/if}
   </div>
   {#if newNoteInHeader}
+    <!-- A square, not a labelled pill: the word took a third of the row, and the search beside it was squeezed to a
+         strip. The name is still there for a screen reader and for a hover, and the plus is the shape every phone
+         reading this already knows. -->
     <Button
       variant="primary"
       size="sm"
       type="button"
       data-testid="header-new-note"
-      class="inline-flex h-11 shrink-0 items-center gap-1.5 px-3 max-sm:min-h-11"
+      title={$localizedText.app.board.newNoteAria}
+      aria-label={$localizedText.app.board.newNoteAria}
+      class="inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 max-sm:min-h-11"
       on:click={newNote}
     >
-      <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-      <span class="whitespace-nowrap">{$localizedText.app.board.newNoteShort}</span>
+      <Plus size="20" strokeWidth="1.7" aria-hidden="true" />
+      <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
     </Button>
   {/if}
   <TooltipIconButton
