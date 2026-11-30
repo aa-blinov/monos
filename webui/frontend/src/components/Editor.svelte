@@ -71,7 +71,7 @@
   import ConflictNoteView from './ConflictNoteView.svelte';
   import ConflictDeletedView from './ConflictDeletedView.svelte';
   import LockedConflictView from './LockedConflictView.svelte';
-  import { CalendarDays, Download, Folder, GitBranch, History, Link2, Lock, Palette, SlidersHorizontal, Tag, Trash2, FileText, X, Focus, Pin, Star, MoreHorizontal, TerminalSquare, ArrowLeft, ArrowLeftRight, ArrowRight, Waypoints } from 'lucide-svelte';
+  import { CalendarDays, Copy, Download, Folder, FolderOpen, GitBranch, History, Link2, Lock, Palette, SlidersHorizontal, Tag, Trash2, FileText, X, Focus, Pin, Star, MoreHorizontal, TerminalSquare, ArrowLeft, ArrowLeftRight, ArrowRight, Waypoints } from 'lucide-svelte';
   import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import NoteProperties from './NoteProperties.svelte';
@@ -192,11 +192,28 @@
       ? { value: 'history', label: $localizedText.editor.history, icon: History, class: 'sm:hidden', testid: 'menu-history' }
       : null,
     { value: 'export', label: $localizedText.editor.exportLabel, icon: Download, class: 'sm:hidden', testid: 'menu-export' },
+    // The file itself: a person who wants to open the note in vim, or to check it with `cat`, asks where it is.
+    loadedFilePath
+      ? { value: 'copy-path', label: $localizedText.editor.copyFilePath, icon: Copy, testid: 'menu-copy-path' }
+      : null,
+    loadedFilePath && typeof window !== 'undefined' && window.monosMenu?.reveal
+      ? { value: 'reveal-file', label: $localizedText.editor.showFileInFinder, icon: FolderOpen, testid: 'menu-reveal-file' }
+      : null,
     { value: 'focus', label: focusMode ? $localizedText.editor.focusOff : $localizedText.editor.focusOn, icon: Focus, testid: 'toggle-focus-mode' },
     { value: 'raw', label: rawMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
     { value: 'color', label: $localizedText.editor.noteColor, icon: Palette, testid: 'toggle-note-color' },
     { value: 'trash', label: $localizedText.editor.moveToTrash, icon: Trash2, danger: true, class: 'sm:hidden', testid: 'menu-trash' },
   ].filter(Boolean);
+
+  async function copyFilePath() {
+    if (!loadedFilePath) return;
+    try {
+      await navigator.clipboard.writeText(`notes/${loadedFilePath.replace(/^notes\//, '')}`);
+      showToast($localizedText.editor.pathCopied, 2500);
+    } catch {
+      showToast(loadedFilePath, 6000);
+    }
+  }
 
   function footerMenuPick(value) {
     footerMoreOpen = false;
@@ -213,6 +230,8 @@
     else if (value === 'related') togglePropertyPanel('related');
     else if (value === 'history') { showHistory = true; historyNote = visibleFile; }
     else if (value === 'export') togglePropertyPanel('export');
+    else if (value === 'copy-path') void copyFilePath();
+    else if (value === 'reveal-file') window.monosMenu?.reveal?.(loadedFilePath);
     else if (value === 'color') togglePropertyPanel('color');
     else if (value === 'trash') void deleteFile();
   }
@@ -1844,6 +1863,7 @@
             aria-haspopup="dialog"
             aria-expanded={propertyPanel === 'category'}
             aria-label={`${$localizedText.editor.propertyCategory}: ${currentFolderLabel}`}
+            title={loadedFilePath ? `notes/${loadedFilePath.replace(/^notes\//, '')}` : undefined}
             class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case sm:min-w-20 lg:min-w-28 max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-11 max-sm:grow-0 max-sm:shrink-0 max-sm:basis-0 max-sm:!min-w-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0 {propertyPanel === 'category' ? 'bg-surface text-ink' : 'text-ink-soft'}"
             on:click={() => togglePropertyPanel('category')}
           >

@@ -257,7 +257,9 @@
     ctx.textBaseline = 'top';
     ctx.lineJoin = 'round';
     const candidates = [];
-    for (const node of order) {
+    // Every dot on screen, for the label placement: a name is not drawn over a dot that is not its own.
+    const dots = order.map((item) => ({ x: sx(item), y: sy(item), r: nodeRadius(item.degree) }));
+    for (const [dotIndex, node] of order.entries()) {
       const alpha = opacity(node.path);
       const emphasised = node.path === hovered || node.path === focusPath || Boolean(matches?.has(node.path)) || Boolean(hovered && adj.get(hovered)?.has(node.path));
       if (alpha < 0.5 || !showsLabel({ degree: node.degree, scale: view.k, emphasised, total: nodes.length })) continue;
@@ -265,9 +267,9 @@
       const y = sy(node) + nodeRadius(node.degree) + 3;
       if (x < -60 || y < -20 || x > width + 60 || y > height + 20) continue;
       const text = [...node.title].length > 28 ? `${[...node.title].slice(0, 27).join('')}…` : node.title;
-      candidates.push({ text, x, y, alpha, w: ctx.measureText(text).width, h: 13, priority: (emphasised ? 1e6 : 0) + node.degree });
+      candidates.push({ text, x, y, alpha, w: ctx.measureText(text).width, h: 13, dotIndex, priority: (emphasised ? 1e6 : 0) + node.degree });
     }
-    for (const label of placeLabels(candidates)) {
+    for (const label of placeLabels(candidates, { dots })) {
       ctx.globalAlpha = label.alpha;
       ctx.lineWidth = 3;
       ctx.strokeStyle = colors.bg;

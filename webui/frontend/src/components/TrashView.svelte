@@ -5,6 +5,9 @@
   import ConfirmModal from './ConfirmModal.svelte';
   import { deleteFilePermanentlyRequest, loadTrashNotesRequest, restoreNoteRequest } from '../lib/editor-api.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
+  import { interfaceDateTime } from '../lib/date-format.js';
+  // The trash folder exists only in the desktop app's Finder: the page cannot open a folder in a browser.
+  const canReveal = typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
 
   export let initialNotes = null;
 
@@ -92,6 +95,14 @@
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
           {$localizedText.trash.hint}
         </p>
+        <!-- Where the files are and whether anything expires: the two questions a person asks before pressing
+             "Delete forever", and neither was answered anywhere. -->
+        <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-tertiary)]" data-testid="trash-where">
+          {$localizedText.trash.where}
+        </p>
+        {#if canReveal}
+          <Button variant="text" size="sm" class="mt-1 justify-start px-0 text-xs normal-case" data-testid="trash-reveal" on:click={() => window.monosMenu.reveal('notes/.trash')}>{$localizedText.trash.showTrashInFinder}</Button>
+        {/if}
       </div>
     </div>
 
@@ -128,7 +139,7 @@
             </p>
 
             <div class="mt-auto pt-6 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
-              {note.trashedAt ? new Intl.DateTimeFormat($locale === 'ru' ? 'ru-RU' : 'en-US', { month: 'short', day: 'numeric' }).format(new Date(note.trashedAt)) : ''}
+              {note.trashedAt ? $localizedText.trash.deletedOn(interfaceDateTime(new Date(note.trashedAt), $locale)) : ''}
             </div>
             <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <!-- Spelled out: two bare icons on a card were a guess, and one of them deletes for good. -->

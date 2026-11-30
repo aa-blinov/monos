@@ -92,6 +92,12 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - The note's bottom bar says where its changes are in the repository: a branch mark that is quiet grey when everything is sent, yellow with unsent changes and red in a conflict, with the branch, the count and the last sync in its tooltip, and a press syncs. The same answer is in the sidebar by the sync row. Trusting work notes to an app needs that answer while writing, not behind Settings.
 - On a phone the bar carries what changes the note (folder, tags, due, links) and the menu by the last button carries the rest (fields, history, export, trash, lock, colour). Labels stay whole words at that width.
 
+**The board and the trash**
+
+- The board always offers the way to write: a button in its sticky bar on a desktop and a large one at the bottom right on a phone. A person should never have to hunt for the first action of a notes app.
+- Pinned notes keep three rows on a phone, with the rest behind one press; on a desktop the list stays whole, capped at a third of the panel and scrolling inside.
+- The trash names its place and its rule before anything is pressed: the files wait in the hidden `.trash` folder inside the notes folder, nothing expires by itself, and every note carries the date it was deleted.
+
 **Desktop behaviour**
 
 - The app is a macOS app first: a native menu bar, a Dock menu, native context menus, settings as a screen of the same window, a window that remembers its size and place, and `Reveal in Finder` for a note.
@@ -127,7 +133,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - A working release pipeline: `.github/workflows/desktop-build.yml` builds the Windows, macOS and Linux installers and attaches them to a GitHub release.
 - Issue forms for bug reports and feature requests in `.github/ISSUE_TEMPLATE/`.
 - Maintained documentation in `docs/`, kept honest by `docs/docs-freshness.test.js`, which also fails when a module in `webui/frontend/src/lib/` has no test.
-- Test suites that run in CI: the backend on `node:test`, the frontend on `node:test` and vitest, and 81 Playwright spec files.
+- Test suites that run in CI: the backend on `node:test`, the frontend on `node:test` and vitest, and 83 Playwright spec files.
 - **Absent, and not to be invented:** testimonials, customer logos, user numbers, press coverage, performance claims beyond the measured figures above, and pricing.
 
 ## Product Principles

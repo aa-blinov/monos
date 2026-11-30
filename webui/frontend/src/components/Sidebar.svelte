@@ -1073,6 +1073,12 @@
     }
   }
 
+  // On a phone three pinned rows and a way to the rest: fifteen pins took the whole panel there, and the folders a person
+  // came for started below the fold. A wide window keeps the list, capped at a third of the panel and scrolling inside.
+  const PINNED_PREVIEW = 3;
+  let pinnedExpanded = false;
+  $: visiblePinnedNotes = pinnedExpanded || !mobile ? $pinnedNotes : $pinnedNotes.slice(0, PINNED_PREVIEW);
+
   // The sync row says what happened: a failed background round is named here, with the reason in the tooltip.
   $: syncRowLabel = $editorState.saving || $editorState.dirty
     ? $localizedText.sidebar.saveBeforeSync
@@ -1217,9 +1223,10 @@
       on:toggle={() => pinnedCollapsed.update((value) => !value)}
       class="mb-4 shrink-0 px-4"
     >
-      <!-- However many are pinned, the list takes a third of the panel at most and scrolls inside. -->
-      <div class="max-h-[32vh] space-y-1 overflow-y-auto pr-2">
-        {#each $pinnedNotes as note (note.path)}
+      <!-- Three rows and a way to see the rest: with fifteen pinned notes the block took the whole panel on a phone, and
+           the folders a person came for started below the fold. -->
+      <div class="space-y-1 pr-2 max-sm:max-h-none max-sm:overflow-visible max-h-[32vh] overflow-y-auto">
+        {#each visiblePinnedNotes as note (note.path)}
           <SidebarItem
             draggable="true"
             on:dragstart={(event) => writeNoteDragPayload(event.dataTransfer, [note.path])}
@@ -1232,6 +1239,18 @@
             <div class="truncate text-xs font-medium tracking-tight">{note.name}</div>
           </SidebarItem>
         {/each}
+        {#if mobile && $pinnedNotes.length > PINNED_PREVIEW}
+          <Button
+            variant="text"
+            size="sm"
+            type="button"
+            data-testid="pinned-more"
+            class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            on:click={() => (pinnedExpanded = !pinnedExpanded)}
+          >
+            {pinnedExpanded ? $localizedText.sidebar.pinnedFewer : $localizedText.sidebar.pinnedMore($pinnedNotes.length)}
+          </Button>
+        {/if}
       </div>
     </SidebarSection>
   {/if}

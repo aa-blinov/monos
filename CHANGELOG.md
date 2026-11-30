@@ -13,6 +13,19 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.0 — 2026-11-30
+
+### Added
+
+- The board has a way to write on it. On a phone a large button sits at the bottom right, under the thumb; on a desktop the same action stands in the sticky bar, in sight while the cards scroll. Four of six readers looked for it on the board, found only the sidebar behind a menu button, and stopped there.
+- The note says where its file is: the folder button carries the path of the .md file in its tooltip, and the menu by the last button copies that path or shows the file in Finder. A reader who wanted to open the note in vim had to go to Settings to guess.
+- The trash answers the two questions asked before pressing "Delete forever": the files wait in the hidden `.trash` folder inside the notes folder, nothing is deleted by itself, and every note says when it was deleted.
+
+### Changed
+
+- Three pinned notes are shown, the rest wait behind "Показать все": fifteen pins took the whole panel on a phone, and the folders a person came for started below the fold.
+- The map no longer writes a name over a neighbouring dot. A label that would cover another note's dot is dropped, so a name means the dot under it.
+
 ## 1.23.9 — 2026-11-30
 
 ### Added

@@ -124,3 +124,24 @@ test('подписи: важные остаются, перекрывающие 
   assert.deepEqual(placeLabels(pointed).map((item) => item.id), ['pointed']);
   assert.deepEqual(placeLabels([]), []);
 });
+
+test('подпись не ложится на чужую точку: имя над соседом читалось бы как имя соседа', () => {
+  const dots = [
+    { x: 100, y: 100, r: 4 },   // своя точка первой подписи
+    { x: 100, y: 118, r: 4 },   // сосед прямо под ней — там, где встала бы подпись
+    { x: 400, y: 400, r: 4 },
+  ];
+  const candidates = [
+    { id: 'over-neighbour', x: 100, y: 116, w: 60, h: 13, priority: 10, dotIndex: 0 },
+    { id: 'free', x: 400, y: 414, w: 60, h: 13, priority: 5, dotIndex: 2 },
+  ];
+  assert.deepEqual(placeLabels(candidates, { dots }).map((item) => item.id), ['free']);
+});
+
+test('без списка точек подписи расставляются как раньше', () => {
+  const candidates = [
+    { id: 'a', x: 10, y: 10, w: 40, h: 13, priority: 2 },
+    { id: 'b', x: 10, y: 10, w: 40, h: 13, priority: 1 },
+  ];
+  assert.deepEqual(placeLabels(candidates).map((item) => item.id), ['a']);
+});

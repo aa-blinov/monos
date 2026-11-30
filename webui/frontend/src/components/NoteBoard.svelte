@@ -327,6 +327,19 @@
      that step, and the background reaches up over what is left, so a card cannot show in the strip above. -->
 <div class="sticky top-0 z-30 mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
   <BoardTags on:choose={(event) => chooseTag(event.detail)} />
+  <!-- The way to write must be visible without hunting: it stands in the bar that is always in sight, not only in the
+       sidebar behind a menu button, and not only as one card among the others. -->
+  <Button
+    variant="primary"
+    size="sm"
+    type="button"
+    data-testid="board-new-note"
+    class="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
+    on:click={createNote}
+  >
+    <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
+    <span>{$localizedText.app.board.newNoteShort}</span>
+  </Button>
   <div data-testid="board-toolbar" class="relative z-30 ml-auto inline-flex items-center gap-1 max-sm:p-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_65%,transparent)] p-1 shadow-sm shadow-black/5 backdrop-blur-sm">
     <Menu
       items={sortMenuItems}
@@ -463,6 +476,20 @@
     </section>
   {/each}
 </div>
+
+{#if mobile && !query.trim()}
+  <Button
+    variant="primary"
+    size="md"
+    type="button"
+    data-testid="board-new-note-fab"
+    class="fixed bottom-20 right-4 z-40 inline-flex h-11 items-center gap-2 rounded-ui px-4 shadow-lg shadow-black/20"
+    on:click={createNote}
+  >
+    <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+    <span class="text-sm">{$localizedText.app.board.newNoteShort}</span>
+  </Button>
+{/if}
 
 {#if !query.trim() && $homeRecentTotal !== null && orderedNotes.length > 0}
   <p class="mt-6 text-center text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" data-testid="board-count">

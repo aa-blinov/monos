@@ -320,6 +320,7 @@ const enText = {
         return `${count} columns`;
       },
       groupByColor: 'Group by color',
+      newNoteShort: '+ Note',
       groupByColorShort: 'By color',
       groupLabel: 'Group the board',
       groupNone: 'No grouping',
@@ -491,6 +492,10 @@ const enText = {
     pinned: 'Pinned',
     collapsePinned: 'Hide pinned notes',
     expandPinned: 'Show pinned notes',
+    pinnedMore(count) {
+      return `Show all ${count}`;
+    },
+    pinnedFewer: 'Show fewer',
     recentThoughts: 'Recently Opened',
     knowledgeTree: 'Notes',
     new: '+ New',
@@ -654,6 +659,11 @@ const enText = {
     deleteFailed: 'Could not delete the note',
     title: 'Trash',
     hint: 'Notes in the trash are hidden from search, the board and the notes list until you restore them',
+    where: 'The files wait in the hidden .trash folder inside your notes folder. Nothing is deleted by itself: a note leaves only when you press Delete forever',
+    deletedOn(value) {
+      return `Deleted ${value}`;
+    },
+    showTrashInFinder: 'Show the folder',
     loading: 'Loading trash',
     emptyTitle: 'Trash is empty',
     emptyHint: 'Deleted notes will appear here before they are removed forever',
@@ -1055,6 +1065,9 @@ const enText = {
     exportLabel: 'Export',
     history: 'History',
     syncedNow: 'Sent to the repository',
+    showFileInFinder: 'Show the file in Finder',
+    copyFilePath: 'Copy the file path',
+    pathCopied: 'Path copied',
     // One short word under each glyph in the note's footer below sm, where a phone has no tooltip to explain it.
     footer: { folder: 'Folder', tags: 'Tags', due: 'Due', fields: 'Fields', links: 'Links', history: 'History', export: 'Export', more: 'More' },
     exportMarkdown: 'Markdown',
@@ -1693,6 +1706,7 @@ const ruText = {
         return `${count} колонок`;
       },
       groupByColor: 'Группировать по цветам',
+      newNoteShort: '+ Заметка',
       groupByColorShort: 'По цветам',
       groupLabel: 'Группировка доски',
       groupNone: 'Без группировки',
@@ -1865,6 +1879,10 @@ const ruText = {
     pinned: 'Закреплённые',
     collapsePinned: 'Скрыть закреплённые',
     expandPinned: 'Показать закреплённые',
+    pinnedMore(count) {
+      return `Показать все ${count}`;
+    },
+    pinnedFewer: 'Свернуть',
     recentThoughts: 'Недавно открытые',
     knowledgeTree: 'Заметки',
     new: '+ Создать',
@@ -2057,6 +2075,11 @@ const ruText = {
     deleteFailed: 'Не удалось удалить заметку',
     title: 'Корзина',
     hint: 'Заметки в корзине не видны в поиске, на доске и в списке заметок, пока вы их не восстановите',
+    where: 'Файлы лежат в скрытой папке .trash внутри папки заметок. Само ничего не удаляется: заметка уходит только по нажатию «Удалить навсегда»',
+    deletedOn(value) {
+      return `Удалено ${value}`;
+    },
+    showTrashInFinder: 'Показать папку',
     loading: 'Загрузка корзины',
     emptyTitle: 'Корзина пуста',
     emptyHint: 'Удалённые заметки будут появляться здесь перед окончательным удалением',
@@ -2465,6 +2488,9 @@ const ruText = {
     exportLabel: 'Экспорт',
     history: 'История',
     syncedNow: 'Отправлено в репозиторий',
+    showFileInFinder: 'Показать файл в Finder',
+    copyFilePath: 'Скопировать путь к файлу',
+    pathCopied: 'Путь скопирован',
     footer: { folder: 'Папка', tags: 'Теги', due: 'Срок', fields: 'Поля', links: 'Связи', history: 'История', export: 'Экспорт', more: 'Ещё' },
     exportMarkdown: 'Markdown',
     exportHtml: 'HTML',

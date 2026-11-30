@@ -142,7 +142,7 @@ export function layoutTicks(nodeCount) {
  * ones with the highest priority are placed first and a label that would overlap one already placed is dropped,
  * so a hub keeps its name and the crowd around it does not smear into one line.
  */
-export function placeLabels(candidates, { limit = 220, pad = 3 } = {}) {
+export function placeLabels(candidates, { limit = 220, pad = 4, dots = [] } = {}) {
   const sorted = [...candidates].sort((a, b) => b.priority - a.priority);
   const rects = [];
   const accepted = [];
@@ -156,6 +156,18 @@ export function placeLabels(candidates, { limit = 220, pad = 3 } = {}) {
       if (x1 < r.x2 && x2 > r.x1 && y1 < r.y2 && y2 > r.y1) { clear = false; break; }
     }
     if (!clear) continue;
+    // A name written over a neighbouring dot reads as that dot's name. Its own dot sits above the word, so it is
+    // the one to skip; every other dot is a reason not to draw.
+    if (dots.length) {
+      let covered = false;
+      for (let index = 0; index < dots.length; index += 1) {
+        if (index === item.dotIndex) continue;
+        const dot = dots[index];
+        const r = dot.r ?? 4;
+        if (x1 < dot.x + r && x2 > dot.x - r && y1 < dot.y + r && y2 > dot.y - r) { covered = true; break; }
+      }
+      if (covered) continue;
+    }
     rects.push({ x1, x2, y1, y2 });
     accepted.push(item);
     if (accepted.length >= limit) break;
