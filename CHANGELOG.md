@@ -13,6 +13,12 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.8 — 2026-11-30
+
+### Changed
+
+- The palette answers a query that matches no command with the three commands a person reaches for first — new note, sync, quick open — under the heading they belong to. Four rounds of readers took an empty «Commands» section for «this app has none», and the line that explained it made the palette read like a note.
+
 ## 1.24.7 — 2026-11-30
 
 ### Fixed

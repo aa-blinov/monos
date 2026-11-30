@@ -361,9 +361,12 @@
       .map(({ item }) => byPath.get(item.path))
       .filter(Boolean);
   }
+  // A query that matches no command answers with the three commands a person reaches for first, in the order the
+  // palette already keeps them: four rounds of readers took an empty «Commands» section for «this app has none».
+  $: suggestedCommands = mode !== 'notes' && freeTerm && !commandItems.length ? commands().slice(0, 3) : [];
   $: filteredItems = mode === 'notes'
     ? [...visiblePinnedItems, ...visibleRecentItems, ...noteItems.slice(0, 10)]
-    : [...commandItems, ...visiblePinnedItems, ...visibleRecentItems, ...visibleTemplateItems, ...noteItems.slice(0, Math.max(0, 10 - commandItems.length))];
+    : [...suggestedCommands, ...commandItems, ...visiblePinnedItems, ...visibleRecentItems, ...visibleTemplateItems, ...noteItems.slice(0, Math.max(0, 10 - commandItems.length))];
   $: if (activeIndex >= filteredItems.length) activeIndex = 0;
 </script>
 
@@ -422,9 +425,8 @@
         {#if isLoading && !filteredItems.length}
           <div class="px-4 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
         {:else if filteredItems.length}
-          {#if mode !== 'notes' && freeTerm && !commandItems.length}
-            <!-- A palette that answers nothing about commands leaves the person guessing whether there are none, or
-                 whether the wrong thing was typed. The word «commands» and the way back are both said. -->
+          {#if suggestedCommands.length}
+            <!-- The section is named here and the rows follow it, so the first row must not name it a second time. -->
             <div class="px-4 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]" data-testid="palette-no-commands-section">
               {$localizedText.commandPalette.sections.commands}
             </div>
@@ -433,7 +435,7 @@
             </div>
           {/if}
           {#each filteredItems as item, index (item.type + item.id)}
-            {#if index === 0 || filteredItems[index - 1].section !== item.section}
+            {#if (index === 0 && !suggestedCommands.length) || (index > 0 && filteredItems[index - 1].section !== item.section)}
               <div class="px-4 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
                 {$localizedText.commandPalette.sections[item.section]}
               </div>

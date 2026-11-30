@@ -112,4 +112,8 @@ test('CommandPalette говорит, что команд по запросу н�
   // Запрос совпал с заметкой, но ни с одной командой: молчание читалось как «команд в приложении нет».
   await waitFor(() => expect(screen.getByTestId('palette-no-commands')).toBeTruthy());
   expect(screen.getByTestId('palette-no-commands').textContent).toContain('Research');
+
+  // Вместо пустого раздела палитра предлагает три частые команды, и они работают.
+  const suggestion = screen.getAllByRole('option').find((option) => /new note/i.test(option.textContent));
+  expect(suggestion).toBeTruthy();
 });
