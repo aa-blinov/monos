@@ -218,6 +218,11 @@
           >
             <span class="block text-sm font-semibold">{$localizedText.sidebar.modals.blankNote}</span>
             <span class="mt-2 block text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.blankNoteHint}</span>
+            <!-- The card the «Создать» button makes. Without the mark, three cards of one weight left a person guessing
+                 what would appear after the press. On its own line: beside the title it wrapped the title in two. -->
+            <span class="mt-auto block pt-2">
+              <span class="inline-block rounded-ui bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] normal-case text-[var(--text-secondary)]" data-testid="create-default-badge">{ $localizedText.sidebar.modals.createDefault }</span>
+            </span>
           </Card>
           <Card
             as="button"
@@ -255,6 +260,7 @@
           placeholder={$localizedText.sidebar.modals.noteTitlePlaceholder}
         />
         <p class="mt-3 max-w-lg text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.titleHint}</p>
+        <p class="mt-1 max-w-lg text-xs leading-relaxed text-[var(--text-tertiary)]" data-testid="create-default-hint">{$localizedText.sidebar.modals.createDefaultHint}</p>
         {#if titleProblem && titleProblem !== 'empty'}
           <p role="alert" class="mt-3 max-w-lg text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(titleProblem)}</p>
         {/if}

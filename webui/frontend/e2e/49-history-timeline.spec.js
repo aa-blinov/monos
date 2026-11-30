@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { prepareMonos } from './support/monos.js';
+import { pickNoteMenuItem, prepareMonos } from './support/monos.js';
 
 // The history is a timeline: days as headings, a dot per version on one rail, the newest on top and marked.
 test('история: версии лежат на таймлайне по дням, новейшая помечена', async ({ page }, testInfo) => {
@@ -17,7 +17,7 @@ test('история: версии лежат на таймлайне по дн�
   await page.request.post('/api/notes/create', { data: { title, category: 'Board', tags: [], content: 'text' } });
   await page.goto('/');
   await page.locator('main [role=list]').getByText(title).first().click();
-  await page.getByTestId('footer-history').click();
+  await pickNoteMenuItem(page, 'menu-history');
   await expect(page.getByTestId('history-revision')).toHaveCount(4);
   await expect(page.getByTestId('history-day')).toHaveText(['Today', 'Yesterday', /\d{4}/]);
   await expect(page.getByTestId('history-timeline')).toContainText('Newest');

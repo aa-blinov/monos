@@ -28,7 +28,11 @@ test('панель форматирования: на виду обиходны�
   await page.keyboard.press('Escape');
   await expect.poll(async () => extras.count()).toBeLessThan(4);
   await more.click();
-  await expect(page.getByRole('menuitem')).toHaveCount(14);
+  // Below 640px the menu carries two more blocks a phone's row has no room for — a checklist and a quote — so nothing a
+  // note is made of is out of reach on a phone.
+  await expect(page.getByRole('menuitem')).toHaveCount(16);
+  await expect(page.getByTestId('menu-checklist')).toBeVisible();
+  await expect(page.getByTestId('menu-quote')).toBeVisible();
 });
 
 // Pinned notes fold to one row, and a long list scrolls inside a third of the panel instead of taking all of it.

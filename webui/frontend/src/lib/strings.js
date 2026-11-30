@@ -598,6 +598,8 @@ const enText = {
       create: 'Create',
       newNote: 'New Note',
       createStart: 'Start from',
+      createDefault: 'default',
+      createDefaultHint: '«Create» makes a blank note — one of the cards above is only for starting differently.',
       openExisting: 'Open the existing note',
       createNumbered(name) {
         return `Create as ${name}`;
@@ -892,7 +894,7 @@ const enText = {
       return `Backup error: ${message}`;
     },
     githubConnection: 'GitHub Connection',
-    syncLead: 'The notes go into a repository of your own on GitHub, and the three fields below are the whole setup: the key that opens it, the repository (make it right here, in step 2, or point at one you already have), and the name this computer goes by.',
+    syncLead: 'One button, «Sign in with GitHub», and the notes start going to a repository of your own, which Monos makes for you. The three fields below are only for setting the access up by hand: the key, the repository and the name this computer goes by.',
     syncStepToken: '1. The key',
     syncStepRepo: '2. The repository',
     syncStepDevice: '3. This computer',
@@ -2016,6 +2018,8 @@ const ruText = {
       create: 'Создать',
       newNote: 'Новая заметка',
       createStart: 'Начать с',
+      createDefault: 'по умолчанию',
+      createDefaultHint: 'Кнопка «Создать» делает пустую заметку. Карточки выше нужны, только чтобы начать иначе.',
       openExisting: 'Открыть существующую',
       createNumbered(name) {
         return `Создать как ${name}`;
@@ -2319,7 +2323,7 @@ const ruText = {
       return `Ошибка резервной копии: ${message}`;
     },
     githubConnection: 'Подключение GitHub',
-    syncLead: 'Заметки уходят в ваш собственный репозиторий на GitHub. Настройка состоит из трёх полей ниже: ключ, который его открывает, сам репозиторий (его можно завести здесь же, во втором поле, или указать тот, что уже есть) и имя, под которым виден этот компьютер.',
+    syncLead: 'Кнопка «Войти через GitHub» подключает всё сама: заметки уходят в ваш собственный репозиторий, который Monos заведёт за вас. Три поля ниже нужны, только если вы хотите открыть доступ вручную: ключ, репозиторий и имя этого компьютера.',
     syncStepToken: '1. Ключ',
     syncStepRepo: '2. Репозиторий',
     syncStepDevice: '3. Этот компьютер',

@@ -13,6 +13,21 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.13 — 2026-11-30
+
+### Fixed
+
+- A press inside «Fields» or «Export» no longer closes the panel before the button runs. Moved under «…», the panels stopped sitting inside their own anchor, and the away-press check took every click inside them for a click outside; export did nothing at all.
+
+### Changed
+
+- The bottom row of a note holds what changes the note: the folder, the tags, the due date, the links, the marks of state, and «…». The note's fields, its history, export and «Move to trash» are named in the menu, on a computer exactly as on a phone — eleven icons of one weight put «To trash» next to «Tags», and a destroying action beside an everyday one reads as another everyday one.
+- A phone's formatting row now shows the headings. The four view settings — type size, measure, leading and the writing preset — stood last in the row and pushed the headings and the checklist past the right edge of a scroll nobody could see the end of; they wait in «…» with their names and a mark on the value in force, together with «Checklist» and «Quote».
+- Help names the sections that exist: the folder is in «Data», GitHub in «Sync», the phone in «Devices». Before the table of keys it says the keys work in the desktop app, because on a phone there is no keyboard to press them on. The buttons that moved into «…» are named where they now live.
+- The template library opens with what a person writes. Its first screen was a daily note, a weekly review, OKR, the Eisenhower matrix and GTD, and a writer looking for a chapter left the screen.
+- The three cards of «New note» say which of them the «Create» button makes: the blank one is marked «default», and a line under the title says the same. Three cards of one weight left a person guessing what would appear after the press.
+- The sync block leads with «Sign in with GitHub» instead of describing the three fields as the whole setup: the fields are the manual way in.
+
 ## 1.24.12 — 2026-11-30
 
 ### Changed

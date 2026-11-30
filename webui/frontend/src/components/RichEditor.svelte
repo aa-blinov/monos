@@ -194,6 +194,19 @@
   ];
   $: menuTools = [...extraTools, ...undoRedoMenuTools];
 
+  // What a phone cannot fit in the row: the blocks it is made of, and the three settings of the view. The window is a
+  // phone below `sm` (640px), the same line the styles use.
+  const PHONE_QUERY = '(max-width: 639px)';
+  let narrowToolbar = typeof window !== 'undefined' && Boolean(window.matchMedia?.(PHONE_QUERY)?.matches);
+  const trackNarrow = (event) => { narrowToolbar = event.matches; };
+  onMount(() => {
+    const query = window.matchMedia?.(PHONE_QUERY);
+    if (!query) return;
+    narrowToolbar = query.matches;
+    query.addEventListener?.('change', trackNarrow);
+    return () => query.removeEventListener?.('change', trackNarrow);
+  });
+
   $: localizedWidthOptions = contentWidthOptions.map((option) => ({ ...option, label: $localizedText.optionLabels.contentWidth[option.value] || option.name }));
   $: localizedSpacingOptions = lineHeightOptions.map((option) => ({ ...option, label: $localizedText.optionLabels.lineHeight[option.value] || option.name }));
   $: localizedFontSizeOptions = editorFontSizeOptions.map((option) => ({ ...option, label: $localizedText.optionLabels.fontSize[option.value] || option.name }));
@@ -1096,13 +1109,15 @@
     {/if}
     </div>
 
-    <!-- The view of the text: its width and the line spacing. Pinned at the right, so they are always at hand. -->
-    <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5 shrink-0"></span>
+    <!-- The view of the text: its width and the line spacing. Pinned at the right, so they are always at hand — except
+         on a phone, where these four icons pushed the headings and the checklist past the edge, and they wait in «…»
+         with their names instead. -->
+    <span class="w-px h-5 max-sm:hidden bg-[var(--border-subtle)] mx-1.5 shrink-0"></span>
     <!-- The preset is one press, not four panels: prose wants its own face, measure and leading, and the person
          who writes prose should not hunt for three settings before the first paragraph. -->
     <TooltipIconButton
       on:click={() => applyWritingPresetToStores({ fontFamily, editorFontSize, contentWidth, lineHeight })}
-      class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition"
+      class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition max-sm:hidden"
       data-testid="writing-preset-button"
       label={$localizedText.settings.presetWriting}
       tooltip={$localizedText.settings.presetWritingHint}
@@ -1110,7 +1125,7 @@
       <Feather size="16" strokeWidth="1.7" aria-hidden="true" />
     </TooltipIconButton>
     {#each viewControls as control (control.id)}
-      <div class="relative shrink-0" data-view-panel={control.id}>
+      <div class="relative max-sm:hidden shrink-0" data-view-panel={control.id}>
         <TooltipIconButton
           on:click={() => { viewPanel = viewPanel === control.id ? null : control.id; moreOpen = false; }}
           class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition"
@@ -1161,6 +1176,39 @@
             <svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" />{tool.label}
           </Button>
         {/each}
+        <!-- A phone has no room in the row for the type size, the measure and the leading, and a setting that lives only in
+             Settings never reaches the editor. Here the three are named, with the value in force. -->
+        {#if narrowToolbar}
+        <div data-testid="more-view-settings">
+          <span class="my-1 block h-px bg-[var(--border-subtle)]"></span>
+          <!-- The two blocks a note is made of that did not fit the row: a checklist and a quote, by name. -->
+          <Button variant="quiet" size="md" role="menuitem" data-testid="menu-checklist" class="{menuItemClass} {active.task ? 'bg-[var(--bg-secondary)]' : ''}" on:click={() => runMore(cmd('toggleTaskList'))}>
+            <CheckSquare size="16" strokeWidth="1.7" aria-hidden="true" />{$localizedText.richEditor.checklist}
+          </Button>
+          <Button variant="quiet" size="md" role="menuitem" data-testid="menu-quote" class="{menuItemClass} {active.quote ? 'bg-[var(--bg-secondary)]' : ''}" on:click={() => runMore(cmd('toggleBlockquote'))}>
+            <Quote size="16" strokeWidth="1.7" aria-hidden="true" />{$localizedText.richEditor.blockquote}
+          </Button>
+          {#each viewControls as control (control.id)}
+            <span class="flex items-center gap-2 px-3 pb-0.5 pt-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
+              <svelte:component this={control.icon} size="12" strokeWidth="1.7" aria-hidden="true" />
+              {control.label}
+            </span>
+            {#each control.options as option (option.value)}
+              <Button
+                variant="quiet"
+                size="sm"
+                role="menuitemradio"
+                aria-checked={control.value === option.value}
+                class={menuItemClass}
+                on:click={() => { control.store.set(option.value); moreOpen = false; }}
+              >
+                <span class="w-3.5 shrink-0">{#if control.value === option.value}<Check size="14" strokeWidth="1.7" aria-hidden="true" />{/if}</span>
+                {option.label}
+              </Button>
+            {/each}
+          {/each}
+        </div>
+        {/if}
       </div>
     {/if}
   </div>

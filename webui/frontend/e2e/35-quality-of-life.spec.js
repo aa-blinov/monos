@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openNote, prepareMonos, uniqueTitle } from './support/monos.js';
+import { openNote, pickNoteMenuItem, prepareMonos, uniqueTitle } from './support/monos.js';
 
 test('заметка уходит в корзину без вопроса, и её можно вернуть из уведомления', async ({ page }) => {
   await prepareMonos(page);
@@ -7,7 +7,7 @@ test('заметка уходит в корзину без вопроса, и е
   await page.request.post('/api/notes/create', { data: { title, category: '', tags: [], content: 'Не теряй меня' } });
 
   await openNote(page, title);
-  await page.getByTestId('footer-trash').click();
+  await pickNoteMenuItem(page, 'menu-trash');
 
   const notice = page.getByRole('status').filter({ hasText: `“${title}” moved to the trash` });
   await expect(notice).toBeVisible();
@@ -34,7 +34,7 @@ test('защита паролем открывается из меню «⋯», 
   await page.request.post('/api/notes/create', { data: { title, category: '', tags: [], content: 'Секрет' } });
   await openNote(page, title);
 
-  await page.getByTestId('property-properties-button').click();
+  await pickNoteMenuItem(page, 'menu-fields');
   await expect(page.locator('[data-panel="properties"]')).not.toContainText('Lock');
   await page.keyboard.press('Escape');
 

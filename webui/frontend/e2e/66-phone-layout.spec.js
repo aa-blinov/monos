@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { prepareMonos } from './support/monos.js';
+import { pickNoteMenuItem, prepareMonos } from './support/monos.js';
 
 // Everything a finger has to hit is 44px; the note's foot is one even row; a short screen keeps room for the text;
 // the "moved to the trash" notice does not cover the sidebar's foot.
@@ -108,7 +108,7 @@ test('уведомление «в корзину» не закрывает по�
   await page.setViewportSize({ width: 1440, height: 900 });
   const route = await makeNote(page, `Toast ${Date.now()}`);
   await page.goto(route);
-  await page.getByTestId('footer-trash').click();
+  await pickNoteMenuItem(page, 'menu-trash');
   const notice = page.getByTestId('notices');
   await expect(notice).toBeVisible();
   const noticeBox = await notice.locator('[role=status]').first().boundingBox();

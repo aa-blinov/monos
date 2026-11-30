@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { createBlankNote, editorBody, fillEditor, openBoardCard, prepareMonos, uniqueTitle } from './support/monos.js';
+import { createBlankNote, editorBody, fillEditor, openBoardCard, pickNoteMenuItem, prepareMonos, uniqueTitle } from './support/monos.js';
 
 test.beforeEach(async ({ page }) => {
   await prepareMonos(page);
@@ -186,7 +186,7 @@ test('экспорт: окошко отдаёт Markdown и HTML файлами 
 
   await createBlankNote(page, title);
   await fillEditor(page, 'Export body text.');
-  await page.getByTestId('export-button').click();
+  await pickNoteMenuItem(page, 'menu-export');
   await expect(page.getByTestId('property-panel')).toHaveAttribute('data-panel', 'export');
 
   const markdownDownload = page.waitForEvent('download');
@@ -196,7 +196,7 @@ test('экспорт: окошко отдаёт Markdown и HTML файлами 
   expect(fs.readFileSync(await markdown.path(), 'utf8')).toContain('Export body text.');
   await expect(page.getByTestId('property-panel')).toHaveCount(0);
 
-  await page.getByTestId('export-button').click();
+  await pickNoteMenuItem(page, 'menu-export');
   const htmlDownload = page.waitForEvent('download');
   await page.getByTestId('export-html').click();
   const html = await htmlDownload;
@@ -208,7 +208,7 @@ test('экспорт в PDF в браузере говорит, что нужн�
   const title = uniqueTitle('Export Pdf Note');
 
   await createBlankNote(page, title);
-  await page.getByTestId('export-button').click();
+  await pickNoteMenuItem(page, 'menu-export');
   await page.getByTestId('export-pdf').click();
   await expect(page.getByRole('alert')).toContainText('desktop app');
 });

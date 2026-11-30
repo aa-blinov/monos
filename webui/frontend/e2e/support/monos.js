@@ -134,6 +134,18 @@ export async function dropTinyImage(page, selector = '.ProseMirror') {
 }
 
 // Templates, saved searches, tags, the notes table and the trash sit in the sidebar's "Other" menu.
+/**
+ * A rare command of the note lives under ⋯: the bottom row keeps what changes the note (folder, tags, due, links), and
+ * the rest is named in the menu — on a phone and on a computer alike.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} testid the menu item, such as `menu-export`
+ */
+export async function pickNoteMenuItem(page, testid) {
+  await page.getByTestId('editor-more').click();
+  await page.getByTestId(testid).click();
+}
+
 export async function openSidebarMore(page) {
   const more = page.getByTestId('open-more');
   if (await more.isVisible()) await more.click();

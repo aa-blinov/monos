@@ -965,7 +965,9 @@ test('экспорт открывается окошком и предлагае
   });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
 
-  await fireEvent.click(screen.getByTestId('export-button'));
+  // Экспорт живёт в меню «⋯»: в нижней панели остаётся то, что меняет заметку.
+  await fireEvent.click(screen.getByTestId('editor-more'));
+  await fireEvent.click(screen.getByTestId('menu-export'));
   const panel = screen.getByTestId('property-panel');
   expect(panel.getAttribute('data-panel')).toBe('export');
   for (const id of ['md', 'html', 'txt', 'pdf']) {

@@ -38,7 +38,15 @@
   $: normalizedQuery = query.trim().toLowerCase();
   $: filteredLibraryTemplates = filterTemplates(libraryTemplates, normalizedQuery);
   $: filteredCustomTemplates = filterTemplates($customNoteTemplates, normalizedQuery);
-  $: libraryGroups = groupTemplates(filteredLibraryTemplates, (template) => template.approach || 'system');
+  // The library opens with what a person writes, not with what a system of planning demands: the first screen used to
+  // be daily note, weekly review, OKR, the Eisenhower matrix and GTD, and a writer looking for a chapter turned away.
+  const APPROACH_ORDER = ['knowledge', 'work', 'planning', 'life', 'household', 'system'];
+  const approachRank = (key) => {
+    const index = APPROACH_ORDER.indexOf(key);
+    return index === -1 ? APPROACH_ORDER.length : index;
+  };
+  $: libraryGroups = groupTemplates(filteredLibraryTemplates, (template) => template.approach || 'system')
+    .sort((a, b) => approachRank(a.key) - approachRank(b.key));
   function filterTemplates(templates, searchQuery) {
     if (!searchQuery) return templates;
     return templates.filter((template) => [

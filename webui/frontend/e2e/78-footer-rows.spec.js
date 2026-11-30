@@ -61,7 +61,9 @@ test('телефон: подписи в нижней панели заметки
       .filter((label) => label.textContent.trim() && getComputedStyle(label).display !== 'none')
       .map((label) => ({ text: label.textContent.trim(), cut: label.scrollWidth > label.clientWidth + 1 }));
   });
-  // The names are there to begin with: an empty list would pass the check without saying anything.
-  expect(words.length).toBeGreaterThanOrEqual(5);
+  // The names are there to begin with: an empty list would pass the check without saying anything. A phone's bar keeps
+  // what changes the note — folder, tags, due, links, and the menu; the rest is named under «…».
+  expect(words.length).toBeGreaterThanOrEqual(4);
+  expect(words.map((word) => word.text).join(' ')).toMatch(/Folder|Папка/);
   expect(words.filter((word) => word.cut)).toEqual([]);
 });

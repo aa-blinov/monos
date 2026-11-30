@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { prepareMonos } from './support/monos.js';
+import { pickNoteMenuItem, prepareMonos } from './support/monos.js';
 
 test.beforeEach(async ({ page }) => {
   await prepareMonos(page);
@@ -61,7 +61,7 @@ test('доска: заметка, ушедшая в корзину сразу п
   await page.locator('#create-note-title').fill('Audit race');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/notes\/Audit/);
-  await page.getByRole('button', { name: 'Move to trash' }).last().click();
+  await pickNoteMenuItem(page, 'menu-trash');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('button', { name: /^Audit race/ })).toHaveCount(0);
   expect(errors.filter((text) => /hydrate|410/i.test(text))).toEqual([]);

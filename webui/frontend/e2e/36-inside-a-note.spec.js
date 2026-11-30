@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openNote, prepareMonos, uniqueTitle } from './support/monos.js';
+import { openNote, pickNoteMenuItem, prepareMonos, uniqueTitle } from './support/monos.js';
 
 const titleInput = (page) => page.locator('input[placeholder="Note Title"]');
 const fileOf = async (page, path) => (await page.request.get(`/api/file?path=${encodeURIComponent(path)}`)).json();
@@ -78,7 +78,7 @@ test('история без синхронизации ведёт в настр�
   const title = uniqueTitle('History');
   await page.request.post('/api/notes/create', { data: { title, category: '', tags: [], content: 'x' } });
   await openNote(page, title);
-  await page.getByTestId('footer-history').click();
+  await pickNoteMenuItem(page, 'menu-history');
   const setUp = page.getByTestId('history-open-sync');
   if (await setUp.count()) {
     await setUp.click();

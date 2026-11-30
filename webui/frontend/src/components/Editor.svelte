@@ -184,14 +184,14 @@
     { value: 'lock', label: $localizedText.editor.lockMenu, icon: Lock, testid: 'menu-lock' },
     // On a phone the bar carries only what changes the note (folder, tags, due, links) plus this menu:
     // eight cells of 44px do not fit into 390px, and the labels collided for exactly that reason.
-    { value: 'fields', label: $localizedText.properties.title, icon: SlidersHorizontal, class: 'sm:hidden', testid: 'menu-fields' },
+    { value: 'fields', label: $localizedText.properties.title, icon: SlidersHorizontal, testid: 'menu-fields' },
     relatedCount > 0
-      ? { value: 'related', label: $localizedText.editor.localNavigation, icon: Link2, class: 'sm:hidden', testid: 'menu-related' }
+      ? { value: 'related', label: $localizedText.editor.localNavigation, icon: Link2, testid: 'menu-related' }
       : null,
     loadedFilePath && !inConflict
-      ? { value: 'history', label: $localizedText.editor.history, icon: History, class: 'sm:hidden', testid: 'menu-history' }
+      ? { value: 'history', label: $localizedText.editor.history, icon: History, testid: 'menu-history' }
       : null,
-    { value: 'export', label: $localizedText.editor.exportLabel, icon: Download, class: 'sm:hidden', testid: 'menu-export' },
+    { value: 'export', label: $localizedText.editor.exportLabel, icon: Download, testid: 'menu-export' },
     // The file itself: a person who wants to open the note in vim, or to check it with `cat`, asks where it is.
     loadedFilePath
       ? { value: 'copy-path', label: $localizedText.editor.copyFilePath, icon: Copy, testid: 'menu-copy-path' }
@@ -202,7 +202,7 @@
     { value: 'focus', label: focusMode ? $localizedText.editor.focusOff : $localizedText.editor.focusOn, icon: Focus, testid: 'toggle-focus-mode' },
     { value: 'raw', label: rawMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
     { value: 'color', label: $localizedText.editor.noteColor, icon: Palette, testid: 'toggle-note-color' },
-    { value: 'trash', label: $localizedText.editor.moveToTrash, icon: Trash2, danger: true, class: 'sm:hidden', testid: 'menu-trash' },
+    { value: 'trash', label: $localizedText.editor.moveToTrash, icon: Trash2, danger: true, testid: 'menu-trash' },
   ].filter(Boolean);
 
   async function copyFilePath() {
@@ -226,10 +226,16 @@
       togglePropertyPanel('lock');
     } else if (value === 'focus') setFocusMode(!focusMode);
     else if (value === 'raw') { flushEditorMarkdown(); chooseRawMode(!rawMode); }
-    else if (value === 'fields') togglePropertyPanel('properties');
+    else if (value === 'fields') {
+      propertyTriggers.properties = document.querySelector('[data-testid="editor-more"]');
+      togglePropertyPanel('properties');
+    }
     else if (value === 'related') togglePropertyPanel('related');
     else if (value === 'history') { showHistory = true; historyNote = visibleFile; }
-    else if (value === 'export') togglePropertyPanel('export');
+    else if (value === 'export') {
+      propertyTriggers.export = document.querySelector('[data-testid="editor-more"]');
+      togglePropertyPanel('export');
+    }
     else if (value === 'copy-path') void copyFilePath();
     else if (value === 'reveal-file') window.monosMenu?.reveal?.(loadedFilePath);
     else if (value === 'color') togglePropertyPanel('color');
@@ -496,7 +502,10 @@
   function closePopoversOnPress(event) {
     const target = event.target;
     if (footerMoreOpen && !target.closest?.('[data-footer-more]')) footerMoreOpen = false;
-    if (propertyPanel && !target.closest?.(`[data-panel-anchor="${propertyPanel}"]`)) closePropertyPanel();
+    // «Поля» и «Экспорт» открываются из меню «…» и живут внутри его же узла, поэтому первого условия мало: нажатие
+    // внутри самого окошка закрывало его до того, как кнопка успевала сработать, и экспорт не начинался.
+    const insidePanel = target.closest?.('[data-testid="property-panel"]');
+    if (propertyPanel && !insidePanel && !target.closest?.(`[data-panel-anchor="${propertyPanel}"]`)) closePropertyPanel();
   }
 
   function closePopoversOnEscape(event) {
@@ -2029,35 +2038,6 @@
           {/if}
         </div>
 
-        {#if loadedFilePath && !currentFile?.isDir}
-          <div class="relative max-sm:!hidden" data-panel-anchor="properties">
-            <TooltipIconButton
-              type="button"
-              bind:buttonEl={propertyTriggers.properties}
-              data-testid="property-properties-button"
-            showLabel={true}
-              aria-haspopup="dialog"
-              aria-expanded={propertyPanel === 'properties'}
-              label={propertiesLabel}
-              tooltip={propertiesLabel}
-              tooltipPosition="top"
-              tooltipAlign="end"
-              on:click={() => togglePropertyPanel('properties')}
-              class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'properties' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
-            >
-              <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
-            <span class={footerWord}>{$localizedText.editor.footer.fields}{customProperties.length ? ` ${customProperties.length}` : ''}</span>
-              {#if customProperties.length}<span class="pointer-events-none absolute right-0.5 top-1 hidden min-w-3 text-center text-[length:var(--text-whisper)] leading-none tabular-nums text-[var(--text-primary)]" aria-hidden="true">{customProperties.length}</span>{/if}
-            </TooltipIconButton>
-            {#if propertyPanel === 'properties'}
-              <div use:focusFirstControl role="dialog" aria-label={$localizedText.properties.title} data-testid="property-panel" data-panel="properties" class="{panelClass} sm:left-auto sm:right-0 sm:!w-96 max-h-[70vh] overflow-y-auto">
-                <p class={panelLabelClass}>{$localizedText.properties.title}</p>
-                <p class="mb-2 max-w-[16rem] text-[length:var(--text-whisper)] leading-relaxed text-[var(--text-tertiary)]">{$localizedText.properties.hint}</p>
-                <NoteProperties filePath={loadedFilePath} properties={customProperties} on:changed={() => { propertiesChanged.update((n) => n + 1); loadFile(); }} />
-              </div>
-            {/if}
-          </div>
-        {/if}
         {#if relatedCount > 0}
           <div class="relative" data-panel-anchor="related">
             <Button
@@ -2231,24 +2211,6 @@
           </TooltipIconButton>
         {/if}
 
-        <!-- History lives by Export: the browser print view it replaced is the same PDF under Export → PDF. -->
-        {#if loadedFilePath && !inConflict}
-          <TooltipIconButton
-            type="button"
-            data-testid="footer-history"
-            showLabel={true}
-            on:click={() => { showHistory = true; historyNote = visibleFile; }}
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition max-sm:!hidden hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
-            label={$localizedText.editor.history}
-            tooltip={$localizedText.editor.history}
-            tooltipPosition="top"
-            tooltipAlign="end"
-          >
-            <History size="14" strokeWidth="1.7" aria-hidden="true" />
-            <span class={footerWord}>{$localizedText.editor.footer.history}</span>
-          </TooltipIconButton>
-        {/if}
-
         <!-- What the agent changed in this note and the person has not reviewed yet: said in the bar where the note's own
              properties are, and one press from the review. Shown only while there is something to review. -->
         {#if agentChangedHere && !inConflict}
@@ -2283,69 +2245,6 @@
             <TerminalSquare size="14" strokeWidth="1.7" aria-hidden="true" />
           </TooltipIconButton>
         {/if}
-        <div class="relative max-sm:!hidden" data-panel-anchor="export">
-          <TooltipIconButton
-            type="button"
-            bind:buttonEl={propertyTriggers.export}
-            data-testid="export-button"
-            showLabel={true}
-            aria-haspopup="dialog"
-            aria-expanded={propertyPanel === 'export'}
-            on:click={() => togglePropertyPanel('export')}
-            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:!w-full max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'export' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
-            label={$localizedText.editor.exportLabel}
-            tooltip={$localizedText.editor.exportLabel}
-            tooltipPosition="top"
-            tooltipAlign="end"
-          >
-            <Download size="14" strokeWidth="1.7" aria-hidden="true" />
-            <span class={footerWord}>{$localizedText.editor.footer.export}</span>
-          </TooltipIconButton>
-          {#if propertyPanel === 'export'}
-            <div use:focusFirstControl role="dialog" aria-label={$localizedText.editor.exportLabel} data-testid="property-panel" data-panel="export" class="{panelClass} sm:left-auto sm:right-0">
-              <p class={panelLabelClass}>{$localizedText.editor.exportLabel}</p>
-              <ul class="flex flex-col">
-                {#each exportFormats as format (format.id)}
-                  <li>
-                    <Button
-                      variant="text"
-                      size="sm"
-                      data-testid="export-{format.id}"
-                      disabled={exporting}
-                      class="w-full justify-between normal-case"
-                      on:click={() => exportNote(format.id)}
-                    >
-                      <span class="text-[var(--text-primary)]">{format.label}</span>
-                      <span class="text-[length:var(--text-whisper-lg)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">.{format.extension}</span>
-                    </Button>
-                  </li>
-                {/each}
-              </ul>
-              {#if exportError}
-                <p role="alert" class="mt-2 text-[length:var(--text-whisper-lg)] leading-relaxed text-[var(--red-text)]">{exportError}</p>
-              {/if}
-            </div>
-          {/if}
-        </div>
-        <!-- The trash stands next to the last button of the bar, apart from the ones used all the time.
-             Quiet until reached for: a red icon that always glows is the loudest thing on a calm page. On a
-             phone the bar has no room for it, so it waits in "More". -->
-        <span class="max-sm:hidden">
-          <TooltipIconButton
-            type="button"
-            data-testid="footer-trash"
-            showLabel={true}
-            shortLabel={$localizedText.editor.trashLabel}
-            on:click={() => void deleteFile()}
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)] hover:text-[var(--red-text)]"
-            label={$localizedText.editor.moveToTrash}
-            tooltip={$localizedText.editor.moveToTrash}
-            tooltipPosition="top"
-            tooltipAlign="end"
-          >
-            <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
-          </TooltipIconButton>
-        </span>
         <!-- The ⋯ button also anchors the password panel: locking a note is an action on the note, not one of its fields. -->
         <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-footer-more data-panel-anchor="lock">
           <Menu
@@ -2378,6 +2277,40 @@
           {#if propertyPanel === 'lock'}
             <div use:focusFirstControl role="dialog" aria-label={$localizedText.lock.title} data-testid="property-panel" data-panel="lock" class="{panelClass} sm:left-auto sm:right-0 sm:!w-96">
               <NoteLock filePath={loadedFilePath} locked={Boolean(fileInfo?.locked)} unlocked={Boolean(fileInfo?.unlocked)} on:changed={() => loadFile()} />
+            </div>
+          {/if}
+          <!-- The note's own fields wait here with the lock and the colour: the row carries what changes the note, and a
+               row of eleven icons of one weight named nothing. -->
+          {#if propertyPanel === 'properties'}
+            <div use:focusFirstControl role="dialog" aria-label={$localizedText.properties.title} data-testid="property-panel" data-panel="properties" class="{panelClass} sm:left-auto sm:right-0 sm:!w-96 max-h-[70vh] overflow-y-auto">
+              <p class={panelLabelClass}>{$localizedText.properties.title}</p>
+              <p class="mb-2 max-w-[16rem] text-[length:var(--text-whisper)] leading-relaxed text-[var(--text-tertiary)]">{$localizedText.properties.hint}</p>
+              <NoteProperties filePath={loadedFilePath} properties={customProperties} on:changed={() => { propertiesChanged.update((n) => n + 1); loadFile(); }} />
+            </div>
+          {/if}
+          {#if propertyPanel === 'export'}
+            <div use:focusFirstControl role="dialog" aria-label={$localizedText.editor.exportLabel} data-testid="property-panel" data-panel="export" class="{panelClass} sm:left-auto sm:right-0">
+              <p class={panelLabelClass}>{$localizedText.editor.exportLabel}</p>
+              <ul class="flex flex-col">
+                {#each exportFormats as format (format.id)}
+                  <li>
+                    <Button
+                      variant="text"
+                      size="sm"
+                      data-testid="export-{format.id}"
+                      disabled={exporting}
+                      class="w-full justify-between normal-case"
+                      on:click={() => exportNote(format.id)}
+                    >
+                      <span class="text-[var(--text-primary)]">{format.label}</span>
+                      <span class="text-[length:var(--text-whisper-lg)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">.{format.extension}</span>
+                    </Button>
+                  </li>
+                {/each}
+              </ul>
+              {#if exportError}
+                <p role="alert" class="mt-2 text-[length:var(--text-whisper-lg)] leading-relaxed text-[var(--red-text)]">{exportError}</p>
+              {/if}
             </div>
           {/if}
         </div>

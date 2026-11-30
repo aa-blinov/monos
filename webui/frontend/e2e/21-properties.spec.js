@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBlankNote, openSidebarMore, prepareMonos, uniqueTitle } from './support/monos.js';
+import { createBlankNote, openSidebarMore, pickNoteMenuItem, prepareMonos, uniqueTitle } from './support/monos.js';
 
 test('таблица заметок открывается из палитры всегда, а из боковой панели — когда у заметок есть свойства', async ({ page }) => {
   await prepareMonos(page);
@@ -31,7 +31,7 @@ test('свойства заметки пишутся в шапку, видны �
   const savedContent = async () => (await (await page.request.get(`/api/file?path=${encodeURIComponent(notePath)}`)).json()).content;
   await createBlankNote(page, title);
 
-  await page.getByTestId('property-properties-button').click();
+  await pickNoteMenuItem(page, 'menu-fields');
   const panel = page.locator('[data-panel="properties"]');
   await expect(panel).toBeVisible();
 
