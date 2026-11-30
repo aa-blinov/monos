@@ -426,13 +426,13 @@ const enText = {
   commandPalette: {
     title: 'Command Palette',
     quickSwitcher: 'Quick Switcher',
-    commandHint: 'Run commands or jump to a note. An empty field shows every command',
+    commandHint: 'Run commands or jump to a note',
     quickSwitcherHint: 'Open a note by title or path',
     placeholder: 'Type a command or note...',
     noCommands(term) {
-      // The subtitle already says an empty field shows every command: repeating it here read as two hints in one
-      // screen, and two readers said so.
-      return `No command matches “${term}”`;
+      // Said here and nowhere else: in the subtitle it wrapped over the key hints, and two readers saw the same
+      // sentence twice on one screen.
+      return `No command matches “${term}”. Clear the field to see them all`;
     },
     quickSwitcherPlaceholder: 'Open note...',
     loading: 'Loading notes',
@@ -441,6 +441,7 @@ const enText = {
     loadFailed(message) {
       return `Failed to load notes: ${message}`;
     },
+    suggested: 'Frequent commands',
     sections: {
       commands: 'Commands',
       pinned: 'Pinned',
@@ -1824,12 +1825,12 @@ const ruText = {
   commandPalette: {
     title: 'Палитра команд',
     quickSwitcher: 'Быстрое открытие',
-    commandHint: 'Запустите команду или перейдите к заметке. Пустое поле покажет все команды',
+    commandHint: 'Запустите команду или перейдите к заметке',
     quickSwitcherHint: 'Откройте заметку по названию или пути',
     placeholder: 'Введите команду или заметку...',
     quickSwitcherPlaceholder: 'Открыть заметку...',
     noCommands(term) {
-      return `Ни одна команда не подходит под «${term}»`;
+      return `Ни одна команда не подходит под «${term}». Пустое поле покажет все`;
     },
     loading: 'Загрузка заметок',
     noResults: 'Ничего не найдено',
@@ -1837,6 +1838,7 @@ const ruText = {
     loadFailed(message) {
       return `Не удалось загрузить заметки: ${message}`;
     },
+    suggested: 'Частые команды',
     sections: {
       commands: 'Команды',
       pinned: 'Закреплённые',

@@ -426,12 +426,13 @@
           <div class="px-4 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
         {:else if filteredItems.length}
           {#if suggestedCommands.length}
-            <!-- The section is named here and the rows follow it, so the first row must not name it a second time. -->
-            <div class="px-4 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]" data-testid="palette-no-commands-section">
-              {$localizedText.commandPalette.sections.commands}
-            </div>
-            <div class="px-4 pb-2 text-xs normal-case text-[var(--text-tertiary)]" data-testid="palette-no-commands">
+            <!-- The absence is said first, then the heading stands on its own rows: the heading «Commands» over three
+                 rows read as the answer to the query, and three readers of a review called the palette contradictory. -->
+            <div class="px-4 pb-2 pt-3 text-xs normal-case text-[var(--text-tertiary)]" data-testid="palette-no-commands">
               {$localizedText.commandPalette.noCommands(freeTerm)}
+            </div>
+            <div class="px-4 pb-1 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]" data-testid="palette-no-commands-section">
+              {$localizedText.commandPalette.suggested}
             </div>
           {/if}
           {#each filteredItems as item, index (item.type + item.id)}

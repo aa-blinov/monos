@@ -13,6 +13,13 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.9 — 2026-11-30
+
+### Changed
+
+- The three commands the palette suggests over a note search stand under their own heading, «Frequent commands», and the sentence that says nothing matched comes first. Under the heading «Commands» three readers read the rows as the answer to their query.
+- «An empty field shows every command» is said once, in the empty result, and no longer in the subtitle, where it wrapped over the key hints.
+
 ## 1.24.8 — 2026-11-30
 
 ### Changed
