@@ -322,7 +322,12 @@ test('NoteBoard выбирает порядок тематическим мен�
   await fireEvent.click(within(menu).getByRole('menuitemradio', { name: uiText.app.board.sortTitle }));
 
   expect(get(boardSort)).toBe('title');
-  // The panel leaves with the kit's exit motion, so it is still on the page for a moment after the choice.
-  await waitFor(() => expect(screen.queryByRole('menu', { name: uiText.app.board.sortLabel })).toBeNull());
+  // The panel leaves with the kit's exit motion, so it is still on the page for a moment after the choice. The
+  // default second of `waitFor` was enough on a quiet machine and not on a loaded CI runner, where this test failed
+  // once with the menu still in the page.
+  await waitFor(
+    () => expect(screen.queryByRole('menu', { name: uiText.app.board.sortLabel })).toBeNull(),
+    { timeout: 3000 },
+  );
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
