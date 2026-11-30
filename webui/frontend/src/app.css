@@ -13,6 +13,7 @@
 :root {
   /* The one corner radius: cards, modals, fields, buttons, tags, checkboxes. */
   --radius: 6px;
+  --font-mono: 'Medeo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-whisper: 11px;
   --text-whisper-lg: 12px;
 
@@ -156,7 +157,7 @@
 }
 
 .font-mono {
-  font-family: 'Medeo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .prose-typography {

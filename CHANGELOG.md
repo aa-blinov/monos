@@ -13,6 +13,16 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.16 — 2026-12-01
+
+### Changed
+
+- The interface kit is updated to `@monos/ui` v3.4.0. The app keeps its own layout and wording; the update brings the kit's current overlay, focus and component fixes.
+
+### Fixed
+
+- Inline and fenced code in the rich editor use Medeo Mono, like the source view and the rest of the app's code, instead of the system monospace face.
+
 ## 1.24.15 — 2026-12-01
 
 ### Changed
