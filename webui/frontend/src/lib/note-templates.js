@@ -423,7 +423,7 @@ Date: ${localDate}
 -
 
 ## Quotes
-> 
+>
 Where in the source:
 
 ## Questions Left Open
@@ -1676,7 +1676,7 @@ const ruTemplateTranslations = {
 -
 
 ## Цитаты
-> 
+>
 Место в источнике:
 
 ## Открытые вопросы
