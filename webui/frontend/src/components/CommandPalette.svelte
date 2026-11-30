@@ -174,9 +174,22 @@
       }));
   }
 
+  /**
+   * Commands are matched by whole words, not by letters scattered through the row.
+   *
+   * Letters-anywhere made «глав» match «Горячие клавиши» (г, л, а, в inside «кЛАВиши»), so a person looking for a
+   * note called «Глава 2» got a keyboard cheat sheet at the top of the list and the note in the third section.
+   */
+  function matchesAWord(item, needle) {
+    const words = searchText(item).split(/[^\p{L}\p{N}+]+/u).filter(Boolean);
+    // Every word of the query has to begin a word of the row: «notes table» is two words, and both must land.
+    return needle.split(/\s+/).filter(Boolean).every((part) => words.some((word) => word.startsWith(part)));
+  }
+
   function fuzzyMatch(item, value) {
     const needle = value.trim().toLowerCase();
     if (!needle) return true;
+    if (item.type === 'command') return matchesAWord(item, needle);
     const haystack = searchText(item);
     let position = 0;
     for (const char of needle) {

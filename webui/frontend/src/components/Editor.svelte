@@ -1893,7 +1893,7 @@
              раздвигала их. Пока надписи нет, она не занимает место: пустой элемент в ряду с отступами
              раздвигает иконки вдвое. На телефоне места в ряду нет вовсе — там надпись ложится полосой
              над нижней панелью, как окошки свойств. -->
-        <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:justify-center max-sm:whitespace-normal max-sm:bg-[var(--note-page-panel)] max-sm:px-3 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
+        <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? '' : 'sr-only'} {saveMessageIsError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:justify-start max-sm:whitespace-normal max-sm:bg-[var(--note-page-panel)] max-sm:px-3 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={saveContent}>{$localizedText.editor.retry}</Button>{/if}</p>
 
         <div class="relative" data-panel-anchor="tags">
           <TooltipIconButton

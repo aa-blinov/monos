@@ -329,21 +329,8 @@
 <!-- The tags and the order filter the board, so they stay in sight while the cards scroll under them.
      The bar sits one step (1rem) below and above the content: the page's own top padding is taken down to
      that step, and the background reaches up over what is left, so a card cannot show in the strip above. -->
-<div class="sticky top-0 z-30 mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
+<div class="sticky top-0 z-30 mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 max-sm:flex-nowrap max-sm:items-center max-sm:gap-x-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
   <BoardTags on:choose={(event) => chooseTag(event.detail)} />
-  <!-- The way to write must be visible without hunting: it stands in the bar that is always in sight, not only in the
-       sidebar behind a menu button, and not only as one card among the others. -->
-  <Button
-    variant="primary"
-    size="sm"
-    type="button"
-    data-testid="board-new-note"
-    class="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
-    on:click={createNote}
-  >
-    <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
-    <span>{$localizedText.app.board.newNoteShort}</span>
-  </Button>
   <div data-testid="board-toolbar" class="relative z-30 ml-auto inline-flex items-center gap-1 max-sm:p-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_65%,transparent)] p-1 shadow-sm shadow-black/5 backdrop-blur-sm">
     <Menu
       items={sortMenuItems}
@@ -430,6 +417,19 @@
       {/each}
     {/if}
   </div>
+  <!-- The way to write must be visible without hunting, so it stands in the bar that is always in sight. It closes the
+       row, after the order controls, and at their height: a button shorter than its neighbours reads as a mistake. -->
+  <Button
+    variant="primary"
+    size="sm"
+    type="button"
+    data-testid="board-new-note"
+    class="hidden shrink-0 items-center gap-1.5 max-sm:!hidden sm:inline-flex sm:h-9 sm:px-3"
+    on:click={createNote}
+  >
+    <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
+    <span>{$localizedText.app.board.newNoteShort}</span>
+  </Button>
 </div>
 {/if}
 

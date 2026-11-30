@@ -13,6 +13,17 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## [Unreleased]
 
+## 1.24.1 — 2026-11-30
+
+### Changed
+
+- The notes folder is written as a person reads it: the last steps of the path in the line, the whole path in the tooltip. `/var/folders/…` printed in full read as "your notes are in a temporary folder", and four of six readers named it as the reason they would not trust the app.
+- The board's row has one height: the tag chips, the order box and «+ Заметка» stand 44px tall, and the button closes the row at its right edge instead of sitting between the filters.
+- On a phone the formatting row starts with bold and italic: undo and redo were first, and the two things a thumb reaches for were pushed off the edge.
+- The save line on a phone reads from the left, like a status line, instead of floating in the middle of an empty strip.
+- The board's folder and date on a card are written in ordinary words. Nine cards of CAPS WITH TRACKING above the excerpt were all shouting, and the title should be the loudest thing on a card.
+- In the palette a command is matched by whole words, not by letters scattered through its line: «глав» reached «Горячие клавиши» through the letters inside «клавиши», and a note called «Глава 2» was pushed to the third section.
+
 ## 1.24.0 — 2026-11-30
 
 ### Added

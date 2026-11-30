@@ -187,6 +187,13 @@
     { id: 'strike', icon: Strikethrough, label: $localizedText.richEditor.strikethrough, run: cmd('toggleStrike'), on: active.strike },
   ];
 
+  // The menu names every tool, including the two the phone hides from the row: nothing is lost by narrowing the window.
+  $: undoRedoMenuTools = [
+    { id: 'undo', icon: Undo2, label: shortcutLabel($localizedText.richEditor.undo), run: cmd('undo'), on: false },
+    { id: 'redo', icon: Redo2, label: shortcutLabel($localizedText.richEditor.redo), run: cmd('redo'), on: false },
+  ];
+  $: menuTools = [...extraTools, ...undoRedoMenuTools];
+
   $: localizedWidthOptions = contentWidthOptions.map((option) => ({ ...option, label: $localizedText.optionLabels.contentWidth[option.value] || option.name }));
   $: localizedSpacingOptions = lineHeightOptions.map((option) => ({ ...option, label: $localizedText.optionLabels.lineHeight[option.value] || option.name }));
   $: localizedFontSizeOptions = editorFontSizeOptions.map((option) => ({ ...option, label: $localizedText.optionLabels.fontSize[option.value] || option.name }));
@@ -1035,9 +1042,13 @@
     {/if}
     <div class="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto toolbar-scroll" role="toolbar" aria-label={$localizedText.richEditor.toolbar} tabindex="0" bind:this={toolbarEl} on:scroll={measureToolbar}>
     <!-- Undo/Redo -->
-    <TooltipIconButton on:click={cmd('undo')} disabled={!canUndo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-    <TooltipIconButton on:click={cmd('redo')} disabled={!canRedo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-    <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
+    <!-- Undo and redo are keyboard actions, and on a phone the row opens with what a thumb reaches for: bold and
+         italic. The pair waits in «…» there, so nothing is lost. -->
+    <span class="contents max-sm:hidden">
+      <TooltipIconButton on:click={cmd('undo')} disabled={!canUndo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
+      <TooltipIconButton on:click={cmd('redo')} disabled={!canRedo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
+      <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
+    </span>
 
     <TooltipIconButton on:click={cmd('toggleBold')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bold ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.bold)}><Bold size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
     <TooltipIconButton on:click={cmd('toggleItalic')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.italic ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.italic)}><Italic size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
@@ -1145,7 +1156,7 @@
 
     {#if moreOpen}
       <div use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.allTools}>
-        {#each extraTools as tool (tool.id)}
+        {#each menuTools as tool (tool.id)}
           <Button variant="quiet" size="md" role="menuitem" class="{menuItemClass} {tool.on ? 'bg-[var(--bg-secondary)]' : ''}" on:click={() => runMore(tool.run)}>
             <svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" />{tool.label}
           </Button>

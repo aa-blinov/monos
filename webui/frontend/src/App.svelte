@@ -21,6 +21,7 @@ import { get } from 'svelte/store';
   import TooltipIconButton from './components/TooltipIconButton.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { refreshGitState } from './lib/git-state.js';
+  import { readablePath } from './lib/folder-path.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
   import { applyTheme, applyTypographyVars, detectDarkMode, normalizeNotePath } from './lib/app-shell.js';
   import { noteRoute } from './lib/note-url.js';
@@ -1323,7 +1324,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                        their notes asks this first, and the answer belongs where they already are. -->
                   <p class="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" data-testid="board-storage">
                     <span class="uppercase tracking-[0.12em]">{$localizedText.app.board.storageWhere}</span>
-                    <code class="max-w-full truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]">{notesFolderPath}</code>
+                    <code class="max-w-full truncate font-mono text-[length:var(--text-whisper-lg)] normal-case text-[var(--text-secondary)]" title={notesFolderPath}>{readablePath(notesFolderPath)}</code>
                     <span class="flex items-center gap-3">
                       <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
                       <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>

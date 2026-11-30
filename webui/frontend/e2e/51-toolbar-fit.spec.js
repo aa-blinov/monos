@@ -22,13 +22,13 @@ test('панель форматирования: на виду обиходны�
   await expect(more).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'More tools' })).toHaveCount(1);
   await more.click();
-  await expect(page.getByRole('menuitem')).toHaveCount(12);
+  await expect(page.getByRole('menuitem')).toHaveCount(14);
 
   await page.setViewportSize({ width: 560, height: 800 });
   await page.keyboard.press('Escape');
   await expect.poll(async () => extras.count()).toBeLessThan(4);
   await more.click();
-  await expect(page.getByRole('menuitem')).toHaveCount(12);
+  await expect(page.getByRole('menuitem')).toHaveCount(14);
 });
 
 // Pinned notes fold to one row, and a long list scrolls inside a third of the panel instead of taking all of it.

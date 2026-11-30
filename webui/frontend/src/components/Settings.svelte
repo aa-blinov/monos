@@ -37,6 +37,7 @@
     setLanAccessRequest,
   } from '../lib/editor-api.js';
   import { interfaceDateTime, localeDate } from '../lib/date-format.js';
+  import { readablePath } from '../lib/folder-path.js';
   import appPackage from '../../../../package.json';
   import { qrPath } from '../lib/qr-code.js';
   import { relativeDay } from '../lib/date-format.js';
@@ -1051,7 +1052,9 @@
         {#if storage && !storage.folder}
           <span class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.folderRemoteOnly}</span>
         {:else}
-          <code class="min-w-0 break-all text-xs text-[var(--text-primary)]" data-testid="settings-status-folder">{storage?.folder || '…'}</code>
+          <!-- The last steps of the path, the whole one in the tooltip: `/var/folders/…` printed in full read as
+               «your notes are in a temporary folder», and a person closed the app over it. -->
+          <code class="min-w-0 truncate text-xs text-[var(--text-primary)]" data-testid="settings-status-folder" title={storage?.folder || ''}>{storage?.folder ? readablePath(storage.folder) : '…'}</code>
           {#if storage?.folder}
             <span class="flex flex-wrap items-baseline gap-x-3">
               {#if settingsCanReveal}

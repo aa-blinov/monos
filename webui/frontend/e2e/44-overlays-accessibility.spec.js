@@ -109,8 +109,13 @@ test('редактор на телефоне: кнопки панели форм
   await page.locator('main [role=list]').getByText(title).first().click();
   await expect(page.getByRole('toolbar').first()).toBeVisible();
   // The row keeps the everyday tools; the rare ones wait in the menu, which has its own sizes checked above.
-  const sizes = await page.locator('[role=toolbar] button').evaluateAll((buttons) => buttons.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
-  expect(sizes.length).toBeGreaterThanOrEqual(8);
+  // Only the buttons on screen: undo and redo wait in «…» at this width, and a hidden button has no size to check.
+  const visibleTools = page.locator('[role=toolbar] button:visible');
+  // The row opens with the two a thumb reaches for; undo and redo were first and pushed them off the edge.
+  await expect(visibleTools.first()).toHaveAccessibleName(/bold|жирн/i);
+  await expect(visibleTools.nth(1)).toHaveAccessibleName(/italic|курсив/i);
+  const sizes = await visibleTools.evaluateAll((buttons) => buttons.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
+  expect(sizes.length).toBeGreaterThanOrEqual(7);
   for (const [w, h] of sizes) { expect(w).toBeGreaterThanOrEqual(40); expect(h).toBeGreaterThanOrEqual(40); }
 });
 

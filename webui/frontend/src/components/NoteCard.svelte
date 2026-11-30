@@ -128,7 +128,9 @@
     {/if}
   </span>
   {#if pathLabel}
-    <span class="relative mt-1 block shrink-0 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] {compact ? '' : 'sm:text-[length:var(--text-whisper)]'} tracking-[0.12em]">
+    <!-- The folder in the words it has: nine cards of CAPS WITH TRACKING above the excerpt all shout at once, and a
+         card is a dense list where the loudest thing should be the title. A status mark stays a mark. -->
+    <span class="relative mt-1 block shrink-0 truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)] {compact ? '' : 'sm:text-[length:var(--text-whisper)]'}">
       {pathLabel}
     </span>
   {/if}
@@ -168,7 +170,7 @@
       {/if}
       {#if openedDate}
         <time
-          class="min-h-4 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]"
+          class="min-h-4 truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]"
           datetime={openedDateTime}
           title={openedDateTitle}
         >
@@ -198,7 +200,7 @@
         <span class="flex min-h-4 min-w-0 items-center justify-between gap-2">
           {#if openedDate}
             <time
-              class="min-w-0 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]"
+              class="min-w-0 truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]"
               datetime={openedDateTime}
               title={openedDateTitle}
             >
