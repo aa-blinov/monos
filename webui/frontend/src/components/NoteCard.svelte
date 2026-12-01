@@ -156,13 +156,13 @@
       {#if visibleTags.length > 0}
         <span class="flex min-w-0 gap-1.5 overflow-hidden">
           {#each visibleTags as tag}
-            <span class="min-w-0 truncate rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] leading-tight text-[var(--text-secondary)]">
+            <span class="min-w-0 truncate rounded-ui border border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-primary)_55%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--text-secondary)]">
               #{tag}
             </span>
           {/each}
           <!-- The rest are counted here too: a card that showed two of five tags said the note had two. -->
           {#if hiddenTagCount > 0}
-            <span class="shrink-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] leading-tight text-[var(--text-secondary)]">
+            <span class="shrink-0 rounded-ui border border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-primary)_55%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--text-secondary)]">
               +{hiddenTagCount}
             </span>
           {/if}

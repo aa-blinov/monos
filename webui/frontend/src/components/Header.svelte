@@ -5,7 +5,7 @@
   import SearchField from './SearchField.svelte';
   import { searchQuery, searchResults, isSearching } from '../stores.js';
   import { localizedText } from '../lib/strings.js';
-  import { Bookmark, Clipboard, ArrowLeft, Menu, Plus } from 'lucide-svelte';
+  import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, Plus } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
 
@@ -14,6 +14,7 @@
   export let sidebarOpen = false;
   // The way to write, in the one bar a phone always shows: a floating button over the cards covered what it was
   // supposed to help with.
+  export let newFolderInHeader = false;
   export let newNoteInHeader = false;
 
   let searchTimer;
@@ -77,6 +78,7 @@
   function toggleSidebar() { dispatch('toggleSidebar'); }
   function goHome() { dispatch('goHome'); }
   function createQuickNote() { dispatch('createQuickNote'); }
+  function newFolder() { dispatch('newFolder'); }
   function newNote() { dispatch('newNote'); }
   $: sidebarToggleLabel = sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
   export function openSearch() {
@@ -163,6 +165,21 @@
       </div>
     {/if}
   </div>
+  {#if newFolderInHeader}
+    <Button
+      variant="secondary"
+      size="sm"
+      type="button"
+      data-testid="header-new-folder"
+      title={$localizedText.app.board.newFolderAria}
+      aria-label={$localizedText.app.board.newFolderAria}
+      class="inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 max-sm:min-h-11"
+      on:click={newFolder}
+    >
+      <FolderPlus size={18} strokeWidth={1.7} aria-hidden="true" />
+      <span class="sr-only">{$localizedText.app.board.newFolderAria}</span>
+    </Button>
+  {/if}
   {#if newNoteInHeader}
     <!-- A square, not a labelled pill: the word took a third of the row, and the search beside it was squeezed to a
          strip. The name is still there for a screen reader and for a hover, and the plus is the shape every phone

@@ -146,10 +146,10 @@ test('доска: строка фильтров закреплена при пр
   expect(Math.abs(stuck.y - atRest.y)).toBeLessThanOrEqual(1);
   const gapIsBar = await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('div.sticky')), { x: stuck.x + 20, y: stuck.y - 6 });
   expect(gapIsBar).toBe(true);
-  // The gap above the controls and the one below them are the same.
-  const toolbar = await page.getByTestId('board-toolbar').boundingBox();
+  // The gap above the controls and the one below the last tag row are the same.
+  const tags = await page.getByTestId('board-tags').boundingBox();
   const above = stuck.y - scrollBox.y;
-  const below = (stuck.y + stuck.height) - (toolbar.y + toolbar.height);
+  const below = (stuck.y + stuck.height) - (tags.y + tags.height);
   expect(Math.abs(above - below)).toBeLessThanOrEqual(2);
   await expect(page.locator('#board-sort')).toBeInViewport();
 });

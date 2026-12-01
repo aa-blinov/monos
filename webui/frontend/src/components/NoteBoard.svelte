@@ -5,7 +5,7 @@
   import { hasConflictMarkers } from '../lib/conflict-markers.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import { boardColumnCount, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags } from '../lib/dashboard.js';
-  import { ChevronDown, Copy, ExternalLink, FolderOpen, FolderTree, Palette, PanelTop, Pin, Plus } from 'lucide-svelte';
+  import { ChevronDown, Copy, ExternalLink, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import BoardTags from './BoardTags.svelte';
@@ -178,6 +178,10 @@
     if (restoreFocus === true && opener?.isConnected) opener.focus();
   }
 
+  function createFolder() {
+    dispatch('createFolder');
+  }
+
   function createNote() {
     dispatch('createNote');
   }
@@ -326,12 +330,11 @@
 <svelte:window on:click={handleWindowClick} />
 
 {#if !query.trim()}
-<!-- The tags and the order filter the board, so they stay in sight while the cards scroll under them.
-     The bar sits one step (1rem) below and above the content: the page's own top padding is taken down to
-     that step, and the background reaches up over what is left, so a card cannot show in the strip above. -->
-<div class="sticky top-0 z-30 mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 max-sm:flex-nowrap max-sm:items-center max-sm:gap-x-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
-  <BoardTags on:choose={(event) => chooseTag(event.detail)} />
-  <div data-testid="board-toolbar" class="relative z-30 ml-auto inline-flex items-center gap-1 max-sm:p-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_65%,transparent)] p-1 shadow-sm shadow-black/5 backdrop-blur-sm">
+<!-- Order and creation share the first row; tags sit under the creation buttons, above the cards. The whole
+     filter stays in sight while the board scrolls. The page's top padding and the background above the sticky
+     edge are the same step, so a card cannot show through the strip. -->
+<div class="sticky top-0 z-30 mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-2 sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
+  <div data-testid="board-toolbar" class="relative z-30 col-start-1 row-start-1 inline-flex items-center gap-1 justify-self-start max-sm:p-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_65%,transparent)] p-1 shadow-sm shadow-black/5 backdrop-blur-sm">
     <Menu
       items={sortMenuItems}
       label={$localizedText.app.board.sortLabel}
@@ -417,25 +420,36 @@
       {/each}
     {/if}
   </div>
-  <!-- The way to write must be visible without hunting, so it stands in the bar that is always in sight. It closes the
-       row, after the order controls, and at their height: a button shorter than its neighbours reads as a mistake. -->
-  <Button
-    variant="primary"
-    size="sm"
-    type="button"
-    data-testid="board-new-note"
-    class="hidden shrink-0 items-center gap-1.5 max-sm:!hidden sm:inline-flex sm:h-9 sm:px-3"
-    on:click={createNote}
-  >
-    <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
-    <span>{$localizedText.app.board.newNoteShort}</span>
-  </Button>
+  <!-- Creation closes the first row. The folder comes before the note, and only the note is the filled action. -->
+  <div class="col-start-3 row-start-1 hidden items-center gap-2 sm:flex">
+    <Button
+      variant="secondary"
+      size="sm"
+      type="button"
+      data-testid="board-new-folder"
+      class="h-9 shrink-0 items-center gap-1.5 px-3"
+      on:click={createFolder}
+    >
+      <FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" />
+      <span>{$localizedText.app.board.newFolderShort}</span>
+    </Button>
+    <Button
+      variant="primary"
+      size="sm"
+      type="button"
+      data-testid="board-new-note"
+      class="h-9 shrink-0 items-center gap-1.5 px-3"
+      on:click={createNote}
+    >
+      <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
+      <span>{$localizedText.app.board.newNoteShort}</span>
+    </Button>
+  </div>
+  <div class="col-start-2 row-start-1 min-w-0 justify-self-start sm:col-start-1 sm:col-span-3 sm:row-start-2 sm:w-full sm:justify-self-stretch">
+    <BoardTags on:choose={(event) => chooseTag(event.detail)} />
+  </div>
 </div>
 {/if}
-
-<!-- The folder on disk belongs above the cards, in the first screen a person sees. At the bottom of a long board it
-     sat past the last card, and six readers of a review said they could not tell where their notes were. -->
-<slot name="above-grid" />
 
 <div class="space-y-8" role="presentation" bind:clientWidth={boardWidth}>
   {#each displayGroups as group (group.id)}

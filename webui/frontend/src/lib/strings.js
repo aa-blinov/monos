@@ -306,7 +306,6 @@ const enText = {
       retry: 'Try again',
       filter: 'Search notes',
       // The line under the board: the folder on disk, said where a person can see it without opening Settings.
-      storageWhere: 'Notes live in',
       newFolder: 'New folder',
       filterPlaceholder: 'Search notes...',
       opened: 'Opened',
@@ -320,6 +319,8 @@ const enText = {
         return `${count} columns`;
       },
       groupByColor: 'Group by color',
+      newFolderShort: 'Folder',
+      newFolderAria: 'New folder',
       newNoteShort: 'Note',
       newNoteAria: 'New note',
       groupByColorShort: 'By color',
@@ -1723,7 +1724,6 @@ const ruText = {
       loadFailedHint: 'Файлы на диске в порядке. Это только проблема отображения',
       retry: 'Повторить',
       filter: 'Поиск по заметкам',
-      storageWhere: 'Заметки лежат в папке',
       newFolder: 'Новая папка',
       filterPlaceholder: 'Искать заметки...',
       opened: 'Открыта',
@@ -1741,6 +1741,8 @@ const ruText = {
         return `${count} колонок`;
       },
       groupByColor: 'Группировать по цветам',
+      newFolderShort: 'Папка',
+      newFolderAria: 'Новая папка',
       newNoteShort: 'Заметка',
       newNoteAria: 'Новая заметка',
       groupByColorShort: 'По цветам',

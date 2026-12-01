@@ -98,7 +98,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 
 **The board and the trash**
 
-- The board always offers the way to write: a primary button in its sticky bar on a desktop and a large one in the phone's header. The sidebar's create control is a quiet icon, not a third equal button. The dashed invitation card belongs to the ungrouped board; inside a folder group it looked as if that folder were already chosen, so it is not drawn there.
+- The board keeps creation in one place: a framed «+ Folder» before the filled «+ Note» in the sticky bar on a desktop, and the same order as two square buttons in the phone's header. The notes-folder location is not repeated on the board; it stays in Settings → Data with Copy path and Show in Finder. Tags sit under the creation buttons, right-aligned above the cards, as solid filter buttons rather than dashed outlines; on a phone the single Tags button stays in the filter row. The sidebar's create control is a quiet icon, not a third equal button. The dashed invitation card belongs to the ungrouped board; inside a folder group it looked as if that folder were already chosen, so it is not drawn there.
 - Pinned notes keep three rows on a phone, with the rest behind one press; on a desktop the list stays whole, capped at a third of the panel and scrolling inside.
 - The trash names its place and its rule before anything is pressed: the files wait in the hidden `.trash` folder inside the notes folder, nothing expires by itself, and every note carries the date it was deleted.
 

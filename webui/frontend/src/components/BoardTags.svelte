@@ -13,7 +13,7 @@
   import { localizedText } from '../lib/strings.js';
   import { Button, FilterChip } from '@monos/ui';
 
-  // Every control in the row is as tall as the order-and-colors box beside it: border 2 + padding 8 + h-7 28 = 38px.
+  // Desktop filters are 36px; the phone's single tag button keeps the 44px touch target.
   const CHIPS = 4;
   const dispatch = createEventDispatcher();
 
@@ -103,14 +103,14 @@
 <svelte:window on:click={onWindowClick} on:keydown={onKeydown} />
 
 {#if chipNames.length > 0}
-  <div class="flex min-w-0 items-center gap-1.5 sm:flex-1" bind:clientWidth={rowWidth} role="group" aria-label={$localizedText.app.board.tagsLabel} data-testid="board-tags">
-    <!-- Chips only from sm up, in one row. -->
-    <div class="relative hidden min-w-0 items-center gap-1.5 overflow-hidden sm:flex">
+  <div class="flex min-w-0 w-full items-center gap-1.5 sm:justify-end" bind:clientWidth={rowWidth} role="group" aria-label={$localizedText.app.board.tagsLabel} data-testid="board-tags">
+    <!-- Chips only from sm up, in one right-aligned row under the creation buttons. -->
+    <div class="relative hidden min-w-0 items-center gap-1.5 overflow-hidden sm:flex sm:justify-end">
       {#each chipNames as tag, index (tag)}
         <FilterChip
           bind:element={chipEls[tag]}
           active={$boardTag === tag}
-          class="{shown.includes(tag) ? '' : 'invisible absolute left-0 top-0'} h-[38px] max-w-[12rem] shrink-0"
+          class="{shown.includes(tag) ? '' : 'invisible absolute left-0 top-0'} h-9 max-w-[12rem] shrink-0"
           on:click={() => choose(tag)}
         >
           {tag}
@@ -124,7 +124,7 @@
           data-testid="board-tags-more"
           aria-haspopup="dialog"
           aria-expanded={open}
-          class="h-[38px] max-sm:h-[46px] max-w-[8rem] sm:max-w-none sm:border-dashed sm:bg-transparent sm:font-normal sm:text-ink-soft"
+          class="h-9 max-sm:h-11 max-w-[8rem] shrink-0 sm:max-w-none"
           on:click={toggle}
         >
           <span class="min-w-0 truncate sm:hidden">{$boardTag || $localizedText.app.board.tagsLabel}</span>

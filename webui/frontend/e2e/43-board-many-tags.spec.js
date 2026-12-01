@@ -32,11 +32,13 @@ test('доска: много тегов, «Ещё N» открывает спи�
   await expect(strip.getByRole('button', { name: rare })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('board-count')).toHaveText(/1 of 1$/i);
 
-  // Chips, "N more" and the box with the order and colors are one height, so the row reads as one.
-  const toolbar = await page.getByTestId('board-toolbar').boundingBox();
-  for (const box of [await strip.getByRole('button', { name: rare }).boundingBox(), await page.getByTestId('board-tags-more').boundingBox()]) {
-    expect(Math.abs(box.height - toolbar.height)).toBeLessThanOrEqual(1);
-  }
+  // The tags are a solid second row under the creation buttons, not another control inside the order box.
+  const note = await page.getByTestId('board-new-note').boundingBox();
+  const tags = await strip.boundingBox();
+  expect(tags.y).toBeGreaterThan(note.y + note.height);
+  const heights = await strip.locator('button:visible').evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+  expect(heights[0]).toBe(36);
 
   await strip.getByRole('button', { name: rare }).click();
   await expect(page.getByTestId('board-count')).not.toHaveText(/of 1$/i);
@@ -62,9 +64,8 @@ test('доска на телефоне: одна кнопка «Теги» в с
   const sort = await page.locator('#board-sort').boundingBox();
   const tags = await button.boundingBox();
   expect(Math.abs(sort.y - tags.y)).toBeLessThan(24);
-  // Same height as the box with the order and the colors button, so the row reads as one.
-  const box = await page.getByTestId('board-toolbar').boundingBox();
-  expect(Math.abs(box.height - tags.height)).toBeLessThanOrEqual(1);
+  // The phone keeps one filter row and a full finger target.
+  expect(tags.height).toBeGreaterThanOrEqual(44);
 
   await button.click();
   await page.getByTestId('board-tags-filter').fill(tag);

@@ -2,7 +2,6 @@
   import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
   import { Router, Route, navigate } from 'svelte-routing';
-  import { ChevronRight } from 'lucide-svelte';
   import { Button } from '@monos/ui';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
@@ -22,7 +21,6 @@ import { get } from 'svelte/store';
   import TooltipIconButton from './components/TooltipIconButton.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { refreshGitState } from './lib/git-state.js';
-  import { pathTail } from './lib/folder-path.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
   import { applyTheme, applyTypographyVars, detectDarkMode, normalizeNotePath } from './lib/app-shell.js';
   import { noteRoute } from './lib/note-url.js';
@@ -60,26 +58,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let savedSearchPanelOpen = false;
   let isDarkMode = false;
   let isMobile = typeof window !== 'undefined' ? window.innerWidth < 1024 : false;
-  // A phone hides the board's own create button, so the header carries it; from the tablet width up the bar has room and
-  // two buttons for one action would read as two different actions.
+  // A phone hides the board's creation row, so the header carries folder and note creation in that order; from the
+  // tablet width up the board bar has room for both.
   let isPhone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
   let headerComponent;
-  // Where the notes live, said on the board: the one thing a careful person wants to know before trusting an app with
-  // their files. The route answers to this computer only, so a phone shows no line rather than a wrong one.
-  let notesFolderPath = '';
-  async function loadNotesFolderPath() {
-    if (typeof window === 'undefined' || !window.monosMenu) return;
-    try {
-      const response = await fetch('/api/storage');
-      if (!response.ok) return;
-      const data = await response.json();
-      const folder = String(data?.folder || data?.target || '');
-      const home = folder.replace(/^\/Users\/[^/]+/, '~');
-      notesFolderPath = home || folder;
-    } catch {
-      notesFolderPath = '';
-    }
-  }
   let sidebarComponent;
   // Подсказка в углу: она говорит, что произошло, и молчит через несколько секунд.
   let notice = '';
@@ -105,7 +87,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     return () => window.removeEventListener('pagehide', flushPreferences);
   });
   onMount(() => window.addEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice));
-  onMount(() => { void loadNotesFolderPath(); });
   onDestroy(() => window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice));
   let systemThemeSignal = 0;
   let routePath = initialRoutePath;
@@ -1217,7 +1198,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           showBack={showHeaderBack}
           showSearch={isDashboardRoute}
           sidebarOpen={$sidebarOpen}
+          newFolderInHeader={isDashboardRoute && isPhone}
           newNoteInHeader={isDashboardRoute && isPhone}
+          on:newFolder={() => sidebarComponent?.openNewFolder?.()}
           on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
         />
@@ -1322,57 +1305,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   notes={$homeRecentNotes}
                   mobile={isMobile}
                   showCreateCard={true}
+                  on:createFolder={() => sidebarComponent?.openNewFolder?.()}
                   on:createNote={openNewNoteFlow}
                   on:openFull={(e) => openRecentNote(e.detail)}
                   on:reveal={revealInTree}
                   on:noteTouched={(e) => promoteRecentNote(e.detail)}
-                >
-                  <svelte:fragment slot="above-grid">
-                  {#if notesFolderPath}
-                    <!-- Said on the board, not only in Settings → Data: a person deciding whether to trust an app with
-                         their notes asks this first, and the answer belongs where they already are. Under the filters
-                         and above the cards, because at the foot of a long board nobody reached it.
-                         It is a sentence about a place, not a path dump: the folder's last steps in the interface's own
-                         letter, the whole path in the tooltip and one tap away in Settings → Data, and Finder beside it.
-                         Caps, letter-spacing and a monospace line read as a diagnostic printout — the same words in a
-                         sentence are a place, and a place is what the person came to check. -->
-                    {#if isPhone}
-                      <p class="mb-3 flex items-center justify-start gap-x-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
-                        <span>{$localizedText.app.board.storageWhere}</span>
-                        <!-- The arrow is the whole point of the line on a phone: underlined grey text read as a caption,
-                             and five of six readers of a review said they would never have tapped it. -->
-                        <button
-                          type="button"
-                          class="inline-flex min-w-0 items-center gap-1 truncate font-sans text-[var(--text-secondary)] underline decoration-[var(--border)] underline-offset-4 hover:decoration-current"
-                          title={notesFolderPath}
-                          on:click={() => openSettingsAt('storage')}
-                        >
-                          <span class="truncate">{pathTail(notesFolderPath)}</span>
-                          <ChevronRight size="12" strokeWidth="1.7" aria-hidden="true" class="shrink-0 text-[var(--text-tertiary)]" />
-                        </button>
-                      </p>
-                    {:else}
-                      <p class="mb-4 flex flex-wrap items-center justify-start gap-x-3 gap-y-2 text-xs text-[var(--text-tertiary)]" data-testid="board-storage">
-                        <span>{$localizedText.app.board.storageWhere}</span>
-                        <button
-                          type="button"
-                          class="inline-flex max-w-full min-w-0 items-center gap-1 truncate font-sans text-sm text-[var(--text-primary)] underline decoration-[var(--border)] underline-offset-4 hover:decoration-current"
-                          title={notesFolderPath}
-                          data-testid="board-storage-path"
-                          on:click={() => openSettingsAt('storage')}
-                        >
-                          <span class="truncate">{pathTail(notesFolderPath)}</span>
-                          <ChevronRight size="12" strokeWidth="1.7" aria-hidden="true" class="shrink-0 text-[var(--text-tertiary)]" />
-                        </button>
-                        <span class="flex items-center gap-3">
-                          <Button variant="text" size="sm" class="normal-case" on:click={() => sidebarComponent?.openNewFolder?.()}>{$localizedText.app.board.newFolder}</Button>
-                          <Button variant="text" size="sm" class="normal-case" on:click={() => window.monosMenu?.reveal?.('notes')}>{$localizedText.sidebar.context.showInFinder}</Button>
-                        </span>
-                      </p>
-                    {/if}
-                  {/if}
-                  </svelte:fragment>
-                </NoteBoard>
+                />
                 {#if $homeRecentLoading}
                   <div class="py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
                     {$localizedText.searchResults.searching}

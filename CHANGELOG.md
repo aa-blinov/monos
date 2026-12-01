@@ -11,6 +11,12 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.25.1 — 2026-12-01
+
+### Changed
+
+- The board no longer repeats the notes-folder path. «+ Folder» now stands before «+ Note» in the sticky bar, with the same order in the phone header; tags sit below the creation buttons on the right, and tag filters and card tags use solid, consistent controls.
+
 ## 1.25.0 — 2026-12-01
 
 ### Added

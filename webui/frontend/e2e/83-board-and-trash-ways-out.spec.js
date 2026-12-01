@@ -7,6 +7,7 @@ test('the board offers a way to write on a phone and on a desktop', async ({ pag
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   // Desktop: the button stands in the sticky bar, so it stays in sight while the cards scroll.
+  await expect(page.getByTestId('board-new-folder')).toBeVisible();
   await expect(page.getByTestId('board-new-note')).toBeVisible();
   await expect(page.getByTestId('board-new-note-fab')).toHaveCount(0);
 
@@ -14,7 +15,9 @@ test('the board offers a way to write on a phone and on a desktop', async ({ pag
   await page.goto('/');
   // Phone: the same action in the one bar that is always on screen. A floating button over the cards covered the
   // note it was meant to help with, and five readers said so about four rounds running.
+  const folderInHeader = page.getByTestId('header-new-folder');
   const inHeader = page.getByTestId('header-new-note');
+  await expect(folderInHeader).toBeVisible();
   await expect(inHeader).toBeVisible();
   // The desktop button stays in the markup but gives way to the header's own.
   await expect(page.getByTestId('board-new-note')).toBeHidden();
