@@ -39,6 +39,7 @@ The notes stay in the app data folder, and they are kept when a new version is i
 - **Optional Git sync.** The notes folder itself is the repository. A sync commits, pulls and pushes, and when two devices changed the same note, both versions are shown side by side and you choose the one to keep.
 - **A terminal for your own agent.** The panel at the bottom runs a shell in the notes folder of that computer, so Claude Code, Codex, Gemini or any other command works on the notes without leaving the window. The agent's edits are checkpointed before it runs, and each one can be kept or reverted.
 - **Access from a phone.** Switch it on in Settings and Monos serves the notes to the network with a token in the link. It is off by default.
+- **MCP for AI apps.** Opt-in, local-only tools for searching, reading, creating, updating and trashing notes, over Streamable HTTP or stdio. The token is separate from phone access; the full guide is in [docs/MCP.md](docs/MCP.md).
 - **Export, print and publish.** A ZIP backup of the notes, a PDF of one note or of the whole folder, and a static site export written to a folder you name.
 - **A web clipper.** The browser extension posts the page you are reading, or the text you selected, into the notes folder as Markdown. It talks to your own computer and to nothing else.
 - **Six palettes and two languages.** Gruvbox, GitHub, Dracula, Nord, Solarized and Catppuccin, each in light and dark; English and Russian, written key for key.
@@ -115,6 +116,7 @@ Git sync runs against the notes folder itself, so only the Markdown and the atta
 | Device name | the name of the computer | Asked on first launch, and it names this device in the commit messages. |
 | Agent command | `claude` | The command the terminal starts. The presets are Claude Code, Codex, Gemini, OpenCode and Cursor CLI, and any other command can be typed in. |
 | Access from other devices | off | Serves the notes to the network, with a token in the link. |
+| MCP | off | Lets a local AI client use note tools over HTTP or stdio. It stays on this computer even when network access is on. |
 
 Appearance settings live in the browser's local storage, the sync and agent settings in the settings table of the index, and the chosen notes folder in `.data/storage.json`. On Windows the data folder is `%APPDATA%/Monos/MonosData`, on macOS it is `~/Library/Application Support/Monos/MonosData`.
 
@@ -173,6 +175,7 @@ The documents:
 - [CONTRIBUTING](docs/CONTRIBUTING.md) covers the workflow and the conventions.
 - [PUBLISHING](docs/PUBLISHING.md) describes the release process.
 - [ACCESS](docs/ACCESS.md) explains opening Monos from a phone.
+- [MCP](docs/MCP.md) is the complete guide to local AI connections: HTTP, stdio, clients, tools, resources, prompts, security and troubleshooting.
 - [RELEASE-QA](docs/RELEASE-QA.md) lists what to check before a release.
 - [webui/README.md](webui/README.md) describes the internals of the web app.
 

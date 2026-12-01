@@ -10,6 +10,9 @@ import {
   restoreNoteRequest,
   saveFileContent,
   setItemColorRequest,
+  loadMcpRequest,
+  setMcpEnabledRequest,
+  regenerateMcpTokenRequest,
 } from './editor-api.js';
 
 let lastCall = null;
@@ -81,6 +84,21 @@ test('setItemColorRequest: POST /api/directory/icon?path=...', async () => {
   assert.equal(lastCall.method, 'POST');
   assert.equal(lastCall.url, '/api/directory/icon?path=notes%2Fz.md');
   assert.match(lastCall.body, /#ff0000/);
+});
+
+test('MCP settings use their own local endpoints', async () => {
+  await loadMcpRequest();
+  assert.equal(lastCall.method, 'GET');
+  assert.equal(lastCall.url, '/api/mcp');
+
+  await setMcpEnabledRequest(true);
+  assert.equal(lastCall.method, 'PUT');
+  assert.equal(lastCall.url, '/api/mcp');
+  assert.deepEqual(JSON.parse(lastCall.body), { enabled: true });
+
+  await regenerateMcpTokenRequest();
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, '/api/mcp/token');
 });
 
 test('saveFileContentOnLeave отправляет текст keepalive-запросом с базовой версией', async () => {

@@ -75,7 +75,7 @@ export function errorResponse(error) {
   if (status && error.statusCode) {
     return {
       status,
-      body: { detail: scrubPaths(error.message), code: error.apiCode || defaultCodeFor(status) },
+      body: { detail: scrubPaths(error.message), code: error.apiCode || defaultCodeFor(status), ...(error.locked === true ? { locked: true } : {}) },
     };
   }
   const system = SYSTEM_ERRORS.get(error?.code);

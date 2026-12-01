@@ -9,6 +9,10 @@ Monos is a local-first desktop application built from a web frontend, a local HT
 | `electron/main.cjs` | The window, the backend process, the port, the flush on close and the quit sequence. |
 | `electron/terminal.cjs` | The node-pty shells and the IPC the page may use. |
 | `electron/preload.cjs` | The only bridge to the terminal. Sandboxed, with no Node of its own. |
+| `electron/mcp-stdio.cjs`, `mcp-bridge.cjs` | The stdio transport: discovers the running desktop backend and forwards JSON-RPC without a second server or window. |
+| `webui/backend/mcp-runtime.js` | The MCP SDK server, its note tools, resources and prompts, and the loopback-only bearer guard. |
+| `webui/backend/mcp-config.js` | The opt-in setting, independent token, private discovery file and lifecycle. |
+| `webui/backend/note-service.js` | The note operations shared by REST and MCP, including versions, conflicts and agent review. |
 | `webui/backend/index.js` | The Express app, the route registration and the origin check. |
 | `webui/backend/routes/` | One file per group of endpoints: notes, files, tree, git, print, clip, attachments, templates, publish, locks, storage. |
 | `webui/backend/database.js` | The SQLite schema and the connection. |
@@ -72,6 +76,16 @@ Express backend
 The shell is never reachable over HTTP: the backend has no terminal route, and a browser or phone client has no `window.monosTerminal`.
 
 The agent is the command chosen in Settings → Agent (`agent_command`: `claude`, `codex`, `gemini`, `opencode`, `cursor-agent` or any other). "Start the agent" types it into the shell; "Ask the agent" (in the note menu) types the command with a question that names the note's path, leaving the cursor inside it (`claude "…"`, `codex "…"` and `gemini "…"` take the question as their argument and open the interactive session; OpenCode's argument is a folder, so it gets `opencode --prompt "…"`; checked against each tool's own help and documentation), or, when the agent already runs in the foreground (`terminal:process`), types the question into the agent. `agent-review.js` keeps the agent's work reviewable: when a terminal starts, it snapshots the notes folder into a private repository, `.monos/checkpoints.git` (the notes folder as its work tree; it works without GitHub and never touches the person's `.git`). The watcher records every file changed outside Monos after that; the terminal's "Agent changes" lists them with the diff against the checkpoint, and each is kept or reverted (written back from the checkpoint, or removed if the agent created it). Once nothing waits, the checkpoint moves to now. A sync holds back what still waits, and sends what was kept in a commit of its own, "Agent edits on <device>". `agent-rules.js` writes `AGENTS.md` (the rules: frontmatter, links, attachments, locked notes, no history rewrites) and `CLAUDE.md` / `GEMINI.md` (which import it) at the top of the notes folder, on request and never over a file that is there; the index skips them, so they are not notes.
+
+## MCP
+
+MCP is a local integration surface, not a second network mode. `registerMcpRuntime` mounts `/mcp` before the LAN/page middleware and authorizes it with its own bearer token. The guard requires a direct loopback address, rejects forwarding headers and browser `Origin`, and never consults the LAN or clipper token. The full user and protocol reference is [MCP.md](MCP.md).
+
+The MCP SDK builds a fresh stateless server for each HTTP request from `createMonosMcpServer`. Its tools call `note-service.js`, the same functions used by the file, note, search, tree and backlink REST routes, so a write cannot take a separate path around path validation, frontmatter, indexing or stale-save checks. MCP reads never inherit the window's unlock session; locked notes stay sealed. Writes prepare the agent-review checkpoint before changing the file.
+
+`startServer` writes `.data/mcp-endpoint.json` only after a successful bind and only while MCP is enabled. The owner-only file carries the random loopback URL, token, PID, instance id and supported protocol versions. Disable, token rotation, shutdown and stop rewrite or remove it immediately; shutdown removes it only when the instance id still belongs to that process. A crash can leave a stale file, but the stdio bridge verifies the live `/health` endpoint before using it.
+
+`electron/main.cjs --mcp-stdio` skips the single-instance lock, window creation and backend startup. `mcp-stdio.cjs` reads the discovery file, accepts only a loopback `/mcp` URL, and `mcp-bridge.cjs` forwards newline-delimited JSON-RPC to the running app. It understands both JSON and SSE answers and keeps diagnostics on stderr. The bridge has no filesystem, git or terminal capability of its own.
 
 ## Runtime modes
 

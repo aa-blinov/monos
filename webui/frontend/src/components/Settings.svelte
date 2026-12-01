@@ -31,10 +31,13 @@
     loadBrokenLinksRequest,
     loadLanAccessRequest,
     loadMaintenanceRequest,
+    loadMcpRequest,
     loadStorageRequest,
     publishSiteRequest,
     regenerateLanTokenRequest,
+    regenerateMcpTokenRequest,
     setLanAccessRequest,
+    setMcpEnabledRequest,
   } from '../lib/editor-api.js';
   import { interfaceDateTime, localeDate } from '../lib/date-format.js';
   import { pathTail, shortenHomePath } from '../lib/folder-path.js';
@@ -204,6 +207,15 @@
   let lanError = '';
   let lanNotice = '';
   let confirmingLanRenew = false;
+  // MCP has its own token: the LAN link opens the web app, while this one exposes note tools to an AI client.
+  let mcp = { enabled: false, url: '', token: '', stdioCommand: 'Monos --mcp-stdio' };
+  let mcpStatus = 'loading';
+  let mcpBusy = false;
+  let mcpError = '';
+  let mcpNotice = '';
+  let mcpCopied = '';
+  let mcpCopyTimer;
+  let confirmingMcpRenew = false;
   // The address the QR code shows: the one picked, or the first one.
   let qrUrl = '';
   $: shownQrUrl = lan.urls.includes(qrUrl) ? qrUrl : (lan.urls[0] || '');
@@ -211,6 +223,7 @@
 
   onMount(async () => {
     loadLanAccess();
+    loadMcp();
     loadStorage();
   });
 
@@ -331,6 +344,54 @@
   function renewLanToken() {
     confirmingLanRenew = false;
     return changeLanAccess(() => regenerateLanTokenRequest());
+  }
+
+  async function loadMcp() {
+    try {
+      mcp = await loadMcpRequest();
+      mcpStatus = 'ready';
+    } catch (error) {
+      mcpStatus = error?.status === 403 ? 'remote' : 'error';
+    }
+  }
+
+  async function changeMcp(change) {
+    mcpBusy = true;
+    mcpError = '';
+    mcpNotice = '';
+    try {
+      mcp = await change();
+    } catch (error) {
+      console.error('Failed to change MCP settings:', error);
+      mcpError = $localizedText.settings.mcpFailed;
+      mcp = { ...mcp };
+    } finally {
+      mcpBusy = false;
+    }
+  }
+
+  async function copyMcp(value, field) {
+    if (!value) return;
+    mcpError = '';
+    try {
+      await navigator.clipboard.writeText(value);
+      mcpCopied = field;
+      mcpNotice = $localizedText.settings.mcpCopied;
+      clearTimeout(mcpCopyTimer);
+      mcpCopyTimer = setTimeout(() => { mcpCopied = ''; mcpNotice = ''; }, 2000);
+    } catch {
+      mcpNotice = '';
+      mcpError = $localizedText.settings.mcpCopyFailed;
+    }
+  }
+
+  function toggleMcp(enabled) {
+    return changeMcp(() => setMcpEnabledRequest(enabled));
+  }
+
+  function renewMcpToken() {
+    confirmingMcpRenew = false;
+    return changeMcp(() => regenerateMcpTokenRequest());
   }
 
   // Broken links, notes no link reaches and notes gone quiet. Read-only: a row opens its note.
@@ -1040,6 +1101,7 @@
   onDestroy(() => {
     clearInterval(connectTicker);
     if (deviceTimer) clearTimeout(deviceTimer);
+    if (mcpCopyTimer) clearTimeout(mcpCopyTimer);
   });
 </script>
 
@@ -1622,7 +1684,8 @@
 
     {/if}
 
-    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-devices" data-testid="lan-section">
+    <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] border-t border-[var(--border-subtle)] pt-6 lg:scroll-mt-6" id="settings-devices" data-testid="devices-section">
+      <div class="space-y-6" data-testid="lan-section">
       <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.lanTitle}</h2>
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.lanHint}</p>
       <!-- Said before the switch, at reading size: the risk is part of the decision, not a footnote after it. -->
@@ -1704,6 +1767,78 @@
           on:cancel={() => confirmingLanRenew = false}
         />
       {/if}
+      </div>
+
+      <div class="space-y-4 border-t border-[var(--border-subtle)] pt-6" data-testid="mcp-section">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-[var(--text-primary)]">{$localizedText.settings.mcpTitle}</h3>
+          <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.mcpHint}</p>
+        </div>
+        <div role="note" class="flex max-w-2xl gap-3 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-3">
+          <ShieldAlert size="20" strokeWidth="1.7" class="mt-0.5 shrink-0 text-[var(--text-primary)]" aria-hidden="true" />
+          <p class="text-sm leading-relaxed text-[var(--text-primary)]">{$localizedText.settings.mcpSecurity}</p>
+        </div>
+        {#if mcpStatus === 'remote'}
+          <p class="text-xs text-[var(--text-tertiary)]" data-testid="mcp-remote">{$localizedText.settings.mcpRemoteOnly}</p>
+        {:else if mcpStatus === 'error'}
+          <p class="text-xs text-[var(--red-text)]">{$localizedText.settings.mcpLoadFailed}</p>
+        {:else if mcpStatus === 'ready'}
+          <Checkbox id="mcp-enabled" checked={mcp.enabled} disabled={mcpBusy} on:change={(event) => toggleMcp(event.target.checked)}>
+            {$localizedText.settings.mcpToggle}
+          </Checkbox>
+          {#if mcp.enabled}
+            <div class="space-y-3" data-testid="mcp-connection">
+              <div class="space-y-1">
+                <div class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.mcpEndpoint}</div>
+                <div class="flex gap-2">
+                  <FieldControl type="text" readonly value={mcp.url} aria-label={$localizedText.settings.mcpEndpoint} class="font-mono text-xs" />
+                  <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.url, 'url')}>{mcpCopied === 'url' ? $localizedText.settings.mcpCopied : $localizedText.settings.mcpCopy}</Button>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <div class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.mcpToken}</div>
+                <div class="flex gap-2">
+                  <FieldControl type="text" readonly value={mcp.token} aria-label={$localizedText.settings.mcpToken} class="font-mono text-xs" />
+                  <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.token, 'token')}>{mcpCopied === 'token' ? $localizedText.settings.mcpCopied : $localizedText.settings.mcpCopy}</Button>
+                </div>
+              </div>
+              {#if mcp.stdioCommand}
+                <div class="space-y-1">
+                  <div class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.mcpStdio}</div>
+                  <div class="flex gap-2">
+                    <FieldControl type="text" readonly value={mcp.stdioCommand} aria-label={$localizedText.settings.mcpStdio} class="font-mono text-xs" />
+                    <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.stdioCommand, 'stdio')}>{mcpCopied === 'stdio' ? $localizedText.settings.mcpCopied : $localizedText.settings.mcpCopy}</Button>
+                  </div>
+                  <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.mcpStdioHint}</p>
+                </div>
+              {/if}
+              <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="mcp-renew" on:click={() => confirmingMcpRenew = true}>{$localizedText.settings.mcpRenew}</Button>
+            </div>
+          {/if}
+          {#if mcpNotice}
+            <p role="status" class="text-xs text-[var(--green-text)]">{mcpNotice}</p>
+          {/if}
+          {#if mcpError}
+            <p role="alert" class="text-xs text-[var(--red-text)]">{mcpError}</p>
+          {/if}
+          <a
+            href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md"
+            target="_blank"
+            rel="noreferrer"
+            class="inline-block text-xs underline text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >{$localizedText.settings.mcpDocs}</a>
+        {/if}
+        {#if confirmingMcpRenew}
+          <ConfirmModal
+            danger={true}
+            title={$localizedText.settings.mcpRenewTitle}
+            message={$localizedText.settings.mcpRenewMessage}
+            confirmLabel={$localizedText.settings.mcpRenewAction}
+            on:confirm={renewMcpToken}
+            on:cancel={() => confirmingMcpRenew = false}
+          />
+        {/if}
+      </div>
     </section>
 
     <!-- Conflicts -->

@@ -1,13 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import { getDb } from '../database.js';
-import { parseFrontmatterMetadata, searchEntries, parseSearchQuery } from '../search.js';
-import { searchFts } from '../fts.js';
-import { NOTES_DIR } from '../config.js';
-import { assertFileName, canonicalAppPath, folderLinkPatterns, headingLinkPattern, httpError, linkNameCandidates, noteLinkNames, nowISO, readTextFile, readTextForRewrite, relPath, resolveNotesChildPath, resolveNotesPath, writeFileAtomic } from '../utils.js';
-import { indexAllFiles, indexDirectoryTree, indexFile } from '../indexing.js';
+import { parseFrontmatterMetadata, searchEntries } from '../search.js';
+import { assertFileName, canonicalAppPath, httpError, linkNameCandidates, nowISO, readTextForRewrite, relPath, resolveNotesPath, writeFileAtomic } from '../utils.js';
+import { indexFile } from '../indexing.js';
 import { upsertFrontmatter } from '../frontmatter.js';
 import { parseStoredProperties } from '../properties.js';
+import { createNote, getBacklinks, searchNotes } from '../note-service.js';
 import { protectSecret, revealSecret } from './secret-store.js';
 import { noteCardPayload, parseTags } from './helpers.js';
 import { requireBodyFields } from './validate.js';
@@ -49,45 +48,13 @@ export function registerNoteRoutes(app) {
   app.post('/api/notes/create', (req, res) => {
     try {
       requireBodyFields(req, 'title');
-      const { category, tags, content } = req.body;
-      if (typeof req.body.title !== 'string') throw httpError(400, 'title must be text', 'invalid_title');
-      if (category !== undefined && category !== null && typeof category !== 'string') throw httpError(400, 'category must be text', 'invalid_category');
-      if (tags !== undefined && tags !== null && (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string'))) {
-        throw httpError(400, 'tags must be a list of text', 'invalid_tags');
-      }
-      if (content !== undefined && content !== null && typeof content !== 'string') throw httpError(400, 'content must be text', 'invalid_content');
-      // Название заметки — её имя на диске. То, что ОС не создаст, отклоняем сразу,
-      // а не заменяем тихо: пользователь видит, что именно не так.
-      const title = assertFileName(req.body.title.trim());
-      const fileName = title + '.md';
-      // Every folder of the category is a name the system has to be able to create, not only the last one.
-      const dirPath = category ? resolveNotesChildPath(category, { forCreate: true }) : NOTES_DIR;
-      fs.mkdirSync(dirPath, { recursive: true });
-      if (category) indexDirectoryTree(dirPath);
-
-      const filePath = path.join(dirPath, fileName);
-      // The file is the only copy of its text, so a name that is taken is refused,
-      // never written over. The existing path lets the UI open that note instead.
-      // A note in the trash does not take its name: it rests in `.trash/` and comes back under another one if need be.
-      if (fs.existsSync(filePath)) {
-        // "Open or create" (today's note): the note that already has this name is the answer, not an error.
-        if (req.body.openIfExists === true) {
-          return res.json({ path: relPath(filePath), name: fileName, isDir: false, existing: true });
-        }
-        return res.status(409).json({
-          detail: `A note named "${fileName.replace(/\.md$/, '')}" already exists in this folder.`,
-          code: 'exists',
-          path: relPath(filePath),
-        });
-      }
-      const noteContent = upsertFrontmatter(content || '', { title, category, tags: tags || [], pinned: false });
-      writeFileAtomic(filePath, noteContent, 'utf-8');
-
-      const relativePath = relPath(filePath);
-      indexFile(filePath, noteContent);
-
-      res.json({ path: relativePath, name: fileName, isDir: false });
+      const { category, tags, content, openIfExists } = req.body;
+      res.json(createNote({ title: req.body.title, category, tags, content, openIfExists }));
     } catch (error) {
+      if (error?.apiCode === 'exists' && error.path) {
+        res.status(409).json({ detail: error.message, code: error.apiCode, path: error.path });
+        return;
+      }
       sendError(res, error);
     }
   });
@@ -405,41 +372,7 @@ export function registerNoteRoutes(app) {
   app.post('/api/search', (req, res) => {
     try {
       const { query, search_content } = req.body || {};
-      if (query !== undefined && typeof query !== 'string') {
-        return res.status(400).json({ detail: 'query must be a string', code: 'invalid_query' });
-      }
-      const db = getDb();
-      const searchContent = Boolean(search_content);
-
-      // The full-text index narrows the candidate set; `searchEntries` still
-      // does the ranking and the excerpts. `null` means "index untrustworthy",
-      // and we fall through to the plain scan rather than return nothing.
-      let candidatePaths = null;
-      try {
-        const parsed = parseSearchQuery(String(query || ''));
-        candidatePaths = searchFts(db, parsed, { searchContent });
-      } catch {
-        candidatePaths = null;
-      }
-
-      const base = `
-        FROM notes_index
-        LEFT JOIN folder_config ON folder_config.path = notes_index.path
-        WHERE notes_index.is_dir = 0
-          AND (notes_index.trashed_at IS NULL OR notes_index.trashed_at = '')
-      `;
-
-      const entries = candidatePaths === null
-        ? db.prepare(`SELECT notes_index.*, folder_config.color ${base}`).all()
-        : candidatePaths.length === 0
-          ? []
-          : db.prepare(`
-              SELECT notes_index.*, folder_config.color
-              ${base}
-                AND notes_index.path IN (${candidatePaths.map(() => '?').join(',')})
-            `).all(...candidatePaths);
-
-      res.json(searchEntries(entries, { query, searchContent }));
+      res.json(searchNotes({ query, searchContent: Boolean(search_content) }));
     } catch (error) {
       sendError(res, error);
     }
@@ -498,35 +431,7 @@ export function registerNoteRoutes(app) {
 
   app.get('/api/notes/backlinks', (req, res) => {
     try {
-      const filePath = canonicalAppPath(req.query.path);
-      const db = getDb();
-      const note = filePath ? db.prepare('SELECT * FROM notes_index WHERE path = ?').get(filePath) : null;
-      if (!note || note.trashed_at) return res.json([]);
-
-      // A link reaches the note by its file name, its title or an alias, optionally followed by a
-      // heading: [[Name#Heading]]. A note's own links to itself are not backlinks.
-      const aliases = db.prepare('SELECT alias_nfc FROM note_aliases WHERE path = ?').all(filePath).map((row) => row.alias_nfc);
-      const names = noteLinkNames(note, aliases);
-      // A link reaches a name as `Name`, `Name#Heading`, `Folder/Name` or `Folder/Name#Heading`.
-      const linkMatch = "(nl.target_name = ? OR nl.target_name LIKE ? ESCAPE '\\' OR nl.target_name LIKE ? ESCAPE '\\' OR nl.target_name LIKE ? ESCAPE '\\')";
-      const backlinks = db.prepare(`
-        SELECT DISTINCT ni.* FROM notes_index ni
-        JOIN note_links nl ON nl.source_path = ni.path
-        WHERE (${names.map(() => linkMatch).join(' OR ')})
-          AND ni.path != ?
-          AND (ni.trashed_at IS NULL OR ni.trashed_at = '')
-      `).all(...names.flatMap((name) => [name, headingLinkPattern(name), ...folderLinkPatterns(name)]), filePath);
-
-      const linked = new Map();
-      for (const entry of backlinks) {
-        linked.set(entry.path, { entry, type: 'backlink' });
-      }
-
-      res.json([...linked.values()].map(({ entry, type }) => ({
-        path: entry.path,
-        name: entry.title?.trim() || entry.name.replace('.md', ''),
-        type,
-      })));
+      res.json(getBacklinks(req.query.path));
     } catch (error) {
       sendError(res, error);
     }

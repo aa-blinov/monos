@@ -423,40 +423,28 @@ if (process.platform === 'darwin') {
   });
 }
 
-await step('the settings open in their own window, like on macOS', async () => {
+await step('the settings open as a screen in the same window', async () => {
   const before = (await app.windows()).length;
   await app.evaluate(({ Menu }) => {
     const menu = Menu.getApplicationMenu();
     const appMenu = menu.items[0];
     appMenu.submenu.items.find((item) => item.label === 'Settings…' || item.label === 'Настройки…').click();
   });
-  await poll(async () => (await app.windows()).length > before, 'the settings window opens');
-  // Ждём, пока окно настроек загрузит свой адрес: иначе его легко спутать с окном заметок.
-  await poll(async () => (await app.windows()).some((w) => w.url().includes('/settings')), 'the settings window is loaded');
-  const settings = (await app.windows()).find((w) => w.url().includes('/settings'));
-  await settings.waitForSelector('[data-testid="appearance-section"]', { timeout: 15000 });
-  // The notes stay in their own window.
-  assert.equal((await app.windows()).length, before + 1);
-  // ⌘W in the settings window closes that window, not the notes. It needs the app in front,
-  // and the test run cannot take the focus away from the desktop, so that part is checked live.
-  await settings.close();
-  await poll(async () => (await app.windows()).length === before, 'the settings window closes');
+  await poll(async () => win.url().includes('/settings'), 'the settings screen opens');
+  await win.waitForSelector('[data-testid="appearance-section"]', { timeout: 15000 });
+  assert.equal((await app.windows()).length, before);
+  await shot('10-settings');
 });
 
-await step('a theme change in the settings window reaches the notes window', async () => {
+await step('a theme change in Settings reaches the whole app', async () => {
   const background = () => win.evaluate(() => getComputedStyle(document.body).getPropertyValue('--bg-primary').trim());
   const before = await background();
-  await app.evaluate(({ Menu }) => {
-    const appMenu = Menu.getApplicationMenu().items[0];
-    appMenu.submenu.items.find((item) => item.label === 'Settings…' || item.label === 'Настройки…').click();
-  });
-  await poll(async () => (await app.windows()).length > 1, 'the settings window opens');
-  await poll(async () => (await app.windows()).some((w) => w.url().includes('/settings')), 'the settings window is loaded');
-  const settings = (await app.windows()).find((w) => w.url().includes('/settings'));
-  await settings.getByRole('button', { name: 'GitHub' }).click();
-  await poll(async () => (await background()) !== before, 'the notes window changes the theme');
-  await settings.close();
-  await poll(async () => (await app.windows()).length === 1, 'the settings window closes');
+  const palettes = win.getByTestId('appearance-section').locator('button[aria-pressed]:has(span.truncate)');
+  assert.equal(await palettes.count(), 6);
+  await palettes.evaluateAll((buttons) => buttons.find((button) => button.getAttribute('aria-pressed') !== 'true').click());
+  await poll(async () => (await background()) !== before, 'the app changes the theme');
+  await win.evaluate(() => { history.pushState({}, '', '/'); dispatchEvent(new PopStateEvent('popstate')); });
+  await win.waitForSelector('main [role=list]');
 });
 
 await step('the Format menu is grey in a locked note: its text cannot be edited', async () => {

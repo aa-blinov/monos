@@ -10,7 +10,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `api/client.js` | Low-level `get` / `post` / `del` / `put` around `fetch` with consistent error handling (`ApiError`, status, body) |
 | `api/client.test.js` | Tests for error envelope, query string handling, network failures |
-| `editor-api.js` | Wraps `loadFileContent`, `saveFileContent`, `uploadAttachment` over the HTTP client |
+| `editor-api.js` | Wraps `loadFileContent`, `saveFileContent`, `uploadAttachment` and the local MCP settings/token requests over the HTTP client |
 | `sidebar-api.js` | Tree, recents, tags, directories, create/rename/move/delete operations |
 | `shell-settings.js` | Load/save the shell-level settings JSON (theme, git config, sync interval) |
 | `shell-settings.test.js` | Round-trip + corrupt-input behavior |

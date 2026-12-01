@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
 import { closeDb } from './database.js';
 import { apiErrorBodies, errorResponse } from './api-errors.js';
@@ -23,6 +24,9 @@ import { registerClipRoutes } from './routes/clip.js';
 import { registerPublishRoutes } from './routes/publish.js';
 import { registerLockRoutes } from './routes/locks.js';
 import { registerLanRoutes } from './routes/lan.js';
+import { registerMcpRoutes } from './routes/mcp.js';
+import { closeMcpRuntime, registerMcpRuntime, SUPPORTED_PROTOCOL_VERSIONS } from './mcp-runtime.js';
+import { removeMcpEndpoint, writeMcpEndpoint } from './mcp-config.js';
 import { registerStorageRoutes } from './routes/storage.js';
 import { registerEventRoutes, startNotesWatcher, stopNotesWatcher } from './watcher.js';
 import { registerAgentRoutes } from './routes/agent.js';
@@ -150,7 +154,6 @@ function sendJsonError(err, req, res, next) {
 const app = express();
 app.use(rejectForeignHosts);
 app.use(rejectCrossOriginRequests);
-app.use(requireAccessToken);
 app.use(cors({
   origin(origin, callback) {
     callback(null, origin && isAllowedOrigin(origin) ? origin : false);
@@ -163,6 +166,13 @@ app.use((req, res, next) => {
   if (req.body === undefined || req.body === null) req.body = {};
   next();
 });
+
+// MCP authenticates itself before the LAN/page middleware: a LAN token is not an MCP credential, and the
+// endpoint remains loopback-only even when the web app is deliberately available to other devices.
+registerMcpRuntime(app);
+// Every other address keeps the existing LAN/page credential. MCP has already answered or refused its own
+// path above, so a LAN token can never double as an MCP token.
+app.use(requireAccessToken);
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
@@ -186,6 +196,7 @@ registerLockRoutes(app);
 
 let server = null;
 let boundHost = null;
+const instanceId = randomUUID();
 let signalHandlersRegistered = false;
 let frontendStaticRegistered = false;
 
@@ -195,7 +206,18 @@ export function currentListening() {
   return { port: server.address().port, host: boundHost };
 }
 
+function publishMcpEndpoint() {
+  const current = currentListening();
+  if (!current) return;
+  try {
+    writeMcpEndpoint({ port: current.port, instanceId, protocolVersions: SUPPORTED_PROTOCOL_VERSIONS });
+  } catch (error) {
+    console.error('Could not write MCP discovery file:', error);
+  }
+}
+
 registerLanRoutes(app, { listening: currentListening });
+registerMcpRoutes(app, { listening: currentListening, instanceId });
 registerStorageRoutes(app);
 registerEventRoutes(app);
 registerAgentRoutes(app);
@@ -277,6 +299,7 @@ export function startServer({ port = 8000, host } = {}) {
       // An unreadable note is skipped inside the pass (indexing.js); a failure of the pass itself must not stop the app.
       try { indexAllFiles(); } catch (indexError) { console.error('Could not index the notes:', indexError); }
       startNotesWatcher();
+      publishMcpEndpoint();
       resolve({ app, server, port: server.address().port });
     });
 
@@ -287,26 +310,30 @@ export function startServer({ port = 8000, host } = {}) {
 // The HTTP side closes first, so a save still in flight finishes writing before
 // the database goes away. A connection that never ends cannot hold shutdown
 // open for longer than SHUTDOWN_GRACE_MS.
-export function stopServer() {
-  return new Promise((resolve) => {
-    if (!server) {
-      closeDb();
-      resolve();
-      return;
-    }
+export async function stopServer() {
+  if (!server) {
+    await closeMcpRuntime().catch(() => {});
+    closeDb();
+    return;
+  }
 
-    stopNotesWatcher();
-    const activeServer = server;
-    server = null;
-    boundHost = null;
+  stopNotesWatcher();
+  const activeServer = server;
+  server = null;
+  boundHost = null;
+  try { removeMcpEndpoint(instanceId); } catch (error) { console.error('Could not remove MCP discovery file:', error); }
+  // MCP owns in-flight protocol exchanges. Close it before HTTP and SQLite, so no tool call outlives the
+  // database it is reading or the discovery credential that authorized it.
+  await closeMcpRuntime().catch((error) => { console.error('Could not close MCP cleanly:', error); });
+  await new Promise((resolve) => {
     const grace = setTimeout(() => activeServer.closeAllConnections?.(), SHUTDOWN_GRACE_MS);
     activeServer.close(() => {
       clearTimeout(grace);
-      closeDb();
       resolve();
     });
     activeServer.closeIdleConnections?.();
   });
+  closeDb();
 }
 
 export { app, indexAllFiles, ROOT_DIR, NOTES_DIR };

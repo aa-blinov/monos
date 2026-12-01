@@ -13,6 +13,7 @@ plain Markdown file on the computer of the person who wrote it.
 | [CONTRIBUTING.md](CONTRIBUTING.md) | The workflow and the conventions of a change. |
 | [PUBLISHING.md](PUBLISHING.md) | How to make the repository public without leaking the notes. |
 | [ACCESS.md](ACCESS.md) | How to open Monos from a phone or another computer. |
+| [MCP.md](MCP.md) | Local AI connections over Streamable HTTP and stdio: setup, tools, resources, prompts, security and troubleshooting. |
 | [RELEASE-QA.md](RELEASE-QA.md) | The list of checks that has to pass before a release goes out. |
 | [screenshots/README.md](screenshots/README.md) | The eight pictures of the interface and how each one was taken. |
 | [index.html](../site/index.html) | The landing page. |

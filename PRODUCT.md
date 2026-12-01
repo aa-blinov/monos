@@ -46,6 +46,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - The daily loop: take a quick note from the sidebar, scan recent notes on the board, edit with wiki links and backlinks, search across titles, tags and bodies, and adjust the settings.
 - Git sync is optional and operates on the person's own notes folder, never on the application source repository. The app can make that repository itself when the key allows it: a private repository with no first commit, under the person's own account. A build that carries a registered GitHub app signs the person in with a short code typed in a browser, so the key is not the only way in; the sign-in page itself opens in the person's own browser, never in a window of the app. Conflict resolution is a first-class screen, because the sync is user-driven and two devices really can disagree. Connecting a repository sends nothing by itself: uploading is a switch a person turns on, and the Sync button says how many files it will send before it is pressed.
 - The agent terminal runs on the device that holds the notes. It is a shell in the desktop app's main process, the page reaches it through a preload bridge, and the backend has no terminal route. The Wi-Fi view carries notes only.
+- MCP is an opt-in local integration for AI apps. It exposes note search, read, create, update, recoverable trash, tree, backlinks, resources and prompts over Streamable HTTP or a stdio bridge to the already running desktop app. It has its own bearer token, accepts direct loopback connections only, never inherits the LAN token, and remains unavailable from other devices even when the Wi-Fi view is on. It has no terminal, git, settings, attachment, lock-bypass or permanent-deletion capability. The complete contract is in `docs/MCP.md`.
 - Distribution of the software: GitHub Releases for the installers, GitHub Pages for the landing page.
 - The interface ships in English and Russian, both complete.
 
@@ -73,7 +74,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 
 **Privacy**
 
-- No accounts, no authentication, no analytics, no telemetry.
+- No accounts, no analytics, no telemetry. The ordinary local interface needs no login; optional phone access and MCP use separate bearer tokens, and MCP is loopback-only.
 - The interface opens no network connection of its own. Medeo (Mono, Sans and Pixel) is shipped in the repository rather than fetched from a CDN, and a remote font or asset would break that property.
 - The repository carries no personal notes. The `notes/` directory is runtime data.
 
@@ -118,6 +119,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - The app is not notarized and not code-signed. macOS and Windows both ask once on the first launch.
 - There is no automatic update.
 - The network access for a phone is plain HTTP, so it is only safe on a network the person trusts. Monos serves no HTTPS of its own.
+- MCP has no remote or LAN transport. A cloud agent, phone or another computer cannot connect to this computer's MCP endpoint; stdio is a local bridge to an already running Monos instance.
 - Installing on a real phone has not been tested; the manifest and the icons were checked in browser emulation only.
 - The conflict copies that another sync service leaves beside a note are listed, not merged, and each one is kept or deleted by hand.
 

@@ -23,6 +23,9 @@ export const publishSiteRequest = (target, folder = '') => post('/api/publish', 
 export const loadLanAccessRequest = () => get('/api/lan');
 export const setLanAccessRequest = (enabled) => put('/api/lan', { enabled });
 export const regenerateLanTokenRequest = () => post('/api/lan/token', null);
+export const loadMcpRequest = () => get('/api/mcp');
+export const setMcpEnabledRequest = (enabled) => put('/api/mcp', { enabled });
+export const regenerateMcpTokenRequest = () => post('/api/mcp/token', null);
 export const loadStorageRequest = () => get('/api/storage');
 export const chooseNotesFolderRequest = () => post('/api/storage/folder', {});
 export const forgetNotesFolderRequest = () => del('/api/storage/folder');

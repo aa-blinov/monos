@@ -12,6 +12,7 @@ const { resolveDroppedNote } = require('./dropped-note.cjs');
 const { linkDecision } = require('./link-policy.cjs');
 const { backgroundNotice } = require('./notify.cjs');
 const { hasCustomTitleBar, overlayColors, titleBarOptions, TITLEBAR_HEIGHT } = require('./titlebar.cjs');
+const { runMcpStdio } = require('./mcp-stdio.cjs');
 
 const APP_DATA_DIR = 'MonosData';
 const APP_HOST = '127.0.0.1';
@@ -80,6 +81,18 @@ function appPath(...segments) {
 
 function resourcePath(...segments) {
   return path.join(process.resourcesPath, ...segments);
+}
+
+function shellQuote(value) {
+  const text = String(value);
+  if (process.platform === 'win32') return `"${text.replace(/"/g, '\\"')}"`;
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+function mcpStdioCommand() {
+  const executable = shellQuote(process.execPath);
+  // A repository checkout needs both Electron and the app directory; an installed app needs only itself.
+  return app.isPackaged ? `${executable} --mcp-stdio` : `${executable} ${shellQuote(app.getAppPath())} --mcp-stdio`;
 }
 
 function runtimeIconPath() {
@@ -181,6 +194,7 @@ async function startBackend() {
 
   process.env.NOTES_ROOT = notesRoot;
   process.env.FRONTEND_DIST = frontendDist;
+  process.env.MONOS_MCP_STDIO_COMMAND = mcpStdioCommand();
   // Development runs the backend from the repository, where webui/backend/node_modules
   // holds the copy built for plain Node. Use the copy built for Electron instead, the
   // one the packaged app ships from the root node_modules. Packaged builds need nothing here.
@@ -453,7 +467,14 @@ ipcMain.on('menu:state', (event, state) => {
   applyMenuState();
 });
 
-if (!app.requestSingleInstanceLock()) {
+if (process.argv.includes('--mcp-stdio')) {
+  // This process is the client's transport, not another Monos window. It discovers and talks to the already
+  // running desktop backend, so it must neither take the single-instance lock nor start SQLite and watchers.
+  app.whenReady().then(() => runMcpStdio()).catch((error) => {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(1);
+  });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.whenReady().then(boot);

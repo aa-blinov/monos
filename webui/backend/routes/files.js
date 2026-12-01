@@ -1,10 +1,10 @@
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getDb } from '../database.js';
 import { parseFrontmatterMetadata } from '../search.js';
-import { assertCreatableSegments, canonicalAppPath, decodeTextBuffer, httpError, humanSize, isPathInside, nowISO, readTextFile, readTextForRewrite, relPath, resolveNotesPath, safePathName, textFileProblem, writeFileAtomic } from '../utils.js';
+import { assertCreatableSegments, canonicalAppPath, httpError, humanSize, isPathInside, nowISO, readTextFile, readTextForRewrite, relPath, resolveNotesPath, safePathName, textFileProblem, writeFileAtomic } from '../utils.js';
 import { indexFile, indexAllFiles } from '../indexing.js';
+import { NoteChangedError, readNote, saveNewNote, textVersion, updateNote } from '../note-service.js';
 import { setFrontmatterProperty, upsertFrontmatter } from '../frontmatter.js';
 import { planLinkUpdate, refreshNotesAfterRename, rewriteNoteFile } from '../link-rename.js';
 import { normalizePropertyKey, normalizePropertyType, normalizePropertyValue, parseStoredProperties, readProperties } from '../properties.js';
@@ -26,11 +26,6 @@ function sendMissing(res, filePath) {
   return res.status(404).json({ detail: 'File not found', code: 'not_found' });
 }
 
-// Why a file cannot be written back as the text the editor has: reading it would have changed its bytes.
-function damagedTextCode(problem) {
-  return problem === 'nul-bytes' ? 'nul_bytes' : 'not_utf8';
-}
-
 // The text a note is edited as. A locked note is edited through its session key, and only while it is
 // unlocked: without the key the edit is refused, never written in plain text over the sealed file.
 function noteTextForEdit(fullPath, filePath) {
@@ -39,11 +34,6 @@ function noteTextForEdit(fullPath, filePath) {
   const session = sessionFor(filePath);
   if (!session) throw httpError(423, 'This note is locked');
   return { text: readWithSession(stored, session), session };
-}
-
-/** A short fingerprint of a note's text. The editor sends back the one it started from with every save. */
-export function textVersion(text) {
-  return crypto.createHash('sha1').update(String(text ?? ''), 'utf8').digest('hex').slice(0, 16);
 }
 
 /**
@@ -78,72 +68,42 @@ function storeNoteText(fullPath, text, session) {
 export function registerFileRoutes(app) {
   app.get('/api/file', (req, res) => {
     try {
-      const fullPath = resolveNotesPath(req.query.path);
-      const filePath = relPath(fullPath);
-      if (!fs.existsSync(fullPath)) return sendMissing(res, filePath);
-      if (fs.statSync(fullPath).isDirectory()) return res.status(400).json({ detail: 'Path is a directory', code: 'is_directory' });
-
-      const buffer = fs.readFileSync(fullPath);
-      const problem = textFileProblem(buffer);
-      const stored = decodeTextBuffer(buffer);
-      let content = stored;
-      if (isLockedNote(stored)) {
-        const session = sessionFor(filePath);
-        if (!session) return res.status(423).json({ detail: 'This note is locked', locked: true, code: 'locked' });
-        content = readWithSession(stored, session);
-      }
-      getDb().prepare('UPDATE notes_index SET last_opened = ? WHERE path = ?').run(nowISO(), filePath);
-      // The text above is what could be read; a file whose bytes it does not reproduce is shown, never saved over.
-      res.json({ content, version: textVersion(content), ...(problem ? { readOnly: true, code: damagedTextCode(problem) } : {}) });
+      res.json(readNote(req.query.path, { touch: true }));
     } catch (error) {
       sendError(res, error);
     }
   });
 
   app.post('/api/file', (req, res) => {
+    let filePath;
     try {
       const requestPath = requireQueryPath(req);
       requireBodyFields(req, 'content');
       const { content } = req.body;
       if (typeof content !== 'string') throw httpError(400, 'content must be a string', 'invalid_content');
       const fullPath = resolveNotesPath(requestPath);
-      const filePath = relPath(fullPath);
+      filePath = relPath(fullPath);
       const exists = fs.existsSync(fullPath);
       // Saving does not recreate a note that was renamed or deleted; creating one is explicit.
       if (!exists && req.query.create !== '1') return sendMissing(res, filePath);
       // A new note is written into its folder, which has to exist already: saving does not make folders.
       if (!exists) {
-        // Every segment of the path is a name the system has to be able to create, and a note is Markdown or text:
-        // `evil.exe` and a file without an extension would be written and then never listed.
         assertCreatableSegments(filePath.replace(/^notes\/?/, ''));
-        if (!NOTE_NAME.test(path.basename(fullPath))) throw httpError(400, 'A note is a .md or .txt file', 'note_extension');
-        const folder = path.dirname(fullPath);
-        if (!fs.existsSync(folder)) return res.status(404).json({ detail: 'Folder not found', code: 'folder_not_found' });
-        if (!fs.statSync(folder).isDirectory()) return res.status(400).json({ detail: 'Parent is not a folder', code: 'not_a_folder' });
+        res.json(saveNewNote(requestPath, content));
+        return;
       }
-      const onDisk = exists ? fs.readFileSync(fullPath) : null;
-      // The editor holds the text as it could read it: a file with bytes that text cannot hold would lose them.
-      const problem = onDisk ? textFileProblem(onDisk) : null;
-      if (problem) {
-        return res.status(409).json({ detail: 'The note is not valid UTF-8 text, so it was left unchanged', code: damagedTextCode(problem) });
-      }
-      const locked = onDisk ? isLockedNote(decodeTextBuffer(onDisk)) : false;
-      const session = locked ? sessionFor(filePath) : null;
-      if (locked && !session) return res.status(423).json({ detail: 'This note is locked', locked: true, code: 'locked' });
-      if (refuseStaleSave(req, res, fullPath, filePath)) return;
-      const stored = storeNoteText(fullPath, content, session);
-      // The text is on disk from here on, and the file is the source of truth (the index is derived from it).
-      // An index left behind makes search lag, not the save fail: answering 500 would say the text is lost
-      // when it is not, and the person would keep re-saving a note that is already written.
-      let modified = fs.statSync(fullPath).mtime.toISOString();
-      try {
-        indexFile(fullPath, stored);
-        modified = getDb().prepare('SELECT modified_at FROM notes_index WHERE path = ?').get(filePath)?.modified_at || modified;
-      } catch (error) {
-        console.error('Note saved, index not updated:', error);
-      }
-      res.json({ message: 'Saved', modified, version: textVersion(content) });
+      res.json(updateNote(requestPath, content, { baseVersion: req.body?.base_version }));
     } catch (error) {
+      if (error instanceof NoteChangedError) {
+        res.status(409).json({
+          detail: error.message,
+          changed: true,
+          content: error.content,
+          version: error.version,
+          sides: sidesOfWrittenConflict(filePath, new Date().toISOString()),
+        });
+        return;
+      }
       sendError(res, error);
     }
   });

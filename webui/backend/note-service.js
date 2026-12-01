@@ -1,0 +1,334 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { NOTES_DIR } from './config.js';
+import { getDb } from './database.js';
+import { indexDirectoryTree, indexFile } from './indexing.js';
+import { upsertFrontmatter } from './frontmatter.js';
+import { isLockedNote, readWithSession, sealWithSession, sessionFor } from './note-lock.js';
+import { findTrashedRow, moveNoteToTrash } from './trash.js';
+import { isNoteName } from './trash-store.js';
+import { ensureCheckpoint, recordOutsideChanges } from './agent-review.js';
+import { broadcast } from './watcher.js';
+import { parseSearchQuery, searchEntries } from './search.js';
+import { searchFts } from './fts.js';
+import {
+  assertFileName,
+  canonicalAppPath,
+  decodeTextBuffer,
+  folderLinkPatterns,
+  headingLinkPattern,
+  httpError,
+  linkNameCandidates,
+  noteLinkNames,
+  nowISO,
+  readTextForRewrite,
+  relPath,
+  resolveNotesChildPath,
+  resolveNotesPath,
+  textFileProblem,
+  writeFileAtomic,
+} from './utils.js';
+
+const NOTE_NAME = /\.(md|txt)$/i;
+
+/** A short fingerprint of a note's text. The editor sends back the one it started from with every save. */
+export function textVersion(text) {
+  return crypto.createHash('sha1').update(String(text ?? ''), 'utf8').digest('hex').slice(0, 16);
+}
+
+function missingNote(filePath) {
+  if (findTrashedRow(getDb(), filePath)) throw httpError(410, 'File is in trash', 'trashed');
+  throw httpError(404, 'File not found', 'not_found');
+}
+
+function lockedNoteError() {
+  const error = httpError(423, 'This note is locked', 'locked');
+  error.locked = true;
+  return error;
+}
+
+function noteTextForEdit(fullPath, filePath, { allowUnlockedSession = true } = {}) {
+  const stored = readTextForRewrite(fullPath);
+  if (!isLockedNote(stored)) return { text: stored, session: null };
+  // An external MCP client never inherits the window's unlock session. The note stays sealed unless the
+  // person opens it in Monos, and even then the protocol does not become a way around the lock.
+  if (!allowUnlockedSession) throw lockedNoteError();
+  const session = sessionFor(filePath);
+  if (!session) throw lockedNoteError();
+  return { text: readWithSession(stored, session), session };
+}
+
+function prepareAgentWrite(agent) {
+  if (!agent) return;
+  // The checkpoint must precede the first MCP write. Taking it afterwards would photograph the new text as
+  // the baseline and leave nothing for the person to review.
+  try { ensureCheckpoint(); } catch (error) { console.error('Could not checkpoint before MCP write:', error); }
+}
+
+function announceMutation(notePaths, { agent = false } = {}) {
+  const paths = [...new Set(notePaths.filter(Boolean))];
+  if (!paths.length || !agent) return;
+  // Only an external agent's writes join the review checkpoint. A save made by Monos itself must stay an
+  // ordinary edit, or sync would hold back the person's own work as unreviewed agent changes.
+  try {
+    if (recordOutsideChanges(paths)) broadcast({ type: 'agent-review' });
+  } catch (error) {
+    console.error('Could not record MCP changes for review:', error);
+  }
+  // The watcher deliberately ignores a file whose mtime already matches the index, which is true after this
+  // service indexed it. An MCP write still needs to refresh open pages, so the agent path announces it here;
+  // an ordinary REST save does not, because its page already has the text.
+  broadcast({ type: 'files', paths });
+}
+
+export class NoteChangedError extends Error {
+  constructor(content, version) {
+    super('The note changed on disk');
+    this.name = 'NoteChangedError';
+    this.statusCode = 409;
+    this.apiCode = 'note_changed';
+    this.changed = true;
+    this.content = content;
+    this.version = version;
+  }
+}
+
+/** Reads the file itself, never the index. REST touches recency; an MCP read does not reorder the board. */
+export function readNote(requestPath, { touch = false, allowUnlockedSession = true } = {}) {
+  const fullPath = resolveNotesPath(requestPath);
+  const filePath = relPath(fullPath);
+  if (!fs.existsSync(fullPath)) missingNote(filePath);
+  if (fs.statSync(fullPath).isDirectory()) throw httpError(400, 'Path is a directory', 'is_directory');
+
+  const buffer = fs.readFileSync(fullPath);
+  const problem = textFileProblem(buffer);
+  const stored = decodeTextBuffer(buffer);
+  let content = stored;
+  if (isLockedNote(stored)) {
+    if (!allowUnlockedSession) throw lockedNoteError();
+    const session = sessionFor(filePath);
+    if (!session) throw lockedNoteError();
+    content = readWithSession(stored, session);
+  }
+  if (touch) getDb().prepare('UPDATE notes_index SET last_opened = ? WHERE path = ?').run(nowISO(), filePath);
+  return {
+    path: filePath,
+    content,
+    version: textVersion(content),
+    ...(problem ? { readOnly: true, code: problem === 'nul-bytes' ? 'nul_bytes' : 'not_utf8' } : {}),
+  };
+}
+
+/** Creates a note through the same frontmatter and no-overwrite rules as the editor. */
+export function createNote({ title, category = '', tags = [], content = '', openIfExists = false, agent = false } = {}) {
+  if (typeof title !== 'string') throw httpError(400, 'title must be text', 'invalid_title');
+  if (category !== undefined && category !== null && typeof category !== 'string') throw httpError(400, 'category must be text', 'invalid_category');
+  const cleanTags = tags == null ? [] : tags;
+  const cleanContent = content == null ? '' : content;
+  if (!Array.isArray(cleanTags) || cleanTags.some((tag) => typeof tag !== 'string')) throw httpError(400, 'tags must be a list of text', 'invalid_tags');
+  if (typeof cleanContent !== 'string') throw httpError(400, 'content must be text', 'invalid_content');
+
+  const cleanTitle = assertFileName(title.trim());
+  const cleanCategory = category || '';
+  const fileName = `${cleanTitle}.md`;
+  const dirPath = cleanCategory ? resolveNotesChildPath(cleanCategory, { forCreate: true }) : NOTES_DIR;
+  const requested = path.join(dirPath, fileName);
+  // The final path goes through the realpath-aware resolver too: a folder inside the vault may be a symlink.
+  const filePath = resolveNotesPath(relPath(requested));
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  if (cleanCategory) indexDirectoryTree(path.dirname(filePath));
+
+  if (fs.existsSync(filePath)) {
+    if (openIfExists) return { path: relPath(filePath), name: fileName, isDir: false, existing: true };
+    const error = httpError(409, `A note named "${fileName.replace(/\.md$/, '')}" already exists in this folder.`, 'exists');
+    error.path = relPath(filePath);
+    throw error;
+  }
+
+  const noteContent = upsertFrontmatter(cleanContent, { title: cleanTitle, category: cleanCategory, tags: cleanTags, pinned: false });
+  prepareAgentWrite(agent);
+  writeFileAtomic(filePath, noteContent, 'utf-8');
+  try {
+    indexFile(filePath, noteContent);
+  } catch (error) {
+    console.error('Note created, index not updated:', error);
+  }
+  const relativePath = relPath(filePath);
+  announceMutation([relativePath], { agent });
+  return { path: relativePath, name: fileName, isDir: false };
+}
+
+/** The editor's explicit "save as new" path writes the supplied bytes, without adding frontmatter. */
+export function saveNewNote(requestPath, content) {
+  if (typeof content !== 'string') throw httpError(400, 'content must be a string', 'invalid_content');
+  const fullPath = resolveNotesPath(requestPath);
+  const filePath = relPath(fullPath);
+  if (fs.existsSync(fullPath)) throw httpError(409, 'File already exists', 'exists');
+  assertFileName(path.basename(fullPath));
+  if (!NOTE_NAME.test(path.basename(fullPath))) throw httpError(400, 'A note is a .md or .txt file', 'note_extension');
+  const folder = path.dirname(fullPath);
+  if (!fs.existsSync(folder)) throw httpError(404, 'Folder not found', 'folder_not_found');
+  if (!fs.statSync(folder).isDirectory()) throw httpError(400, 'Parent is not a folder', 'not_a_folder');
+  writeFileAtomic(fullPath, content, 'utf-8');
+  let modified = fs.statSync(fullPath).mtime.toISOString();
+  try {
+    indexFile(fullPath, content);
+    modified = getDb().prepare('SELECT modified_at FROM notes_index WHERE path = ?').get(filePath)?.modified_at || modified;
+  } catch (error) {
+    console.error('Note created, index not updated:', error);
+  }
+  announceMutation([filePath]);
+  return { path: filePath, name: path.basename(fullPath), isDir: false, message: 'Saved', modified, version: textVersion(content) };
+}
+
+/** Full Markdown replacement. A supplied base version makes a concurrent edit a conflict, never an overwrite. */
+export function updateNote(requestPath, content, { baseVersion, allowUnlockedSession = true, agent = false } = {}) {
+  if (typeof content !== 'string') throw httpError(400, 'content must be a string', 'invalid_content');
+  if (baseVersion !== undefined && baseVersion !== null && typeof baseVersion !== 'string') {
+    throw httpError(400, 'base_version must be a string', 'invalid_base_version');
+  }
+  const fullPath = resolveNotesPath(requestPath);
+  const filePath = relPath(fullPath);
+  if (!fs.existsSync(fullPath)) missingNote(filePath);
+  if (fs.statSync(fullPath).isDirectory()) throw httpError(400, 'Path is a directory', 'is_directory');
+
+  const onDisk = fs.readFileSync(fullPath);
+  const problem = textFileProblem(onDisk);
+  if (problem) throw httpError(409, 'The note is not valid UTF-8 text, so it was left unchanged', problem === 'nul-bytes' ? 'nul_bytes' : 'not_utf8');
+
+  const current = noteTextForEdit(fullPath, filePath, { allowUnlockedSession });
+  if (typeof baseVersion === 'string' && baseVersion && textVersion(current.text) !== baseVersion) {
+    throw new NoteChangedError(current.text, textVersion(current.text));
+  }
+  const stored = current.session ? sealWithSession(content, current.session) : content;
+  prepareAgentWrite(agent);
+  writeFileAtomic(fullPath, stored, 'utf-8');
+  let modified = fs.statSync(fullPath).mtime.toISOString();
+  try {
+    indexFile(fullPath, stored);
+    modified = getDb().prepare('SELECT modified_at FROM notes_index WHERE path = ?').get(filePath)?.modified_at || modified;
+  } catch (error) {
+    console.error('Note saved, index not updated:', error);
+  }
+  announceMutation([filePath], { agent });
+  return { message: 'Saved', modified, version: textVersion(content) };
+}
+
+/** Recoverable trash only. Permanent deletion, folders and attachments are deliberately not MCP tools. */
+export function trashNote(requestPath, { agent = false } = {}) {
+  const fullPath = resolveNotesPath(requestPath);
+  const filePath = relPath(fullPath);
+  if (!fs.existsSync(fullPath)) missingNote(filePath);
+  if (fs.statSync(fullPath).isDirectory()) throw httpError(400, 'Only notes go to the trash from MCP', 'not_deletable');
+  if (!isNoteName(path.basename(fullPath))) throw httpError(400, 'Only notes go to the trash from MCP', 'not_deletable');
+  prepareAgentWrite(agent);
+  const result = moveNoteToTrash(getDb(), fullPath);
+  announceMutation([filePath], { agent });
+  return { message: 'Moved to trash', trashedAt: result.trashedAt, trashPath: result.trashPath };
+}
+
+/** The same FTS narrowing, ranking and excerpts as POST /api/search, with the product's 50-result cap. */
+export function searchNotes({ query = '', searchContent = false } = {}) {
+  if (query !== undefined && typeof query !== 'string') throw httpError(400, 'query must be a string', 'invalid_query');
+  const db = getDb();
+  let candidatePaths = null;
+  try {
+    candidatePaths = searchFts(db, parseSearchQuery(String(query || '')), { searchContent: Boolean(searchContent) });
+  } catch {
+    candidatePaths = null;
+  }
+  const base = `
+    FROM notes_index
+    LEFT JOIN folder_config ON folder_config.path = notes_index.path
+    WHERE notes_index.is_dir = 0
+      AND (notes_index.trashed_at IS NULL OR notes_index.trashed_at = '')
+  `;
+  const entries = candidatePaths === null
+    ? db.prepare(`SELECT notes_index.*, folder_config.color ${base}`).all()
+    : candidatePaths.length === 0
+      ? []
+      : db.prepare(`
+          SELECT notes_index.*, folder_config.color
+          ${base}
+            AND notes_index.path IN (${candidatePaths.map(() => '?').join(',')})
+        `).all(...candidatePaths);
+  return searchEntries(entries, { query, searchContent: Boolean(searchContent), limit: 50 });
+}
+
+/** The indexed tree, without note bodies. Explicit call only: a large vault makes a large answer. */
+export function getTree() {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT path, name, is_dir, parent_path, title, date_created, category, tags, pinned
+    FROM notes_index
+    WHERE trashed_at IS NULL OR trashed_at = ''
+    ORDER BY is_dir DESC, name COLLATE NOCASE ASC
+  `).all();
+  const configs = new Map(db.prepare('SELECT path, icon, color FROM folder_config').all().map((row) => [row.path, row]));
+  const childrenOf = new Map();
+  for (const row of rows) {
+    const siblings = childrenOf.get(row.parent_path);
+    if (siblings) siblings.push(row);
+    else childrenOf.set(row.parent_path, [row]);
+  }
+
+  function buildNode(relativePath) {
+    const name = relativePath === 'notes' ? 'notes' : path.basename(relativePath);
+    const folderConfig = configs.get(relativePath);
+    return {
+      path: relativePath,
+      name,
+      is_dir: true,
+      icon: folderConfig?.icon || null,
+      color: folderConfig?.color || null,
+      size: 0,
+      size_human: '',
+      children: (childrenOf.get(relativePath) || []).map((child) => {
+        if (child.is_dir) return buildNode(child.path);
+        const childConfig = configs.get(child.path);
+        return {
+          path: child.path,
+          name: child.name,
+          is_dir: false,
+          icon: childConfig?.icon || null,
+          color: childConfig?.color || null,
+          size: 0,
+          size_human: '',
+          children: [],
+          metadata: {
+            title: child.title || null,
+            date: child.date_created || null,
+            category: child.category || null,
+            tags: JSON.parse(child.tags || '[]'),
+            pinned: Boolean(child.pinned),
+          },
+        };
+      }),
+      metadata: null,
+    };
+  }
+  return buildNode('notes');
+}
+
+export function getBacklinks(requestPath) {
+  const filePath = canonicalAppPath(requestPath);
+  const db = getDb();
+  const note = filePath ? db.prepare('SELECT * FROM notes_index WHERE path = ?').get(filePath) : null;
+  if (!note || note.trashed_at) return [];
+  const aliases = db.prepare('SELECT alias_nfc FROM note_aliases WHERE path = ?').all(filePath).map((row) => row.alias_nfc);
+  const names = noteLinkNames(note, aliases);
+  const linkMatch = "(nl.target_name = ? OR nl.target_name LIKE ? ESCAPE '\\' OR nl.target_name LIKE ? ESCAPE '\\' OR nl.target_name LIKE ? ESCAPE '\\')";
+  const backlinks = db.prepare(`
+    SELECT DISTINCT ni.* FROM notes_index ni
+    JOIN note_links nl ON nl.source_path = ni.path
+    WHERE (${names.map(() => linkMatch).join(' OR ')})
+      AND ni.path != ?
+      AND (ni.trashed_at IS NULL OR ni.trashed_at = '')
+  `).all(...names.flatMap((name) => [name, headingLinkPattern(name), ...folderLinkPatterns(name)]), filePath);
+  return backlinks.map((entry) => ({
+    path: entry.path,
+    name: entry.title?.trim() || entry.name.replace('.md', ''),
+    type: 'backlink',
+  }));
+}

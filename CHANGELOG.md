@@ -11,7 +11,15 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
-## [Unreleased]
+## 1.25.0 — 2026-12-01
+
+### Added
+
+- MCP support for AI apps, off by default. A local client can search, read, create, update and move notes to the recoverable trash, read the note tree and backlinks, and use note resources and prompts. Connect over Streamable HTTP with the separate MCP token, or use the stdio command that bridges to the already running app. MCP stays on this computer even when phone access is on, and never exposes the terminal, git credentials, settings, attachments, lock bypasses or permanent deletion. The complete guide is `docs/MCP.md`.
+
+### Changed
+
+- Updated the HTTP body parser, upload handler and query-string override to patched releases; the production dependency audit is clean.
 
 ## 1.24.18 — 2026-12-01
 

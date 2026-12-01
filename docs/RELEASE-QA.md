@@ -6,7 +6,7 @@ Run these in order on the commit that will be released. Everything passes, or th
 | # | Check | Command | What it proves |
 |---|-------|---------|----------------|
 | 1 | Static checks | `npm run check:backend` and `npm run check:frontend` | The backend parses; Svelte and its a11y checks are clean (0 errors, 0 warnings) |
-| 2 | Backend tests | `npm run test:backend` | API, indexing, search, sync (two devices over a local remote), conflicts, the assistants' skill. Two live GitHub tests are skipped without a token |
+| 2 | Backend and Electron tests | `npm run test:backend` and `npm run test:electron` | API, indexing, search, sync (two devices over a local remote), conflicts, the assistants' skill, MCP auth/tools/discovery and the stdio bridge. Two live GitHub tests are skipped without a token |
 | 3 | Frontend tests | `npm run test:frontend` | Pure logic, components, the design-token guards (contrast of every palette, no dashes, icon scale) |
 | 4 | Docs | `node --test docs/docs-freshness.test.js` | Every `lib/` module is in `docs/LIB.md` and the docs name what exists |
 | 5 | End to end | `npm run test:e2e` | The Playwright journeys in a browser: board, notes, editor, tags, map, settings, sync settings, hotkeys, accessibility, phone widths |
@@ -44,4 +44,5 @@ machine's load, so repeat before believing one bad run):
 
 Signing and notarisation of the DMG, installing over the previous version and keeping the person's notes, Windows and
 Linux packages, and connecting a real GitHub account through the buttons (the live test goes through the API). Do those
-by hand on the machines that matter.
+by hand on the machines that matter. For MCP, also run the manual checklist in `MCP.md` against the packaged app:
+HTTP initialize, a stdio client, token rotation, a locked note, and refusal of a request arriving from the LAN address.

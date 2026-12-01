@@ -1,6 +1,6 @@
 {
   "name": "monos",
-  "version": "1.24.18",
+  "version": "1.25.0",
   "engines": {
     "node": ">=22"
   },
@@ -105,6 +105,8 @@
     }
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "adm-zip": "^0.6.1",
     "better-sqlite3": "^13.0.3",
     "cors": "^2.8.6",
@@ -113,14 +115,15 @@
     "lowlight": "^3.3.0",
     "marked": "^18.1.1",
     "multer": "^2.1.1",
-    "node-pty": "^1.1.0"
+    "node-pty": "^1.1.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "electron": "^44.9.0",
     "electron-builder": "^26.15.3"
   },
   "overrides": {
-    "qs": "6.16.0"
+    "qs": "6.17.1"
   },
   "allowScripts": {
     "node-pty@1.1.0": true
