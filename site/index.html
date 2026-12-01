@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monos: every note is a plain Markdown file</title>
-  <meta name="description" content="Monos keeps your notes as plain Markdown files on your own computer, with wiki links, search, and optional Git sync.">
+  <meta name="description" content="Monos keeps your notes as plain Markdown files on your own computer, with wiki links, search, optional Git sync, and local MCP tools for AI apps.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#1d2021" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#fbf1c7" media="(prefers-color-scheme: light)">
@@ -31,6 +31,7 @@
         <a href="#find">Search</a>
         <a href="#everywhere">Looks</a>
         <a href="#recovery">Sync</a>
+        <a href="#agents">AI</a>
         <a href="#install">Install</a>
       </nav>
       <a class="header-github" href="https://github.com/aa-blinov/monos">GitHub</a>
@@ -51,7 +52,7 @@
       </div>
 
       <figure class="shot">
-        <img src="media/monos-dashboard.png" width="1200" height="904" alt="The Monos board: recent notes as cards, each with its category, tags, a snippet, and the date it was last changed.">
+        <img src="media/monos-dashboard.png" width="1392" height="904" alt="The Monos board: folder and note creation in the top row, tags aligned below on the right, and recent notes as cards.">
       </figure>
     </section>
 
@@ -98,7 +99,7 @@ category: Personal
       <p>Start from a built-in template, hide the ones you never use, or save your own. Placeholders such as <code>{{title}}</code> and <code>{{date}}</code> are filled in when you create the note.</p>
       <figure class="shot">
         <img src="media/monos-templates.png" width="1440" height="960" loading="lazy" alt="The templates manager with a custom template at the top and the built-in library below it.">
-        <figcaption>Your templates first, then the built-in library.</figcaption>
+        <figcaption>The built-in library first, then your own templates.</figcaption>
       </figure>
     </section>
 
@@ -126,8 +127,8 @@ category: Personal
           <figcaption>Theme, language, and typography live in Settings.</figcaption>
         </figure>
         <figure class="shot narrow">
-          <img src="media/monos-mobile.png" width="390" height="844" loading="lazy" alt="The board in a phone-sized window, with cards in two columns.">
-          <figcaption>The board on a narrow window.</figcaption>
+          <img src="media/monos-mobile.png" width="390" height="844" loading="lazy" alt="The board in a phone-sized window, with folder and note buttons in the header and a compact list of note cards.">
+          <figcaption>Folder and note creation stay in the phone header.</figcaption>
         </figure>
       </div>
     </section>
@@ -139,6 +140,26 @@ category: Personal
         <img src="media/monos-conflicts.png" width="1440" height="960" loading="lazy" alt="The conflict dialog comparing the local and the remote version of one note side by side, with a choice to keep each.">
         <figcaption>Both versions side by side. You choose what to keep.</figcaption>
       </figure>
+    </section>
+
+    <section class="section wrap" id="agents" aria-labelledby="agents-title">
+      <h2 id="agents-title">Your notes, connected to your own AI tools.</h2>
+      <p>Run a coding agent in the built-in terminal, working in the folder of the note you are writing. Or connect an MCP client so it can search, read, create, update, and move notes to the recoverable trash without leaving its own app.</p>
+      <ul class="rail">
+        <li>
+          <h3>A terminal for your agent.</h3>
+          <p>Claude Code, Codex, Gemini, OpenCode, Cursor CLI, or your own command. The agent works on this computer, and its edits wait for your review.</p>
+        </li>
+        <li>
+          <h3>MCP, local by design.</h3>
+          <p>Streamable HTTP or stdio, with a separate token. MCP stays on this computer even when phone access is on, and it never exposes the terminal, Git credentials, settings, or permanent deletion.</p>
+        </li>
+        <li>
+          <h3>One complete guide.</h3>
+          <p>Client setup for Claude, Cursor, VS Code, Codex, and others, plus the full tool, resource, prompt, security, and troubleshooting reference.</p>
+        </li>
+      </ul>
+      <p><a href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md">Read the MCP guide</a></p>
     </section>
 
     <section class="section wrap" id="install" aria-labelledby="install-title">
@@ -169,6 +190,7 @@ category: Personal
             <tr><th scope="row">Platforms</th><td>macOS on Apple Silicon and Intel, Windows, and Linux as an AppImage or a <code>.deb</code> package.</td></tr>
             <tr><th scope="row">Where notes live</th><td>A notes folder plus a rebuildable index, both inside your operating system's application data folder.</td></tr>
             <tr><th scope="row">Git sync</th><td>Optional. It uses a repository you choose, and it never touches the Monos source code.</td></tr>
+            <tr><th scope="row">MCP</th><td>Off by default. Local AI clients connect over Streamable HTTP or stdio with a separate token; the endpoint remains on this computer.</td></tr>
             <tr><th scope="row">Languages</th><td>English and Russian.</td></tr>
             <tr><th scope="row">Licence</th><td>MIT. Read the source, report a problem, or build it yourself.</td></tr>
           </tbody>
@@ -185,6 +207,7 @@ category: Personal
         <a href="https://github.com/aa-blinov/monos">Source</a>
         <a href="https://github.com/aa-blinov/monos#readme">README</a>
         <a href="https://github.com/aa-blinov/monos/blob/master/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md">MCP guide</a>
         <a href="https://github.com/aa-blinov/monos/releases">Releases</a>
         <a href="https://github.com/aa-blinov/monos/issues">Issues</a>
       </nav>

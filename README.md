@@ -34,7 +34,7 @@ The notes stay in the app data folder, and they are kept when a new version is i
 - **Your notes are files.** Every note is a Markdown file in a folder you choose, and its attachments sit in `_attachments` beside it. The SQLite index next to that folder is a cache, and deleting it costs nothing but a reindex.
 - **Wiki links and backlinks.** Type `[[Note title]]` and the link opens the other note, or creates it when it does not exist yet. Every note lists the notes that point back at it.
 - **Search that finds the word inside the word.** Titles, tags and bodies go into an SQLite FTS5 index with a trigram tokenizer, so `сеть` finds «подсеть» and `rag` finds «fragment».
-- **A board of recent notes.** Cards carry the category, the tags, an excerpt and the date, and can be grouped by colour or shown as a plain list.
+- **A board of recent notes.** Cards carry the category, the tags, an excerpt and the date, and can be grouped by colour or shown as a plain list. «+ Folder» sits before «+ Note», with tags aligned below the creation buttons; the notes-folder path stays in Settings.
 - **An editor that writes Markdown.** TipTap with tables, task lists, callouts and embeds, and the file on disk stays plain Markdown.
 - **Optional Git sync.** The notes folder itself is the repository. A sync commits, pulls and pushes, and when two devices changed the same note, both versions are shown side by side and you choose the one to keep.
 - **A terminal for your own agent.** The panel at the bottom runs a shell in the notes folder of that computer, so Claude Code, Codex, Gemini or any other command works on the notes without leaving the window. The agent's edits are checkpointed before it runs, and each one can be kept or reverted.

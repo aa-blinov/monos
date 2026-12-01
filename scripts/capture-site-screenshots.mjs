@@ -276,7 +276,7 @@ async function main() {
 
     await page.goto(frontendUrl);
     await page.waitForLoadState('domcontentloaded');
-    await page.getByRole('button', { name: /^\+\s*New$/i }).waitFor();
+    await page.getByTestId('board-new-note').waitFor();
     // The board is the subject: close the sidebar so the grid takes the full width, and crop
     // only the empty margins around it.
     await page.getByRole('button', { name: 'Close sidebar' }).first().click();
@@ -290,7 +290,7 @@ async function main() {
     // Reload so the sidebar is back to its default for the screenshots that follow.
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
-    await page.getByRole('button', { name: /^\+\s*New$/i }).waitFor();
+    await page.getByTestId('board-new-note').waitFor();
 
     await page.getByPlaceholder('Search').fill('sync');
     await page.getByText('Search Results').waitFor();
@@ -327,7 +327,7 @@ async function main() {
     await page.goto(`${frontendUrl}/settings`);
     await page.waitForLoadState('domcontentloaded');
     await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
-    await page.getByText('Backup', { exact: true }).scrollIntoViewIfNeeded();
+    await page.getByTestId('appearance-section').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(outputDir, 'monos-settings.png'), fullPage: false });
 
     // The conflict is resolved in the note itself: open the note and show both versions.
@@ -341,7 +341,9 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(frontendUrl);
     await page.waitForLoadState('domcontentloaded');
-    await page.getByRole('button', { name: 'Group by color' }).waitFor();
+    await page.getByTestId('header-new-folder').waitFor();
+    await page.getByTestId('board-tags-more').waitFor();
+    await page.mouse.move(4, 420);
     await page.screenshot({ path: path.join(outputDir, 'monos-mobile.png'), fullPage: false });
 
     await browser.close();
