@@ -11,6 +11,12 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.26.1 — 2026-12-09
+
+### Fixed
+
+- MCP search now honours `search_content`, so AI clients can find text inside note bodies as well as titles, tags and properties.
+
 ## 1.26.0 — 2026-12-09
 
 ### Changed

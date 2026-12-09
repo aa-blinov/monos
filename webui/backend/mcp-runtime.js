@@ -71,7 +71,7 @@ export function createMonosMcpServer() {
       search_content: z.boolean().default(false).describe('Also search inside note bodies'),
     }),
     annotations: annotations.readOnly,
-  }, (args) => callTool(() => searchNotes(args)));
+  }, ({ query, search_content: searchContent }) => callTool(() => searchNotes({ query, searchContent })));
 
   server.registerTool('monos_read_note', {
     title: 'Read a note',

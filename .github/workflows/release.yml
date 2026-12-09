@@ -1,12 +1,9 @@
 name: release
 
-# Tag-triggered release. A tag of v* produces a release with the artefacts
-# the project ships, and the changelog section for that version becomes the
-# release body.
+# Recovery tool for a release whose tag exists but whose Desktop Builds artefacts
+# did not make it onto the release. Tag publication belongs to desktop-build.yml.
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       run_id:
@@ -23,9 +20,6 @@ permissions:
 
 jobs:
   attach-existing:
-    # A tagged build can fail after the tag is published. Reattaching a successful
-    # Desktop Builds run keeps the tag and release notes untouched.
-    if: github.event_name == 'workflow_dispatch'
     name: Attach existing artefacts
     runs-on: ubuntu-latest
     steps:
@@ -51,34 +45,3 @@ jobs:
             exit 1
           fi
           gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
-
-  release:
-    if: github.event_name == 'push'
-    name: Release
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-
-      - name: Extract the version
-        id: version
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Building $VERSION"
-
-      - name: Build
-        # Replace with the real build. The rule is that the artefact that
-        # ships is produced by the same command the README documents.
-        run: echo "Replace with the build command for this stack."
-
-      - name: Publish
-        uses: softprops/action-gh-release@v3
-        with:
-          generate_release_notes: true
-          body_path: CHANGELOG.md

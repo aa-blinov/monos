@@ -120,7 +120,7 @@ test('MCP is opt-in, local-only, authenticated and limited to the shared note se
     });
 
     await t.test('create, search, read, update, conflict, tree, backlinks and resources share REST behaviour', async () => {
-      const created = await call('monos_create_note', { title: 'New', category: 'Projects', tags: ['mcp'], content: '# New\n\n[[A]]' });
+      const created = await call('monos_create_note', { title: 'New', category: 'Projects', tags: ['mcp'], content: '# New\n\n[[A]] and a unique searchable body phrase.' });
       assert.equal(created.result.path, 'notes/Projects/New.md');
       assert.equal(vault.exists('Projects/New.md'), true);
       const { reviewList } = await import('./agent-review.js');
@@ -133,6 +133,10 @@ test('MCP is opt-in, local-only, authenticated and limited to the shared note se
       const found = await call('monos_search', { query: 'tag:mcp' });
       assert.equal(found.result.length, 1);
       assert.equal(found.result[0].path, created.result.path);
+      const bodyFound = await call('monos_search', { query: 'unique searchable body phrase', search_content: true });
+      assert.ok(bodyFound.result.some((note) => note.path === created.result.path));
+      const titleOnly = await call('monos_search', { query: 'unique searchable body phrase', search_content: false });
+      assert.equal(titleOnly.result.some((note) => note.path === created.result.path), false);
       assert.equal((await call('monos_read_note', { path: 'notes/A.md' })).result.path, 'notes/A.md');
       assert.ok((await call('monos_backlinks', { path: 'notes/A.md' })).result.some((note) => note.path === created.result.path));
       assert.ok(JSON.stringify((await call('monos_tree')).result).includes(created.result.path));
