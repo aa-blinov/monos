@@ -8,12 +8,51 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Desktop Builds run with the release artefacts
+        required: true
+        type: string
+      tag:
+        description: Existing release tag to upload the artefacts to
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
+  attach-existing:
+    # A tagged build can fail after the tag is published. Reattaching a successful
+    # Desktop Builds run keeps the tag and release notes untouched.
+    if: github.event_name == 'workflow_dispatch'
+    name: Attach existing artefacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download desktop artefacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: monos-*
+          merge-multiple: true
+          path: release-artifacts
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.run_id }}
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          shopt -s nullglob
+          files=(release-artifacts/*.exe release-artifacts/*.dmg release-artifacts/*.AppImage release-artifacts/*.deb)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No release artefacts found" >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+
   release:
+    if: github.event_name == 'push'
     name: Release
     runs-on: ubuntu-latest
     steps:
