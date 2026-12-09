@@ -67,6 +67,9 @@ jobs:
               release/*.AppImage
               release/*.deb
     runs-on: ${{ matrix.os }}
+    env:
+      # Vite's production graph exceeds Node's default 2 GB heap on the macOS runners.
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
