@@ -1128,7 +1128,7 @@
       <div class="relative max-sm:hidden shrink-0" data-view-panel={control.id}>
         <TooltipIconButton
           on:click={() => { viewPanel = viewPanel === control.id ? null : control.id; moreOpen = false; }}
-          class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition"
+          class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {viewPanel === control.id ? 'ui-selected' : ''}"
           label={control.label}
           tooltip="{control.label}: {control.options.find((option) => option.value === control.value)?.label || ''}"
         >
@@ -1142,7 +1142,7 @@
                 size="md"
                 role="menuitemradio"
                 aria-checked={control.value === option.value}
-                class={menuItemClass}
+                class="{menuItemClass} {control.value === option.value ? 'ui-selected' : ''}"
                 on:click={() => { control.store.set(option.value); viewPanel = null; }}
               >
                 <span class="w-3.5 shrink-0">{#if control.value === option.value}<Check size="14" strokeWidth="1.7" aria-hidden="true" />{/if}</span>
@@ -1160,7 +1160,7 @@
     <IconButton
       bare
       tooltipText=""
-      class="h-8 w-8 shrink-0 {moreOpen ? 'bg-surface text-ink' : 'text-ink-soft'}"
+      class="h-8 w-8 shrink-0 {moreOpen ? 'ui-selected' : 'text-ink-soft'}"
       label={hiddenTools > 0 ? $localizedText.richEditor.more : $localizedText.richEditor.allTools}
       aria-haspopup="menu"
       aria-expanded={moreOpen}
@@ -1172,7 +1172,7 @@
     {#if moreOpen}
       <div use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.allTools}>
         {#each menuTools as tool (tool.id)}
-          <Button variant="quiet" size="md" role="menuitem" class="{menuItemClass} {tool.on ? 'bg-[var(--bg-secondary)]' : ''}" on:click={() => runMore(tool.run)}>
+          <Button variant="quiet" size="md" role="menuitem" class="{menuItemClass} {tool.on ? 'ui-selected' : ''}" on:click={() => runMore(tool.run)}>
             <svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" />{tool.label}
           </Button>
         {/each}
@@ -1182,10 +1182,10 @@
         <div data-testid="more-view-settings">
           <span class="my-1 block h-px bg-[var(--border-subtle)]"></span>
           <!-- The two blocks a note is made of that did not fit the row: a checklist and a quote, by name. -->
-          <Button variant="quiet" size="md" role="menuitem" data-testid="menu-checklist" class="{menuItemClass} {active.task ? 'bg-[var(--bg-secondary)]' : ''}" on:click={() => runMore(cmd('toggleTaskList'))}>
+          <Button variant="quiet" size="md" role="menuitem" data-testid="menu-checklist" class="{menuItemClass} {active.task ? 'ui-selected' : ''}" on:click={() => runMore(cmd('toggleTaskList'))}>
             <CheckSquare size="16" strokeWidth="1.7" aria-hidden="true" />{$localizedText.richEditor.checklist}
           </Button>
-          <Button variant="quiet" size="md" role="menuitem" data-testid="menu-quote" class="{menuItemClass} {active.quote ? 'bg-[var(--bg-secondary)]' : ''}" on:click={() => runMore(cmd('toggleBlockquote'))}>
+          <Button variant="quiet" size="md" role="menuitem" data-testid="menu-quote" class="{menuItemClass} {active.quote ? 'ui-selected' : ''}" on:click={() => runMore(cmd('toggleBlockquote'))}>
             <Quote size="16" strokeWidth="1.7" aria-hidden="true" />{$localizedText.richEditor.blockquote}
           </Button>
           {#each viewControls as control (control.id)}
@@ -1199,7 +1199,7 @@
                 size="sm"
                 role="menuitemradio"
                 aria-checked={control.value === option.value}
-                class={menuItemClass}
+                class="{menuItemClass} {control.value === option.value ? 'ui-selected' : ''}"
                 on:click={() => { control.store.set(option.value); moreOpen = false; }}
               >
                 <span class="w-3.5 shrink-0">{#if control.value === option.value}<Check size="14" strokeWidth="1.7" aria-hidden="true" />{/if}</span>
@@ -1288,7 +1288,7 @@
           tabindex="-1"
           role="option"
           aria-selected={activeSlashIndex === index}
-          class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm border-0 hover:bg-[var(--bg-secondary)] {activeSlashIndex === index ? 'bg-[var(--bg-secondary)]' : ''}"
+          class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm border-0 hover:bg-[var(--bg-secondary)] {activeSlashIndex === index ? 'ui-selected' : ''}"
           on:mouseenter={() => activeSlashIndex = index}
           on:click={() => executeSlashCommand(slashCommand)}
         >
@@ -1354,7 +1354,7 @@
           type="button"
           role="option"
           aria-selected={activeWikiSuggestionIndex === index}
-          class="flex !min-h-0 w-full flex-col !items-start !justify-start gap-0.5 rounded-ui px-2.5 py-1.5 text-left transition hover:bg-[var(--bg-secondary)] {activeWikiSuggestionIndex === index ? 'bg-[var(--bg-secondary)]' : ''}"
+          class="flex !min-h-0 w-full flex-col !items-start !justify-start gap-0.5 rounded-ui px-2.5 py-1.5 text-left transition hover:bg-[var(--bg-secondary)] {activeWikiSuggestionIndex === index ? 'ui-selected' : ''}"
           on:mouseenter={() => activeWikiSuggestionIndex = index}
           on:click={() => selectWikiSuggestion(suggestion)}
         >

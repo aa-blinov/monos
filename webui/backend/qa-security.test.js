@@ -96,7 +96,7 @@ test('B12: every segment of a folder or a category is checked, not only the last
 });
 
 lanTest('B13: the GitHub token is for this computer only; preferences are plain values; a device cannot touch secrets', async () => {
-  const saved = await vault.post('/api/settings', { body: { git_token: 'ghp_secret_token_value', boardColumns: '3', width: 640, tabsToSpaces: true } });
+  const saved = await vault.post('/api/settings', { body: { git_token: 'ghp_secret_token_value', boardColumns: '3', width: 640, tabsToSpaces: true, agent_command: 'claude' } });
   assert.equal(saved.status, 200);
   const local = (await vault.get('/api/settings')).data;
   // The contract changed on purpose: the settings no longer carry the token (reading it wakes the keychain, which
@@ -112,12 +112,27 @@ lanTest('B13: the GitHub token is for this computer only; preferences are plain 
   assert.equal(lan.data.boardColumns, '3', 'a text that looks like a number comes back as the text');
   assert.equal(lan.data.width, 640);
   assert.equal(lan.data.tabsToSpaces, true);
+  assert.equal(lan.data.agent_command, undefined, 'desktop-only settings are not disclosed to a device');
 
-  const overwrite = await vault.post('/api/settings', { host: lanAddress, headers: bearer, body: { git_token: 'attacker', sortMode: 'title' } });
+  const overwrite = await vault.post('/api/settings', { host: lanAddress, headers: bearer, body: { git_token: 'attacker', sortMode: 'title', agent_command: 'echo REVIEW-RCE' } });
   assert.equal(overwrite.status, 200);
-  assert.deepEqual(overwrite.data.ignored, ['git_token']);
+  assert.deepEqual(overwrite.data.ignored, ['git_token', 'agent_command']);
   assert.equal((await vault.get('/api/settings/secret', { query: { key: 'git_token' } })).data.value, 'ghp_secret_token_value', 'the stored token was not replaced');
   assert.equal((await vault.get('/api/settings', { host: lanAddress, headers: bearer })).data.sortMode, 'title', 'an ordinary preference from a device is stored');
+  assert.equal((await vault.get('/api/settings')).data.agent_command, 'claude', 'a device cannot replace the command the desktop will run');
+});
+
+lanTest('B13: a device cannot use the desktop GitHub credential or trigger Git writes', async () => {
+  for (const [route, body] of [
+    ['/api/git/create-repo', { name: 'review-repo' }],
+    ['/api/git/sync', {}],
+    ['/api/git/pull', {}],
+    ['/api/git/setup', { token: 'x', repo: 'a/b', branch: 'main' }],
+  ]) {
+    const response = await vault.post(route, { host: lanAddress, headers: bearer, body });
+    assert.equal(response.status, 403, `${route} is desktop-only`);
+    assert.equal(response.data.code, 'this_computer_only');
+  }
 });
 
 test('B13: settings reject objects, long texts, odd names and a body that is not an object', async () => {

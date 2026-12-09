@@ -8,7 +8,7 @@ const {
   MIN_WIDTH, MIN_HEIGHT, DEFAULT_WIDTH, DEFAULT_HEIGHT,
   readWindowState, writeWindowState, boundsOnScreen,
 } = require('./window-state.cjs');
-const { resolveDroppedNote } = require('./dropped-note.cjs');
+const { resolveDroppedNote, revealNotePath } = require('./dropped-note.cjs');
 const { linkDecision } = require('./link-policy.cjs');
 const { backgroundNotice } = require('./notify.cjs');
 const { hasCustomTitleBar, overlayColors, titleBarOptions, TITLEBAR_HEIGHT } = require('./titlebar.cjs');
@@ -130,13 +130,14 @@ function applyDockMenu() {
  */
 function revealInFinder(relativePath) {
   const notePath = String(relativePath || '');
+  const fullPath = revealNotePath(notesDir, notePath);
+  if (!fullPath) return;
   // The notes folder itself opens; a note or a folder inside it is shown in its parent.
-  if (notePath === 'notes') {
-    shell.openPath(notesDir);
+  if (notePath.replace(/\\/g, '/').replace(/\/+$/, '') === 'notes') {
+    shell.openPath(fullPath);
     return;
   }
-  if (!notePath.startsWith('notes/')) return;
-  shell.showItemInFolder(path.join(notesDir, notePath.slice('notes/'.length)));
+  shell.showItemInFolder(fullPath);
 }
 
 function sendMenuCommand(command, payload) {
@@ -227,8 +228,8 @@ function flushPendingEdits(win) {
   const flush = win.webContents.executeJavaScript(
     'typeof window.monosFlushPendingEdits === "function" ? window.monosFlushPendingEdits() : null',
     true,
-  ).catch(() => {});
-  const timeout = new Promise((resolve) => setTimeout(resolve, FLUSH_TIMEOUT_MS));
+  ).then((saved) => saved !== false).catch(() => false);
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(false), FLUSH_TIMEOUT_MS));
   return Promise.race([flush, timeout]);
 }
 
@@ -379,7 +380,10 @@ function createWindow(port) {
     event.preventDefault();
     windowFlushed = true;
     const win = mainWindow;
-    void flushPendingEdits(win).finally(() => win?.close());
+    void flushPendingEdits(win).then((saved) => {
+      if (saved && win && !win.isDestroyed()) win.close();
+      else windowFlushed = false;
+    });
   });
   // A closed window's shells end with it.
   mainWindow.on('closed', () => killTerminals());
@@ -514,7 +518,11 @@ async function syncOnQuit() {
 app.on('before-quit', (event) => {
   if (quitFlushed) return;
   event.preventDefault();
-  Promise.all(BrowserWindow.getAllWindows().map(flushPendingEdits)).then(syncOnQuit).finally(() => {
+  Promise.all(BrowserWindow.getAllWindows().map(flushPendingEdits)).then((results) => {
+    if (results.some((saved) => saved === false)) return false;
+    return syncOnQuit().then(() => true);
+  }).then((proceed) => {
+    if (proceed === false) return;
     quitFlushed = true;
     app.quit();
   });

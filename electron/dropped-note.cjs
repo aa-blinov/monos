@@ -41,4 +41,19 @@ function resolveDroppedNote(notesDir, filePath) {
   return { ok: true, path: `notes/${relative.split(path.sep).join('/')}` };
 }
 
-module.exports = { resolveDroppedNote };
+function isInside(parent, candidate) {
+  const relative = path.relative(parent, candidate);
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+/** The real file a menu path may reveal, or null when the path leaves the notes folder. */
+function revealNotePath(notesDir, relativePath) {
+  if (typeof relativePath !== 'string' || !relativePath || !notesDir) return null;
+  const normalized = path.posix.normalize(relativePath.replace(/\\/g, '/')).replace(/\/+$/, '');
+  if (normalized === 'notes') return realPath(notesDir);
+  if (!normalized.startsWith('notes/')) return null;
+  const full = path.resolve(notesDir, normalized.slice('notes/'.length));
+  return isInside(realPath(notesDir), realPath(full)) ? full : null;
+}
+
+module.exports = { resolveDroppedNote, revealNotePath };

@@ -34,8 +34,8 @@ test('Checkbox при checked: true задаёт bg/border на инпуте', (
   render(Checkbox, { id: 'test', checked: true });
   const input = screen.getByRole('checkbox');
   const cls = input.getAttribute('class') || '';
-  expect(cls).toContain('checked:bg-ink');
-  expect(cls).toContain('checked:border-ink');
+  expect(cls).toContain('checked:bg-accent-text');
+  expect(cls).toContain('checked:border-accent-text');
   expect(cls).toContain('appearance-none');
 });
 

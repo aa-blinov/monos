@@ -10,7 +10,7 @@ import { createRepoBody, createRepoFailure, repoNameFromTitle } from '../github-
 import { clientId, deviceCodeBody, deviceTokenBody, parseDeviceCode, parseTokenAnswer } from '../github-device-flow.js';
 import { getDb } from '../database.js';
 import { httpError, notesRelativePath, readTextFile, writeFileAtomic } from '../utils.js';
-import { sendError } from './helpers.js';
+import { requireThisComputer, sendError } from './helpers.js';
 import { indexAllFiles, indexPaths } from '../indexing.js';
 import { isLockedNote, rememberSession, sealWithSession, sessionFor, unlockContent } from '../note-lock.js';
 import { pendingReview, takeKeptForSync } from '../agent-review.js';
@@ -223,7 +223,7 @@ const MARKER_LINE = /^(?:<{7}|>{7})(?: |$)|^={7}$/m;
  * disk is left as it is, so the note can still be resolved in place.
  */
 function holdBackNotesWithMarkers() {
-  const staged = gitExec(['diff', '--cached', '--name-only', '-z']).split('\0').filter((name) => name.endsWith('.md'));
+  const staged = gitExec(['diff', '--cached', '--name-only', '-z']).split('\0').filter((name) => /\.md$/i.test(name));
   const held = staged.filter((name) => {
     try {
       return hasConflictMarkers(fs.readFileSync(path.join(NOTES_DIR, name), 'utf8'));
@@ -485,7 +485,7 @@ function archiveConflictVersions(safePath, stages) {
 /** Keep the archive small — newest 20 versions, nothing older than 90 days. */
 function pruneConflictArchive(dir) {
   try {
-    const entries = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().reverse();
+    const entries = fs.readdirSync(dir).filter((f) => /\.md$/i.test(f)).sort().reverse();
     const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
     entries.forEach((name, index) => {
       const full = path.join(dir, name);
@@ -959,7 +959,7 @@ export function registerGitRoutes(app) {
     }
   });
 
-  app.post('/api/device', (req, res) => {
+  app.post('/api/device', requireThisComputer, (req, res) => {
     try {
       const name = cleanDeviceName(req.body?.name);
       if (!name) return res.status(400).json({ detail: 'Device name is required' });
@@ -971,7 +971,7 @@ export function registerGitRoutes(app) {
     }
   });
 
-  app.post('/api/git/setup', async (req, res) => {
+  app.post('/api/git/setup', requireThisComputer, async (req, res) => {
     let snapshot = null;
     try {
       const { acknowledgePublic } = req.body;
@@ -1173,7 +1173,7 @@ export function registerGitRoutes(app) {
     res.json({ configured: Boolean(clientId()) });
   });
 
-  app.post('/api/git/device-code', async (req, res) => {
+  app.post('/api/git/device-code', requireThisComputer, async (req, res) => {
     try {
       const id = clientId();
       if (!id) throw httpError(503, 'This build has no GitHub app of its own. Paste a key instead.', 'device_flow_unconfigured');
@@ -1207,7 +1207,7 @@ export function registerGitRoutes(app) {
     }
   });
 
-  app.post('/api/git/device-token', async (req, res) => {
+  app.post('/api/git/device-token', requireThisComputer, async (req, res) => {
     try {
       const id = clientId();
       if (!id) throw httpError(503, 'This build has no GitHub app of its own. Paste a key instead.', 'device_flow_unconfigured');
@@ -1246,7 +1246,7 @@ export function registerGitRoutes(app) {
    * with five GitHub steps. A key allowed to create repositories does it here; a key that is not says which
    * permission is missing, in the words of the answer, not GitHub's.
    */
-  app.post('/api/git/create-repo', async (req, res) => {
+  app.post('/api/git/create-repo', requireThisComputer, async (req, res) => {
     try {
       const sent = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
       const token = sent || (await readStoredGitToken());
@@ -1344,7 +1344,7 @@ export function registerGitRoutes(app) {
    * The plain texts go back in this answer only; nothing is written. A side sealed with another passphrase
    * (it was changed on the other device) comes back as null and is named in `unreadable`.
    */
-  app.post('/api/git/locked-conflict', (req, res) => {
+  app.post('/api/git/locked-conflict', requireThisComputer, (req, res) => {
     try {
       if (!isGitRepo()) return res.status(400).json({ detail: 'Git not initialized', code: 'git_not_initialized' });
       const requestPath = String(req.body?.path || '');
@@ -1382,7 +1382,7 @@ export function registerGitRoutes(app) {
     }
   });
 
-  app.post('/api/git/resolve-note', async (req, res) => {
+  app.post('/api/git/resolve-note', requireThisComputer, async (req, res) => {
     try {
       if (!isGitRepo()) return res.status(400).json({ detail: 'Git not initialized', code: 'git_not_initialized' });
       const { path: requestPath, content, keep } = req.body || {};
@@ -1456,7 +1456,7 @@ export function registerGitRoutes(app) {
     }
   });
 
-  app.post('/api/git/pull', (req, res) => runGitTask(async () => {
+  app.post('/api/git/pull', requireThisComputer, (req, res) => runGitTask(async () => {
     try {
       // An automatic round while Git is not connected is ordinary: a 400 here filled the console every round.
       if (!isGitRepo()) return req.query.auto === '1' ? res.json({ skipped: 'not-connected' }) : res.status(400).json({ detail: 'Git not initialized', code: 'git_not_initialized' });
@@ -1596,10 +1596,10 @@ export function registerGitRoutes(app) {
     }
   }
 
-  app.post('/api/git/sync', (req, res) => runGitTask(() => syncRoute(req, res)));
+  app.post('/api/git/sync', requireThisComputer, (req, res) => runGitTask(() => syncRoute(req, res)));
 
   // Called by the desktop app just before it quits. Nothing is sent unless the person chose it in Settings.
-  app.post('/api/git/sync-on-quit', (req, res) => runGitTask(async () => {
+  app.post('/api/git/sync-on-quit', requireThisComputer, (req, res) => runGitTask(async () => {
     if (readSetting('git_auto_upload_quit') !== true) return res.json({ skipped: 'off' });
     if (!isGitRepo()) return res.json({ skipped: 'not-connected' });
     return syncRoute(req, res);
@@ -1714,7 +1714,7 @@ export function registerGitRoutes(app) {
    * Restoring writes the old text to the file and stages it; it never rewrites
    * history, so the act of restoring is itself visible in the next sync.
    */
-  app.post('/api/git/history/restore', async (req, res) => {
+  app.post('/api/git/history/restore', requireThisComputer, async (req, res) => {
     try {
       if (!isGitRepo()) return res.status(400).json({ detail: 'Git not initialized', code: 'git_not_initialized' });
       const safePath = assertSafeGitPath(req.body?.path || '');
@@ -1792,7 +1792,7 @@ export function registerGitRoutes(app) {
     }
   });
 
-  app.post('/api/git/conflicts/resolve', async (req, res) => {
+  app.post('/api/git/conflicts/resolve', requireThisComputer, async (req, res) => {
     try {
       const { files, resolutions } = req.body;
       if (!isGitRepo()) return res.status(400).json({ detail: 'Git not initialized', code: 'git_not_initialized' });

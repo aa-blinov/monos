@@ -732,6 +732,15 @@ export function registerNoteRoutes(app) {
   // Credentials are for this computer only: another device that got in with the access token reads the preferences,
   // never the GitHub token, and cannot replace it.
   const SECRET_SETTINGS = ['git_token', 'git_token_protected'];
+  // A phone may keep its own look and reading preferences, but it must not reconfigure the desktop
+  // that holds the vault. In particular, agent_command is a shell command and Git settings can make
+  // the desktop send notes somewhere; neither is a preference another device may change.
+  const LAN_SETTING_KEYS = new Set([
+    'theme', 'themeMode', 'locale', 'fontFamily', 'fontSize', 'lineHeight', 'editorFontSize',
+    'noteView', 'noteMode', 'quietMode', 'boardColumns', 'boardSort', 'boardGroupByFolder',
+    'boardGroupByColor', 'outlineHidden', 'attachmentsSort', 'attachmentsKind', 'outlineWidth',
+    'contentWidth', 'tabsToSpaces', 'sortMode', 'width',
+  ]);
   const SETTING_KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
   const MAX_SETTINGS_PER_REQUEST = 200;
   const MAX_SETTING_TEXT = 8192;
@@ -752,7 +761,13 @@ export function registerNoteRoutes(app) {
       }
       const tokenStored = typeof settings.git_token === 'string' && settings.git_token !== '';
       for (const key of SECRET_SETTINGS) delete settings[key];
-      if (fromThisComputer(req)) settings.git_token_set = tokenStored;
+      if (fromThisComputer(req)) {
+        settings.git_token_set = tokenStored;
+      } else {
+        for (const key of Object.keys(settings)) {
+          if (!LAN_SETTING_KEYS.has(key)) delete settings[key];
+        }
+      }
       res.json(settings);
     } catch (error) {
       sendError(res, error);
@@ -808,8 +823,8 @@ export function registerNoteRoutes(app) {
       const payload = Object.fromEntries(checkedSettings(req.body));
       const ignored = [];
       if (!fromThisComputer(req)) {
-        for (const key of SECRET_SETTINGS) {
-          if (key in payload) {
+        for (const key of Object.keys(payload)) {
+          if (!LAN_SETTING_KEYS.has(key)) {
             delete payload[key];
             ignored.push(key);
           }

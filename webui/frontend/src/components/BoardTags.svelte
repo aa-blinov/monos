@@ -110,7 +110,7 @@
         <FilterChip
           bind:element={chipEls[tag]}
           active={$boardTag === tag}
-          class="{shown.includes(tag) ? '' : 'invisible absolute left-0 top-0'} h-9 max-w-[12rem] shrink-0"
+          class="{shown.includes(tag) ? '' : 'invisible absolute left-0 top-0'} h-9 max-w-[12rem] shrink-0 {$boardTag === tag ? 'ui-selected' : ''}"
           on:click={() => choose(tag)}
         >
           {tag}
@@ -124,7 +124,7 @@
           data-testid="board-tags-more"
           aria-haspopup="dialog"
           aria-expanded={open}
-          class="h-9 max-sm:h-11 max-w-[8rem] shrink-0 sm:max-w-none"
+          class="h-9 max-sm:h-11 max-w-[8rem] shrink-0 sm:max-w-none {$boardTag ? 'ui-selected' : ''}"
           on:click={toggle}
         >
           <span class="min-w-0 truncate sm:hidden">{$boardTag || $localizedText.app.board.tagsLabel}</span>
@@ -152,7 +152,7 @@
                     size="sm"
                     data-testid="board-tag-option"
                     aria-pressed={$boardTag === entry.tag}
-                    class="w-full justify-start normal-case"
+                    class="w-full justify-start normal-case {$boardTag === entry.tag ? 'ui-selected' : ''}"
                     on:click={() => pick($boardTag === entry.tag ? '' : entry.tag)}
                   >
                     <span class="min-w-0 flex-1 truncate text-left">{entry.tag}</span>

@@ -4,7 +4,7 @@ import { Marked } from 'marked';
 import { getDb } from './database.js';
 import { NOTES_DIR } from './config.js';
 import { stripFrontmatter } from './routes/helpers.js';
-import { httpError, linkNameCandidates, noteLinkNames, notesRelativePath, readTextFile, replaceOutsideCode, resolveNotesPath, wikiLinkTarget } from './utils.js';
+import { httpError, isRealPathInsideNotes, linkNameCandidates, noteLinkNames, notesRelativePath, readTextFile, replaceOutsideCode, resolveNotesPath, wikiLinkTarget } from './utils.js';
 import { isLockedNote } from './note-lock.js';
 import { sanitizeHtml } from './html-safety.js';
 
@@ -309,7 +309,7 @@ export function publishSite({ target, folder = '' } = {}) {
 
     for (const asset of assets) {
       const source = path.join(NOTES_DIR, asset);
-      if (!fs.existsSync(source) || fs.statSync(source).isDirectory()) {
+      if (!fs.existsSync(source) || fs.statSync(source).isDirectory() || !isRealPathInsideNotes(source)) {
         missing.push(asset);
         continue;
       }

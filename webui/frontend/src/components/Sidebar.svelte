@@ -929,7 +929,7 @@
     try {
       isCreating = true;
       const requestName = renameRequestName(nextInputName, target.name, target.isDir);
-      await flushOpenNote();
+      if (!(await flushOpenNote())) return;
       const data = await renameItemRequest(target.path, requestName);
       announceNoteLinksUpdated(data);
       closeRenameModal();

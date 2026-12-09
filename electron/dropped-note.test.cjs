@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { resolveDroppedNote } = require('./dropped-note.cjs');
+const { resolveDroppedNote, revealNotePath } = require('./dropped-note.cjs');
 
 const notesDir = '/Users/person/MonosData/notes';
 
@@ -53,4 +53,26 @@ test('путь через ссылку на ту же папку открыва�
   const linked = path.join(fs.realpathSync(folder), 'notes', 'Alpha.md');
   assert.deepEqual(resolveDroppedNote(notes, linked), { ok: true, path: 'notes/Alpha.md' });
   fs.rmSync(folder, { recursive: true, force: true });
+});
+
+test('revealNotePath не пускает путь с выходом из notes', () => {
+  assert.equal(revealNotePath(notesDir, 'notes/../secret.md'), null);
+  assert.equal(revealNotePath(notesDir, 'notes/Work/../../secret.md'), null);
+  assert.equal(revealNotePath(notesDir, 'secret.md'), null);
+});
+
+test('revealNotePath не показывает симлинк, ведущий наружу', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'monos-reveal-'));
+  const notes = path.join(folder, 'notes');
+  const outside = path.join(folder, 'outside');
+  fs.mkdirSync(notes);
+  fs.mkdirSync(outside);
+  const secret = path.join(outside, 'secret.md');
+  fs.writeFileSync(secret, 'secret');
+  fs.symlinkSync(secret, path.join(notes, 'linked.md'));
+  try {
+    assert.equal(revealNotePath(notes, 'notes/linked.md'), null);
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 });

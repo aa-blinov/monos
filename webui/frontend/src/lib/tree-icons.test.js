@@ -18,8 +18,10 @@ function importedNames() {
 
 function exportedNames() {
   const names = new Set();
-  for (const file of ['icons/index.js', 'aliases.js']) {
-    const text = readFileSync(join(lucideDist, file), 'utf8');
+  for (const file of ['icons/index.js', 'aliases/aliases.js']) {
+    const text = readFileSync(join(lucideDist, file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
     for (const match of text.matchAll(/export\s*\{([^}]*)\}\s*from/g)) {
       for (const part of match[1].split(',')) {
         const name = part.trim().split(/\s+as\s+/).pop();

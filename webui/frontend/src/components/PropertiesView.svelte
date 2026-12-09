@@ -299,7 +299,7 @@
             variant={columns?.includes(item.key) ? 'secondary' : 'text'}
             size="sm"
             aria-pressed={columns?.includes(item.key)}
-            class="normal-case"
+            class="normal-case {columns?.includes(item.key) ? 'ui-selected' : ''}"
             on:click={() => toggleColumn(item.key)}
           >{columnLabel(item.key)} ({item.count})</Button>
         {/each}

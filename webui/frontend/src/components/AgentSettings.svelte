@@ -71,7 +71,7 @@
         data-installed={$installedCommands ? String(found.has(preset.command)) : undefined}
         title={$installedCommands ? (found.has(preset.command) ? $localizedText.agent.installed : $localizedText.agent.notFound) : undefined}
         on:click={() => pick(preset.id)}
-        class="gap-2 rounded-ui border px-3 py-1.5 text-xs transition {choice === preset.id ? 'border-[var(--text-primary)] text-[var(--text-primary)]' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'} {$installedCommands && !found.has(preset.command) ? 'opacity-55' : ''}"
+        class="gap-2 rounded-ui border px-3 py-1.5 text-xs transition {choice === preset.id ? 'ui-selected' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'} {$installedCommands && !found.has(preset.command) ? 'opacity-55' : ''}"
       ><AgentIcon agent={preset.id} size={16} />{preset.label} <span class="font-mono text-[var(--text-tertiary)]">{preset.command}</span></Button>
     {/each}
     <Button variant="text" size="sm"
@@ -79,7 +79,7 @@
       role="radio"
       aria-checked={choice === 'custom'}
       on:click={() => { choice = 'custom'; }}
-      class="rounded-ui border px-3 py-1.5 text-xs transition {choice === 'custom' ? 'border-[var(--text-primary)] text-[var(--text-primary)]' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+      class="rounded-ui border px-3 py-1.5 text-xs transition {choice === 'custom' ? 'ui-selected' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
     >{$localizedText.agent.other}</Button>
   </div>
   {#if $installedCommands}

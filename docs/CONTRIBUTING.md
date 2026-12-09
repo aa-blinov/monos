@@ -40,7 +40,7 @@ npm run dev
 - `kebab-case.svelte` for components (`quick-note-saved-modal.svelte` → class `QuickNoteSavedModal`).
 - `kebab-case.js` for lib modules.
 - Reactivity helpers in `lib/stores/persisted.js` use camelCase.
-- CSS classes come from Tailwind utilities or `lib/form-field.js`, `lib/modal-button.js`, `lib/note-colors.js` — never hardcode the same style in two places.
+- CSS classes come from Tailwind utilities, `lib/form-field.js` or `lib/note-colors.js` — never hardcode the same style in two places.
 
 ### When to put something in `lib/` vs inline
 
@@ -134,4 +134,4 @@ Use small synthetic notes in tests and fixtures.
 - Prefer existing local patterns over new dependencies.
 - Avoid UI churn unless the change improves a concrete workflow.
 - Keep user data migrations conservative and reversible when possible.
-- Run `npm run check` and `npm run test` from the root before opening the PR.
+- Run `npm run check:backend`, `npm run test:backend`, `npm run test:electron`, `npm run test:docs`, `npm run check:frontend`, `npm run test:frontend` and `npm run build:frontend` from the root before opening the PR.

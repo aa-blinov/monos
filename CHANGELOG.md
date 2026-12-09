@@ -11,6 +11,23 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.26.0 — 2026-12-09
+
+### Changed
+
+- Updated `@monos/ui` to 3.5.0. Selected, pressed and current states now use the kit's accent role consistently across filters, navigation, settings, editor panels, conflict choices, history and attachments.
+- Updated Mermaid, KaTeX, DOMPurify, markdown-it, PostCSS and Lucide to patched releases. The production audit has no high or critical findings; the remaining Svelte advisories apply to SSR, which this app does not use.
+- CI now runs the real backend, frontend, Electron, documentation, build and dependency checks instead of placeholder commands.
+
+### Fixed
+
+- Phone access can no longer change the desktop agent command, use the stored GitHub credential or trigger Git writes. Only appearance and reading preferences are shared with another device.
+- A failed save no longer discards the draft when switching notes or closing the app. Ctrl/Cmd+S saves immediately, and large Cyrillic notes are checked against the browser's keepalive limit in bytes.
+- Print, ZIP import, publish, clipper and trash restore refuse paths that lead outside the notes folder through symlinks.
+- Saving a note no longer overwrites a neighbouring `<note>.tmp` file, uppercase `.MD` and `.TXT` notes are indexed, and signal shutdown leaves the final save to the Electron shell.
+- Embedded notes refresh after their source changes, and the editor loads only when a note is opened.
+- Selected controls keep their accent surface under hover and keyboard focus. Map zoom controls and the Help section pager now provide 44px touch targets on phones.
+
 ## 1.25.1 — 2026-12-01
 
 ### Changed

@@ -1722,7 +1722,7 @@
                       size="md"
                       aria-pressed={shownQrUrl === url}
                       on:click={() => qrUrl = url}
-                      class="shrink-0"
+                      class="shrink-0 {shownQrUrl === url ? 'ui-selected' : ''}"
                     >{$localizedText.settings.lanShowQr}</Button>
                   {/if}
                 </div>

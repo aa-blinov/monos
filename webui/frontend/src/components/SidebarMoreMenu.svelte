@@ -47,7 +47,7 @@
   // taking arrow keys and Escape. The row that opens the menu also takes the surface while the reader stands inside.
   $: items = places.map((item) => (item.separator || item.value !== currentPlace
     ? item
-    : { ...item, icon: Icon.Check, class: 'font-bold text-[var(--text-primary)]' }));
+    : { ...item, icon: Icon.Check, class: 'ui-selected font-bold' }));
 
   function pick(action) {
     dispatch(action);

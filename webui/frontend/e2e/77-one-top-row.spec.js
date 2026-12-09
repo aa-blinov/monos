@@ -43,6 +43,7 @@ for (const [mode, want] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     for (const route of ['/', '/notes/Welcome.md', '/settings', '/trash', '/help']) {
       await page.goto(route);
       await expect(page.locator('main')).toBeVisible();
+      if (route.startsWith('/notes/')) await expect(page.locator('main header').first()).toBeVisible();
       const row = await measureTopRow(page);
       expect(row.first, `a control in the top row on ${route}`).not.toBeNull();
       // The button that opens and closes the sidebar, and the arrow that leaves a note, are the same object here.

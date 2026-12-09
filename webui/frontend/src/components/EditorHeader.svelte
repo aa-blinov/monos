@@ -128,7 +128,7 @@
         size="sm"
         data-testid="source-toggle"
         aria-pressed={sourceMode}
-        class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'bg-surface text-ink' : ''}"
+        class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'ui-selected' : ''}"
         on:click={onToggleSource}
       >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
     {/if}

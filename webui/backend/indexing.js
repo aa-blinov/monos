@@ -162,7 +162,7 @@ export function migrateCachedMetadataToFrontmatter(db = getDb()) {
   `).all();
 
   for (const row of rows) {
-    if (!row.path?.endsWith('.md')) continue;
+    if (!/\.md$/i.test(row.path || '')) continue;
 
     let fullPath;
     try {
@@ -290,7 +290,7 @@ function indexNoteSafely(db, fullPath) {
   indexFile(fullPath, text);
 }
 
-const isNoteFile = (name) => name.endsWith('.md') || name.endsWith('.txt');
+const isNoteFile = (name) => /\.(md|txt)$/i.test(name);
 const isHiddenSegment = (segment) => segment.startsWith('_') || segment.startsWith('.');
 
 /** Everything under a folder; `seen` collects the paths met, for the sweep of what is gone. */

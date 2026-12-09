@@ -6,7 +6,6 @@ import { get } from 'svelte/store';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
   import NoteBoard from './components/NoteBoard.svelte';
-  import NotePage from './components/NotePage.svelte';
   import Settings from './components/Settings.svelte';
   import SavedSearchesPanel from './components/SavedSearchesPanel.svelte';
   import TagPanel from './components/TagPanel.svelte';
@@ -506,7 +505,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       const state = get(editorState);
       return Boolean(state?.saving || state?.dirty);
     });
-    void startAutoSyncWithSavedChoices();
+    // Git belongs to the computer that holds the vault. A phone may read and edit notes, but it
+    // must not make the desktop commit, pull or push on its behalf.
+    if (onThisComputer) void startAutoSyncWithSavedChoices();
     restoreSearchFromUrl();
     searchUrlReady.set(true);
     const handlePopState = () => {
@@ -768,7 +769,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
 
 
-  function showDashboard({ refreshTree = false, replace = false, closeSidebar = true } = {}) {
+  function canLeaveNote({ skipFlush = false } = {}) {
+    return skipFlush || !isNoteOpen ? true : flushOpenNote();
+  }
+
+  async function showDashboard({ refreshTree = false, replace = false, closeSidebar = true, skipFlush = false } = {}) {
+    const leave = canLeaveNote({ skipFlush });
+    if (leave !== true && !(await leave)) return;
     const shouldRestoreBoardScroll = isNoteOpen && !refreshTree;
     $noteView = 'board';
     // The tree stays where the user left it on a wide screen; only the narrow menu closes here.
@@ -783,8 +790,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     }
     if (refreshTree && sidebarComponent) sidebarComponent.loadTree();
   }
-  function goHome() { showDashboard({ closeSidebar: false }); }
-  function openSettings() {
+  function goHome() { void showDashboard({ closeSidebar: false }); }
+  async function openSettings() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/settings');
     clearSearch();
     navigate('/settings');
@@ -794,44 +803,58 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     settingsSection.set(section);
     openSettings();
   }
-  function openHelp(topic = '') {
+  async function openHelp(topic = '') {
     // The address of a topic, when one is asked for; as an event handler it gets the event, not a topic.
     const wanted = typeof topic === 'string' ? topic : '';
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/help');
     clearSearch();
     navigate(wanted ? `/help?topic=${wanted}` : '/help');
   }
-  function openTrash() {
+  async function openTrash() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/trash');
     clearSearch();
     navigate('/trash');
   }
-  function openTemplatesManager() {
+  async function openTemplatesManager() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/templates');
     clearSearch();
     navigate('/templates');
   }
 
-  function openPropertiesView() {
+  async function openPropertiesView() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/properties');
     clearSearch();
     navigate('/properties');
   }
 
-  function openFavorites() {
+  async function openFavorites() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/favorites');
     clearSearch();
     navigate('/favorites');
   }
 
-  function openAttachments() {
+  async function openAttachments() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/attachments');
     clearSearch();
     navigate('/attachments');
   }
 
   // The map of notes; `focus` is a note to centre on ("Show on the map" in a note's Related panel).
-  function openMap(focus = '') {
+  async function openMap(focus = '') {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
     setRoutePath('/map');
     clearSearch();
     navigate(focus ? `/map?focus=${encodeURIComponent(focus)}` : '/map');
@@ -952,7 +975,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     let nextPath = note.path;
     if (renameTo && renameTo !== note.name) {
       try {
-        await flushOpenNote();
+        if (!(await flushOpenNote())) return;
         const result = await renameItemRequest(note.path, renameTo);
         announceNoteLinksUpdated(result);
         if (result?.path) {
@@ -1144,7 +1167,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           bind:this={sidebarComponent}
           on:navigate={handleNavigate}
           on:itemsDeleted={(event) => dropFromBoard(event.detail)}
-          on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false })}
+          on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false, skipFlush: true })}
           on:openSettings={openSettings}
           on:openTrash={openTrash}
           on:openTerminal={toggleTerminal}
@@ -1218,7 +1241,23 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           />
         {:else}
         <Route path="/notes/*" let:params>
-          <NotePage path={params['*']} editorCommand={$editorViewCommand} on:navigate={handleNavigate} on:goHome={goHome} on:renamed={handleNoteRenamed} on:openSettings={openSettings} on:fileDeleted={() => showDashboard({ refreshTree: true, replace: true, closeSidebar: false })} on:fileOpened={(e) => { if (sidebarComponent) sidebarComponent.setSelected(e.detail); }} on:fileSaved={handleNoteSaved} on:noteColorChanged={handleNoteColorChanged} on:revealInTree={revealInTree} on:showOnMap={(e) => openMap(e.detail.path)} />
+          {#await import('./components/NotePage.svelte') then notePage}
+            <svelte:component
+              this={notePage.default}
+              path={params['*']}
+              editorCommand={$editorViewCommand}
+              on:navigate={handleNavigate}
+              on:goHome={goHome}
+              on:renamed={handleNoteRenamed}
+              on:openSettings={openSettings}
+              on:fileDeleted={() => showDashboard({ refreshTree: true, replace: true, closeSidebar: false, skipFlush: true })}
+              on:fileOpened={(e) => { if (sidebarComponent) sidebarComponent.setSelected(e.detail); }}
+              on:fileSaved={handleNoteSaved}
+              on:noteColorChanged={handleNoteColorChanged}
+              on:revealInTree={revealInTree}
+              on:showOnMap={(e) => openMap(e.detail.path)}
+            />
+          {/await}
         </Route>
         <Route path="/settings">
           <Settings on:openAttachments={openAttachments} on:archivePickerOpened={rememberSettingsRoute} on:navigate={handleNavigate} on:notesImported={handleNotesImported} on:openHelp={openHelp} />

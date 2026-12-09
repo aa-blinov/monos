@@ -29,7 +29,7 @@
     "vitest": "^2.1.8"
   },
   "dependencies": {
-    "@monos/ui": "github:aa-blinov/monos-ui#v3.4.0",
+    "@monos/ui": "github:aa-blinov/monos-ui#v3.5.0",
     "@tiptap/core": "^3.32.0",
     "@tiptap/extension-code-block-lowlight": "^3.32.0",
     "@tiptap/extension-image": "^3.32.0",
@@ -45,11 +45,11 @@
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/xterm": "^6.0.0",
     "d3-force": "^3.0.0",
-    "katex": "^0.16.47",
+    "katex": "^0.19.1",
     "lowlight": "^3.3.0",
-    "lucide-svelte": "^0.302.0",
+    "lucide-svelte": "^1.0.1",
     "marked": "^18.0.3",
-    "mermaid": "^11.17.2",
+    "mermaid": "^12.4.1",
     "prosemirror-search": "^1.1.1",
     "qrcode-generator": "2.0.4",
     "svelte-routing": "^2.13.0",

@@ -7,6 +7,32 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Selected, pressed and current states share the kit's accent role. The tripled selector beats Tailwind's
+   `hover:`/`focus:` utilities, so the selected accent stays visible under the pointer. */
+.ui-selected.ui-selected.ui-selected {
+  border-color: var(--ui-accent-text);
+  background-color: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  color: var(--ui-accent-text);
+}
+
+/* A selected surface whose text carries a status colour of its own, such as an overdue due date. */
+.ui-selected-surface.ui-selected-surface.ui-selected-surface {
+  border-color: var(--ui-accent-text);
+  background-color: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+}
+
+@media (forced-colors: active) {
+  .ui-selected.ui-selected.ui-selected {
+    border-color: Highlight;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  .ui-selected-surface.ui-selected-surface.ui-selected-surface {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+}
+
 /* Metadata whisper. Derived from --font-size-base in lib/app-shell.js; these
    are the 16px-base defaults. Use text-[var(--text-whisper)], never a literal
    px size — a literal does not scale with the interface size setting. */

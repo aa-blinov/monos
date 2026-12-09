@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { NOTES_DIR, ROOT_DIR } from '../config.js';
-import { httpError, nowISO, safePathName } from '../utils.js';
+import { assertRealPathInsideNotes, httpError, nowISO, safePathName } from '../utils.js';
 import { requireThisComputer, sendError } from './helpers.js';
 
 const TOKEN_BYTES = 32;
@@ -93,7 +93,7 @@ function resolveClipFolder(rawFolder) {
   if (path.relative(notesRoot, target).split(path.sep).some((segment) => segment.startsWith('.'))) {
     throw httpError(403, 'This folder is not available', 'hidden_path');
   }
-  return target;
+  return assertRealPathInsideNotes(target);
 }
 
 function buildClippedMarkdown({ title, source, selected, content }) {

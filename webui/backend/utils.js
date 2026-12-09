@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomBytes } from 'crypto';
 import { NOTES_DIR, ROOT_DIR } from './config.js';
 
 // The app names every note from the root with a leading "notes/", whatever folder the notes are in:
@@ -126,8 +127,24 @@ export function resolveNotesChildPath(requestPath = '', { allowRoot = true, forC
     throw httpError(403, 'This folder is not available', 'hidden_path');
   }
 
+  assertRealPathInsideNotes(fullPath, { allowRoot });
   if (forCreate) assertCreatableSegments(path.relative(notesRoot, fullPath));
   return fullPath;
+}
+
+/** Whether the path, following every existing symlink, still stays inside the notes folder. */
+export function isRealPathInsideNotes(fullPath) {
+  return isRealPathInside(path.resolve(NOTES_DIR), path.resolve(fullPath));
+}
+
+/** The same containment rule for routes that resolve a path themselves instead of using resolveNotesPath. */
+export function assertRealPathInsideNotes(fullPath, { allowRoot = true } = {}) {
+  const notesRoot = path.resolve(NOTES_DIR);
+  const target = path.resolve(fullPath);
+  if (!isPathInside(notesRoot, target) || (!allowRoot && target === notesRoot) || !isRealPathInsideNotes(target)) {
+    throw httpError(403, 'Path must be inside notes', 'outside_notes');
+  }
+  return target;
 }
 
 /**
@@ -280,9 +297,9 @@ export function writeFileAtomic(filePath, data, encoding) {
   const existing = fs.existsSync(target) ? fs.statSync(target) : null;
   // A rename needs write access to the folder, not to the file, so a read-only file would be replaced silently. Refuse it here.
   if (existing) fs.accessSync(target, fs.constants.W_OK);
-  const tempPath = `${target}.tmp`;
+  const tempPath = `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   try {
-    const fd = fs.openSync(tempPath, 'w');
+    const fd = fs.openSync(tempPath, 'wx');
     try {
       fs.writeFileSync(fd, data, encoding);
       fs.fsyncSync(fd);

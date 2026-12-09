@@ -13,6 +13,8 @@ const vault = await bootVault({
     'Quote.md': 'He said dont"stop and kept going\n',
     'Нфд Café.md': 'Просто текст\n',
     'Body.md': `Тело: ${decomposed}\n`,
+    'Upper.MD': '---\ntitle: Upper Markdown\n---\n\nbody\n',
+    'Upper.TXT': 'upper text\n',
   },
 });
 after(() => vault.stop());
@@ -20,6 +22,15 @@ after(() => vault.stop());
 const { indexAllFiles } = await import('./indexing.js');
 const search = async (query, content = true) => (await vault.post('/api/search', { body: { query, search_content: content } })).data.map((item) => item.path);
 const q = (relative) => ({ query: { path: relative } });
+
+test('B8: uppercase .MD and .TXT files are indexed like lowercase notes', async () => {
+  const tree = JSON.stringify((await vault.get('/api/tree')).data);
+  const recent = (await vault.get('/api/notes/recent', { query: { limit: 100 } })).data.map((note) => note.path);
+  assert.ok(tree.includes('Upper.MD'));
+  assert.ok(tree.includes('Upper.TXT'));
+  assert.ok(recent.includes('notes/Upper.MD'));
+  assert.ok(recent.includes('notes/Upper.TXT'));
+});
 
 test('B8: text with a double quote is found, in the body and in a query that holds the quote', async () => {
   assert.ok((await search('dont"stop')).includes('notes/Quote.md'));

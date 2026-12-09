@@ -124,6 +124,7 @@ test('saveFileContentOnLeave не шлёт то, что не поместитс�
   globalThis.fetch = () => { sent += 1; return Promise.resolve({ ok: true }); };
   try {
     assert.equal(saveFileContentOnLeave('notes/a.md', 'x'.repeat(70 * 1024)), false);
+    assert.equal(saveFileContentOnLeave('notes/a.md', 'я'.repeat(40 * 1024)), false);
     assert.equal(sent, 0);
   } finally {
     globalThis.fetch = original;

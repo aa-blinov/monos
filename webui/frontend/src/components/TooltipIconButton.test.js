@@ -8,6 +8,13 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+test('нажатая кнопка получает accent-состояние кита', () => {
+  render(TooltipIconButton, { label: 'Pin', pressed: true });
+  const button = screen.getByRole('button');
+  expect(button.getAttribute('aria-pressed')).toBe('true');
+  expect(button.className).toContain('ui-selected');
+});
+
 test('при наведении подсказка ждёт, а не выскакивает от пролёта мыши', async () => {
   render(TooltipIconButton, { label: 'Notes table', tooltip: 'Every note with its own fields in one table.' });
   await fireEvent.mouseEnter(screen.getByRole('button').parentElement);

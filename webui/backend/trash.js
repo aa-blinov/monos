@@ -19,7 +19,7 @@ import {
   uniqueSibling,
   writeSidecar,
 } from './trash-store.js';
-import { httpError, nowISO, readTextFile, relPath } from './utils.js';
+import { assertRealPathInsideNotes, httpError, nowISO, readTextFile, relPath } from './utils.js';
 
 // The operations on the trash (see trash-store.js for what the trash is). Every one of them moves files first and
 // then brings the index in step, so an index that is lost or half-written changes nothing about what is trashed.
@@ -164,6 +164,7 @@ function bringBackFiles(noteText, originalDir) {
     const resting = trashFileFor(relative);
     try {
       if (!fs.statSync(resting).isFile()) continue;
+      assertRealPathInsideNotes(file, { allowRoot: false });
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.renameSync(resting, file);
       pruneEmptyTrashFolders(path.dirname(resting));
@@ -185,6 +186,7 @@ export function restoreFromTrash(db, row) {
   const info = trashInfo(trashFile);
   const originalRelative = safeOriginalRelative(info?.originalApp || row.original_path || row.path, path.basename(trashFile));
   let target = path.join(NOTES_DIR, ...originalRelative.split('/'));
+  assertRealPathInsideNotes(target, { allowRoot: false });
   const folder = path.dirname(target);
   fs.mkdirSync(folder, { recursive: true });
   // A folder that was deleted comes back as a folder of the tree.

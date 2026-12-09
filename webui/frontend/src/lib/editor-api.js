@@ -63,7 +63,10 @@ export const LEAVING_SAVE_LIMIT = 60 * 1024;
 export function saveFileContentOnLeave(filePath, rawContent, baseVersion = '') {
   const content = replaceTabs(rawContent, readStore(tabsToSpaces));
   const body = JSON.stringify(baseVersion ? { content, base_version: baseVersion } : { content });
-  if (body.length > LEAVING_SAVE_LIMIT || typeof fetch !== 'function') return false;
+  // The keepalive quota is in bytes, not UTF-16 code units. Cyrillic text can be twice as large
+  // as body.length suggests, so checking characters let an oversized request fail silently.
+  const byteLength = new TextEncoder().encode(body).length;
+  if (byteLength > LEAVING_SAVE_LIMIT || typeof fetch !== 'function') return false;
   try {
     fetch(`/api/file?path=${encodeURIComponent(filePath)}`, {
       method: 'POST',

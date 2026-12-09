@@ -137,7 +137,7 @@
           role="option"
           aria-selected={index === activeIndex}
           class="flex min-h-9 cursor-pointer items-center justify-between gap-6 px-2.5 text-xs lg:min-h-0 lg:py-1.5 {index === activeIndex
-            ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]'
+            ? 'ui-selected'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:mousedown|preventDefault={() => choose(item)}
           on:mouseenter={() => { activeIndex = index; }}

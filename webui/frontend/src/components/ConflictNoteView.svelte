@@ -167,7 +167,7 @@
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'ours'}
               on:click={() => choose(segment.conflictNo, 'ours')}
-              class="normal-case"
+              class="normal-case {choices[segment.conflictNo] === 'ours' ? 'ui-selected' : ''}"
               >
                 {$localizedText.editor.conflictKeepSide(oursName)}
               </Button>
@@ -176,7 +176,7 @@
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'theirs'}
               on:click={() => choose(segment.conflictNo, 'theirs')}
-              class="normal-case"
+              class="normal-case {choices[segment.conflictNo] === 'theirs' ? 'ui-selected' : ''}"
               >
                 {$localizedText.editor.conflictKeepSide(theirsName)}
               </Button>
@@ -186,7 +186,7 @@
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'both'}
               on:click={() => choose(segment.conflictNo, 'both')}
-              class="normal-case"
+              class="normal-case {choices[segment.conflictNo] === 'both' ? 'ui-selected' : ''}"
               >
                 {$localizedText.editor.conflictKeepBoth}
               </Button>
@@ -197,7 +197,7 @@
               size="sm"
               aria-pressed={choices[segment.conflictNo] === 'custom'}
               on:click={() => chooseCustom(segment)}
-              class="normal-case"
+              class="normal-case {choices[segment.conflictNo] === 'custom' ? 'ui-selected' : ''}"
               >
                 {$localizedText.editor.conflictWriteOwn}
               </Button>

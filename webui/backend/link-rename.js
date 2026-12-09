@@ -24,7 +24,7 @@ export function notesMentioning(name) {
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(fullPath);
-      } else if (entry.name.endsWith('.md')) {
+      } else if (/\.(md|txt)$/i.test(entry.name)) {
         const text = fs.readFileSync(fullPath, 'utf-8');
         if (forms.some((form) => text.includes(form))) found.push(relPath(fullPath));
       }

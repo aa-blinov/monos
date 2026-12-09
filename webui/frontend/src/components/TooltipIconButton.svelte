@@ -7,6 +7,7 @@
   export let tooltip = label;
   export let type = 'button';
   export let disabled = false;
+  export let pressed = undefined;
   export let tooltipPosition = 'bottom';
   export let tooltipAlign = 'center';
   // A name beside the glyph, on a screen wide enough to carry it. A row of bare icons asks the person to
@@ -33,6 +34,8 @@
   $: if (hostEl) findButton();
 
   $: tooltipClassName = tooltipClass(tooltip);
+  $: ariaPressed = $$restProps['aria-pressed'];
+  $: isPressed = pressed ?? (ariaPressed === true || ariaPressed === 'true');
 
   let tooltipEl;
   let tooltipVisible = false;
@@ -92,9 +95,10 @@
     bare
     {type}
     {disabled}
+    pressed={isPressed}
     {label}
     tooltipText=""
-    class="{className} inline-flex items-center justify-center {showLabel ? 'lg:!w-auto lg:gap-1.5 lg:px-2' : ''}"
+    class="{className} inline-flex items-center justify-center {isPressed ? 'ui-selected' : ''} {showLabel ? 'lg:!w-auto lg:gap-1.5 lg:px-2' : ''}"
     {...$$restProps}
     on:click
     on:focus={showTooltip}

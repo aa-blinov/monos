@@ -19,6 +19,7 @@ import katex from 'katex';
 import { get } from 'svelte/store';
 import { localizedText } from './strings.js';
 import { calloutMarker, calloutTone } from './callouts.js';
+import { NOTE_CONTENT_CHANGED_EVENT, NOTES_PULLED_EVENT } from './note-refresh.js';
 import { collectBareUrls, collectWikiLinks, isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from './wiki-link-decorations.js';
 
 let mermaidPromise = null;
@@ -308,6 +309,16 @@ const embedStack = [];
 /** Кэш развёрнутого содержимого: заметка меняется редко, а вкладок может быть много. */
 const embedCache = new Map();
 
+export function clearEmbedCache() {
+  embedCache.clear();
+}
+
+if (typeof window !== 'undefined') {
+  const clear = () => clearEmbedCache();
+  window.addEventListener(NOTE_CONTENT_CHANGED_EVENT, clear);
+  window.addEventListener(NOTES_PULLED_EVENT, clear);
+}
+
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;',
@@ -461,18 +472,27 @@ export const NoteEmbed = Node.create({
         body.innerHTML = result.html || '<p>Заметка пуста</p>';
       };
 
-      void draw(node.attrs.name);
+      let currentName = node.attrs.name;
+      const redraw = () => { void draw(currentName); };
+      window.addEventListener(NOTE_CONTENT_CHANGED_EVENT, redraw);
+      window.addEventListener(NOTES_PULLED_EVENT, redraw);
+      void draw(currentName);
 
       return {
         dom,
         update(updated) {
           if (updated.type.name !== 'noteEmbed') return false;
-          dom.dataset.noteName = updated.attrs.name;
-          head.textContent = updated.attrs.name;
-          void draw(updated.attrs.name);
+          currentName = updated.attrs.name;
+          dom.dataset.noteName = currentName;
+          head.textContent = currentName;
+          void draw(currentName);
           return true;
         },
-        destroy() { token += 1; },
+        destroy() {
+          token += 1;
+          window.removeEventListener(NOTE_CONTENT_CHANGED_EVENT, redraw);
+          window.removeEventListener(NOTES_PULLED_EVENT, redraw);
+        },
       };
     };
   },

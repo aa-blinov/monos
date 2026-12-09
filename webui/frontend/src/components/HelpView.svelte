@@ -177,7 +177,7 @@
           data-testid="help-chip"
           aria-current={activeSection === section.id && !query ? 'true' : undefined}
           on:click={() => go(section.id)}
-          class="min-h-10 shrink-0 whitespace-nowrap"
+          class="min-h-10 shrink-0 whitespace-nowrap {activeSection === section.id && !query ? 'ui-selected' : ''}"
         >{section.title}</FilterChip>
       {/each}
     </nav>
@@ -189,7 +189,7 @@
         title={$localizedText.help.nextSections}
         disabled={chipsAtEnd}
         on:click={scrollChips}
-        class="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-30"
+        class="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-30"
       >
         <ChevronRight size="16" strokeWidth="1.7" aria-hidden="true" />
       </button>
@@ -209,7 +209,7 @@
                 data-testid="help-section"
                 aria-current={activeSection === section.id && !query ? 'true' : undefined}
                 on:click={() => go(section.id)}
-                class="w-full justify-start normal-case {activeSection === section.id && !query ? 'bg-surface text-ink' : ''}"
+                class="w-full justify-start normal-case {activeSection === section.id && !query ? 'ui-selected' : ''}"
               >{section.title}</Button>
               {#if activeSection === section.id && !query}
                 <ul class="mb-2 ml-2 mt-0.5 space-y-0.5 border-l border-[var(--border-subtle)] pl-2" data-testid="help-topics">
@@ -221,7 +221,7 @@
                         data-testid="help-topic"
                         aria-current={activeTopic === item.id ? 'true' : undefined}
                         on:click={() => go(section.id, item.id)}
-                        class="w-full justify-start truncate normal-case {activeTopic === item.id ? 'font-bold text-ink' : ''}"
+                        class="w-full justify-start truncate normal-case {activeTopic === item.id ? 'font-bold text-accent-text' : ''}"
                         title={item.title}
                       >{item.title}</Button>
                     </li>

@@ -20,8 +20,18 @@ test('flushOpenNote ждёт сохранение, которое объявил
   };
   window.addEventListener(FLUSH_OPEN_NOTE_EVENT, listener);
   try {
-    await flushOpenNote();
+    assert.equal(await flushOpenNote(), true);
     assert.equal(saved, true);
+  } finally {
+    window.removeEventListener(FLUSH_OPEN_NOTE_EVENT, listener);
+  }
+});
+
+test('flushOpenNote сообщает о неудачном сохранении', async () => {
+  const listener = (event) => event.detail.pending.push(Promise.resolve(false));
+  window.addEventListener(FLUSH_OPEN_NOTE_EVENT, listener);
+  try {
+    assert.equal(await flushOpenNote(), false);
   } finally {
     window.removeEventListener(FLUSH_OPEN_NOTE_EVENT, listener);
   }

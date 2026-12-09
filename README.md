@@ -144,7 +144,7 @@ npm run check:backend    # node --check on six backend files
 npm run test:backend     # node --test over the backend
 npm run check:frontend   # svelte-check
 npm run test:frontend    # node --test for lib/, vitest for the components
-npm run test:e2e         # Playwright, 54 spec files
+npm run test:e2e         # Playwright, 84 spec files
 npm run build:frontend   # the production bundle
 npm run electron:dev     # the desktop app, with the frontend built first
 npm run dist:mac         # a .dmg

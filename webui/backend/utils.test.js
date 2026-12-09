@@ -58,16 +58,28 @@ test('extractWikiLinks не теряет ссылки вокруг inline-код
 
 test('writeFileAtomic: при сбое записи старый текст остаётся на месте', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monos-atomic-'));
+  const file = path.join(dir, 'Заметка.md');
+  const originalRename = fs.renameSync;
+  try {
+    fs.writeFileSync(file, 'старый текст', 'utf-8');
+    fs.renameSync = () => { throw Object.assign(new Error('rename failed'), { code: 'EIO' }); };
+    assert.throws(() => writeFileAtomic(file, 'новый текст', 'utf-8'), { code: 'EIO' });
+    assert.equal(fs.readFileSync(file, 'utf-8'), 'старый текст');
+  } finally {
+    fs.renameSync = originalRename;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeFileAtomic не затирает существующий файл <note>.tmp', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monos-atomic-'));
   try {
     const file = path.join(dir, 'Заметка.md');
     fs.writeFileSync(file, 'старый текст', 'utf-8');
-    // A folder under the temporary file's name makes the write fail every time, without filling a disk.
-    fs.mkdirSync(`${file}.tmp`);
-    assert.throws(
-      () => writeFileAtomic(file, 'новый текст', 'utf-8'),
-      (error) => ['EISDIR', 'EPERM'].includes(error.code),
-    );
-    assert.equal(fs.readFileSync(file, 'utf-8'), 'старый текст');
+    fs.writeFileSync(`${file}.tmp`, 'чужие данные', 'utf-8');
+    writeFileAtomic(file, 'новый текст', 'utf-8');
+    assert.equal(fs.readFileSync(file, 'utf-8'), 'новый текст');
+    assert.equal(fs.readFileSync(`${file}.tmp`, 'utf-8'), 'чужие данные');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

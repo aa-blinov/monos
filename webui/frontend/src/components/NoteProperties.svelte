@@ -37,7 +37,7 @@
     busy = true;
     try {
       // Pending typing is saved first, so the write cannot be overwritten by the next autosave.
-      await flushOpenNote();
+      if (!(await flushOpenNote())) return false;
       const result = await setPropertyRequest(filePath, body);
       dispatch('changed', result.properties);
       return true;

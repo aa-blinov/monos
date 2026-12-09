@@ -263,6 +263,9 @@ function registerFrontendStatic() {
 }
 
 function registerSignalHandlers() {
+  // Electron owns application shutdown: it flushes the renderer before stopping the backend. A second
+  // signal handler here would close HTTP and SQLite while that flush is still writing.
+  if (process.versions?.electron) return;
   if (signalHandlersRegistered) return;
   signalHandlersRegistered = true;
 

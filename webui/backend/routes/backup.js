@@ -3,7 +3,7 @@ import path from 'path';
 import AdmZip from 'adm-zip';
 import multer from 'multer';
 import { NOTES_DIR } from '../config.js';
-import { decodeTextBuffer, fileNameProblem, httpError, readTextFile, textFileBuffer } from '../utils.js';
+import { assertRealPathInsideNotes, decodeTextBuffer, fileNameProblem, httpError, readTextFile, textFileBuffer } from '../utils.js';
 import { getDb } from '../database.js';
 import { indexAllFiles } from '../indexing.js';
 import { relinkImportedNotes } from '../import-links.js';
@@ -73,7 +73,7 @@ function resolveInsideNotes(relativePath) {
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
     throw httpError(403, 'Archive entry must stay inside notes');
   }
-  return target;
+  return assertRealPathInsideNotes(target, { allowRoot: false });
 }
 
 function isImportableFile(relativePath) {

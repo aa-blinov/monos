@@ -701,9 +701,8 @@ test('Editor сохраняет старую заметку при быстро�
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
 
-  vi.useFakeTimers();
   await fireEvent.input(editorInput, { target: { value: 'Alpha edit before switch' } });
-  await vi.advanceTimersByTimeAsync(1500);
+  await fireEvent.keyDown(editorInput, { key: 's', ctrlKey: true });
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
     `/api/file?path=${encodeURIComponent(alphaPath)}`,
     expect.objectContaining({
@@ -714,16 +713,59 @@ test('Editor сохраняет старую заметку при быстро�
 
   component.$set({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
   await tick();
-  await waitFor(() => expect(editorInput.value).toBe('Beta body'));
+  expect(editorInput.value).toBe('Alpha edit before switch');
 
   saveAlpha.resolve(jsonResponse({ message: 'Saved' }));
-  await tick();
-  await Promise.resolve();
+  await waitFor(() => expect(editorInput.value).toBe('Beta body'));
 
   expect(editorInput.value).toBe('Beta body');
   expect(fetchMock.mock.calls.some(([url, init]) =>
     url === `/api/file?path=${encodeURIComponent(betaPath)}` && init?.method === 'POST'
   )).toBe(false);
+});
+
+test('Editor не теряет черновик, если сохранение перед переключением не удалось', async () => {
+  const alphaPath = 'notes/Alpha.md';
+  const betaPath = 'notes/Beta.md';
+  const fetchMock = vi.fn((url, init = {}) => {
+    const method = init.method || 'GET';
+    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'GET') {
+      return Promise.resolve(jsonResponse({ content: 'Alpha initial', version: 'v1' }));
+    }
+    if (url === `/api/file-info?path=${encodeURIComponent(alphaPath)}`) {
+      return Promise.resolve(jsonResponse({ metadata: { title: 'Alpha', tags: [] } }));
+    }
+    if (url === `/api/notes/backlinks?path=${encodeURIComponent(alphaPath)}`) {
+      return Promise.resolve(jsonResponse([]));
+    }
+    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'POST') {
+      return Promise.resolve(jsonResponse({ detail: 'disk full', code: 'disk_full' }, false, 507));
+    }
+    if (url === `/api/file?path=${encodeURIComponent(betaPath)}` && method === 'GET') {
+      return Promise.resolve(jsonResponse({ content: 'Beta body', version: 'v2' }));
+    }
+    if (url === `/api/file-info?path=${encodeURIComponent(betaPath)}`) {
+      return Promise.resolve(jsonResponse({ metadata: { title: 'Beta', tags: [] } }));
+    }
+    if (url === `/api/notes/backlinks?path=${encodeURIComponent(betaPath)}`) {
+      return Promise.resolve(jsonResponse([]));
+    }
+    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Editor, { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } });
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
+  const editorInput = screen.getByTestId('rich-editor-input');
+  await fireEvent.input(editorInput, { target: { value: 'Unsaved Alpha draft' } });
+  await fireEvent.keyDown(editorInput, { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: uiText.editor.retry })).toBeTruthy());
+
+  component.$set({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await tick();
+  expect(editorInput.value).toBe('Unsaved Alpha draft');
+  expect(fetchMock.mock.calls.some(([url, init]) => url === `/api/file?path=${encodeURIComponent(betaPath)}` && (init?.method || 'GET') === 'GET')).toBe(false);
 });
 
 test('Editor не применяет результат смены цвета к новой заметке после переключения', async () => {
@@ -809,11 +851,10 @@ test('Editor не применяет результат смены цвета к
 
   component.$set({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
   await tick();
-  await waitFor(() => expect(screen.getByDisplayValue('Beta')).toBeTruthy());
+  expect(screen.getByDisplayValue('Alpha')).toBeTruthy();
   saveAlpha.resolve(jsonResponse({ message: 'Saved' }));
   colorSave.resolve(jsonResponse({ message: 'Icon updated' }));
-  await tick();
-  await Promise.resolve();
+  await waitFor(() => expect(screen.getByDisplayValue('Beta')).toBeTruthy());
 
   expect(colorChangedHandler).not.toHaveBeenCalled();
   expect(screen.getByTestId('editor-shell').getAttribute('style')).toContain('--note-accent: #8ec07c');

@@ -22,7 +22,7 @@
     error = '';
     busy = true;
     try {
-      await flushOpenNote();
+      if (!(await flushOpenNote())) return;
       await action();
       dispatch('changed');
       return true;

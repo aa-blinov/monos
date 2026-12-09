@@ -38,7 +38,7 @@ test('Sidebar держит переключатель терминала вни�
   await fireEvent.click(button);
   expect(get(terminalOpen)).toBe(true);
   expect(button.getAttribute('aria-pressed')).toBe('true');
-  expect(button.className).toContain('text-ink');
+  expect(button.className).toContain('text-accent-text');
 
   await fireEvent.click(button);
   expect(get(terminalOpen)).toBe(false);

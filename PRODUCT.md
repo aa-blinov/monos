@@ -6,7 +6,7 @@
 
 web
 
-The product ships as a desktop app (Electron 39) whose interface is a web app. The same backend serves the notes to a phone or another computer on the local network, when the person allows that. The Markdown files on disk are the product in every mode.
+The product ships as a desktop app (Electron 44) whose interface is a web app. The same backend serves the notes to a phone or another computer on the local network, when the person allows that. The Markdown files on disk are the product in every mode.
 
 ## Users
 
@@ -138,7 +138,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - A working release pipeline: `.github/workflows/desktop-build.yml` builds the Windows, macOS and Linux installers and attaches them to a GitHub release.
 - Issue forms for bug reports and feature requests in `.github/ISSUE_TEMPLATE/`.
 - Maintained documentation in `docs/`, kept honest by `docs/docs-freshness.test.js`, which also fails when a module in `webui/frontend/src/lib/` has no test.
-- Test suites that run in CI: the backend on `node:test`, the frontend on `node:test` and vitest, and 83 Playwright spec files.
+- Test suites that run in CI: the backend on `node:test`, the frontend on `node:test` and vitest, and 84 Playwright spec files.
 - **Absent, and not to be invented:** testimonials, customer logos, user numbers, press coverage, performance claims beyond the measured figures above, and pricing.
 
 ## Product Principles

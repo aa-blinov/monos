@@ -13,7 +13,7 @@
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTE_LINKS_UPDATED_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
+  import { announceNoteContentChanged, announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTE_LINKS_UPDATED_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
   import { mergeThreeWay } from '../lib/three-way-merge.js';
   import { markPinned, pinEvents } from '../lib/sidebar-pinned.js';
   import { syncState } from '../lib/git-conflicts.js';
@@ -781,6 +781,7 @@
       if (response?.version) diskVersion = response.version;
     }
     const detail = { path: filePath, modified, savedAt: Date.now() };
+    announceNoteContentChanged(filePath);
     noteSaveSignal.set(detail);
     dispatch('fileSaved', detail);
   }
@@ -891,8 +892,8 @@
 
     try {
       if (previousFilePath && previousFilePath !== filePath) {
-        await savePendingLoadedFile(previousFilePath);
-        if (!isCurrentLoad(requestId, filePath)) return;
+        const saved = await savePendingLoadedFile(previousFilePath);
+        if (!saved || !isCurrentLoad(requestId, filePath)) return;
       }
       isLoading = true;
       lockedConflictEntry = null;
@@ -998,31 +999,9 @@
   }
 
   async function savePendingLoadedFile(filePath) {
-    if (!filePath) return;
+    if (!filePath || loadedFilePath !== filePath) return true;
     flushEditorMarkdown();
-    if (!hasUnsavedChanges() || isSaving) return;
-    if (autosaveTimer) {
-      clearTimeout(autosaveTimer);
-      autosaveTimer = null;
-    }
-    if (saveMessageTimeout) clearTimeout(saveMessageTimeout);
-    const savedContent = editedContent;
-
-    try {
-      isSaving = true;
-      saveFailed = false;
-      saveMessage = $localizedText.editor.saving;
-      const saved = await saveOrCombine(filePath, savedContent);
-      if (loadedFilePath === filePath && editedContent === savedContent) content = savedContent;
-      markFileSaved(filePath, saved);
-    } catch (error) {
-      console.error('Save before note switch failed:', error);
-      // A failed save stays visible until a later save succeeds: the text is not on disk.
-      saveMessage = saveFailureMessage(error);
-      saveFailed = true;
-    } finally {
-      isSaving = false;
-    }
+    return flushPendingEdits();
   }
 
   function scheduleAutosave() {
@@ -1046,7 +1025,15 @@
     while (isSaving && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    if (hasUnsavedChanges() && !isSaving) await saveContent();
+    if (isSaving) return false;
+    if (!hasUnsavedChanges()) return true;
+    if (inConflict) return false;
+    try {
+      await saveContent({ rethrow: true });
+      return !hasUnsavedChanges();
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1286,15 +1273,16 @@
     return reason ? `${$localizedText.editor.saveFailed}: ${reason}` : $localizedText.editor.saveFailed;
   }
 
-  async function saveContent() {
+  async function saveContent({ rethrow = false } = {}) {
     const filePath = loadedFilePath || currentFile?.path;
-    if (!filePath) return;
+    if (!filePath) return false;
     flushEditorMarkdown();
-    if (!hasUnsavedChanges() || isSaving) return;
+    if (!hasUnsavedChanges()) return true;
+    if (isSaving) return false;
     // A note with conflict markers cannot survive the editor round-trip: `marked`
     // turns the `=======` separator into a setext underline and the markers are
     // gone. Saving would write that damage over the file, so refuse instead.
-    if (inConflict) return;
+    if (inConflict) return false;
 
     if (autosaveTimer) {
       clearTimeout(autosaveTimer);
@@ -1321,11 +1309,14 @@
       saveMessageTimeout = setTimeout(() => {
         if (saveMessage === $localizedText.editor.saved) saveMessage = '';
       }, 3000);
+      return true;
     } catch (error) {
       // Stays on screen until the next save succeeds; the text is still in the editor.
       saveMessage = saveFailureMessage(error);
       saveFailed = true;
       console.error('Save failed:', error);
+      if (rethrow) throw error;
+      return false;
     } finally {
       isSaving = false;
       if (hasUnsavedChanges()) scheduleAutosave();
@@ -1679,7 +1670,7 @@
     if (!loadedFilePath || inConflict) return;
     const on = !favoriteNow;
     try {
-      await flushOpenNote();
+      if (!(await flushOpenNote())) return;
       await setFavoriteRequest(loadedFilePath, on);
       await loadFile();
       showToast(on ? $localizedText.editor.favoriteToast : $localizedText.editor.unfavoriteToast);
@@ -1729,12 +1720,14 @@
   }
 </script>
 
-<svelte:window on:pointerdown={closePopoversOnPress} on:keydown={closePopoversOnEscape} />
+<svelte:window on:pointerdown={closePopoversOnPress} on:keydown={closePopoversOnEscape} on:keydown={handleKeydown} />
 
 <div
   class="h-full flex flex-col bg-[var(--note-page-bg)] overflow-hidden relative min-h-0"
   style={noteSurfaceStyle}
   data-testid="editor-shell"
+  role="region"
+  aria-label={$localizedText.settings.editor}
 >
   {#if lockedFilePath}
     <div class="absolute inset-0 z-40 flex items-center justify-center bg-[var(--note-page-bg)] p-6" data-testid="locked-overlay">
@@ -1895,7 +1888,7 @@
             aria-expanded={propertyPanel === 'category'}
             aria-label={`${$localizedText.editor.propertyCategory}: ${currentFolderLabel}`}
             title={loadedFilePath ? `notes/${loadedFilePath.replace(/^notes\//, '')}` : undefined}
-            class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case sm:min-w-20 lg:min-w-28 max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-11 max-sm:grow-0 max-sm:shrink-0 max-sm:basis-0 max-sm:!min-w-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0 {propertyPanel === 'category' ? 'bg-surface text-ink' : 'text-ink-soft'}"
+            class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case sm:min-w-20 lg:min-w-28 max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-11 max-sm:grow-0 max-sm:shrink-0 max-sm:basis-0 max-sm:!min-w-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0 {propertyPanel === 'category' ? 'ui-selected' : ''}"
             on:click={() => togglePropertyPanel('category')}
           >
             <Folder size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
@@ -1939,7 +1932,7 @@
             tooltipPosition="top"
             tooltipAlign="end"
             on:click={() => togglePropertyPanel('tags')}
-            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'tags' ? 'ui-selected' : ''}"
           >
             <Tag size="14" strokeWidth="1.7" aria-hidden="true" />
             <span class={footerWord}>{$localizedText.editor.footer.tags}{editableTags.length ? ` ${editableTags.length}` : ''}</span>
@@ -1977,7 +1970,7 @@
             tooltipPosition="top"
             tooltipAlign="end"
             on:click={() => togglePropertyPanel('due')}
-            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'due' ? 'bg-[var(--bg-secondary)]' : ''} {dueStatusOf === 'overdue' ? 'text-[var(--red-text)]' : dueStatusOf === 'today' ? 'text-[var(--yellow-text)]' : propertyPanel === 'due' ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+            class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {propertyPanel === 'due' ? 'ui-selected-surface' : ''} {dueStatusOf === 'overdue' ? 'text-[var(--red-text)]' : dueStatusOf === 'today' ? 'text-[var(--yellow-text)]' : 'text-[var(--text-secondary)]'}"
           >
             <CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />
             <span class={footerWord}>{$localizedText.editor.footer.due}</span>
@@ -2030,6 +2023,7 @@
                     aria-pressed={dueDate === isoDayFromToday(days)}
                     variant={dueDate === isoDayFromToday(days) ? 'secondary' : 'text'}
                     size="sm"
+                    class="{dueDate === isoDayFromToday(days) ? 'ui-selected' : ''}"
                     on:click={() => setDueIso(isoDayFromToday(days))}
                   >{$localizedText.editor.dueQuick[days]}</Button>
                 {/each}
@@ -2071,7 +2065,7 @@
               aria-haspopup="dialog"
               aria-expanded={propertyPanel === 'related'}
               aria-label={`${$localizedText.editor.localNavigation}: ${relatedCount}`}
-              class="relative font-normal normal-case max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:!min-w-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0"
+              class="relative font-normal normal-case max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:!min-w-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0 {propertyPanel === 'related' ? 'ui-selected' : ''}"
               on:click={() => togglePropertyPanel('related')}
             >
               <Link2 size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
@@ -2179,7 +2173,7 @@
           tooltipPosition="top"
           tooltipAlign="end"
           on:click={togglePinned}
-          class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {pinnedNow ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+          class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
         >
           <Pin size="14" strokeWidth="1.7" fill={pinnedNow ? 'currentColor' : 'none'} aria-hidden="true" />
         </TooltipIconButton>
@@ -2196,13 +2190,14 @@
                   size="sm"
                   aria-pressed={currentNoteColor === ''}
                   disabled={isColorSaving}
+                  class="{currentNoteColor === '' ? 'ui-selected' : ''}"
                   on:click={() => setNoteColor('')}
                 >{$localizedText.editor.noColor}</Button>
                 {#each colorOptions as color}
                   <IconButton
                     bare
                     tooltipText=""
-                    class="h-8 w-8 shrink-0 rounded-ui border-2 transition hover:scale-105 {currentNoteColor === color ? 'border-[var(--text-primary)]' : 'border-transparent'}"
+                    class="h-8 w-8 shrink-0 rounded-ui border-2 transition hover:scale-105 {currentNoteColor === color ? 'border-accent-text' : 'border-transparent'}"
                     style="background: {color};"
                     disabled={isColorSaving}
                     label={$localizedText.app.board.applyColor(color)}
@@ -2258,7 +2253,7 @@
             data-testid="footer-terminal"
             aria-pressed={$terminalOpen}
             on:click={toggleTerminal}
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:hidden hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {$terminalOpen ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:hidden hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
             label={$localizedText.terminal.open}
             tooltip={$localizedText.terminal.toggleHint}
             tooltipPosition="top"
@@ -2284,7 +2279,7 @@
                 {...triggerProps}
                 type="button"
                 data-testid="editor-more"
-                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-primary)] max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:!w-full max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-primary)] max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:!w-full max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none {open ? 'ui-selected' : ''}"
                 label={$localizedText.editor.moreActions}
                 tooltip={$localizedText.editor.moreActions}
                 tooltipPosition="top"

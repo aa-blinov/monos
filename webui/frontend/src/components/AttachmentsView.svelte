@@ -308,13 +308,13 @@
       <EmptyState title={$localizedText.attachments.emptyTitle} hint={$localizedText.attachments.empty} />
     {:else}
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={$localizedText.attachments.title}>
-        <FilterChip class="max-sm:min-h-9" active={filter === 'all'} data-testid="attachments-filter-all" on:click={() => { filter = 'all'; narrowed(); }}>{$localizedText.attachments.filterAll} ({items.length})</FilterChip>
-        <FilterChip class="max-sm:min-h-9" active={filter === 'unused'} data-testid="attachments-filter-unused" on:click={() => { filter = 'unused'; narrowed(); }}>{$localizedText.attachments.filterUnused} ({unusedItems.length})</FilterChip>
+        <FilterChip class="max-sm:min-h-9 {filter === 'all' ? 'ui-selected' : ''}" active={filter === 'all'} data-testid="attachments-filter-all" on:click={() => { filter = 'all'; narrowed(); }}>{$localizedText.attachments.filterAll} ({items.length})</FilterChip>
+        <FilterChip class="max-sm:min-h-9 {filter === 'unused' ? 'ui-selected' : ''}" active={filter === 'unused'} data-testid="attachments-filter-unused" on:click={() => { filter = 'unused'; narrowed(); }}>{$localizedText.attachments.filterUnused} ({unusedItems.length})</FilterChip>
 
         <Button variant="secondary" size="sm" data-testid="attachments-filters-toggle" aria-expanded={filtersOpen} class="sm:hidden" on:click={() => { filtersOpen = !filtersOpen; }}>{$localizedText.attachments.filters(activeFilters)}</Button>
         <div class="contents {filtersOpen ? '' : 'max-sm:hidden'}" data-testid="attachments-filter-row">
         {#if names.size > 0}
-          <FilterChip class="max-sm:min-h-9" active={filter === 'duplicates'} data-testid="attachments-filter-duplicates" on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}>{$localizedText.attachments.filterDuplicates}</FilterChip>
+          <FilterChip class="max-sm:min-h-9 {filter === 'duplicates' ? 'ui-selected' : ''}" active={filter === 'duplicates'} data-testid="attachments-filter-duplicates" on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}>{$localizedText.attachments.filterDuplicates}</FilterChip>
         {/if}
         <FieldControl as="select" aria-label={$localizedText.attachments.kindLabel} data-testid="attachments-kind" bind:value={$attachmentsKind} on:change={narrowed} class="!w-auto" options={[
           { value: 'all', label: $localizedText.attachments.kindAll },
@@ -376,7 +376,7 @@
         <Button variant="text" size="sm" data-testid="attachments-skip" on:click={skipToEnd} class="sr-only focus:not-sr-only">{$localizedText.attachments.skipToEnd}</Button>
         <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="attachments-grid">
           {#each shown as item (item.path)}
-            <li class="rounded-ui relative flex min-w-0 flex-col overflow-hidden border {selected.has(item.path) ? 'border-[var(--text-primary)]' : 'border-[var(--border-subtle)]'}" data-testid="attachment-card">
+            <li class="rounded-ui relative flex min-w-0 flex-col overflow-hidden border {selected.has(item.path) ? 'border-accent-text' : 'border-[var(--border-subtle)]'}" data-testid="attachment-card">
               <Button variant="text" size="sm"
                 type="button"
                 data-testid="attachment-open"
@@ -401,7 +401,7 @@
                 {/if}
               </Button>
               {#if selecting && isUnused(item)}
-                <span class="pointer-events-none absolute left-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-ui border {selected.has(item.path) ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-primary)]' : 'border-[var(--text-primary)] bg-[var(--bg-primary)]'}" aria-hidden="true">
+                <span class="pointer-events-none absolute left-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-ui border {selected.has(item.path) ? 'border-accent-text bg-accent-text text-[var(--bg-primary)]' : 'border-[var(--text-primary)] bg-[var(--bg-primary)]'}" aria-hidden="true">
                   {#if selected.has(item.path)}<Check size="14" strokeWidth="1.7" />{/if}
                 </span>
               {/if}
@@ -444,12 +444,12 @@
       <ul class="max-h-[50vh] overflow-y-auto" role="listbox" aria-label={$localizedText.attachments.folderLabel}>
         {#if !folderQuery.trim()}
           <li role="option" aria-selected={folder === ''}>
-            <Button variant="text" size="sm" data-testid="attachments-folder-all" class="w-full justify-start normal-case {folder === '' ? 'font-bold' : ''}" on:click={() => chooseFolder('')}>{$localizedText.attachments.folderAll}</Button>
+            <Button variant="text" size="sm" data-testid="attachments-folder-all" class="w-full justify-start normal-case {folder === '' ? 'ui-selected' : ''}" on:click={() => chooseFolder('')}>{$localizedText.attachments.folderAll}</Button>
           </li>
         {/if}
         {#each folderChoices as entry (entry.folder)}
           <li role="option" aria-selected={folder === entry.folder}>
-            <Button variant="text" size="sm" data-testid="attachments-folder-option" class="w-full justify-between gap-3 normal-case {folder === entry.folder ? 'font-bold' : ''}" style="padding-left: {folderQuery.trim() ? 0 : entry.depth * 16}px" title={entry.folder} on:click={() => chooseFolder(entry.folder)}>
+            <Button variant="text" size="sm" data-testid="attachments-folder-option" class="w-full justify-between gap-3 normal-case {folder === entry.folder ? 'ui-selected' : ''}" style="padding-left: {folderQuery.trim() ? 0 : entry.depth * 16}px" title={entry.folder} on:click={() => chooseFolder(entry.folder)}>
               <span class="min-w-0 truncate">{folderQuery.trim() ? entry.folder : entry.label}</span>
               <span class="shrink-0 text-xs text-[var(--text-tertiary)]">{entry.count}</span>
             </Button>

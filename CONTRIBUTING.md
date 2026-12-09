@@ -26,14 +26,19 @@ Thanks for looking at monos.
 ## Running the checks
 
 ```bash
-echo 'replace with the test command'
+npm run check:deps
+npm run check:backend
+npm run test:backend
+npm run test:electron
+npm run test:docs
+npm run check:frontend
+npm run test:frontend
+npm run build:frontend
+npm run test:e2e
 ```
 
-The house-style check runs in CI on every pull request. To run it locally:
-
-```bash
-python3 scripts/housecheck.py --strict .
-```
+The house-style check runs in CI on every pull request. Its pinned local command is in
+[AGENTS.md](AGENTS.md#проверка-кода-обязательно); the checker is intentionally not vendored.
 
 ## Commit messages
 

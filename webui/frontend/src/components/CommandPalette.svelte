@@ -444,7 +444,7 @@
             <Button variant="text" size="sm"
               id="command-palette-option-{index}"
               tabindex="-1"
-              class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition {activeIndex === index ? 'bg-[var(--bg-secondary)]' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
+              class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition {activeIndex === index ? 'ui-selected' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
               role="option"
               aria-selected={activeIndex === index}
               on:mouseenter={() => activeIndex = index}

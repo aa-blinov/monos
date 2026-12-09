@@ -1,6 +1,6 @@
 {
   "name": "monos",
-  "version": "1.25.1",
+  "version": "1.26.0",
   "engines": {
     "node": ">=22"
   },
@@ -53,7 +53,8 @@
       "!webui/backend/node_modules/**",
       "!webui/frontend/node_modules/**",
       "!webui/frontend/e2e/**",
-      "!webui/backend/*.test.js"
+      "!webui/backend/**/*.test.js",
+      "!webui/backend/support/**"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**",

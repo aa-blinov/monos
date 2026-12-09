@@ -128,7 +128,7 @@
                   {@const latest = groupIndex === 0 && index === 0}
                   <li class="relative pl-6">
                     <span
-                      class="absolute left-0 top-3 h-3 w-3 rounded-full border-2 {selected?.sha === revision.sha ? 'border-[var(--text-primary)] bg-[var(--text-primary)]' : latest ? 'border-[var(--text-primary)] bg-[var(--bg-primary)]' : 'border-[var(--text-tertiary)] bg-[var(--bg-primary)]'}"
+                      class="absolute left-0 top-3 h-3 w-3 rounded-full border-2 {selected?.sha === revision.sha ? 'border-accent-text bg-accent-text' : latest ? 'border-[var(--text-primary)] bg-[var(--bg-primary)]' : 'border-[var(--text-tertiary)] bg-[var(--bg-primary)]'}"
                       aria-hidden="true"
                     ></span>
                     <Button
@@ -137,7 +137,7 @@
                       data-testid="history-revision"
                       aria-pressed={selected?.sha === revision.sha}
                       on:click={() => openRevision(revision)}
-                      class="mb-1 w-full justify-start px-3 py-2 normal-case {selected?.sha === revision.sha ? 'bg-surface' : ''}"
+                      class="mb-1 w-full justify-start px-3 py-2 normal-case {selected?.sha === revision.sha ? 'ui-selected' : ''}"
                     >
                       <span class="flex items-baseline justify-between gap-2">
                         <span class="text-xs font-bold text-[var(--text-primary)]">{revisionTitle(revision.message, $localizedText.history.messages) || $localizedText.history.noMessage}</span>
