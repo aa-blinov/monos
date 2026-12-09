@@ -1,11 +1,12 @@
 import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { navigate } from 'svelte-routing';
 import { locale, uiText } from './lib/strings.js';
 import { activeTheme, themeMode, isSearching, noteSaveSignal, noteView, searchQuery, searchResults, editorAction } from './stores.js';
 import { homeRecentNotes, homeRecentError, homeRecentLoading } from './lib/dashboard.js';
+import NotePageStub from './components/__mocks__/NotePageStub.svelte';
 
 // The board loads its notes when the app opens. A load already running ignores a second one and its answer
 // replaces the board, so a test acts on the board only after that first load has landed.
@@ -24,8 +25,8 @@ vi.mock('./components/Sidebar.svelte', async () => ({
   default: (await import('./components/__mocks__/SidebarStub.svelte')).default,
 }));
 
-vi.mock('./components/NotePage.svelte', async () => ({
-  default: (await import('./components/__mocks__/NotePageStub.svelte')).default,
+vi.mock('./components/NotePage.svelte', () => ({
+  default: NotePageStub,
 }));
 
 vi.mock('./components/Settings.svelte', async () => ({
@@ -45,6 +46,18 @@ vi.mock('./components/TemplateManager.svelte', async () => ({
 function createNoteButtons() {
   return screen.queryAllByRole('button', { name: /^(\+ )?(New note|Note)$/ });
 }
+
+let appModulePromise;
+let App;
+function loadApp() {
+  // Keep the component mocks effective: a static import evaluates App before Vitest applies them.
+  appModulePromise ||= import('./App.svelte');
+  return appModulePromise;
+}
+
+beforeAll(async () => {
+  App = (await loadApp()).default;
+}, 30000);
 
 function jsonResponse(data, ok = true) {
   return {
@@ -132,7 +145,6 @@ test('App открывает заметку, брошенную в окно', as
     pathForFile: (file) => `/notes/${file.name}`,
     openDroppedNote,
   };
-  const { default: App } = await import('./App.svelte');
   const { container } = render(App);
 
   await fireEvent.drop(container.firstElementChild, {
@@ -152,7 +164,6 @@ test('App говорит, что брошенный файл не в папке 
     pathForFile: () => '/elsewhere/Alpha.md',
     openDroppedNote,
   };
-  const { default: App } = await import('./App.svelte');
   const { container } = render(App);
 
   await fireEvent.drop(container.firstElementChild, {
@@ -172,7 +183,6 @@ test('App не трогает дроп, который уже взял реда�
     pathForFile: () => '/notes/Alpha.md',
     openDroppedNote,
   };
-  const { default: App } = await import('./App.svelte');
   const { container } = render(App);
 
   const event = createEvent.drop(container.firstElementChild, {
@@ -187,7 +197,6 @@ test('App не трогает дроп, который уже взял реда�
 test('App открывает доску, когда оболочка зовёт по клику на уведомление', async () => {
   let command = null;
   window.monosMenu = { setLocale: vi.fn(), setState: vi.fn(), onCommand: (cb) => { command = cb; return () => {}; } };
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(typeof command).toBe('function'));
@@ -200,7 +209,6 @@ test('App открывает доску, когда оболочка зовёт 
 test('App выполняет команду меню «Сохранить»', async () => {
   let command = null;
   window.monosMenu = { setLocale: vi.fn(), setState: vi.fn(), onCommand: (cb) => { command = cb; return () => {}; } };
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(typeof command).toBe('function'));
@@ -211,7 +219,6 @@ test('App выполняет команду меню «Сохранить»', as
 test('App закрывает заметку по ⌘W и открывает недавнюю из меню', async () => {
   let command = null;
   window.monosMenu = { setLocale: vi.fn(), setState: vi.fn(), onCommand: (cb) => { command = cb; return () => {}; } };
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(typeof command).toBe('function'));
@@ -232,7 +239,6 @@ test('App открывает настройки экраном по ⌘, и во
     // Оставлено нарочно: оболочка больше не умеет открывать окно настроек, и страница не должна её об этом просить.
     openSettings: openSettingsWindow,
   };
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(typeof command).toBe('function'));
@@ -249,7 +255,6 @@ test('App открывает настройки экраном по ⌘, и во
 test('App сообщает оболочке, что показывает окно: меню рисует по этому состоянию', async () => {
   const setState = vi.fn();
   window.monosMenu = { setLocale: vi.fn(), setState, onCommand: () => () => {} };
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(setState).toHaveBeenCalled());
@@ -260,7 +265,6 @@ test('App сообщает оболочке, что показывает окн�
 }, 20000);
 
 test('App загружает shell главной страницы', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   expect(screen.getByTestId("header-stub")).toBeTruthy();
@@ -271,7 +275,6 @@ test('App загружает shell главной страницы', async () =>
 test('App shows a Not found page for an unknown address and keeps the address', async () => {
   window.history.pushState({}, '', '/Users/justcomex/Documents/obsidian/base.zip');
   navigate('/Users/justcomex/Documents/obsidian/base.zip', { replace: true });
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy());
@@ -281,7 +284,6 @@ test('App shows a Not found page for an unknown address and keeps the address', 
 test('the Not found page leads home', async () => {
   window.history.pushState({}, '', '/nowhere');
   navigate('/nowhere', { replace: true });
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await fireEvent.click(await screen.findByTestId('not-found-home'));
@@ -292,14 +294,12 @@ test('the Not found page leads home', async () => {
 test('a note address with a percent sign or a hash in its name is a known address', async () => {
   window.history.pushState({}, '', '/notes/100%25%20done.md');
   navigate('/notes/100%25%20done.md', { replace: true });
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   expect(screen.queryByTestId('not-found')).toBeNull();
 });
 
 test('App показывает результаты поиска и открывает заметку по клику', async () => {
-  const { default: App } = await import('./App.svelte');
   searchQuery.set('alpha body');
   searchResults.set([
     {
@@ -325,7 +325,6 @@ test('App восстанавливает глобальный поиск из UR
   window.history.pushState({}, '', '/?q=alpha%20body');
   window.dispatchEvent(new PopStateEvent('popstate'));
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(screen.getByText('Alpha')).toBeTruthy());
@@ -338,7 +337,6 @@ test('App восстанавливает глобальный поиск из UR
 });
 
 test('App открывает экран настроек и заметку из сайдбара', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await fireEvent.click(screen.getByText('open settings'));
@@ -349,7 +347,6 @@ test('App открывает экран настроек и заметку из 
 });
 
 test('App показывает поиск только на dashboard и общую стрелку назад вне dashboard', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(screen.getByText('search visible')).toBeTruthy());
@@ -379,7 +376,6 @@ test('App показывает поиск только на dashboard и общ�
 });
 
 test('App возвращается на главную по клику на логотип', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
@@ -387,15 +383,14 @@ test('App возвращается на главную по клику на ло
   await fireEvent.click(screen.getByText('sidebar navigate'));
   await waitFor(() => expect(window.location.pathname).toBe('/notes/FromSidebar.md'));
 
-  await waitFor(() => expect(screen.getByText('go home')).toBeTruthy());
+  await screen.findByTestId('note-page-stub', {}, { timeout: 5000 });
   await fireEvent.click(screen.getByText('go home'));
   await waitFor(() => expect(window.location.pathname).toBe('/'));
   expect(createNoteButtons().length).toBeGreaterThan(0);
-});
+}, 10000);
 
 test('App сохраняет scroll дашборда при возврате кнопкой назад из заметки', async () => {
   noteView.set('board');
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
@@ -415,7 +410,6 @@ test('App сохраняет scroll дашборда при возврате к�
 
 test('App обновляет дашборд после фонового сохранения заметки', async () => {
   noteView.set('board');
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
@@ -440,7 +434,6 @@ test('App обновляет дашборд после фонового сохр
 test('App показывает дашборд на главной даже при list noteView', async () => {
   noteView.set('list');
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
@@ -454,7 +447,6 @@ test('App скрывает заголовок dashboard на tablet ширине
   window.innerWidth = 900;
   noteView.set('board');
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
@@ -468,7 +460,6 @@ test('App после удаления открытой заметки возвр
   navigate('/notes/FromSidebar.md', { replace: true });
   noteView.set('list');
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   const sidebar = await waitFor(() => screen.getByTestId('sidebar-stub'));
@@ -487,7 +478,6 @@ test('App раскрывает сайдбар и подсвечивает зам
   window.dispatchEvent(new PopStateEvent('popstate'));
   navigate('/notes/FromSidebar.md', { replace: true });
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(screen.getByTestId('note-page-stub')).toBeTruthy());
@@ -501,7 +491,6 @@ test('App раскрывает сайдбар и подсвечивает зам
 test('App позволяет открыть сайдбар в board view через кнопку Header', async () => {
   noteView.set('board');
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   const sidebar = await waitFor(() => screen.getByTestId('sidebar-stub'));
@@ -516,7 +505,6 @@ test('App позволяет открыть сайдбар в board view чер�
 });
 
 test('App не открывает закрытый sidebar при открытии заметки', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   const sidebar = await waitFor(() => screen.getByTestId('sidebar-stub'));
@@ -534,7 +522,6 @@ test('App не открывает закрытый sidebar при открыти
 });
 
 test('App открывает command palette и quick switcher по типовым shortcuts', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(screen.getByTestId('header-stub')).toBeTruthy());
@@ -553,7 +540,6 @@ test('App открывает command palette и quick switcher по типовы
 
 test('App открывает создание заметки из карточки на главной', async () => {
   noteView.set('board');
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
@@ -565,7 +551,6 @@ test('App открывает создание заметки из карточк
 
 test('App запускает quick note из navbar', async () => {
   noteView.set('board');
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(screen.getByText('quick note')).toBeTruthy());
@@ -579,7 +564,6 @@ test('App запускает quick note из navbar', async () => {
 test('App добавляет quick note в homeRecentNotes, чтобы дашборд сразу её видел', async () => {
   homeRecentNotes.set([]);
   noteView.set('board');
-  const { default: App } = await import('./App.svelte');
   render(App);
   await boardLoaded();
 
@@ -596,7 +580,6 @@ test('App добавляет quick note в homeRecentNotes, чтобы дашб�
 });
 
 test('App создаёт today note из центрального действия', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
@@ -608,7 +591,6 @@ test('App создаёт today note из центрального действи
 });
 
 test('App создает заметку в папке из дерева и сразу открывает ее', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await fireEvent.click(screen.getByText('create in nested folder'));
@@ -627,7 +609,6 @@ test('App создает заметку в папке из дерева и ср�
 });
 
 test('App позволяет менять ширину сайдбара на desktop', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   const resizer = await waitFor(() => screen.getByRole('button', {
@@ -646,7 +627,6 @@ test('App позволяет менять ширину сайдбара на des
 test('App открывает заметку по прямой ссылке, даже если запомнена доска', async () => {
   noteView.set('board');
   window.history.pushState({}, '', '/notes/Alpha.md');
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await waitFor(() => expect(get(noteView)).toBe('list'));
@@ -657,7 +637,6 @@ test('App на широком окне возвращает сайдбар, ес
   let width = 800;
   Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => width });
   try {
-    const { default: App } = await import('./App.svelte');
     render(App);
     await waitFor(() => expect(screen.getByText('toggle sidebar')).toBeTruthy());
     expect(screen.queryByText('sidebar open')).toBeNull();
@@ -691,7 +670,6 @@ test('App показывает пустое состояние доски, ко�
   homeRecentError.set(null);
   noteView.set('board');
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   // First launch: three ways in — write, bring the notes you have, sync — not a blank page.
@@ -719,7 +697,6 @@ test('App показывает ошибку загрузки доски с по�
   homeRecentError.set('HTTP 500');
   noteView.set('board');
 
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   await boardLoaded();
@@ -737,7 +714,6 @@ test('App показывает ошибку загрузки доски с по�
 }, 20000);
 
 test('App говорит на языке интерфейса: язык документа следует за выбором', async () => {
-  const { default: App } = await import('./App.svelte');
   render(App);
 
   locale.set('ru');
@@ -752,7 +728,6 @@ test('App говорит на языке интерфейса: язык доку
 test('Настройки — экран того же окна: боковая панель и верхняя панель на месте', async () => {
   // Отдельного окна настроек больше нет: это страница приложения, как доска и корзина.
   window.history.pushState({}, '', '/settings');
-  const { default: App } = await import('./App.svelte');
   render(App);
   // Маршрут читается по событию браузера: сообщаем приложению, что адрес сменился.
   window.dispatchEvent(new PopStateEvent('popstate'));
