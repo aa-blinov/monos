@@ -11,6 +11,12 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.27.2 — 2026-12-09
+
+### Fixed
+
+- The release job now checks out the repository before reading `CHANGELOG.md`, so tag builds can publish their notes and artefacts.
+
 ## 1.27.1 — 2026-12-09
 
 ### Fixed

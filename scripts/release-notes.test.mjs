@@ -48,6 +48,7 @@ test('branch pushes run CI once and version tags are built and published only by
   assert.match(desktop, /push:\s*\n\s*tags:\s*\n\s*- 'v\*'/);
   assert.doesNotMatch(desktop, /branches:/);
   assert.match(desktop, /node scripts\/release-notes\.mjs CHANGELOG\.md "\$RELEASE_TAG"/);
+  assert.match(desktop, /release:[\s\S]*?steps:\s*\n\s*- uses: actions\/checkout@v7[\s\S]*?Prepare release notes/);
   assert.match(desktop, /body_path: release-notes\.md/);
   assert.doesNotMatch(desktop, /generate_release_notes:/);
   assert.doesNotMatch(recovery, /push:/);
