@@ -1,5 +1,8 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { existsSync } from "node:fs";
+
+const kitCacheIndex = new URL("./node_modules/.cache/monos-test-kit/index.js", import.meta.url).pathname;
 
 // The Content-Security-Policy belongs to the production build: the app loads nothing
 // from third parties and runs no inline script, so the policy only blocks what it
@@ -21,7 +24,17 @@ export default defineConfig({
   plugins: [svelte(), contentSecurityPolicy()],
   // Under vitest, Svelte would resolve to its server build, where onMount never runs.
   // Components in jsdom must get the browser build, as they do in the app.
-  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
+  resolve: process.env.VITEST
+    ? {
+        conditions: ["browser"],
+        // Precompiled kit (scripts/precompile-test-kit.mjs, run by the test script): aliased only
+        // when the cache exists, so a bare `vitest run` without it falls back to compiling the
+        // kit from source — slower, but never broken.
+        alias: existsSync(kitCacheIndex)
+          ? [{ find: /^@monos\/ui$/, replacement: kitCacheIndex }]
+          : undefined,
+      }
+    : undefined,
   test: {
     environment: "jsdom",
     // The threads pool was measured faster on a 14-core dev machine (13.1s vs 15.8s wall) but
@@ -29,14 +42,16 @@ export default defineConfig({
     // past the NoteBoard test's waitFor, twice in a row. Forks are the measured-green default
     // on both. isolate:false was also tried and rejected: without per-file environments 96
     // tests fail on uncleaned DOM/state leaking between files.
-    // Collect bound, measured: ~140s summed import work across workers vs ~22s of tests. The
-    // cost is per-worker Svelte compilation of the kit graph (one panel import alone collects
-    // in ~8s; a Tiptap import is 11ms). Precompiling @monos/ui to JS for tests (1.5s once per
-    // machine, aliased under VITEST) cut summed collect only to ~135s and wall to ~15.2s —
-    // not beating the 15.8s forks baseline once its own compile is counted — so it was
-    // reverted. Deps optimizer and worker caps were likewise measured neutral-to-worse.
-    // Accepted bound: forks at ~16s wall for the 47-file suite.
+    // Collect, measured: ~140s summed import work across workers vs ~22s of tests. The cost is
+    // per-worker Svelte compilation of the kit graph (one panel import alone collects in ~8s;
+    // a Tiptap import is 11ms). The test script precompiles the kit to JS once per machine
+    // (scripts/precompile-test-kit.mjs; stamp-cached, ~0.2s when fresh, ~1.6s cold) with a
+    // barrel of only the exports the app imports, and vitest aliases to it when present:
+    // summed collect ~126s, wall ~14.8s warm against the ~15.8–16.9s forks-from-source runs.
+    // Threads, isolate:false, deps optimizer, externalize and worker caps were all measured
+    // rejected around this (see git history) — forks with the precompiled kit is the keeper.
     setupFiles: ["./src/test/setup.js"],
+    deps: { inline: [/monos-test-kit/] },
   },
   // Modules that are only imported when a feature is first used (the terminal, the map) are bundled at start. Left to
   // be found on first use, the dev server bundles them then and reloads the page, which drops what was on screen.
