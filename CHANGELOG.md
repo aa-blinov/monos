@@ -11,6 +11,12 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.27.4 — 2026-12-09
+
+### Fixed
+
+- The board-card e2e helper now waits for the editor shell and title field by stable selectors instead of an English placeholder.
+
 ## 1.27.3 — 2026-12-09
 
 ### Fixed

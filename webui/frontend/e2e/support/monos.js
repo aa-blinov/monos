@@ -110,7 +110,9 @@ export async function openBoardCard(page, title, filePath = '') {
       await page.waitForURL((url) => url.pathname === expectedPath, { timeout: 8000 });
     }
   }
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(new RegExp(escapeRegExp(title)));
+  const editor = page.getByTestId('editor-shell');
+  await expect(editor).toBeVisible();
+  await expect(editor.locator('input[type="text"]').first()).toHaveValue(new RegExp(escapeRegExp(title)));
 }
 
 function escapeRegExp(value) {
