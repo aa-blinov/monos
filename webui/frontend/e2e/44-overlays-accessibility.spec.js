@@ -91,6 +91,8 @@ test('настройки: подписи галочек и кнопки дейс
   for (const [width, minimum] of [[1280, 24], [390, 44]]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/settings');
+    // Settings is a lazy route: wait for its nav before measuring, or the evaluate reads the board.
+    await page.getByTestId('settings-nav').waitFor({ state: 'attached' });
     const heights = await page.evaluate(() => {
       const pick = [...document.querySelectorAll('label:has(input[type=checkbox])')];
       return pick.map((el) => Math.round(el.getBoundingClientRect().height));
@@ -136,6 +138,7 @@ test('при «меньше движения» карточка не припо�
 test('цвет страницы: theme-color следует за темой, списки <select> берут режим приложения', async ({ page }) => {
   await prepareMonos(page);
   await page.goto('/settings');
+  await page.getByTestId('settings-nav').waitFor({ state: 'attached' });
   const state = await page.evaluate(() => ({ meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), bg: getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim(), dark: document.documentElement.classList.contains('dark'), selectScheme: getComputedStyle(document.querySelector('select')).colorScheme, pageScheme: getComputedStyle(document.documentElement).colorScheme }));
   expect(state.meta?.toLowerCase()).toBe(state.bg.toLowerCase());
   expect(state.selectScheme).toBe(state.dark ? 'dark' : 'light');

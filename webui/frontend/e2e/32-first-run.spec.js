@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { prepareMonos } from './support/monos.js';
+import { prepareMonos, revealTreeRow } from './support/monos.js';
 
 test('заметку можно создать без названия: она открывается как «Untitled» и сразу принимает текст', async ({ page }) => {
   await prepareMonos(page);
@@ -8,7 +8,7 @@ test('заметку можно создать без названия: она �
   await page.getByRole('button', { name: 'Create', exact: true }).click();
 
   await expect(page.locator('.ProseMirror').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Untitled/ }).first()).toBeVisible();
+  await expect(await revealTreeRow(page, /^Untitled/)).toBeVisible();
   await page.locator('.ProseMirror').first().click();
   await page.keyboard.type('Пишу сразу');
   await expect(page.locator('.ProseMirror').first()).toContainText('Пишу сразу');

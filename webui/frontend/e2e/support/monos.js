@@ -167,3 +167,25 @@ export async function openSidebarMore(page) {
   const more = page.getByTestId('open-more');
   if (await more.isVisible()) await more.click();
 }
+
+/**
+ * Finds a note's row in the sidebar tree, paging folder children in (50 at a time) until it
+ * appears. On a long-lived vault the row can sit past the first page — the tree loads lazily by
+ * design, so a test that needs the row pages the way a person would.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {RegExp} name pattern for the row's accessible name
+ * @returns the row locator (first match)
+ */
+export async function revealTreeRow(page, name) {
+  const zone = page.getByTestId('tree-drop-zone');
+  const row = zone.getByRole('button', { name }).first();
+  for (let round = 0; round < 60; round += 1) {
+    if (await row.count()) return row;
+    const more = zone.getByRole('button', { name: /\(\d+ (of|из) \d+\)/ }).first();
+    if (!(await more.count())) break;
+    await more.click();
+    await page.waitForTimeout(300);
+  }
+  return row;
+}

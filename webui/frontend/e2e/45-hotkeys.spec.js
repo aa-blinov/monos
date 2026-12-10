@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openNote, prepareMonos, uniqueTitle, waitForSavedContent } from './support/monos.js';
+import { openNote, prepareMonos, revealTreeRow, uniqueTitle, waitForSavedContent } from './support/monos.js';
 
 // Every shortcut the Help lists works as the Help says. (⌘J and ⌘F in the terminal need the desktop app's
 // terminal bridge, which a browser does not have: the Electron run covers them.)
@@ -194,7 +194,7 @@ test.describe('in the tree', () => {
     const title = uniqueTitle('Tree Menu');
     await page.request.post('/api/notes/create', { data: { title, category: '', tags: [], content: 'x' } });
     await page.goto('/');
-    const row = page.getByTestId('tree-drop-zone').getByRole('button', { name: new RegExp(title) }).first();
+    const row = await revealTreeRow(page, new RegExp(title));
     await row.focus();
     await page.keyboard.press('Shift+F10');
     await expect(page.getByRole('menu')).toBeVisible();
@@ -208,9 +208,8 @@ test.describe('in the tree', () => {
     const b = uniqueTitle('Select B');
     for (const title of [a, b]) await page.request.post('/api/notes/create', { data: { title, category: '', tags: [], content: 'x' } });
     await page.goto('/');
-    const zone = page.getByTestId('tree-drop-zone');
-    await zone.getByRole('button', { name: new RegExp(a) }).first().click({ modifiers: [MOD] });
-    await zone.getByRole('button', { name: new RegExp(b) }).first().click({ modifiers: [MOD] });
+    await (await revealTreeRow(page, new RegExp(a))).click({ modifiers: [MOD] });
+    await (await revealTreeRow(page, new RegExp(b))).click({ modifiers: [MOD] });
     await expect(page).toHaveURL(/\/$/);
   });
 });

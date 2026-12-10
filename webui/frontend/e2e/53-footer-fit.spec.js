@@ -20,6 +20,8 @@ test('настройки: внизу страницы отмечена та ча
   await prepareMonos(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
+  // Settings is a lazy route: the scroll container exists only once it has mounted.
+  await page.getByTestId('settings-nav').waitFor({ state: 'attached' });
   const nav = page.getByTestId('settings-nav');
   const buttons = nav.getByRole('button');
   const count = await buttons.count();
@@ -54,6 +56,7 @@ test('настройки на узком окне: отмеченная част
   await prepareMonos(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/settings');
+  await page.getByTestId('settings-nav').waitFor({ state: 'attached' });
   // Scroll to the end, where Help becomes the marked part. The strip then has to
   // bring it into view; clicking the clipped last button is a different problem.
   await page.evaluate(() => {
