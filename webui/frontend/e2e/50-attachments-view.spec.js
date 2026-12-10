@@ -59,7 +59,9 @@ test('вложения: у файла в нескольких заметках �
 test('настройки: вместо списка вложений ссылка на страницу «Вложения»', async ({ page }) => {
   await prepareMonos(page);
   await page.goto('/settings');
-  // The link sits in the collapsed "More" block: open it.
+  // The link sits in the collapsed "More" block: open it. Settings is a lazy route, so wait for
+  // the link to exist before reaching for its <details> — evaluating earlier opens nothing.
+  await page.getByTestId('settings-open-attachments').waitFor({ state: 'attached' });
   await page.evaluate(() => document.querySelectorAll('details').forEach((el) => { if (el.querySelector('[data-testid="settings-open-attachments"]')) el.open = true; }));
   const link = page.getByTestId('settings-open-attachments');
   await link.scrollIntoViewIfNeeded();

@@ -286,7 +286,7 @@
       </div>
       <p class="text-xs text-[var(--text-tertiary)] max-sm:hidden">{$localizedText.properties.syntaxHint}</p>
       <details class="text-xs text-[var(--text-tertiary)] sm:hidden">
-        <summary class="min-h-10 cursor-pointer py-2">{$localizedText.properties.syntaxTitle}</summary>
+        <summary class="min-h-11 cursor-pointer py-2">{$localizedText.properties.syntaxTitle}</summary>
         <p class="pb-2">{$localizedText.properties.syntaxHint}</p>
       </details>
     </div>

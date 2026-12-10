@@ -174,3 +174,57 @@ test('когда под строкой мало места, список про�
   expect(scrolled).toBeGreaterThan(0);
   await expect(selected()).toBeInViewport();
 });
+
+// Typing after the slash filters the list: '/tab' leaves only the table, and executing it removes the whole
+// trigger. Before the filter, Enter applied the preselected Heading 1 and left the literal '/tab' in the text.
+test('слэш-меню фильтрует по набранному: /tab оставляет таблицу, Enter вставляет её и удаляет «/tab»', async ({ page }) => {
+  await prepareMonos(page);
+  await createBlankNote(page, uniqueTitle('Slash Filter'));
+  const editor = page.locator('.ProseMirror').first();
+  await editor.click();
+  await page.keyboard.type('/tab');
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  await expect(listbox.getByRole('option')).toHaveCount(1);
+  await expect(listbox.getByRole('option', { name: 'Table' })).toBeVisible();
+  await expect(listbox.locator('[role="option"][aria-selected="true"]')).toHaveAccessibleName('Table');
+
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('table')).toHaveCount(1);
+  await expect(editor).not.toContainText('/tab');
+
+  // A query with no matches closes the menu instead of executing the first command on Enter.
+  await createBlankNote(page, uniqueTitle('Slash Nomatch'));
+  await editor.click();
+  await page.keyboard.type('/zzzqq');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('h1')).toHaveCount(0);
+  await expect(editor).toContainText('/zzzqq');
+});
+
+// The filter reads the query from the document, not from key events: Cyrillic typed through an IME-style
+// path changes the doc with no keyup carrying the letter, and a keyup-only filter never narrowed («/таб»
+// kept all eleven commands). The durable switch needs the server value too: prepareMonos' init script
+// rewrites the local copy to en on every navigation.
+test('слэш-меню фильтрует по-кириллически: /таб в русском интерфейсе оставляет только «Таблица»', async ({ page }) => {
+  await prepareMonos(page);
+  await page.addInitScript(() => localStorage.setItem('locale', 'ru'));
+  await page.request.post('/api/settings', { data: { locale: 'ru' } });
+  const title = uniqueTitle('Slash RU');
+  await page.request.post('/api/notes/create', { data: { title, category: '', tags: [], content: '' } });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+  await page.getByRole('button', { name: new RegExp(title) }).first().click();
+  const editor = page.locator('.ProseMirror').first();
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.type('/таб');
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  await expect(listbox.getByRole('option')).toHaveCount(1);
+  await expect(listbox.getByRole('option', { name: /Таблица/i })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('table')).toHaveCount(1);
+  await expect(editor).not.toContainText('/таб');
+});

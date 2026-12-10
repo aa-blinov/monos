@@ -6,17 +6,7 @@ import { get } from 'svelte/store';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
   import NoteBoard from './components/NoteBoard.svelte';
-  import Settings from './components/Settings.svelte';
-  import SavedSearchesPanel from './components/SavedSearchesPanel.svelte';
-  import TagPanel from './components/TagPanel.svelte';
-  import TrashView from './components/TrashView.svelte';
-  import SearchResults from './components/SearchResults.svelte';
-  import CommandPalette from './components/CommandPalette.svelte';
   import ModalShell from './components/ModalShell.svelte';
-  import CreateNoteModal from './components/CreateNoteModal.svelte';
-  import ContinueWorkModal from './components/ContinueWorkModal.svelte';
-  import InfoModal from './components/InfoModal.svelte';
-  import QuickNoteSavedModal from './components/QuickNoteSavedModal.svelte';
   import TooltipIconButton from './components/TooltipIconButton.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { refreshGitState } from './lib/git-state.js';
@@ -129,6 +119,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // Once asked for the terminal stays mounted, so hiding it keeps the shells running.
   let terminalWanted = false;
   $: if ($terminalOpen || $agentRequest) terminalWanted = true;
+
+  // The palette's code loads on first open, then it stays mounted: its query and list state survive
+  // between opens exactly as they did when it was imported statically. The board opens without it.
+  let paletteModule = null;
+  $: if ($commandPaletteOpen && !paletteModule) {
+    import('./components/CommandPalette.svelte').then((module) => { paletteModule = module.default; });
+  }
 
   $: isDarkMode = typeof window !== 'undefined' ? (systemThemeSignal, detectDarkMode($themeMode)) : false;
   $: if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', isDarkMode);
@@ -1136,22 +1133,28 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       on:click|preventDefault={() => document.getElementById('main-content')?.focus()}
     >{$localizedText.app.skipToContent}</a>
 
-    <CommandPalette
-      open={$commandPaletteOpen}
-      mode={$commandPaletteMode}
-      on:close={closeCommandPalette}
-      on:command={handlePaletteCommand}
-      on:openNote={(e) => handleNavigate({ detail: e.detail })}
-    />
+    {#if paletteModule}
+      <svelte:component
+        this={paletteModule}
+        open={$commandPaletteOpen}
+        mode={$commandPaletteMode}
+        on:close={closeCommandPalette}
+        on:command={handlePaletteCommand}
+        on:openNote={(e) => handleNavigate({ detail: e.detail })}
+      />
+    {/if}
 
     {#if continueWorkOpen}
-      <ContinueWorkModal
-        open={continueWorkOpen}
-        notes={$homeRecentNotes}
-        onClose={() => continueWorkOpen = false}
-        onOpenNote={openRecentNote}
-        onOpenAll={openAllRecentNotes}
-      />
+      {#await import('./components/ContinueWorkModal.svelte') then continueWorkModule}
+        <svelte:component
+          this={continueWorkModule.default}
+          open={continueWorkOpen}
+          notes={$homeRecentNotes}
+          onClose={() => continueWorkOpen = false}
+          onOpenNote={openRecentNote}
+          onOpenAll={openAllRecentNotes}
+        />
+      {/await}
     {/if}
 
     <div class="flex flex-1 overflow-hidden relative">
@@ -1239,19 +1242,22 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         {/if}
       <main id="main-content" tabindex="-1" class="flex-1 overflow-hidden relative outline-none">
         {#if activeSearchQuery}
-          <SearchResults
-            query={activeSearchQuery}
-            results={$searchResults}
-            hasMore={$searchHasMore}
-            total={$searchTotal}
-            loadingMore={$searchLoadingMore}
-            isSearching={$isSearching}
-            mobile={isMobile}
-            on:openResult={(e) => handleNavigate({ detail: { path: e.detail.path, name: e.detail.name, isDir: false } })}
-            on:reveal={revealInTree}
-            on:clear={clearSearch}
-            on:loadMore={loadMoreSearch}
-          />
+          {#await import('./components/SearchResults.svelte') then searchResultsModule}
+            <svelte:component
+              this={searchResultsModule.default}
+              query={activeSearchQuery}
+              results={$searchResults}
+              hasMore={$searchHasMore}
+              total={$searchTotal}
+              loadingMore={$searchLoadingMore}
+              isSearching={$isSearching}
+              mobile={isMobile}
+              on:openResult={(e) => handleNavigate({ detail: { path: e.detail.path, name: e.detail.name, isDir: false } })}
+              on:reveal={revealInTree}
+              on:clear={clearSearch}
+              on:loadMore={loadMoreSearch}
+            />
+          {/await}
         {:else}
         <Route path="/notes/*" let:params>
           {#await import('./components/NotePage.svelte') then notePage}
@@ -1273,7 +1279,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           {/await}
         </Route>
         <Route path="/settings">
-          <Settings on:openAttachments={openAttachments} on:archivePickerOpened={rememberSettingsRoute} on:navigate={handleNavigate} on:notesImported={handleNotesImported} on:openHelp={openHelp} />
+          <!-- Loaded when opened: the largest screen in the app, and the board opens without it. -->
+          {#await import('./components/Settings.svelte') then settingsModule}
+            <svelte:component this={settingsModule.default} on:openAttachments={openAttachments} on:archivePickerOpened={rememberSettingsRoute} on:navigate={handleNavigate} on:notesImported={handleNotesImported} on:openHelp={openHelp} />
+          {/await}
         </Route>
         <Route path="/help">
           <!-- Loaded when opened: a long text no other page needs. -->
@@ -1284,7 +1293,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           {/key}
         </Route>
         <Route path="/trash">
-          <TrashView on:restored={handleTrashRestored} on:deleted={refreshAfterTrashChange} />
+          {#await import('./components/TrashView.svelte') then trashModule}
+            <svelte:component this={trashModule.default} on:restored={handleTrashRestored} on:deleted={refreshAfterTrashChange} />
+          {/await}
         </Route>
         <Route path="/templates">
           <!-- Редкий экран: его код грузится, только когда пользователь туда пришёл. -->
@@ -1390,55 +1401,77 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   </div>
 
   {#if showCreateNoteModal}
-    <CreateNoteModal
-      open={showCreateNoteModal}
-      category={createNoteInitialCategory}
-      onClose={() => showCreateNoteModal = false}
-      onCreated={handleNoteCreated}
-      onPickTemplate={handlePickTemplate}
-    />
+    {#await import('./components/CreateNoteModal.svelte') then createNoteModule}
+      <svelte:component
+        this={createNoteModule.default}
+        open={showCreateNoteModal}
+        category={createNoteInitialCategory}
+        onClose={() => showCreateNoteModal = false}
+        onCreated={handleNoteCreated}
+        onPickTemplate={handlePickTemplate}
+      />
+    {/await}
   {/if}
 
   {#if savedQuickNote}
-    <QuickNoteSavedModal
-      note={savedQuickNote}
-      on:close={() => savedQuickNote = null}
-      on:open={handleOpenQuickNote}
-    />
+    {#await import('./components/QuickNoteSavedModal.svelte') then quickNoteModule}
+      <svelte:component
+        this={quickNoteModule.default}
+        note={savedQuickNote}
+        on:close={() => savedQuickNote = null}
+        on:open={handleOpenQuickNote}
+      />
+    {/await}
   {/if}
 
   {#if quickNoteIssue}
-    <InfoModal
-      title={$localizedText.sidebar.modals.quickNoteNotCreated}
-      message={quickNoteIssue}
-      primaryLabel={$localizedText.sidebar.modals.understood}
-      on:close={() => quickNoteIssue = ''}
-      on:primary={() => quickNoteIssue = ''}
-    />
+    {#await import('./components/InfoModal.svelte') then infoModule}
+      <svelte:component
+        this={infoModule.default}
+        title={$localizedText.sidebar.modals.quickNoteNotCreated}
+        message={quickNoteIssue}
+        primaryLabel={$localizedText.sidebar.modals.understood}
+        on:close={() => quickNoteIssue = ''}
+        on:primary={() => quickNoteIssue = ''}
+      />
+    {/await}
   {/if}
 
   {#if syncError}
-    <InfoModal
-      title={$localizedText.sidebar.errors.syncFailed}
-      message={syncError}
-      primaryLabel={$localizedText.sidebar.modals.understood}
-      on:close={() => syncError = ''}
-      on:primary={() => syncError = ''}
-    />
+    {#await import('./components/InfoModal.svelte') then infoModule}
+      <svelte:component
+        this={infoModule.default}
+        title={$localizedText.sidebar.errors.syncFailed}
+        message={syncError}
+        primaryLabel={$localizedText.sidebar.modals.understood}
+        on:close={() => syncError = ''}
+        on:primary={() => syncError = ''}
+      />
+    {/await}
   {/if}
 
-  <SavedSearchesPanel
-    open={savedSearchPanelOpen}
-    currentQuery={pendingSearchQuery}
-    on:run={runSavedSearch}
-    on:saved={() => { pendingSearchQuery = ''; }}
-  />
+  {#if savedSearchPanelOpen}
+    {#await import('./components/SavedSearchesPanel.svelte') then savedSearchesModule}
+      <svelte:component
+        this={savedSearchesModule.default}
+        open={savedSearchPanelOpen}
+        currentQuery={pendingSearchQuery}
+        on:run={runSavedSearch}
+        on:saved={() => { pendingSearchQuery = ''; }}
+      />
+    {/await}
+  {/if}
 
-  <TagPanel
-    open={tagPanelOpen}
-    on:select={searchByTag}
-    on:changed={() => { if (headerComponent?.loadTags) headerComponent.loadTags(); if (sidebarComponent?.loadTree) sidebarComponent.loadTree(); }}
-  />
+  {#if tagPanelOpen}
+    {#await import('./components/TagPanel.svelte') then tagPanelModule}
+      <svelte:component
+        this={tagPanelModule.default}
+        open={tagPanelOpen}
+        on:select={searchByTag}
+        on:changed={() => { if (headerComponent?.loadTags) headerComponent.loadTags(); if (sidebarComponent?.loadTree) sidebarComponent.loadTree(); }}
+      />
+    {/await}
+  {/if}
   <!-- The notices stand at the bottom centre, a little above the foot of the page: in the corner they covered the
        sidebar's foot ("Other", "Settings") and, on a phone, the note's own foot. -->
   {#if $trashedNotice || undoTrashError || notice}

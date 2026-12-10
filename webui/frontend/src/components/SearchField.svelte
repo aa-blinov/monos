@@ -49,7 +49,7 @@
   {id}
   data-testid={testid}
   clearLabel={$localizedText.header.closeSearch}
-  class={className}
+  class="{className} monos-search-field"
   on:input={onInput}
   on:clear={onClear}
   on:keydown={forwardKeydown}
@@ -60,3 +60,20 @@
     {#if $$slots.trailing}<slot name="trailing" />{/if}
   </svelte:fragment>
 </KitSearchField>
+
+<style>
+  /* The kit's clear button and any trailing action (save search) are 24px on every width: fine for a mouse,
+     a miss for a thumb. Below sm the buttons inside the field hold the same 44px as every other phone target;
+     the field itself is already h-11 there, so nothing grows. */
+  @media (max-width: 639px) {
+    /* Fully global on purpose: the buttons live in the kit's DOM, which this component's scope hash never reaches.
+       In-field buttons (the kit's clear, a trailing action like save search) take the field's full mobile
+       height, 44px — the area doubles at no layout cost. Their width stays the kit's 24px: in the phone header
+       the field is only ~170px wide, and widening both buttons to 44px left the typed text 26px and clipped
+       («release» showed as «e», measured) — a worse trade than the width, which already clears WCAG 2.5.8's
+       24px minimum. Height is where the miss was: 24px in a 44px field. */
+    :global(.monos-search-field button) {
+      min-height: 2.75rem;
+    }
+  }
+</style>

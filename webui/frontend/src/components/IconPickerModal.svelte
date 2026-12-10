@@ -26,7 +26,7 @@
         {#each colorOptions as c}
           <TooltipIconButton
             on:click={() => dispatch('color', c)}
-            class="w-7 h-7 rounded-ui border-2 transition-[border-color,transform] {selectedColor === c ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:scale-105'}"
+            class="w-7 h-7 rounded-ui border-2 transition-[border-color,transform] max-sm:w-11 max-sm:h-11 {selectedColor === c ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:scale-105'}"
             style="background: {c}"
             label={c}
             tooltip={c}

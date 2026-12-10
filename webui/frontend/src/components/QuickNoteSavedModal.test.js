@@ -80,6 +80,7 @@ test('Enter в input диспатчит open', async () => {
 });
 
 test('Ничего не рендерится если note = null', () => {
-  const { container } = render(QuickNoteSavedModal, { note: null });
-  expect(container.querySelector('[data-testid="quick-note-name-input"]')).toBeNull();
+  render(QuickNoteSavedModal, { note: null });
+  // Document-wide: the dialog portals to <body>, so the render container would miss it either way.
+  expect(screen.queryByTestId('quick-note-name-input')).toBeNull();
 });

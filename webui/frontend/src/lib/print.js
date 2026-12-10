@@ -36,6 +36,9 @@ export function capturePrintAppearance(overrides = {}) {
     : root.style.getPropertyValue('--line-height').trim();
   return {
     mode,
+    // The interface language at capture time (App keeps documentElement.lang in step with it): the printed
+    // sheet declares the same language instead of always claiming English.
+    locale: overrides.locale === 'ru' ? 'ru' : overrides.locale === 'en' ? 'en' : root.lang === 'ru' ? 'ru' : 'en',
     colors,
     radius: Number.parseFloat(style.getPropertyValue('--radius')) || 6,
     lineHeight: Number.parseFloat(lineHeight) || 1.625,

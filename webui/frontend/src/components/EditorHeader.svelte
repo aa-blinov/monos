@@ -164,7 +164,7 @@
         title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
         aria-label={$localizedText.editorHeader.noteTitle}
         placeholder={$localizedText.editorHeader.noteTitle}
-        class="text-lg lg:text-2xl leading-tight font-serif font-medium tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none"
+        class="text-lg lg:text-2xl leading-tight font-serif font-medium tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
       />
       {#if fileInfo}
         <!-- One sentence: the parts follow each other separated by commas. As plain text the line wraps

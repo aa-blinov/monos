@@ -441,24 +441,28 @@
                 {$localizedText.commandPalette.sections[item.section]}
               </div>
             {/if}
-            <Button variant="text" size="sm"
-              id="command-palette-option-{index}"
-              tabindex="-1"
-              class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition {activeIndex === index ? 'ui-selected' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
-              role="option"
-              aria-selected={activeIndex === index}
-              on:mouseenter={() => activeIndex = index}
-              on:click={() => selectItem(item)}
-            >
-              <span class="min-w-0">
-                <span class="block truncate text-sm font-medium normal-case">{item.label}</span>
-                <span class="mt-0.5 block truncate text-xs normal-case text-[var(--text-secondary)]">{item.detail}</span>
-              </span>
-              <!-- A key combination is a promise a phone cannot keep: below sm the palette lists names and nothing else. -->
-              {#if item.shortcut}
-                <span class="max-sm:hidden rounded-ui shrink-0 border border-[var(--border-subtle)] px-2 py-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{item.shortcut}</span>
-              {/if}
-            </Button>
+            <!-- Hover on the wrapper: the kit button forwards click/focus/blur/keydown only, so its
+                 mouseenter never fired and the highlight followed arrows but never the pointer. -->
+            <!-- svelte-ignore a11y-mouse-events-have-key-events a11y-no-static-element-interactions -->
+            <span class="block" on:mouseenter={() => activeIndex = index}>
+              <Button variant="text" size="sm"
+                id="command-palette-option-{index}"
+                tabindex="-1"
+                class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition {activeIndex === index ? 'ui-selected' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
+                role="option"
+                aria-selected={activeIndex === index}
+                on:click={() => selectItem(item)}
+              >
+                <span class="min-w-0">
+                  <span class="block truncate text-sm font-medium normal-case">{item.label}</span>
+                  <span class="mt-0.5 block truncate text-xs normal-case text-[var(--text-secondary)]">{item.detail}</span>
+                </span>
+                <!-- A key combination is a promise a phone cannot keep: below sm the palette lists names and nothing else. -->
+                {#if item.shortcut}
+                  <span class="max-sm:hidden rounded-ui shrink-0 border border-[var(--border-subtle)] px-2 py-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{item.shortcut}</span>
+                {/if}
+              </Button>
+            </span>
           {/each}
           {#if isLoading}
             <div class="px-4 py-3 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>

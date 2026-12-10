@@ -7,7 +7,7 @@ async function fakeShell(page) {
   await page.addInitScript(() => {
     window.__typed = [];
     window.monosTerminal = {
-      create: async () => ({ id: 1, cwd: 'notes', root: '/notes', folder: '', shell: 'zsh' }),
+      create: async () => { window.__createAt = Date.now(); return { id: 1, cwd: 'notes', root: '/notes', folder: '', shell: 'zsh' }; },
       write: (id, data) => window.__typed.push(data),
       resize() {}, kill() {},
       process: async () => ({ process: 'zsh', shell: 'zsh' }),
@@ -73,4 +73,25 @@ test('в настройках агенты со значками, найденн
   // A mark of the agent's own, not one robot for all.
   await expect(section.getByTestId('agent-option-codex').locator('svg[data-agent="codex"]')).toBeVisible();
   await expect(section.getByTestId('agent-option-claude').locator('svg[data-agent="claude"]')).toBeVisible();
+});
+
+// The review baseline is taken before the shell starts: with the checkpoint held back, the PTY must not be
+// created until the snapshot answers — a shell (or an agent launched into it) that edits first would be
+// compared against a baseline already containing its own edits, and the review would see nothing.
+test('терминал не стартует до чекпоинта ревью агента', async ({ page }) => {
+  await prepareMonos(page);
+  await fakeShell(page);
+  let checkpointAnsweredAt = 0;
+  await page.route('**/api/agent/checkpoint', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    checkpointAnsweredAt = Date.now();
+    await route.fulfill({ json: {} });
+  });
+  await page.goto('/');
+  await page.keyboard.press('Control+`');
+  await expect(page.getByTestId('terminal-panel')).toBeVisible({ timeout: 30000 });
+  await expect.poll(() => page.evaluate(() => window.__createAt || 0), { timeout: 15000 }).toBeGreaterThan(0);
+  const createdAt = await page.evaluate(() => window.__createAt);
+  expect(checkpointAnsweredAt).toBeGreaterThan(0);
+  expect(createdAt).toBeGreaterThanOrEqual(checkpointAnsweredAt - 50);
 });

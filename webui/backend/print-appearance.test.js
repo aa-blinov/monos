@@ -81,6 +81,20 @@ test('битый JSON Appearance не превращается в 500', async ()
   assert.equal(response.data.code, 'invalid_print_appearance');
 });
 
+test('print note объявляет язык интерфейса из Appearance, а чужой язык отклоняет', async () => {
+  const ru = await vault.get('/api/print/note', {
+    query: { path: 'notes/Doc.md', appearance: JSON.stringify({ locale: 'ru' }) },
+  });
+  assert.equal(ru.status, 200);
+  assert.match(ru.text, /<html lang="ru">/);
+
+  const bad = await vault.get('/api/print/note', {
+    query: { path: 'notes/Doc.md', appearance: JSON.stringify({ locale: 'fr' }) },
+  });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.data.code, 'invalid_print_appearance');
+});
+
 test('PDF проверяет Appearance до сообщения о десктопном рендерере', async () => {
   const response = await vault.post('/api/print/pdf', {
     body: { scope: 'note', path: 'notes/Doc.md', appearance: { mode: 'sideways' } },

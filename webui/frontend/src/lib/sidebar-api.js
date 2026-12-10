@@ -1,7 +1,11 @@
 import { get, post, del } from './api/client.js';
 
 export const loadTreeData = () => get('/api/tree');
-export const loadTreeChildrenRequest = (parentPath, { limit = 200, offset = 0 } = {}) =>
+/** Children of one folder per page: about two sidebar screens. A 200-note page cost ~2400 DOM nodes per
+    expanded folder, and every tree update reconciled against all of them; 50 keeps the first paint small
+    while the load-more row still reaches the rest. */
+export const TREE_CHILDREN_PAGE = 50;
+export const loadTreeChildrenRequest = (parentPath, { limit = TREE_CHILDREN_PAGE, offset = 0 } = {}) =>
   get('/api/tree/children', { path: parentPath, limit, offset });
 export const loadRecentNotesRequest = () => get('/api/notes/recent', { limit: 5 });
 export const loadTagsRequest = () => get('/api/tags');

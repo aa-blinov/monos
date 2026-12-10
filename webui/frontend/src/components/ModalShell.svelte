@@ -22,8 +22,17 @@
   $: panelClass = fill ? `${widthClass} ${FILL}` : widthClass;
 
   const dispatch = createEventDispatcher();
+
+  // Dialogs render at the end of <body>, whatever mounted them: a sidebar-mounted dialog (rename) otherwise
+  // puts its H2 before the page's H1 in the document outline, and a screen reader meets the dialog heading
+  // before the page it belongs to. The kit panel is fixed-positioned, so the wrapper has no layout of its own.
+  function portalToBody(node) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
 </script>
 
+<div use:portalToBody>
 <KitModal
   open={true}
   {title}
@@ -37,3 +46,4 @@
 >
   <slot />
 </KitModal>
+</div>

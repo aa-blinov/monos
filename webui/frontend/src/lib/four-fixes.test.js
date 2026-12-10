@@ -163,9 +163,10 @@ test('подсказки помечают задублированные име�
 });
 
 test('пикер показывает пометку дубля', () => {
-  const editor = read(SRC, 'components', 'RichEditor.svelte');
-  assert.match(editor, /#if suggestion\.duplicate/);
-  assert.match(editor, /duplicateNameShort/);
+  // The picker markup lives in WikiSuggestionsMenu since the extraction (it was inline in RichEditor).
+  const picker = read(SRC, 'components', 'WikiSuggestionsMenu.svelte');
+  assert.match(picker, /#if suggestion\.duplicate/);
+  assert.match(picker, /duplicateNameShort/);
 });
 
 // --- 4. Неиспользуемые вложения ---------------------------------------------

@@ -253,11 +253,14 @@
     tab.exited = false;
     try {
       tab.firstOutput = new Promise((resolve) => { tab.resolveFirst = resolve; });
+      // The baseline comes first, the shell second: a shell that starts before the checkpoint snapshot
+      // can change files the review then compares against a baseline that already includes the change —
+      // the edits become invisible to review. The panel is already on screen while this settles.
+      await ensureAgentCheckpoint();
       const session = await terminalBridge.create({ cols: tab.term.cols, rows: tab.term.rows, folder: tab.folder });
       tab.sessionId = session.id;
       root = session.root || '';
-      // From here on, files changed outside Monos are compared with how they are now.
-      void ensureAgentCheckpoint().then(refreshAgentReview);
+      void refreshAgentReview();
     } catch (error) {
       tab.term.writeln(`\r\n${$localizedText.terminal.startFailed}: ${error?.message || error}`);
       tab.exited = true;

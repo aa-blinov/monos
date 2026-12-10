@@ -38,3 +38,22 @@ test('переименование в дереве переписывает [[с
   expect(saved).toContain(`[[${renamed}]]`);
   expect(saved).not.toContain(`[[${target}]]`);
 });
+
+// Dialogs portal to the end of <body> (ModalShell): the rename dialog is mounted in the sidebar, which
+// precedes <main> in the DOM, and without the portal its H2 stood before the page's H1 in the outline.
+test('диалог переименования идёт в оглавлении заголовков после H1 страницы', async ({ page }) => {
+  await prepareMonos(page);
+  const title = `Rename Order ${Date.now()}`;
+  await page.request.post('/api/notes/create', { data: { title, category: '', tags: [], content: 'Цель.' } });
+  await page.goto('/');
+  await page.getByTestId('tree-drop-zone').getByText(title, { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+
+  const order = await page.evaluate(() => [...document.querySelectorAll('h1, h2')]
+    .map((heading) => ({ tag: heading.tagName, text: (heading.innerText || '').trim() })));
+  const pageH1 = order.findIndex((heading) => heading.tag === 'H1');
+  const dialogH2 = order.findIndex((heading) => heading.tag === 'H2' && /Rename|Переимен/i.test(heading.text));
+  expect(pageH1).toBeGreaterThanOrEqual(0);
+  expect(dialogH2, JSON.stringify(order)).toBeGreaterThan(pageH1);
+});

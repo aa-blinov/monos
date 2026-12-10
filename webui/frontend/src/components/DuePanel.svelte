@@ -1,0 +1,120 @@
+<script>
+  import { createEventDispatcher } from 'svelte';
+  import { Button, FieldControl, IconButton } from '@monos/ui';
+  import { CalendarDays, X } from 'lucide-svelte';
+  import { localizedText } from '../lib/strings.js';
+
+  /** The due text as typed, two-way: the editor commits it on blur/Enter. */
+  export let value = '';
+  /** The text field's element, wired by the editor (focus/blur/commit live there). */
+  export let inputEl = null;
+  export let invalid = false;
+  /** Stored ISO date ('' when none), for the quick-day pressed states. */
+  export let date = '';
+  /** 'overdue' | 'today' | 'tomorrow' | ... as computed by the editor, colours the label chip. */
+  export let status = 'none';
+  /** The human due label ("today", "in 3 days") shown beside the field. */
+  export let label = '';
+  export let panelClass = '';
+  export let labelClass = '';
+  /** The footer's focus-first-control action, passed in so every property panel focuses the same way. */
+  export let focusAction;
+
+  const dispatch = createEventDispatcher();
+
+  // A due date is usually today, tomorrow or a week out: one click instead of typing a date.
+  // The calendar is the system's own date picker; the text field stays for any other date.
+  const DUE_QUICK_DAYS = [0, 1, 7];
+  let dateInputEl;
+  function isoDayFromToday(days) {
+    const day = new Date();
+    day.setDate(day.getDate() + days);
+    const pad = (part) => String(part).padStart(2, '0');
+    return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  }
+  function openCalendar() {
+    if (!dateInputEl) return;
+    try {
+      dateInputEl.showPicker();
+    } catch {
+      dateInputEl.focus();
+      dateInputEl.click();
+    }
+  }
+</script>
+
+<div use:focusAction role="dialog" aria-label={$localizedText.editor.propertyDue} data-testid="property-panel" data-panel="due" class="{panelClass} sm:left-auto sm:right-0">
+  <p class={labelClass}>{$localizedText.editor.propertyDue}</p>
+  <div class="flex items-center gap-2">
+    <div class="relative flex items-center">
+      <FieldControl
+        type="text"
+        inputmode="numeric"
+        data-testid="property-due"
+        aria-label={$localizedText.editor.propertyDue}
+        aria-invalid={invalid}
+        placeholder={$localizedText.editor.dueFormat}
+        bind:value
+        bind:inputEl
+        class="h-8 w-36 pr-8 text-xs max-sm:pr-12 {invalid ? '!border-[var(--red)] text-[var(--red-text)]' : ''}"
+      />
+      {#if value}
+        <IconButton
+          bare
+          tooltipText=""
+          data-testid="clear-due"
+          label={$localizedText.editor.dueClear}
+          class="absolute right-1 h-8 w-8 text-[var(--text-secondary)] hover:text-[var(--text-primary)] max-sm:h-11 max-sm:w-11"
+          on:click={() => dispatch('clear')}
+        >
+          <X size="12" strokeWidth="1.7" aria-hidden="true" />
+        </IconButton>
+      {/if}
+    </div>
+    {#if date}
+      <span
+        data-testid="due-label"
+        data-status={status}
+        class="rounded-ui px-2.5 py-1 text-[length:var(--text-whisper-lg)] uppercase {status === 'overdue' ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : status === 'today' ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : 'text-[var(--text-tertiary)]'} tracking-[0.12em]"
+      >
+        {label}
+      </span>
+    {/if}
+  </div>
+  <!-- Two by two: in a row the popover's width left "Через неделю" alone on a line. -->
+  <div class="mt-2 grid grid-cols-2 items-center justify-items-start gap-1.5">
+    {#each DUE_QUICK_DAYS as days}
+      <Button
+        type="button"
+        data-testid="due-quick"
+        aria-pressed={date === isoDayFromToday(days)}
+        variant={date === isoDayFromToday(days) ? 'secondary' : 'text'}
+        size="sm"
+        class="{date === isoDayFromToday(days) ? 'ui-selected' : ''}"
+        on:click={() => dispatch('pick', isoDayFromToday(days))}
+      >{$localizedText.editor.dueQuick[days]}</Button>
+    {/each}
+    <span class="relative">
+      <Button
+        type="button"
+        data-testid="due-calendar"
+        variant="secondary"
+        size="sm"
+        on:click={openCalendar}
+      ><CalendarDays size="12" strokeWidth="1.7" aria-hidden="true" />{$localizedText.editor.dueCalendar}</Button>
+      <FieldControl
+        bare
+        type="date"
+        bind:inputEl={dateInputEl}
+        value={date || ''}
+        tabindex="-1"
+        aria-label={$localizedText.editor.dueCalendar}
+        class="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+        on:change={(event) => dispatch('pick', (event.detail ?? event).target.value)}
+      />
+    </span>
+  </div>
+  {#if invalid}
+    <p role="alert" class="mt-2 text-[length:var(--text-whisper-lg)] text-[var(--red-text)]">{$localizedText.editor.dueInvalid}</p>
+  {/if}
+</div>

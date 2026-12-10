@@ -81,6 +81,7 @@ const PRINT_COLOR_KEYS = [
 ];
 const DEFAULT_PRINT_APPEARANCE = {
   mode: 'light',
+  locale: 'en',
   radius: 6,
   lineHeight: 1.625,
   colors: {
@@ -117,6 +118,10 @@ function printAppearance(value) {
   }
   const mode = input.mode === undefined ? DEFAULT_PRINT_APPEARANCE.mode : input.mode;
   if (!['light', 'dark'].includes(mode)) throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
+  // The document's language follows the interface language the sheet was captured in: a Russian note printed
+  // as lang="en" reads with the wrong voice in a screen reader and gets English hyphenation in the PDF.
+  const locale = input.locale === undefined ? DEFAULT_PRINT_APPEARANCE.locale : input.locale;
+  if (!['en', 'ru'].includes(locale)) throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
   const radius = input.radius === undefined ? DEFAULT_PRINT_APPEARANCE.radius : Number(input.radius);
   const lineHeight = input.lineHeight === undefined ? DEFAULT_PRINT_APPEARANCE.lineHeight : Number(input.lineHeight);
   if (!Number.isFinite(radius) || radius < 0 || radius > 32) {
@@ -137,7 +142,7 @@ function printAppearance(value) {
     }
     colors[key] = color;
   }
-  return { mode, radius, lineHeight, colors };
+  return { mode, locale, radius, lineHeight, colors };
 }
 
 function printStylesheet(appearance) {
@@ -292,7 +297,7 @@ function renderMarkdownToHtml(markdown, absoluteDir) {
 
 function wrapDocument(title, metaLine, bodyHtml, appearance) {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${NOTE_PAGE_POLICY}"><title>${escapeHtml(title)}</title>
+<html lang="${appearance.locale}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${NOTE_PAGE_POLICY}"><title>${escapeHtml(title)}</title>
 <style>${printStylesheet(appearance)}</style></head>
 <body><main class="sheet">
 ${metaLine ? `<div class="meta">${escapeHtml(metaLine)}</div>` : ''}

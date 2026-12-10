@@ -41,6 +41,11 @@ function mount() {
   return result;
 }
 
+test('заголовок панели — второй уровень: заголовок заметки выше уже H1, пропуск уровня ломает оглавление для скринридера', async () => {
+  mount();
+  expect(screen.getByRole('heading').tagName).toBe('H2');
+});
+
 test('оглавление показывает заголовки заметки', async () => {
   mount();
   const items = screen.getAllByTestId('outline-item').map((el) => el.textContent.trim());

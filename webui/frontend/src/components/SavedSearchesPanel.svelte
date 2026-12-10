@@ -167,10 +167,10 @@
                     <span class="block truncate font-mono text-[length:var(--text-whisper-lg)] text-[var(--text-secondary)]">{entry.query}</span>
                   </span>
                 </Button>
-                <IconButton bare tooltipText="" data-testid="saved-search-rename" label={$localizedText.savedSearches.rename(entry.name)} class="h-7 w-7 shrink-0 text-ink-soft" on:click={() => startRename(entry)}>
+                <IconButton bare tooltipText="" data-testid="saved-search-rename" label={$localizedText.savedSearches.rename(entry.name)} class="h-7 w-7 shrink-0 text-ink-soft max-sm:h-11 max-sm:w-11" on:click={() => startRename(entry)}>
                   <Pencil size="12" strokeWidth="1.7" aria-hidden="true" />
                 </IconButton>
-                <IconButton bare tooltipText="" data-testid="saved-search-delete" label={$localizedText.savedSearches.remove(entry.name)} class="h-7 w-7 shrink-0 text-ink-soft text-danger-text" on:click={() => remove(entry)}>
+                <IconButton bare tooltipText="" data-testid="saved-search-delete" label={$localizedText.savedSearches.remove(entry.name)} class="h-7 w-7 shrink-0 text-ink-soft text-danger-text max-sm:h-11 max-sm:w-11" on:click={() => remove(entry)}>
                   <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
                 </IconButton>
               {/if}

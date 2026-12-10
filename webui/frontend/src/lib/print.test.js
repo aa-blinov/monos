@@ -45,6 +45,7 @@ test('capturePrintAppearance берёт цветовые токены, ради�
   const originalGetComputedStyle = globalThis.getComputedStyle;
   globalThis.document = {
     documentElement: {
+      lang: 'ru',
       dataset: { theme: 'nord', mode: 'dark' },
       style: { getPropertyValue: (key) => key === '--line-height' ? '1.8' : '' },
     },
@@ -65,6 +66,8 @@ test('capturePrintAppearance берёт цветовые токены, ради�
     assert.equal(appearance.colors['--code-keyword'], themes.nord.dark['--code-keyword']);
     assert.equal(appearance.radius, 8);
     assert.equal(appearance.lineHeight, 1.8);
+    // The sheet declares the language the interface is drawn in, not a fixed English.
+    assert.equal(appearance.locale, 'ru');
   } finally {
     globalThis.document = originalDocument;
     globalThis.getComputedStyle = originalGetComputedStyle;

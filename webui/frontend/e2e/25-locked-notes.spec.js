@@ -30,3 +30,24 @@ test('заблокированная заметка не показывает т
   await expect(page.getByTestId('locked-overlay')).toHaveCount(0);
   await expect(page.locator('.ProseMirror').first()).toContainText('Тайный текст');
 });
+
+// The overlay paints over the whole note but stands after the header in the DOM: the header's title is the
+// page's H1, and the overlay's heading reads as an H2 under it. Before the move the outline began H2, H1.
+test('запертая заметка: в оглавлении заголовков H1 идёт раньше заголовка замка', async ({ page }) => {
+  await prepareMonos(page);
+  const title = uniqueTitle('Sealed Order');
+  const notePath = (await (await page.request.post('/api/notes/create', {
+    data: { title, category: '', tags: [], content: 'не показывать' },
+  })).json()).path;
+  const query = `?path=${encodeURIComponent(notePath)}`;
+  await page.request.post(`/api/file/lock${query}`, { data: { passphrase: 'фраза-е2е' } });
+  await page.request.post(`/api/file/relock${query}`);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: new RegExp(title) }).first().click();
+  await expect(page.getByTestId('locked-overlay')).toBeVisible();
+
+  const levels = await page.evaluate(() => [...document.querySelectorAll('h1, h2')].map((heading) => heading.tagName));
+  expect(levels[0]).toBe('H1');
+  expect(levels.indexOf('H2')).toBeGreaterThan(0);
+});

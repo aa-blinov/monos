@@ -131,9 +131,11 @@
     <span class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition group-hover:bg-[color-mix(in_srgb,var(--text-secondary)_30%,transparent)] group-focus:bg-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] {resizing ? 'bg-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)]' : ''}"></span>
   </button>
   <div class="mb-3 flex items-center justify-between gap-2">
-    <h3 class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
+    <!-- H2, not H3: the note title above the panel is the page's H1, and a skipped level
+         breaks the heading outline a screen reader walks by. -->
+    <h2 class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
       {$localizedText.editor.outline}
-    </h3>
+    </h2>
     <!-- The close button is for the phone, where the panel covers the note: on a wide window the column
          is closed from the note's header, where the button that opened it stands. -->
     <IconButton

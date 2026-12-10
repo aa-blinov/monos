@@ -11,6 +11,21 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.27.5 — 2026-12-11
+
+### Fixed
+
+- Editor footer on phones: property labels no longer overlap neighbouring buttons, and footer actions are full 44px touch targets.
+- Saving names the reason (path, foreign address, foreign origin) instead of one line for every refusal, and text typed just before leaving a note or closing the window reaches the file.
+- The slash menu filters by what was typed after `/` (including Cyrillic and IME input) and deletes the whole trigger; menu hover now highlights the item under the pointer.
+- The trash answers before any permanent delete: where the files lie, that nothing deletes itself, and when each note was deleted.
+- Typing during a save is never overwritten by the older snapshot, and a note changed on disk by a sync reloads cleanly while preserving unsaved edits through the normal combine path.
+- Dialog headings follow the page heading in screen-reader order.
+
+### Changed
+
+- Startup loads less up front: settings, trash, search results and dialogs load on first use, and the note tree pages 50 children at a time.
+
 ## 1.27.4 — 2026-12-09
 
 ### Fixed

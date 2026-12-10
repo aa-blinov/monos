@@ -80,7 +80,7 @@ test('телефон: подписи в нижней панели заметки
   await page.request.post('/api/notes/create', { data: { title: `Foot ${Date.now()}`, category: 'Board', tags: ['tag'], content: 'text' } });
   await page.goto('/notes/Board');
   await page.waitForTimeout(500);
-  const created = await page.request.post('/api/notes/create', { data: { title: `Foot two ${Date.now()}`, category: 'Board', tags: ['tag'], content: 'text' } });
+  const created = await page.request.post('/api/notes/create', { data: { title: `Foot two ${Date.now()}`, category: 'Board', tags: ['tag'], content: 'text [[Welcome]]' } });
   const note = await created.json();
   await page.goto(`/${note.path}`);
   await page.getByTestId('editor-footer').waitFor();
@@ -95,4 +95,35 @@ test('телефон: подписи в нижней панели заметки
   expect(words.length).toBeGreaterThanOrEqual(4);
   expect(words.map((word) => word.text).join(' ')).toMatch(/Folder|Папка/);
   expect(words.filter((word) => word.cut)).toEqual([]);
+
+  // A word can escape its button without being cut: at 390px the folder cell was shrink-to-content (44px),
+  // «Folder» is wider than that, and the overflow painted over the tag icon while scrollWidth still equalled
+  // clientWidth. So the check is geometric: every visible word sits inside its own button, and no two
+  // visible footer buttons overlap each other.
+  const geometry = await page.getByTestId('editor-footer').evaluate((footer) => {
+    const visible = [...footer.querySelectorAll('button')].filter((button) => button.getBoundingClientRect().width > 0);
+    const boxes = visible.map((button) => {
+      const box = button.getBoundingClientRect();
+      return { id: button.getAttribute('data-testid') || button.getAttribute('aria-label') || '', left: box.left, right: box.right };
+    });
+    const wordsOut = visible.flatMap((button) => {
+      const box = button.getBoundingClientRect();
+      return [...button.querySelectorAll('span.w-full')]
+        .filter((label) => label.textContent.trim() && getComputedStyle(label).display !== 'none')
+        .map((label) => {
+          const word = label.getBoundingClientRect();
+          return {
+            text: label.textContent.trim(),
+            inside: word.left >= box.left - 1 && word.right <= box.right + 1,
+          };
+        });
+    });
+    return { boxes, wordsOut };
+  });
+  expect(geometry.wordsOut.length).toBeGreaterThanOrEqual(4);
+  expect(geometry.wordsOut.filter((word) => !word.inside)).toEqual([]);
+  const sorted = [...geometry.boxes].sort((a, b) => a.left - b.left);
+  for (let i = 1; i < sorted.length; i += 1) {
+    expect(sorted[i].left, sorted[i].id).toBeGreaterThanOrEqual(sorted[i - 1].right - 1);
+  }
 });
