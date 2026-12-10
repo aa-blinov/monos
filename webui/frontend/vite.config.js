@@ -29,6 +29,13 @@ export default defineConfig({
     // past the NoteBoard test's waitFor, twice in a row. Forks are the measured-green default
     // on both. isolate:false was also tried and rejected: without per-file environments 96
     // tests fail on uncleaned DOM/state leaking between files.
+    // Collect bound, measured: ~140s summed import work across workers vs ~22s of tests. The
+    // cost is per-worker Svelte compilation of the kit graph (one panel import alone collects
+    // in ~8s; a Tiptap import is 11ms). Precompiling @monos/ui to JS for tests (1.5s once per
+    // machine, aliased under VITEST) cut summed collect only to ~135s and wall to ~15.2s —
+    // not beating the 15.8s forks baseline once its own compile is counted — so it was
+    // reverted. Deps optimizer and worker caps were likewise measured neutral-to-worse.
+    // Accepted bound: forks at ~16s wall for the 47-file suite.
     setupFiles: ["./src/test/setup.js"],
   },
   // Modules that are only imported when a feature is first used (the terminal, the map) are bundled at start. Left to
