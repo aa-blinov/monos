@@ -515,6 +515,7 @@ notes/              # Markdown заметки
 
 ## Style / safety rails
 
+- **Measured bounds accepted by the user (2026-12-11).** Board/tree windowing is not implemented: paging (36 board cards, 50 tree children per page) keeps first paint flat at any vault size, and at 10,000 notes with everything paged open the board (110k DOM nodes) and tree (120k) still scroll at p95 frame ≤18ms with no frame over 100ms on the measuring machine — revisit only if larger vaults measure worse. The Vitest collect cost (~126s summed import work vs ~21s of tests, warm) is accepted as the steady state: the precompiled-kit cache makes warm runs ~14s against the ~15.8s forks baseline; a cold run pays the ~1.6s compile once. Alternatives measured and rejected are recorded at the test block in `webui/frontend/vite.config.js`.
 - **A note is valid, portable Markdown at every moment.** Never trade the file for index speed, a preview or a convenience.
 - **The frontend never touches the disk.** It calls the API.
 - **Both locales, always.** There is no fallback to English.

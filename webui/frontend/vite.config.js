@@ -50,6 +50,8 @@ export default defineConfig({
     // summed collect ~126s, wall ~14.8s warm against the ~15.8–16.9s forks-from-source runs.
     // Threads, isolate:false, deps optimizer, externalize and worker caps were all measured
     // rejected around this (see git history) — forks with the precompiled kit is the keeper.
+    // The warm-cache steady state (and this bound) was explicitly accepted by the user on
+    // 2026-12-11; see AGENTS.md, "Measured bounds accepted by the user".
     setupFiles: ["./src/test/setup.js"],
     deps: { inline: [/monos-test-kit/] },
   },
