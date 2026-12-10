@@ -11,6 +11,12 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.27.3 — 2026-12-09
+
+### Fixed
+
+- The board-card e2e helper now waits for the note route and retries once if excerpt hydration replaces the card before the click lands.
+
 ## 1.27.2 — 2026-12-09
 
 ### Fixed

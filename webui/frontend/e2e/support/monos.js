@@ -92,9 +92,24 @@ export async function openBoardCard(page, title, filePath = '') {
     await page.request.post(`/api/notes/touch?${query}`);
   }
   await page.goto('/');
-  const card = page.locator('main').getByRole('button', { name: new RegExp(`^${escapeRegExp(title)}\\b`) }).first();
+  const cardName = new RegExp(`^${escapeRegExp(title)}\\b`);
+  const card = page.locator('main').getByRole('button', { name: cardName }).first();
   await expect(card).toBeVisible();
   await card.click();
+
+  // Excerpt hydration can replace a card between Playwright's actionability check and the click. Confirm the
+  // navigation, then retry once against a fresh locator if that click landed on the old DOM node.
+  if (filePath) {
+    const expectedPath = `/notes/${filePath.replace(/^notes\//, '').split('/').map(encodeURIComponent).join('/')}`;
+    try {
+      await page.waitForURL((url) => url.pathname === expectedPath, { timeout: 4000 });
+    } catch {
+      const retry = page.locator('main').getByRole('button', { name: cardName }).first();
+      await expect(retry).toBeVisible();
+      await retry.click();
+      await page.waitForURL((url) => url.pathname === expectedPath, { timeout: 8000 });
+    }
+  }
   await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(new RegExp(escapeRegExp(title)));
 }
 
