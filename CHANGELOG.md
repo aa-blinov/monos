@@ -11,6 +11,12 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.27.1 — 2026-12-09
+
+### Fixed
+
+- Lazy-loading a note-tree folder no longer replaces its row or loses keyboard focus, so Enter opens and closes it exactly once.
+
 ## 1.27.0 — 2026-12-09
 
 ### Added

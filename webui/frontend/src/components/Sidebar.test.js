@@ -729,14 +729,16 @@ test('Sidebar при открытии заметки не пересоздаёт
   component.$on('navigate', navigateHandler);
   await treeLoaded();
 
-  // Раскрываем папку: первое раскрытие дерево действительно пересоздаёт.
-  await fireEvent.click(screen.getByText('Work').closest('button'));
+  // Lazy-loading заменяет ветку данными, но не пересоздаёт строку папки: иначе второй Enter теряет фокус.
+  const workRow = screen.getByText('Work').closest('button');
+  await fireEvent.click(workRow);
   const alpha = await waitFor(() => screen.getByText('Alpha').closest('button'));
+  expect(screen.getByText('Work').closest('button')).toBe(workRow);
+  expect(workRow.getAttribute('aria-expanded')).toBe('true');
   await fireEvent.click(alpha);
   await flushPromises();
 
-  // Дальше раскрытие уже не меняется, и {#key treeKey} не должен срабатывать:
-  // безусловный treeKey++ перерисовывал всю ветку — это было моргание.
+  // Открытие заметки не меняет дерево и не пересоздаёт уже загруженные строки.
   const rowBefore = screen.getByText('Alpha').closest('button');
   const nestedBefore = screen.getByText('Nested');
   navigateHandler.mockClear();

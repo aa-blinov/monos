@@ -414,7 +414,6 @@
   }
 
   let pendingSelectedPath = null;
-  let treeKey = 0;
   let treeLoadId = 0;
   let expandedPaths = new Set();
 
@@ -428,38 +427,55 @@
     return null;
   }
 
+  // Svelte 4 does not see through a nested mutation made via findNode(). Replacing the branch keeps the keyed row
+  // instances (and keyboard focus) alive while still updating loading state and newly arrived children.
+  function patchTreeFolder(folderPath, patch) {
+    if (!tree) return null;
+    const walk = (node) => {
+      if (node.path === folderPath) return { ...node, ...patch(node) };
+      if (!node.children) return node;
+      let changed = false;
+      const children = node.children.map((child) => {
+        const next = walk(child);
+        if (next !== child) changed = true;
+        return next;
+      });
+      return changed ? { ...node, children } : node;
+    };
+    const next = walk(tree);
+    if (next !== tree) tree = next;
+    return findNode(tree, folderPath);
+  }
+
   async function loadChildren(folderPath, { append = false, force = false } = {}) {
     if (!folderPath || folderPath === 'notes' && !append && !force) return;
     const current = findNode(tree, folderPath);
     if (!current || !current.is_dir || current.children_loading) return;
     if (current.children_loaded && !append && !force) return;
 
-    current.children_loading = true;
     const pinMark = pinSyncMark();
-    treeKey++;
+    patchTreeFolder(folderPath, (node) => ({ ...node, children_loading: true }));
     try {
       const offset = append ? current.children.length : 0;
       const page = await loadTreeChildrenRequest(folderPath, { offset });
       const target = findNode(tree, folderPath);
       if (!target) return;
       const seen = new Set(target.children.map((child) => child.path));
-      target.children = append
-        ? [...target.children, ...page.children.filter((child) => !seen.has(child.path))]
-        : page.children;
-      target.children_loaded = true;
-      target.children_loading = false;
-      target.children_has_more = page.children_has_more;
-      target.children_total = page.children_total;
-      if (folderPath === 'notes') {
-        tree.total_notes = page.total_notes;
-        if (Array.isArray(page.pinned)) setPinnedFromList(page.pinned, pinMark);
-      }
-      treeKey++;
+      patchTreeFolder(folderPath, (node) => ({
+        ...node,
+        children: append
+          ? [...node.children, ...page.children.filter((child) => !seen.has(child.path))]
+          : page.children,
+        children_loaded: true,
+        children_loading: false,
+        children_has_more: page.children_has_more,
+        children_total: page.children_total,
+        ...(folderPath === 'notes' ? { total_notes: page.total_notes } : {}),
+      }));
+      if (folderPath === 'notes' && Array.isArray(page.pinned)) setPinnedFromList(page.pinned, pinMark);
     } catch (err) {
-      const target = findNode(tree, folderPath);
-      if (target) target.children_loading = false;
+      patchTreeFolder(folderPath, (node) => ({ ...node, children_loading: false }));
       error = $localizedText.sidebar.errors.loadTree(err.message);
-      treeKey++;
     }
   }
 
@@ -502,7 +518,6 @@
       // The lazy root carries pins separately, including pins inside folders not opened yet.
       if (Array.isArray(root.pinned)) setPinnedFromList(root.pinned, pinMark);
       else setPinnedFromTree(root, pinMark);
-      treeKey++;
       for (const folder of expandedBefore) {
         if (folder !== 'notes' && !await ensureFolderLoaded(folder)) {
           expandedPaths.delete(folder);
@@ -552,7 +567,7 @@
 
   export async function setSelected(path) {
     clearSelectedNotes();
-    if (expandToPath(tree, path, { replace: false })) treeKey++;
+    expandToPath(tree, path, { replace: false });
     selectedPath = path;
     await ensurePathLoaded(path);
   }
@@ -1378,7 +1393,6 @@
           </div>
         {/if}
         <!-- Render children directly to hide 'notes' root node -->
-        {#key treeKey}
         {#each filteredTree.children || [] as node (node.path)}
           <FileTree
             {node}
@@ -1406,7 +1420,6 @@
             on:click={() => loadChildren('notes', { append: true })}
           >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
         {/if}
-        {/key}
       </div>
     {:else}
       <div class="flex items-center justify-center h-32">

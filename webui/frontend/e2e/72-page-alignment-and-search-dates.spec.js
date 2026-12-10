@@ -35,8 +35,10 @@ test('страницы начинаются с одного левого кра�
 
 test('поиск: карточка результата показывает дату изменения заметки, а не время, когда её увидел индекс', async ({ page }) => {
   const found = await page.request.post('/api/search', { data: { query: 'Welcome', limit: 5 } });
-  const [first] = await found.json();
-  expect(first.modified).toBeTruthy();
+  expect(found.ok()).toBeTruthy();
+  const result = await found.json();
+  expect(result.results.length).toBeGreaterThan(0);
+  expect(result.results[0].modified).toBeTruthy();
 });
 
 for (const width of [1024, 1100]) {
