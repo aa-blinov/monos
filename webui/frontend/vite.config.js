@@ -24,12 +24,11 @@ export default defineConfig({
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   test: {
     environment: "jsdom",
-    // Measured on the full component suite (47 files): the threads pool runs the same 527 tests
-    // green in ~13.1s wall / ~60s CPU against forks' ~15.8s / ~88s — the per-file process spawn
-    // was the cost, not the tests (collect sums 143s of import work across workers either way).
-    // isolate:false was tried and rejected: without per-file environments 96 tests fail on
-    // uncleaned DOM/state leaking between files.
-    pool: "threads",
+    // The threads pool was measured faster on a 14-core dev machine (13.1s vs 15.8s wall) but
+    // fails on 4-core CI runners: oversubscribed workers starve the kit menu's exit animation
+    // past the NoteBoard test's waitFor, twice in a row. Forks are the measured-green default
+    // on both. isolate:false was also tried and rejected: without per-file environments 96
+    // tests fail on uncleaned DOM/state leaking between files.
     setupFiles: ["./src/test/setup.js"],
   },
   // Modules that are only imported when a feature is first used (the terminal, the map) are bundled at start. Left to
