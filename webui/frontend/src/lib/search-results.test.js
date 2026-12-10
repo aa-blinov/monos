@@ -11,8 +11,8 @@ class MemoryStorage {
 
 global.localStorage = new MemoryStorage();
 
-const { runSearch } = await import('./search-results.js');
-const { searchQuery, searchResults, isSearching } = await import('../stores.js');
+const { runSearch, loadMoreSearch, clearSearchResults } = await import('./search-results.js');
+const { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching } = await import('../stores.js');
 
 function jsonResponse(status, body) {
   return {
@@ -24,10 +24,13 @@ function jsonResponse(status, body) {
   };
 }
 
+function page(results, { hasMore = false, total = results.length, offset = 0 } = {}) {
+  return { results, hasMore, total, limit: 50, offset };
+}
+
 test.beforeEach(() => {
+  clearSearchResults();
   searchQuery.set('');
-  searchResults.set([]);
-  isSearching.set(false);
 });
 
 test('runSearch не делает fetch для пустого запроса', async () => {
@@ -40,18 +43,36 @@ test('runSearch не делает fetch для пустого запроса', a
   assert.equal(get(isSearching), false);
 });
 
-test('runSearch записывает результаты в store', async () => {
-  globalThis.fetch = async () => jsonResponse(200, [{ path: 'a.md' }, { path: 'b.md' }]);
+test('runSearch запрашивает первую страницу и сохраняет hasMore/total', async () => {
+  let request;
+  globalThis.fetch = async (_url, init) => {
+    request = JSON.parse(init.body);
+    return jsonResponse(200, page([{ path: 'a.md' }, { path: 'b.md' }], { hasMore: true, total: 5 }));
+  };
   searchQuery.set('test');
 
   await runSearch('test');
 
+  assert.deepEqual(request, { query: 'test', search_content: true, limit: 50, offset: 0 });
   assert.equal(get(searchResults).length, 2);
+  assert.equal(get(searchHasMore), true);
+  assert.equal(get(searchTotal), 5);
   assert.equal(get(isSearching), false);
 });
 
+test('runSearch принимает старый массивный ответ', async () => {
+  globalThis.fetch = async () => jsonResponse(200, [{ path: 'a.md' }]);
+  searchQuery.set('test');
+
+  await runSearch('test');
+
+  assert.deepEqual(get(searchResults), [{ path: 'a.md' }]);
+  assert.equal(get(searchHasMore), false);
+  assert.equal(get(searchTotal), 1);
+});
+
 test('runSearch тримит пробелы', async () => {
-  globalThis.fetch = async () => jsonResponse(200, []);
+  globalThis.fetch = async () => jsonResponse(200, page([]));
   searchQuery.set('hello');
 
   await runSearch('  hello  ');
@@ -60,13 +81,62 @@ test('runSearch тримит пробелы', async () => {
 });
 
 test('runSearch отбрасывает результаты, если запрос изменился', async () => {
-  globalThis.fetch = async () => jsonResponse(200, [{ path: 'old.md' }]);
+  globalThis.fetch = async () => jsonResponse(200, page([{ path: 'old.md' }]));
 
   const promise = runSearch('first');
   searchQuery.set('second');
   await promise;
 
   assert.deepEqual(get(searchResults), []);
+});
+
+test('loadMoreSearch добавляет следующую страницу без дублей', async () => {
+  const requests = [];
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    if (body.offset === 0) return jsonResponse(200, page([{ path: 'a.md' }], { hasMore: true, total: 3 }));
+    return jsonResponse(200, page([{ path: 'a.md' }, { path: 'b.md' }], { hasMore: true, total: 3, offset: 1 }));
+  };
+  searchQuery.set('test');
+  await runSearch('test');
+
+  await loadMoreSearch();
+
+  assert.deepEqual(requests.map((body) => body.offset), [0, 1]);
+  assert.deepEqual(get(searchResults).map((note) => note.path), ['a.md', 'b.md']);
+  assert.equal(get(searchHasMore), true);
+  assert.equal(get(searchLoadingMore), false);
+});
+
+test('loadMoreSearch не делает запрос, когда следующей страницы нет', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return jsonResponse(200, page([{ path: 'a.md' }])); };
+  searchQuery.set('test');
+  await runSearch('test');
+
+  await loadMoreSearch();
+
+  assert.equal(calls, 1);
+});
+
+test('loadMoreSearch отбрасывает ответ после смены запроса', async () => {
+  let resolveMore;
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.offset === 0) return jsonResponse(200, page([{ path: 'a.md' }], { hasMore: true, total: 2 }));
+    return new Promise((resolve) => { resolveMore = resolve; });
+  };
+  searchQuery.set('first');
+  await runSearch('first');
+
+  const pending = loadMoreSearch();
+  searchQuery.set('second');
+  resolveMore(jsonResponse(200, page([{ path: 'b.md' }], { offset: 1, total: 2 })));
+  await pending;
+
+  assert.deepEqual(get(searchResults).map((note) => note.path), ['a.md']);
+  assert.equal(get(searchLoadingMore), false);
 });
 
 test('runSearch обрабатывает HTTP error без crash', async () => {

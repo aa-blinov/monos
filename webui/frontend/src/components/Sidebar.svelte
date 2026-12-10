@@ -26,7 +26,7 @@
     fileExtension,
     replacePathPrefix,
   } from '../lib/sidebar-utils.js';
-  import { pinnedNotes, isPinned, pinNote, unpinNote, forgetPin, pinSyncMark, setPinnedFromTree, migrateLegacyPins } from '../lib/sidebar-pinned.js';
+  import { pinnedNotes, isPinned, pinNote, unpinNote, forgetPin, pinSyncMark, setPinnedFromTree, setPinnedFromList, migrateLegacyPins } from '../lib/sidebar-pinned.js';
   import { isFavoriteProperties, setFavoriteRequest } from '../lib/favorites.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
@@ -56,6 +56,7 @@
     loadDirectoriesRequest,
     loadTagsRequest,
     loadTreeData,
+    loadTreeChildrenRequest,
     moveItemRequest,
     renameItemRequest,
     setItemIconRequest,
@@ -404,7 +405,7 @@
     return count;
   }
 
-  $: totalNotes = tree ? countNotes(tree) : 0;
+  $: totalNotes = tree ? (Number.isInteger(tree.total_notes) ? tree.total_notes : countNotes(tree)) : 0;
   $: selectedNoteCount = selectedPaths.size;
 
   // Заметка «сегодня» и быстрая заметка называются датой по языку интерфейса.
@@ -414,56 +415,128 @@
 
   let pendingSelectedPath = null;
   let treeKey = 0;
+  let treeLoadId = 0;
+  let expandedPaths = new Set();
+
+  function findNode(node, targetPath) {
+    if (!node || !targetPath) return null;
+    if (node.path === targetPath) return node;
+    for (const child of node.children || []) {
+      const found = findNode(child, targetPath);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  async function loadChildren(folderPath, { append = false, force = false } = {}) {
+    if (!folderPath || folderPath === 'notes' && !append && !force) return;
+    const current = findNode(tree, folderPath);
+    if (!current || !current.is_dir || current.children_loading) return;
+    if (current.children_loaded && !append && !force) return;
+
+    current.children_loading = true;
+    const pinMark = pinSyncMark();
+    treeKey++;
+    try {
+      const offset = append ? current.children.length : 0;
+      const page = await loadTreeChildrenRequest(folderPath, { offset });
+      const target = findNode(tree, folderPath);
+      if (!target) return;
+      const seen = new Set(target.children.map((child) => child.path));
+      target.children = append
+        ? [...target.children, ...page.children.filter((child) => !seen.has(child.path))]
+        : page.children;
+      target.children_loaded = true;
+      target.children_loading = false;
+      target.children_has_more = page.children_has_more;
+      target.children_total = page.children_total;
+      if (folderPath === 'notes') {
+        tree.total_notes = page.total_notes;
+        if (Array.isArray(page.pinned)) setPinnedFromList(page.pinned, pinMark);
+      }
+      treeKey++;
+    } catch (err) {
+      const target = findNode(tree, folderPath);
+      if (target) target.children_loading = false;
+      error = $localizedText.sidebar.errors.loadTree(err.message);
+      treeKey++;
+    }
+  }
+
+  async function ensureFolderLoaded(folderPath) {
+    let node = findNode(tree, folderPath);
+    while (!node) {
+      const parent = folderPath === 'notes' ? '' : parentPath(folderPath);
+      const parentNode = findNode(tree, parent || 'notes');
+      if (!parentNode?.children_has_more) return false;
+      await loadChildren(parent || 'notes', { append: true });
+      node = findNode(tree, folderPath);
+    }
+    if (!node.children_loaded) await loadChildren(folderPath);
+    return true;
+  }
+
+  async function ensurePathLoaded(targetPath) {
+    if (!targetPath || !targetPath.startsWith('notes/')) return;
+    const parts = targetPath.split('/');
+    const folders = [];
+    for (let index = 1; index < parts.length - 1; index += 1) folders.push(parts.slice(0, index + 1).join('/'));
+    for (const folder of folders) {
+      if (!await ensureFolderLoaded(folder)) break;
+    }
+  }
 
   export async function loadTree() {
+    const requestId = ++treeLoadId;
     try {
       if (!tree) isLoading = true;
       error = '';
+      const expandedBefore = [...expandedPaths].sort((a, b) => a.split('/').length - b.split('/').length);
       // A pin changed while the tree is on its way is newer than the tree: the mark says which changes those are.
       const pinMark = pinSyncMark();
-      tree = await loadTreeData();
+      const root = await loadTreeChildrenRequest('notes');
+      if (requestId !== treeLoadId) return;
+      tree = root;
       await loadTags();
       void loadPropertyPresence();
-      // Закрепления читаются из самих заметок, поэтому список живёт ровно
-      // столько, сколько живёт дерево.
-      setPinnedFromTree(tree, pinMark);
+      // The lazy root carries pins separately, including pins inside folders not opened yet.
+      if (Array.isArray(root.pinned)) setPinnedFromList(root.pinned, pinMark);
+      else setPinnedFromTree(root, pinMark);
       treeKey++;
+      for (const folder of expandedBefore) {
+        if (folder !== 'notes' && !await ensureFolderLoaded(folder)) {
+          expandedPaths.delete(folder);
+        }
+      }
       if (pendingSelectedPath) {
         selectedPath = pendingSelectedPath;
         expandToPath(tree, pendingSelectedPath, { replace: false });
         pendingSelectedPath = null;
+        await ensurePathLoaded(selectedPath);
       }
     } catch (err) {
       error = $localizedText.sidebar.errors.loadTree(err.message);
     } finally {
-      isLoading = false;
+      if (requestId === treeLoadId) isLoading = false;
     }
   }
 
-  function expandToPath(node, targetPath, { replace = true } = {}) {
+  function expandToPath(_node, targetPath, { replace = true } = {}) {
     const nextExpandedPaths = replace ? new Set() : new Set(expandedPaths);
-    if (!node || !targetPath) {
+    if (!targetPath) {
+      const changed = nextExpandedPaths.size !== expandedPaths.size;
       expandedPaths = nextExpandedPaths;
-      return;
+      return changed;
     }
-    _find(node, targetPath, nextExpandedPaths);
+    const before = nextExpandedPaths.size;
+    const parts = targetPath.split('/');
+    for (let index = 1; index < parts.length - 1; index += 1) {
+      nextExpandedPaths.add(parts.slice(0, index + 1).join('/'));
+    }
+    const changed = nextExpandedPaths.size !== before;
     expandedPaths = nextExpandedPaths;
+    return changed;
   }
-
-  function _find(node, targetPath, nextExpandedPaths) {
-    if (node.path === targetPath) return true;
-    if (node.children) {
-      for (const child of node.children) {
-        if (_find(child, targetPath, nextExpandedPaths)) {
-          nextExpandedPaths.add(child.path);
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  let expandedPaths = new Set();
 
   // The board's "New folder" opens the same modal the tree's own menu does: one place that makes a folder.
   /** Синхронизация по команде из палитры и по ⌘⇧S: тот же путь, что у строки «Синхронизировать». */
@@ -477,16 +550,14 @@
     showCreateFolderModal = true;
   }
 
-  export function setSelected(path) {
+  export async function setSelected(path) {
     clearSelectedNotes();
-    // Пересоздавать дерево нужно только когда раскрытие реально изменилось.
-    // Безусловный treeKey++ перерисовывал всю ветку при каждом открытии
-    // заметки — это и было моргание.
     if (expandToPath(tree, path, { replace: false })) treeKey++;
     selectedPath = path;
+    await ensurePathLoaded(path);
   }
 
-  function handleToggleExpand(event) {
+  async function handleToggleExpand(event) {
     const { path, expanded } = event.detail;
     if (!path) return;
     const next = new Set(expandedPaths);
@@ -497,6 +568,7 @@
       }
     }
     expandedPaths = next;
+    if (expanded) await loadChildren(path);
   }
 
   function keepParentsExpanded(paths) {
@@ -1320,8 +1392,20 @@
             on:toggleExpand={handleToggleExpand}
             on:rightClick={handleRightClick}
             on:moveFile={handleMoveFile}
+            on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
           />
         {/each}
+        {#if tree.children_has_more}
+          <Button
+            variant="text"
+            size="sm"
+            type="button"
+            disabled={tree.children_loading}
+            data-testid="tree-root-more"
+            class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            on:click={() => loadChildren('notes', { append: true })}
+          >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
+        {/if}
         {/key}
       </div>
     {:else}

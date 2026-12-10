@@ -31,6 +31,7 @@ npm run check:backend
 npm run test:backend
 npm run test:electron
 npm run test:docs
+npm run test:release
 npm run check:frontend
 npm run test:frontend
 npm run build:frontend

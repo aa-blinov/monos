@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InlineMath, MathBlock, MermaidBlock, NoteEmbed, embedHtml } from './richEditorExtras.js';
+import { InlineMath, MathBlock, MermaidBlock, NoteEmbed, embedHtml, resolveEmbed } from './richEditorExtras.js';
 
 // TipTap tells the nodes apart by these names, so renaming one silently breaks
 // every note that already uses it.
@@ -11,23 +11,106 @@ test('узлы формул, диаграмм и вложенных замето
   );
 });
 
-// Each branch escapes its own text, so each one needs a case: a fix in one
-// branch says nothing about the other four.
-test('вставка экранирует текст в каждой из пяти веток, в том числе в обычном абзаце', () => {
-  const payload = '<img src=x onerror=alert(1)>';
-  const escaped = '&lt;img src=x onerror=alert(1)&gt;';
-  const cases = [
-    ['кодовый блок', '```' + payload, '<pre class="embed-code">```' + escaped + '</pre>'],
-    ['заголовок', '# ' + payload, `<h3>${escaped}</h3>`],
-    ['пункт списка', '- ' + payload, `<p class="embed-li">• ${escaped}</p>`],
-    ['цитата', '> ' + payload, `<blockquote>${escaped}</blockquote>`],
-    [
-      'абзац',
-      'Buy milk ' + payload + ' and **bread**, *jam*, `tea` and ~~old~~',
-      `<p>Buy milk ${escaped} and <strong>bread</strong>, <em>jam</em>, <code>tea</code> and <del>old</del></p>`,
-    ],
-  ];
-  for (const [branch, markdown, html] of cases) {
-    assert.equal(embedHtml(markdown), html, branch);
-  }
+test('вставка рендерит полный GFM: таблицы, списки, код и форматирование', () => {
+  const html = embedHtml([
+    '# Heading',
+    '',
+    '| a | b |',
+    '|---|---|',
+    '| 1 | 2 |',
+    '',
+    '- **bold** and *italic*',
+    '',
+    '```js',
+    'const x = "<tag>";',
+    '```',
+  ].join('\n'));
+  assert.match(html, /<h3>Heading<\/h3>/);
+  assert.match(html, /<table>/);
+  assert.match(html, /<th>a<\/th>/);
+  assert.match(html, /<td>2<\/td>/);
+  assert.match(html, /<ul>/);
+  assert.match(html, /<strong>bold<\/strong>/);
+  assert.match(html, /<em>italic<\/em>/);
+  assert.match(html, /<pre class="embed-code"><code class="language-js">const x = &quot;&lt;tag&gt;&quot;;<\/code><\/pre>/);
+});
+
+test('картинка во вставке разрешается от папки встроенной заметки', () => {
+  const html = embedHtml('![alt](_attachments/pic.png "Title")', 'notes/Folder/Note.md');
+  assert.equal(
+    html,
+    '<p><img src="/api/attachments/raw?path=notes%2FFolder%2F_attachments%2Fpic.png" alt="alt" title="Title" loading="lazy"></p>',
+  );
+});
+
+test('внешняя картинка допустима, а javascript: и data:text/html удаляются', () => {
+  assert.match(embedHtml('![alt](https://example.com/pic.png)'), /src="https:\/\/example\.com\/pic\.png"/);
+  assert.equal(embedHtml('![alt](javascript:alert(1))'), '<p>alt</p>');
+  assert.equal(embedHtml('![alt](data:text/html;base64,PHNjcmlwdD4=)'), '<p>alt</p>');
+});
+
+test('сырой HTML экранируется, опасные ссылки теряют href', () => {
+  assert.equal(embedHtml('<img src=x onerror=alert(1)>'), '&lt;img src=x onerror=alert(1)&gt;');
+  assert.equal(embedHtml('[x](javascript:alert(1))'), '<p>x</p>');
+  assert.equal(
+    embedHtml('[x](../Other.md "T")'),
+    '<p><a href="../Other.md" title="T" target="_blank" rel="noreferrer">x</a></p>',
+  );
+});
+
+test('синхронный рендер оставляет блочный embed видимым, а inline embed не разрывает абзац', () => {
+  assert.equal(embedHtml('inline ![[A]] text'), '<p>inline ![[A]] text</p>');
+  assert.match(embedHtml('before\n\n![[A note]]\n\nafter'), /<div class="note-embed-inline">!\[\[A note\]\]<\/div>/);
+});
+
+function embedContext(loadNote, remaining = 32) {
+  return { names: [], paths: [], depth: 0, budget: { remaining }, loadNote };
+}
+
+test('self-cycle обрывается плашкой внутри успешно загруженной заметки', async () => {
+  const result = await resolveEmbed('A', embedContext(async (name) => (
+    name === 'A' ? { ok: true, path: 'notes/A.md', content: '![[A]]' } : { ok: false, reason: 'missing' }
+  )));
+  assert.equal(result.ok, true);
+  assert.match(result.html, /embed-cycle/);
+  assert.match(result.html, /Циклическая ссылка/);
+});
+
+test('взаимный цикл ловится по canonical path, даже если последняя ссылка — alias', async () => {
+  const notes = {
+    A: { ok: true, path: 'notes/A.md', content: '![[B]]' },
+    B: { ok: true, path: 'notes/B.md', content: '![[Alias A]]' },
+    'Alias A': { ok: true, path: 'notes/A.md', content: '![[B]]' },
+  };
+  const result = await resolveEmbed('A', embedContext(async (name) => notes[name] || { ok: false, reason: 'missing' }));
+  assert.equal(result.ok, true);
+  assert.match(result.html, /embed-cycle/);
+});
+
+test('чрезмерная вложенность обрывается на восьмом уровне', async () => {
+  const loadNote = async (name) => {
+    const index = Number(name.slice(1));
+    return {
+      ok: true,
+      path: `notes/N${index}.md`,
+      content: index < 9 ? `![[N${index + 1}]]` : 'end',
+    };
+  };
+  const result = await resolveEmbed('N0', embedContext(loadNote));
+  assert.equal(result.ok, true);
+  assert.match(result.html, /embed-depth/);
+  assert.match(result.html, /Слишком глубокая вложенность/);
+});
+
+test('общий бюджет не даёт одному корню развернуть хранилище целиком', async () => {
+  const content = Array.from({ length: 33 }, (_, index) => `![[N${index + 1}]]`).join('\n\n');
+  const loadNote = async (name) => (
+    name === 'Root'
+      ? { ok: true, path: 'notes/Root.md', content }
+      : { ok: true, path: `notes/${name}.md`, content: 'leaf' }
+  );
+  const result = await resolveEmbed('Root', embedContext(loadNote));
+  assert.equal(result.ok, true);
+  assert.match(result.html, /embed-limit/);
+  assert.match(result.html, /Слишком много вложенных заметок/);
 });

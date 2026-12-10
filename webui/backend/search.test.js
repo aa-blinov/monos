@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFrontmatterMetadata, searchEntries, parseSearchQuery } from './search.js';
+import { parseFrontmatterMetadata, searchEntries, searchEntriesPage, parseSearchQuery } from './search.js';
 
 test('parseFrontmatterMetadata достает title и tags из YAML-шапки', () => {
   const content = `---
@@ -366,10 +366,45 @@ test('оператор без значения и без следующего с
   assert.deepEqual(parsed.text, []);
 });
 
-test('одинокий дефис не попадает в свободный текст', () => {
-  assert.deepEqual(parseSearchQuery('path:KODE - МФЦ').text, ['мфц']);
+test('path: без кавычек забирает слова до следующего оператора', () => {
+  const parsed = parseSearchQuery('path:KODE - МФЦ');
+  assert.deepEqual(parsed.text, []);
+  assert.deepEqual(parsed.path, { values: ['kode', '-', 'мфц'], exclude: [] });
+  const entries = [
+    { path: 'notes/KODE - МФЦ/a.md', name: 'a.md', title: '', content: 'без искомого текста', tags: '[]' },
+    { path: 'notes/Other/b.md', name: 'b.md', title: '', content: 'KODE - МФЦ только в теле', tags: '[]' },
+  ];
+  assert.deepEqual(searchEntries(entries, { query: 'path:KODE - МФЦ' }).map((item) => item.path), ['notes/KODE - МФЦ/a.md']);
 });
 
 test('значение с пробелом берётся в кавычках', () => {
   assert.deepEqual(parseSearchQuery('path:"KODE - МФЦ"').path, { values: ['kode - мфц'], exclude: [] });
+});
+
+test('searchEntriesPage возвращает страницу, total и hasMore', () => {
+  const entries = Array.from({ length: 5 }, (_, index) => ({
+    path: `notes/n${index + 1}.md`,
+    name: `n${index + 1}.md`,
+    title: `Note ${index + 1}`,
+    content: 'pagination marker',
+    tags: '[]',
+    last_opened: `2026-01-0${index + 1}T00:00:00.000Z`,
+  }));
+
+  const first = searchEntriesPage(entries, { query: 'pagination marker', searchContent: true, limit: 2, offset: 0 });
+  assert.equal(first.results.length, 2);
+  assert.equal(first.total, 5);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.limit, 2);
+  assert.equal(first.offset, 0);
+
+  const last = searchEntriesPage(entries, { query: 'pagination marker', searchContent: true, limit: 2, offset: 4 });
+  assert.equal(last.results.length, 1);
+  assert.equal(last.total, 5);
+  assert.equal(last.hasMore, false);
+  assert.equal(last.offset, 4);
+
+  const beyond = searchEntriesPage(entries, { query: 'pagination marker', searchContent: true, limit: 2, offset: 10 });
+  assert.deepEqual(beyond.results, []);
+  assert.equal(beyond.hasMore, false);
 });

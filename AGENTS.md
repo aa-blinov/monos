@@ -48,8 +48,9 @@ npm run check:deps  # из корня: бэкенд тестируется на 
 # Electron (главный процесс)
 npm run test:electron  # из корня: тесты меню на node:test
 
-# Документация (модули и их тесты должны быть описаны)
+# Документация и release-контракт
 npm run test:docs  # из корня: docs-freshness сверяет код с документацией
+npm run test:release  # из корня: changelog-driven release notes и branch/tag workflow
 
 # Домашний стиль (house style) — тот же чек, что гоняет CI
 gh api "repos/aa-blinov/golden-repo/contents/scripts/housecheck.py?ref=$(gh api repos/aa-blinov/golden-repo/commits/main --jq .sha)" --jq .content | base64 -d > /tmp/housecheck.py

@@ -1,5 +1,5 @@
 import { NOTES_DIR } from '../config.js';
-import { getTree } from '../note-service.js';
+import { getTree, getTreeChildren } from '../note-service.js';
 import { sendError } from './helpers.js';
 
 export function registerTreeRoutes(app) {
@@ -12,6 +12,17 @@ export function registerTreeRoutes(app) {
    */
   app.get('/api/info', (req, res) => {
     res.json({ notesDir: NOTES_DIR });
+  });
+
+  app.get('/api/tree/children', (req, res) => {
+    try {
+      const limit = req.query.limit === undefined ? 200 : Number(req.query.limit);
+      const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+      res.json(getTreeChildren(req.query.path || 'notes', { limit, offset }));
+    } catch (error) {
+      console.error('/api/tree/children error:', error);
+      sendError(res, error);
+    }
   });
 
   app.get('/api/tree', (req, res) => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findConflictCopies } from './conflict-copies.js';
+import { conflictCopyOriginal, findConflictCopies } from './conflict-copies.js';
 
 const note = (path, content = `text of ${path}`) => ({ path, content });
 
@@ -61,4 +61,14 @@ test('копия ищет оригинал только в своей папке
     note('notes/Work/Plan (conflicted copy 2026-10-15).md'),
   ]);
   assert.deepEqual(copies, []);
+});
+
+test('conflictCopyOriginal перебирает дефисы OneDrive и выбирает существующий оригинал', () => {
+  const copy = 'notes/Project-Plan-DESKTOP-AB12.md';
+  const existing = new Set(['notes/Project-Plan.md']);
+  assert.equal(conflictCopyOriginal(copy, (path) => existing.has(path)), 'notes/Project-Plan.md');
+});
+
+test('conflictCopyOriginal не принимает нумерованную копию iCloud за конфликт', () => {
+  assert.equal(conflictCopyOriginal('notes/Plan 2.md'), null);
 });

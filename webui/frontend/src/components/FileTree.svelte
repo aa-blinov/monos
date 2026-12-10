@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { SidebarItem } from '@monos/ui';
+  import { Button, SidebarItem } from '@monos/ui';
   import { displayFolderName, localizedText } from '../lib/strings.js';
   import { Icon } from '../lib/tree-icons.js';
   import { conflictedNotes } from '../lib/git-conflicts.js';
@@ -193,21 +193,36 @@
 
   {#if node.is_dir && isExpanded && node.children}
     <div class="ml-2.5 border-l border-[var(--border-subtle)] pl-1.5 lg:ml-3 lg:pl-2">
-      {#each node.children as child (child.path)}
-        <svelte:self
-          node={child}
-          {selectedPath}
-          {selectedPaths}
-          {expandedPaths}
-          {searchMode}
-          expanded={searchMode || expandedPaths.has(child.path)}
-          on:navigate={(e) => dispatch('navigate', e.detail)}
-          on:toggleSelect
-          on:toggleExpand
-          on:rightClick
-          on:moveFile
-        />
-      {/each}
+      {#if node.children_loading}
+        <div class="px-2 py-1 text-xs text-[var(--text-tertiary)]" role="status">{$localizedText.sidebar.loading}</div>
+      {:else}
+        {#each node.children as child (child.path)}
+          <svelte:self
+            node={child}
+            {selectedPath}
+            {selectedPaths}
+            {expandedPaths}
+            {searchMode}
+            expanded={searchMode || expandedPaths.has(child.path)}
+            on:navigate={(e) => dispatch('navigate', e.detail)}
+            on:toggleSelect
+            on:toggleExpand
+            on:rightClick
+            on:moveFile
+            on:loadMoreChildren
+          />
+        {/each}
+        {#if node.children_has_more}
+          <Button
+            variant="text"
+            size="sm"
+            type="button"
+            disabled={node.children_loading}
+            class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            on:click={() => dispatch('loadMoreChildren', { path: node.path })}
+          >{$localizedText.sidebar.loadMoreChildren(node.children.length, node.children_total)}</Button>
+        {/if}
+      {/if}
     </div>
   {/if}
 </div>

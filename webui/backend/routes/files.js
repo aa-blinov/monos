@@ -2,23 +2,19 @@ import fs from 'fs';
 import path from 'path';
 import { getDb } from '../database.js';
 import { parseFrontmatterMetadata } from '../search.js';
-import { assertCreatableSegments, canonicalAppPath, httpError, humanSize, isPathInside, nowISO, readTextFile, readTextForRewrite, relPath, resolveNotesPath, safePathName, textFileProblem, writeFileAtomic } from '../utils.js';
-import { indexFile, indexAllFiles } from '../indexing.js';
-import { NoteChangedError, readNote, saveNewNote, textVersion, updateNote } from '../note-service.js';
+import { assertCreatableSegments, canonicalAppPath, httpError, humanSize, nowISO, readTextFile, readTextForRewrite, relPath, resolveNotesPath, textFileProblem, writeFileAtomic } from '../utils.js';
+import { indexFile } from '../indexing.js';
+import { NoteChangedError, moveNote, readNote, renameNote, saveNewNote, textVersion, updateNote } from '../note-service.js';
 import { setFrontmatterProperty, upsertFrontmatter } from '../frontmatter.js';
-import { planLinkUpdate, refreshNotesAfterRename, rewriteNoteFile } from '../link-rename.js';
+import { rewriteNoteFile } from '../link-rename.js';
 import { normalizePropertyKey, normalizePropertyType, normalizePropertyValue, parseStoredProperties, readProperties } from '../properties.js';
-import { isLockedNote, moveSession, readWithSession, sealWithSession, sessionFor } from '../note-lock.js';
-import { carryNoteAttachments } from '../move-attachments.js';
-import { relocateIndexRows } from '../index-rows.js';
+import { isLockedNote, readWithSession, sealWithSession, sessionFor } from '../note-lock.js';
 import { removeFolderConfig } from '../folder-config.js';
 import { deleteFromTrash, findTrashedRow, forgetIndexRows, moveNoteToTrash, trashFolder } from '../trash.js';
 import { isNoteName } from '../trash-store.js';
 import { requireQueryPath, requireBodyFields } from './validate.js';
 import { sendError } from './helpers.js';
 import { sidesOfWrittenConflict } from './git.js';
-
-const NOTE_NAME = /\.(md|txt)$/i;
 
 // A path that names no file: a note in the trash answers "gone" so the page can say so, anything else is not found.
 function sendMissing(res, filePath) {
@@ -167,33 +163,7 @@ export function registerFileRoutes(app) {
 
   app.post('/api/file/rename', (req, res) => {
     try {
-      const requestPath = requireQueryPath(req);
-      const newName = safePathName(req.body?.new_name);
-      const fullPath = resolveNotesPath(requestPath);
-      const filePath = relPath(fullPath);
-      if (!fs.existsSync(fullPath)) return res.status(404).json({ detail: 'File not found', code: 'not_found' });
-      const isDir = fs.statSync(fullPath).isDirectory();
-      // A note renamed to `x.exe` would be written and never listed again.
-      if (!isDir && isNoteName(path.basename(fullPath)) && !NOTE_NAME.test(newName)) {
-        throw httpError(400, 'A note is a .md or .txt file', 'note_extension');
-      }
-      const newFullPath = path.join(path.dirname(fullPath), newName);
-      // On a file system that ignores case, `Rn3.md` and `rn3.md` are one file: renaming it is a change of spelling,
-      // not a clash with another note.
-      if (newFullPath !== fullPath && fs.existsSync(newFullPath) && !isSameFile(fullPath, newFullPath)) {
-        return res.status(409).json({ detail: 'Target already exists', code: 'exists' });
-      }
-      const newRelativePath = relPath(newFullPath);
-      // Decided before the move: the index still knows the linking notes by the old name.
-      const linkPlan = isDir ? null : planLinkUpdate(getDb(), filePath, newRelativePath);
-      fs.renameSync(fullPath, newFullPath);
-      relocateIndexRows(getDb(), filePath, newRelativePath, newName, path.dirname(newRelativePath).replace(/\\/g, '/'));
-      moveSession(filePath, newRelativePath);
-
-      let links = { updatedLinks: 0, updatedPaths: [], failedPaths: [] };
-      if (isDir) indexAllFiles();
-      else links = refreshNotesAfterRename({ oldPath: filePath, newPath: newRelativePath, ...linkPlan });
-      res.json({ path: newRelativePath, name: newName, ...links });
+      res.json(renameNote(requireQueryPath(req), req.body?.new_name));
     } catch (error) {
       sendError(res, error);
     }
@@ -201,44 +171,7 @@ export function registerFileRoutes(app) {
 
   app.post('/api/file/move', (req, res) => {
     try {
-      const { source, target } = req.query;
-      const sourceFull = resolveNotesPath(source);
-      const sourcePath = relPath(sourceFull);
-      const targetDir = resolveNotesPath(target, { allowRoot: true });
-      if (!fs.existsSync(sourceFull)) return res.status(404).json({ detail: 'File not found', code: 'not_found' });
-      if (!fs.existsSync(targetDir)) return res.status(404).json({ detail: 'Folder not found', code: 'folder_not_found' });
-      if (!fs.statSync(targetDir).isDirectory()) return res.status(400).json({ detail: 'Target is not a folder', code: 'not_a_folder' });
-      const isDir = fs.statSync(sourceFull).isDirectory();
-      // rename() cannot move a folder into itself, and its error would name both paths: refuse it here.
-      if (isDir && isPathInside(sourceFull, targetDir)) {
-        return res.status(400).json({ detail: 'A folder cannot be moved into itself', code: 'move_into_itself' });
-      }
-      const destination = path.join(targetDir, path.basename(sourceFull));
-      // rename() would silently replace a note with the same name in the target folder.
-      if (path.resolve(destination) !== path.resolve(sourceFull) && fs.existsSync(destination)) {
-        return res.status(409).json({ detail: 'Target already exists', code: 'exists' });
-      }
-      const newRelativePath = relPath(destination);
-      fs.renameSync(sourceFull, destination);
-      relocateIndexRows(getDb(), sourcePath, newRelativePath, path.basename(destination), path.dirname(newRelativePath).replace(/\\/g, '/'));
-      moveSession(sourcePath, newRelativePath);
-
-      // The pictures stay in the old folder's `_attachments` unless they are carried along (move-attachments.js).
-      let carried = 0;
-      try {
-        if (isDir) {
-          for (const note of notesBelow(destination)) {
-            const before = path.join(sourceFull, path.relative(destination, note));
-            carried += carryNoteAttachments({ oldNoteFull: before, newNoteFull: note, moved: { from: sourceFull, to: destination } }).carried;
-          }
-        } else if (isNoteName(path.basename(destination))) {
-          carried = carryNoteAttachments({ oldNoteFull: sourceFull, newNoteFull: destination }).carried;
-        }
-      } catch (error) {
-        console.error('Moved, but the pictures could not all be carried along:', error);
-      }
-      indexAllFiles();
-      res.json({ message: 'Moved', path: newRelativePath, attachments: carried });
+      res.json(moveNote(req.query.source, req.query.target));
     } catch (error) {
       sendError(res, error);
     }
@@ -365,27 +298,4 @@ export function registerFileRoutes(app) {
       sendError(res, error);
     }
   });
-}
-
-function isSameFile(left, right) {
-  try {
-    const a = fs.statSync(left);
-    const b = fs.statSync(right);
-    return a.ino === b.ino && a.dev === b.dev;
-  } catch {
-    return false;
-  }
-}
-
-// The notes under a folder, for the pictures of each to be carried after the folder moved.
-function notesBelow(dir, out = []) {
-  let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') || entry.name.startsWith('_') || entry.isSymbolicLink()) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) notesBelow(full, out);
-    else if (isNoteName(entry.name)) out.push(full);
-  }
-  return out;
 }

@@ -30,6 +30,14 @@ export const loadStorageRequest = () => get('/api/storage');
 export const chooseNotesFolderRequest = () => post('/api/storage/folder', {});
 export const forgetNotesFolderRequest = () => del('/api/storage/folder');
 export const loadMaintenanceRequest = () => get('/api/notes/maintenance');
+export const loadConflictCopyPreview = (filePath) => get('/api/notes/conflict-copy', { path: filePath });
+export const applyConflictCopyMerge = (filePath, content, originalVersion, copyVersion) =>
+  post('/api/notes/conflict-copy/apply', {
+    path: filePath,
+    content,
+    original_version: originalVersion,
+    copy_version: copyVersion,
+  });
 // Sets one custom property of the note, or removes it with { key, remove: true }. Answers with the new list.
 export const setPropertyRequest = (filePath, body) => put('/api/file/property', body, { query: { path: filePath } });
 // The notes as property rows, filtered by the search syntax (`prop:status=done`) and sorted by a column.

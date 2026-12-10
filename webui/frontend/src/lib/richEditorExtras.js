@@ -13,6 +13,7 @@
  */
 
 import { Extension, Node, mergeAttributes } from '@tiptap/core';
+import { Marked } from 'marked';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import katex from 'katex';
@@ -20,6 +21,7 @@ import { get } from 'svelte/store';
 import { localizedText } from './strings.js';
 import { calloutMarker, calloutTone } from './callouts.js';
 import { NOTE_CONTENT_CHANGED_EVENT, NOTES_PULLED_EVENT } from './note-refresh.js';
+import { displayImageSrc } from './attachments.js';
 import { collectBareUrls, collectWikiLinks, isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from './wiki-link-decorations.js';
 
 let mermaidPromise = null;
@@ -304,13 +306,17 @@ export const MermaidBlock = Node.create({
  *   оригиналом, а при сохранении ещё и размножилась бы по двум файлам.
  */
 
-/** Имена заметок, которые сейчас разворачиваются: ловит циклы. */
-const embedStack = [];
-/** Кэш развёрнутого содержимого: заметка меняется редко, а вкладок может быть много. */
+const MAX_EMBED_DEPTH = 8;
+const MAX_EMBED_EXPANSIONS = 32;
+/** Сырой текст заметок, а не готовый HTML: один embed под разными предками имеет разный стек цикла. */
 const embedCache = new Map();
+const embedPending = new Map();
+let embedCacheGeneration = 0;
 
 export function clearEmbedCache() {
+  embedCacheGeneration += 1;
   embedCache.clear();
+  embedPending.clear();
 }
 
 if (typeof window !== 'undefined') {
@@ -325,87 +331,188 @@ function escapeHtml(value) {
   }[char]));
 }
 
-function stripFrontmatterAndCode(text) {
-  return String(text || '').replace(/^---\n[\s\S]*?\n---\n?/, '');
+function stripEmbedFrontmatter(text) {
+  return String(text || '').replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
 }
 
-/**
- * Инлайновое оформление поверх уже экранированного текста.
- *
- * Без него вставка показывала `**Название**` сырыми знаками — содержимое есть,
- * но читается как исходник, а не как заметка. Порядок важен: сначала код,
- * иначе `*` внутри `**` разъехался бы на два курсива.
- */
-function inlineMarkdown(escaped) {
-  return escaped
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-    .replace(/~~([^~]+)~~/g, '<del>$1</del>');
+function safeEmbedHref(value) {
+  const href = String(value || '').trim();
+  if (!href || /[\u0000-\u001f\u007f\\]/.test(href)) return '';
+  if (/^(https?:|mailto:|tel:|#|\/(?!\/)|\.{1,2}\/)/i.test(href)) return href;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return '';
+  return href;
 }
 
-/** Отрисовка markdown встраиваемой заметки. Намеренно скромно: заголовки и
- *  абзацы, без картинок и без вложенных вставок — иначе кэш разрастается и
- *  один клик тянет за собой половину хранилища. */
-export function embedHtml(markdown) {
-  const lines = stripFrontmatterAndCode(markdown).split('\n');
-  const out = [];
-  for (const raw of lines) {
-    const line = raw.trimEnd();
-    if (!line.trim()) continue;
-    if (/^```/.test(line)) { out.push('<pre class="embed-code">' + escapeHtml(line) + '</pre>'); continue; }
-    const heading = line.match(/^(#{1,6})\s+(.*)$/);
-    if (heading) {
-      const level = Math.min(heading[1].length + 2, 6);
-      out.push(`<h${level}>${inlineMarkdown(escapeHtml(heading[2]))}</h${level}>`);
-      continue;
-    }
-    if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
-      out.push('<p class="embed-li">' + inlineMarkdown(escapeHtml(line.replace(/^\s*([-*+]|\d+\.)\s+/, '• '))) + '</p>');
-      continue;
-    }
-    if (/^\s*>\s?/.test(line)) {
-      out.push('<blockquote>' + inlineMarkdown(escapeHtml(line.replace(/^\s*>\s?/, ''))) + '</blockquote>');
-      continue;
-    }
-    out.push('<p>' + inlineMarkdown(escapeHtml(line)) + '</p>');
+function safeEmbedImageSrc(notePath, value) {
+  const raw = String(value || '').trim();
+  if (!raw || /[\u0000-\u001f\u007f\\]/.test(raw)) return '';
+  if (/^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(raw)) return raw;
+  try {
+    const resolved = displayImageSrc(notePath, raw);
+    if (/^(https?:\/\/|\/api\/attachments\/raw\?)/i.test(resolved)) return resolved;
+  } catch {
+    // Невалидный percent-encoding не должен ронять весь embed.
   }
-  return out.join('');
+  return '';
 }
 
-async function resolveEmbed(name) {
+function parseEmbedMarkdown(markdown, notePath, renderEmbed) {
+  const body = stripEmbedFrontmatter(markdown);
+  if (!body) return '';
+  const parser = new Marked({
+    gfm: true,
+    renderer: {
+      html({ text }) { return escapeHtml(text); },
+      link({ href, title, tokens }) {
+        const label = this.parser.parseInline(tokens);
+        const safe = safeEmbedHref(href);
+        if (!safe) return label;
+        return `<a href="${escapeHtml(safe)}"${title ? ` title="${escapeHtml(title)}"` : ''} target="_blank" rel="noreferrer">${label}</a>`;
+      },
+      image({ href, title, text, tokens }) {
+        const src = safeEmbedImageSrc(notePath, href);
+        const alt = tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : String(text || '');
+        if (!src) return escapeHtml(alt);
+        return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ''} loading="lazy">`;
+      },
+      heading({ depth, tokens }) {
+        const level = Math.min(depth + 2, 6);
+        return `<h${level}>${this.parser.parseInline(tokens)}</h${level}>`;
+      },
+      code({ text, lang }) {
+        const language = String(lang || '').match(/^[A-Za-z0-9_-]+$/)?.[0];
+        return `<pre class="embed-code"><code${language ? ` class="language-${language}"` : ''}>${escapeHtml(text)}</code></pre>`;
+      },
+    },
+    extensions: [{
+      name: 'noteEmbed',
+      level: 'block',
+      start(src) {
+        const match = /(?:^|\n)!\[\[/.exec(src);
+        return match ? match.index + (match[0].startsWith('\n') ? 1 : 0) : -1;
+      },
+      tokenizer(src) {
+        const match = /^!\[\[([^\]\n]+)\]\][ \t]*(?:\n|$)/.exec(src);
+        if (match) return { type: 'noteEmbed', raw: match[0], name: match[1].trim() };
+      },
+      renderer(token) { return renderEmbed(token); },
+    }],
+  });
+  return parser.parse(body).trim();
+}
+
+/** Синхронный рендер без сети: вложенные `![[…]]` остаются видимой ссылкой. */
+export function embedHtml(markdown, notePath = '') {
+  return parseEmbedMarkdown(markdown, notePath, (token) => (
+    `<div class="note-embed-inline">${escapeHtml(`![[${token.name}]]`)}</div>`
+  ));
+}
+
+async function loadEmbedNote(name) {
   const key = String(name || '').trim().toLowerCase();
   if (!key) return { ok: false, reason: 'empty' };
   if (embedCache.has(key)) return embedCache.get(key);
-  // Ставим метку до запроса: два вложения одного цикла поймаются этой же строкой.
-  if (embedStack.includes(key)) return { ok: false, reason: 'cycle' };
+  if (embedPending.has(key)) return embedPending.get(key);
 
-  const { get } = await import('./api/client.js');
-  const { resolveWikiLink } = await import('./editor-api.js');
-  const resolved = await resolveWikiLink(name);
-  // Порядок важен: у неоднозначного ответа нет поля path, поэтому прежняя
-  // проверка `!resolved || resolved.path` была ложной, ветка «неоднозначно»
-  // недостижима, и вставка врала «заметка не найдена» при двух совпадениях.
-  if (resolved?.ambiguous) {
-    const value = { ok: false, reason: 'ambiguous', matches: resolved.matches || [] };
-    embedCache.set(key, value);
-    return value;
-  }
-  if (!resolved?.path) {
-    const value = { ok: false, reason: 'missing' };
-    embedCache.set(key, value);
-    return value;
-  }
-
-  embedStack.push(key);
+  const generation = embedCacheGeneration;
+  const pending = (async () => {
+    try {
+      const { get } = await import('./api/client.js');
+      const { resolveWikiLink } = await import('./editor-api.js');
+      const resolved = await resolveWikiLink(name);
+      // У неоднозначного ответа нет path: сначала различаем его и отсутствие заметки.
+      if (resolved?.ambiguous) {
+        return { ok: false, reason: 'ambiguous', matches: resolved.matches || [] };
+      }
+      if (!resolved?.path) return { ok: false, reason: 'missing' };
+      const file = await get('/api/file', { path: resolved.path });
+      return { ok: true, path: resolved.path, content: String(file?.content || '') };
+    } catch {
+      return { ok: false, reason: 'error' };
+    }
+  })();
+  embedPending.set(key, pending);
   try {
-    const file = await get('/api/file', { path: resolved.path });
-    const value = { ok: true, path: resolved.path, html: embedHtml(file?.content || '') };
-    embedCache.set(key, value);
+    const value = await pending;
+    if (generation === embedCacheGeneration && (value.ok || ['missing', 'ambiguous', 'empty'].includes(value.reason))) {
+      embedCache.set(key, value);
+    }
     return value;
   } finally {
-    embedStack.pop();
+    if (embedPending.get(key) === pending) embedPending.delete(key);
   }
+}
+
+function embedErrorMessage(reason, matches = []) {
+  if (reason === 'ambiguous') {
+    const count = matches.length;
+    const word = count % 10 === 1 && count % 100 !== 11
+      ? 'заметка'
+      : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20)
+        ? 'заметки'
+        : 'заметок';
+    return `Под этим именем ${count} ${word} — вставка не знает какую`;
+  }
+  return {
+    missing: 'Заметка не найдена',
+    cycle: 'Циклическая ссылка — содержимое не разворачивается',
+    depth: 'Слишком глубокая вложенность заметок',
+    limit: 'Слишком много вложенных заметок',
+    empty: 'Пустая ссылка',
+    error: 'Не удалось развернуть заметку',
+  }[reason] || 'Не удалось развернуть';
+}
+
+function embedResultHtml(result) {
+  if (!result.ok) {
+    return `<div class="note-embed-error embed-${escapeHtml(result.reason)}">${escapeHtml(embedErrorMessage(result.reason, result.matches))}</div>`;
+  }
+  return `<div class="note-embed-nested" data-note-path="${escapeHtml(result.path)}">${result.html || '<p>Заметка пуста</p>'}</div>`;
+}
+
+async function renderEmbedMarkdown(markdown, notePath, context) {
+  const embeds = [];
+  const html = parseEmbedMarkdown(markdown, notePath, (token) => {
+    const index = embeds.length;
+    embeds.push(token.name);
+    return `<div data-monos-embed-index="${index}"></div>`;
+  });
+  let rendered = html;
+  for (let index = 0; index < embeds.length; index += 1) {
+    const result = await resolveEmbed(embeds[index], context);
+    const marker = `<div data-monos-embed-index="${index}"></div>`;
+    rendered = rendered.replace(marker, () => embedResultHtml(result));
+  }
+  return rendered;
+}
+
+export async function resolveEmbed(name, context = {
+  names: [],
+  paths: [],
+  depth: 0,
+  budget: { remaining: MAX_EMBED_EXPANSIONS },
+  loadNote: loadEmbedNote,
+}) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return { ok: false, reason: 'empty' };
+  if (context.names.includes(key)) return { ok: false, reason: 'cycle' };
+  if (context.depth >= MAX_EMBED_DEPTH) return { ok: false, reason: 'depth' };
+  if (context.budget.remaining <= 0) return { ok: false, reason: 'limit' };
+
+  const note = await context.loadNote(name);
+  if (!note.ok) return note;
+  const pathKey = String(note.path || '').toLowerCase();
+  if (pathKey && context.paths.includes(pathKey)) return { ok: false, reason: 'cycle' };
+
+  context.budget.remaining -= 1;
+  const html = await renderEmbedMarkdown(note.content, note.path, {
+    names: [...context.names, key],
+    paths: pathKey ? [...context.paths, pathKey] : context.paths,
+    depth: context.depth + 1,
+    budget: context.budget,
+    loadNote: context.loadNote,
+  });
+  return { ok: true, path: note.path, html };
 }
 
 export const NoteEmbed = Node.create({
@@ -448,24 +555,21 @@ export const NoteEmbed = Node.create({
       let token = 0;
       const draw = async (name) => {
         const myToken = ++token;
-        const result = await resolveEmbed(name);
+        let result;
+        try {
+          result = await resolveEmbed(name);
+        } catch {
+          result = { ok: false, reason: 'error' };
+        }
         if (myToken !== token) return;
-        body.classList.remove('embed-missing', 'embed-cycle', 'embed-ambiguous');
+        body.classList.remove(
+          'embed-missing', 'embed-cycle', 'embed-ambiguous', 'embed-empty',
+          'embed-depth', 'embed-limit', 'embed-error',
+        );
         if (!result.ok) {
+          delete dom.dataset.notePath;
           body.classList.add(`embed-${result.reason}`);
-          const count = result.matches?.length || 0;
-          // 1 заметка, 2–4 заметки, 5 и больше — заметок.
-          const word = count % 10 === 1 && count % 100 !== 11
-            ? 'заметка'
-            : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20)
-              ? 'заметки'
-              : 'заметок';
-          body.textContent = {
-            missing: 'Заметка не найдена',
-            cycle: 'Циклическая ссылка — содержимое не разворачивается',
-            ambiguous: `Под этим именем ${count} ${word} — вставка не знает какую`,
-            empty: 'Пустая ссылка',
-          }[result.reason] || 'Не удалось развернуть';
+          body.textContent = embedErrorMessage(result.reason, result.matches);
           return;
         }
         dom.dataset.notePath = result.path;

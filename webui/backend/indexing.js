@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
 import { isAgentRuleFile } from './agent-rules.js';
 import { getDb } from './database.js';
 import { indexNoteForFts, removeNoteFromFts, ensureFtsSchema, ftsInSync, rebuildFts } from './fts.js';
@@ -256,9 +257,84 @@ function upsertDirectory(db, fullPath, name) {
 
 // The notes, and the folders, that the last look could not read, by path under the notes folder. Settings lists them.
 const unreadable = new Set();
+let indexQueue = Promise.resolve();
+let activeIndexWorker = null;
+let fullIndexRunning = false;
+let pendingFullIndexes = 0;
+const deferredIndexPaths = new Set();
 
 export function unreadableNotes() {
   return [...unreadable].sort();
+}
+
+function replaceUnreadable(paths) {
+  unreadable.clear();
+  for (const item of Array.isArray(paths) ? paths : []) unreadable.add(String(item));
+}
+
+async function runIndexWorker() {
+  const { utilityProcess } = await import('electron');
+  const workerPath = fileURLToPath(new URL('./index-worker.js', import.meta.url));
+  const child = utilityProcess.fork(workerPath, [], {
+    env: process.env,
+    cwd: process.cwd(),
+    stdio: 'inherit',
+    serviceName: 'Monos Notes Indexer',
+  });
+  activeIndexWorker = child;
+  fullIndexRunning = true;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      if (error) reject(error);
+      else resolve(value);
+    };
+    child.once('message', (message) => {
+      child.kill();
+      finish(message?.ok ? null : new Error(message?.error || 'Index worker failed'), message);
+    });
+    child.once('exit', (code) => finish(new Error(`Index worker exited with code ${code}`)));
+    child.once('error', (error) => finish(error));
+    child.postMessage({ id: 1, type: 'index-all' });
+  });
+}
+
+/** Full indexing blocks in Node/tests; Electron performs the same pass outside its main process. */
+export function indexAllFilesAsync() {
+  if (!process.versions?.electron) {
+    indexAllFiles();
+    return Promise.resolve();
+  }
+  pendingFullIndexes += 1;
+  const run = indexQueue.then(async () => {
+    try {
+      const result = await runIndexWorker();
+      replaceUnreadable(result?.unreadable);
+    } finally {
+      fullIndexRunning = false;
+      activeIndexWorker = null;
+      pendingFullIndexes -= 1;
+      if (pendingFullIndexes === 0 && deferredIndexPaths.size) {
+        const paths = [...deferredIndexPaths];
+        deferredIndexPaths.clear();
+        indexPaths(paths);
+      }
+    }
+  });
+  indexQueue = run.catch(() => {});
+  return run;
+}
+
+export function waitForIndexing() {
+  return indexQueue;
+}
+
+export function stopIndexWorker() {
+  if (activeIndexWorker) activeIndexWorker.kill();
+  activeIndexWorker = null;
 }
 
 function underNotes(fullPath) {
@@ -425,10 +501,22 @@ function ensureTextIndex(db, available = true) {
  * is not a note.
  */
 export function indexPaths(fullPaths) {
+  if (fullIndexRunning || pendingFullIndexes > 0) {
+    for (const fullPath of fullPaths) deferredIndexPaths.add(path.resolve(fullPath));
+    return;
+  }
+  indexPathsSync(fullPaths);
+}
+
+function indexPathsSync(fullPaths) {
   const db = getDb();
   const notesRoot = path.resolve(NOTES_DIR);
   db.transaction(() => {
     const ensured = new Set();
+    // A clone can bring a whole `.trash/` tree with it. Any change under notes is
+    // enough reason to refresh that tree: sidecars and nested folders arrive together.
+    const trashRoot = path.join(notesRoot, TRASH_NAME);
+    if (fs.existsSync(trashRoot)) indexTrash(db, trashRoot, null);
     const ensureAncestors = (dir) => {
       const absolute = path.resolve(dir);
       if (absolute === notesRoot || !absolute.startsWith(notesRoot + path.sep) || ensured.has(absolute)) return;

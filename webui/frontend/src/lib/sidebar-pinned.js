@@ -74,17 +74,22 @@ export function pinSyncMark() {
 
 /** Rebuild the store after the tree loads. `since` is the mark taken before the tree was requested. */
 export function setPinnedFromTree(tree, since = writeSeq) {
-  const list = collectPinned(tree);
+  setPinnedFromList(collectPinned(tree), since);
+}
+
+/** The lazy root carries pins separately, so a pin in an unopened folder is still known. */
+export function setPinnedFromList(list, since = writeSeq) {
+  const next = Array.isArray(list) ? [...list] : [];
   const apply = (path, pinned, name) => {
-    const at = list.findIndex((note) => samePath(note.path, path));
-    if (pinned && at < 0) list.unshift({ path, name: displayNoteName(name || basename(path)) });
-    if (!pinned && at >= 0) list.splice(at, 1);
+    const at = next.findIndex((note) => samePath(note.path, path));
+    if (pinned && at < 0) next.unshift({ path, name: displayNoteName(name || basename(path)) });
+    if (!pinned && at >= 0) next.splice(at, 1);
   };
   for (const [key, change] of lastChange) {
     if (change.seq > since) apply(key, change.pinned, change.name);
   }
   for (const [key, pinned] of pendingWrites) apply(key, pinned);
-  pinnedNotes.set(list);
+  pinnedNotes.set(next);
   pinsKnown.set(true);
 }
 

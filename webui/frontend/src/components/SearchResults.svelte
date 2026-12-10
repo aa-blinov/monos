@@ -6,6 +6,9 @@
 
   export let query = '';
   export let results = [];
+  export let hasMore = false;
+  export let total = 0;
+  export let loadingMore = false;
   export let isSearching = false;
   export let mobile = false;
 
@@ -18,7 +21,7 @@
       <div class="mb-6 flex items-baseline justify-between gap-4">
         <div>
           <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.searchResults.heading}</div>
-          <div class="mt-1 text-sm text-[var(--text-secondary)]" role="status">{$localizedText.searchResults.matches(results.length, query)}</div>
+          <div class="mt-1 text-sm text-[var(--text-secondary)]" role="status">{$localizedText.searchResults.matches(total || results.length, query)}</div>
         </div>
       </div>
       <NoteBoard
@@ -29,6 +32,18 @@
         on:openFull={(e) => dispatch('openResult', e.detail)}
         on:reveal={(e) => dispatch('reveal', e.detail)}
       />
+      {#if hasMore}
+        <div class="mt-6 flex justify-center">
+          <Button
+            variant="secondary"
+            size="md"
+            type="button"
+            disabled={loadingMore}
+            data-testid="search-more"
+            on:click={() => dispatch('loadMore')}
+          >{loadingMore ? $localizedText.searchResults.loadingMore : $localizedText.searchResults.loadMore(results.length, total || results.length)}</Button>
+        </div>
+      {/if}
     </div>
   {:else if !isSearching}
     <div class="flex h-32 flex-col items-center justify-center gap-3 px-4 text-center" role="status">

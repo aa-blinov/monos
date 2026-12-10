@@ -1,6 +1,8 @@
 import { get, post, del } from './api/client.js';
 
 export const loadTreeData = () => get('/api/tree');
+export const loadTreeChildrenRequest = (parentPath, { limit = 200, offset = 0 } = {}) =>
+  get('/api/tree/children', { path: parentPath, limit, offset });
 export const loadRecentNotesRequest = () => get('/api/notes/recent', { limit: 5 });
 export const loadTagsRequest = () => get('/api/tags');
 export const loadDirectoriesRequest = () => get('/api/directories');

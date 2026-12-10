@@ -146,8 +146,12 @@ export function parseSearchQuery(rawQuery) {
           : operator.name === 'path' ? path
             : operator.name === 'prop' ? props
               : tag;
-        if (operator.value) (operator.negated ? bucket.exclude : bucket.values).push(operator.value.toLowerCase());
-        else collecting = operator.negated ? bucket.exclude : bucket.values;
+        const target = operator.negated ? bucket.exclude : bucket.values;
+        if (operator.value) target.push(operator.value.toLowerCase());
+        // Путь папки часто содержит пробелы. Как и body:, path: читает слова
+        // до следующего оператора: `path:KODE - МФЦ` ищет папку, а не «МФЦ»
+        // в теле заметки. Кавычки остаются способом передать точную фразу.
+        if (operator.name === 'path' || !operator.value) collecting = target;
       }
       continue;
     }
@@ -559,7 +563,9 @@ function scoreTagSearchEntry(entry, cleanQuery, terms) {
   };
 }
 
-export function searchEntries(entries, { query, searchContent = false, limit = 50, excerpts = true } = {}) {
+export function searchEntriesPage(entries, { query, searchContent = false, limit = 50, offset = 0, excerpts = true } = {}) {
+  const pageLimit = Number.isInteger(limit) && limit > 0 ? limit : 50;
+  const pageOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
   const rawQuery = String(query || '').trim();
   const isTagSearch = rawQuery.startsWith('#');
 
@@ -581,10 +587,10 @@ export function searchEntries(entries, { query, searchContent = false, limit = 5
   const terms = textTerms;
 
   if ((!cleanQuery || terms.length === 0) && !hasFilter) {
-    return [];
+    return { results: [], hasMore: false, total: 0, limit: pageLimit, offset: pageOffset };
   }
 
-  return entries
+  const ranked = entries
     .map(entry => {
       if (hasFilter) {
         const bodyHit = parsed.body.terms.length === 0
@@ -597,23 +603,23 @@ export function searchEntries(entries, { query, searchContent = false, limit = 5
         if (countFilterValues(parsed.props) > 0 && !matchesProperties(entry, parsed.props)) return null;
       }
 
-      const ranked = isTagSearch
+      const result = isTagSearch
         ? scoreTagSearchEntry(entry, cleanQuery, terms)
         : scoreSearchEntry(entry, cleanQuery, terms, searchBody, {
           optional: terms.length === 0,
           excerptTerms: parsed?.body.terms || [],
         });
 
-      if (!ranked) return null;
+      if (!result) return null;
 
       return {
         path: entry.path,
         name: entry.title?.trim() || String(entry.name || '').replace(/\.md$/i, ''),
-        excerptOf: ranked.excerptOf,
+        excerptOf: result.excerptOf,
         color: entry.color || null,
         category: entry.category || '',
         tags: parseTags(entry.tags),
-        score: ranked.score,
+        score: result.score,
         // The card prints `modified` before `lastOpened`; without it a result showed the time the index first saw the note.
         modified: entry.modified_at || null,
         lastOpened: entry.last_opened,
@@ -625,7 +631,21 @@ export function searchEntries(entries, { query, searchContent = false, limit = 5
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
       return (Date.parse(b.lastOpened) || 0) - (Date.parse(a.lastOpened) || 0);
-    })
-    .slice(0, limit)
+    });
+
+  const results = ranked
+    .slice(pageOffset, pageOffset + pageLimit)
     .map(({ score, excerptOf, ...result }) => ({ ...result, excerpt: excerpts ? excerptOf() : '' }));
+
+  return {
+    results,
+    hasMore: pageOffset + results.length < ranked.length,
+    total: ranked.length,
+    limit: pageLimit,
+    offset: pageOffset,
+  };
+}
+
+export function searchEntries(entries, options = {}) {
+  return searchEntriesPage(entries, options).results;
 }

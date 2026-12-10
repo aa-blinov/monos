@@ -5,7 +5,7 @@ import multer from 'multer';
 import { NOTES_DIR } from '../config.js';
 import { assertRealPathInsideNotes, decodeTextBuffer, fileNameProblem, httpError, readTextFile, textFileBuffer } from '../utils.js';
 import { getDb } from '../database.js';
-import { indexAllFiles } from '../indexing.js';
+import { indexPaths } from '../indexing.js';
 import { relinkImportedNotes } from '../import-links.js';
 import { checkedFolderEntries, folderConfigForExport, setFolderConfig } from '../folder-config.js';
 import { sendError } from './helpers.js';
@@ -295,7 +295,7 @@ export function importZip(buffer) {
     console.error('Relinking imported attachments failed:', error);
   }
 
-  indexAllFiles();
+  indexPaths([...madeFolders, ...importedNotePaths]);
 
   // The icons and colours the archive carried: given to the folders that are there now and have none yet.
   try {

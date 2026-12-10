@@ -6,19 +6,38 @@ import { z } from 'zod';
 import { errorResponse } from './api-errors.js';
 import { isThisComputerRequest } from './lan-access.js';
 import { readMcpConfig } from './mcp-config.js';
+import { httpError } from './utils.js';
 import {
   createNote,
   getBacklinks,
   getTree,
+  getTreeChildren,
+  listTrashNotes,
+  moveNote,
   readNote,
+  renameNote,
+  restoreNote,
   searchNotes,
   trashNote,
   updateNote,
 } from './note-service.js';
+import {
+  MAX_ATTACHMENT_BYTES,
+  listAttachments,
+  listAttachmentTrash,
+  readAttachment,
+  renameAttachment,
+  restoreAttachments,
+  trashAttachments,
+  uploadAttachment,
+} from './attachment-service.js';
 
 const packageInfo = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'));
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
+// Base64 grows by one third; keep the whole JSON request below the 20 MiB transport limit.
+const MAX_MCP_ATTACHMENT_UPLOAD = 10 * 1024 * 1024;
 const notePath = z.string().min(1).describe('Vault-relative Markdown path, for example notes/Projects/Plan.md');
+const attachmentPath = z.string().min(1).describe('Vault-relative attachment path inside a _attachments folder');
 const annotations = {
   readOnly: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   write: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -59,19 +78,47 @@ function callTool(work) {
   }
 }
 
+function decodeBase64(value) {
+  const compact = String(value || '').replace(/\s+/g, '');
+  if (!compact || compact.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) {
+    throw httpError(400, 'Invalid base64 attachment', 'invalid_attachment');
+  }
+  const bytes = Buffer.from(compact, 'base64');
+  if (bytes.toString('base64') !== compact) throw httpError(400, 'Invalid base64 attachment', 'invalid_attachment');
+  return bytes;
+}
+
+function trashNotePayload(entry) {
+  let tags = [];
+  try { tags = JSON.parse(entry.tags || '[]'); } catch { /* keep an empty list */ }
+  return {
+    path: entry.original_path || entry.path,
+    trashPath: entry.path,
+    name: entry.title?.trim() || entry.name.replace(/\.md$/i, ''),
+    category: entry.category || '',
+    tags: Array.isArray(tags) ? tags : [],
+    modified: entry.modified_at || null,
+    trashedAt: entry.trashed_at || null,
+    locked: Boolean(entry.locked),
+    conflict: Boolean(entry.conflict),
+  };
+}
+
 /** One registration catalogue serves every HTTP request; no note text or unlock session is kept in the server. */
 export function createMonosMcpServer() {
   const server = new McpServer({ name: 'monos', version: packageInfo.version }, { maxToolInputElements: 10_000 });
 
   server.registerTool('monos_search', {
     title: 'Search notes',
-    description: 'Search titles, tags, properties and optionally note bodies. Uses Monos ranking and returns at most 50 results. Supports path:, tag:, prop:, body:, updated: and negative filters.',
+    description: 'Search titles, tags, properties and optionally note bodies. Uses Monos ranking and returns a page with hasMore and total. Supports path:, tag:, prop:, body:, updated: and negative filters.',
     inputSchema: z.object({
       query: z.string().default('').describe('Search text and optional Monos filters'),
       search_content: z.boolean().default(false).describe('Also search inside note bodies'),
+      limit: z.number().int().min(1).max(200).default(50).describe('Maximum results in this page'),
+      offset: z.number().int().min(0).default(0).describe('Number of results to skip'),
     }),
     annotations: annotations.readOnly,
-  }, ({ query, search_content: searchContent }) => callTool(() => searchNotes({ query, searchContent })));
+  }, ({ query, search_content: searchContent, limit, offset }) => callTool(() => searchNotes({ query, searchContent, limit, offset, paginated: true })));
 
   server.registerTool('monos_read_note', {
     title: 'Read a note',
@@ -123,6 +170,127 @@ export function createMonosMcpServer() {
     inputSchema: z.object({ path: notePath }),
     annotations: annotations.readOnly,
   }, ({ path }) => callTool(() => getBacklinks(path)));
+
+  server.registerTool('monos_tree_children', {
+    title: 'List one folder page',
+    description: 'Return one page of direct children of a folder, with children_has_more and children_total. Use this instead of the complete monos_tree on a large vault.',
+    inputSchema: z.object({
+      path: z.string().default('notes').describe('Folder path, for example notes or notes/Projects'),
+      limit: z.number().int().min(1).max(500).default(200),
+      offset: z.number().int().min(0).default(0),
+    }),
+    annotations: annotations.readOnly,
+  }, ({ path, limit, offset }) => callTool(() => getTreeChildren(path, { limit, offset })));
+
+  server.registerTool('monos_rename_note', {
+    title: 'Rename a note',
+    description: 'Rename one note inside its current folder. Wiki links and the index follow the new name. Folders are not renamed over MCP.',
+    inputSchema: z.object({ path: notePath, new_name: z.string().min(1) }),
+    annotations: annotations.write,
+  }, ({ path, new_name: newName }) => callTool(() => renameNote(path, newName, { agent: true, allowFolders: false })));
+
+  server.registerTool('monos_move_note', {
+    title: 'Move a note',
+    description: 'Move one note to an existing folder inside the vault. Its attachments are carried with it. Folders are not moved over MCP.',
+    inputSchema: z.object({
+      path: notePath,
+      target: z.string().min(1).describe('Existing destination folder, for example notes/Projects'),
+    }),
+    annotations: annotations.write,
+  }, ({ path, target }) => callTool(() => moveNote(path, target, { agent: true, allowFolders: false })));
+
+  server.registerTool('monos_list_trash', {
+    title: 'List trashed notes',
+    description: 'Return one page of notes in the recoverable trash, named by the place they were deleted from. No note bodies are returned.',
+    inputSchema: z.object({
+      limit: z.number().int().min(1).max(200).default(50),
+      offset: z.number().int().min(0).default(0),
+    }),
+    annotations: annotations.readOnly,
+  }, ({ limit, offset }) => callTool(() => {
+    const page = listTrashNotes({ limit, offset });
+    return { ...page, entries: page.entries.map(trashNotePayload) };
+  }));
+
+  server.registerTool('monos_restore_note', {
+    title: 'Restore a note from trash',
+    description: 'Restore one note to the place it was deleted from. A taken name is never overwritten; the restored note receives a restored suffix.',
+    inputSchema: z.object({ path: notePath }),
+    annotations: annotations.write,
+  }, ({ path }) => callTool(() => restoreNote(path, { agent: true })));
+
+  server.registerTool('monos_list_attachments', {
+    title: 'List attachments',
+    description: 'Return one page of image and PDF attachments with the notes that use them. Closed locked notes make usage unknown, so nothing is called unused.',
+    inputSchema: z.object({
+      limit: z.number().int().min(1).max(200).default(50),
+      offset: z.number().int().min(0).default(0),
+      folder: z.string().default('').describe('Optional note folder, for example Projects; empty means every folder'),
+    }),
+    annotations: annotations.readOnly,
+  }, ({ limit, offset, folder }) => callTool(() => listAttachments({ limit, offset, folder, allowUnlockedSession: false })));
+
+  server.registerTool('monos_read_attachment', {
+    title: 'Read an attachment',
+    description: 'Read one image or PDF from a _attachments folder and return its bytes as base64. Paths outside _attachments are refused.',
+    inputSchema: z.object({ path: attachmentPath }),
+    annotations: annotations.readOnly,
+  }, ({ path }) => callTool(() => readAttachment(path)));
+
+  server.registerTool('monos_upload_attachment', {
+    title: 'Upload an attachment',
+    description: 'Upload one image or PDF next to an existing note. The decoded file is limited to 10 MiB so the base64 JSON request stays below the MCP transport limit.',
+    inputSchema: z.object({
+      note_path: notePath,
+      name: z.string().min(1).describe('File name, for example diagram.png'),
+      mime: z.enum(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']),
+      content_base64: z.string().min(1).max(Math.ceil(MAX_MCP_ATTACHMENT_UPLOAD * 4 / 3) + 4),
+    }),
+    annotations: annotations.write,
+  }, ({ note_path: notePath, name, mime, content_base64: contentBase64 }) => callTool(() => uploadAttachment({
+    notePath,
+    name,
+    mime,
+    data: decodeBase64(contentBase64),
+    agent: true,
+    requireNote: true,
+    maxBytes: MAX_MCP_ATTACHMENT_UPLOAD,
+  })));
+
+  server.registerTool('monos_rename_attachment', {
+    title: 'Rename an attachment',
+    description: 'Rename one image or PDF inside its note _attachments folder and update references in notes.',
+    inputSchema: z.object({
+      note_path: notePath,
+      path: attachmentPath,
+      new_name: z.string().min(1),
+    }),
+    annotations: annotations.write,
+  }, ({ note_path: notePath, path, new_name: newName }) => callTool(() => renameAttachment({ notePath, path, newName, agent: true })));
+
+  server.registerTool('monos_trash_attachment', {
+    title: 'Move an unused attachment to trash',
+    description: 'Move one unused image or PDF to the recoverable attachment trash, kept for 30 days. A file any note uses is refused.',
+    inputSchema: z.object({ path: attachmentPath }),
+    annotations: annotations.trash,
+  }, ({ path }) => callTool(() => trashAttachments([path], { agent: true, allowUnlockedSession: false })));
+
+  server.registerTool('monos_list_attachment_trash', {
+    title: 'List attachment trash',
+    description: 'List recent batches in the recoverable attachment trash. Batches older than 30 days are removed automatically.',
+    inputSchema: z.object({}),
+    annotations: annotations.readOnly,
+  }, () => callTool(() => listAttachmentTrash()));
+
+  server.registerTool('monos_restore_attachment', {
+    title: 'Restore attachments',
+    description: 'Restore one attachment-trash batch, optionally only named paths. A taken name is never overwritten.',
+    inputSchema: z.object({
+      batch: z.string().min(1),
+      paths: z.array(z.string()).optional(),
+    }),
+    annotations: annotations.write,
+  }, ({ batch, paths }) => callTool(() => restoreAttachments({ batch, paths, agent: true })));
 
   server.registerResource('vault-tree', 'monos://tree', {
     title: 'Monos note tree',

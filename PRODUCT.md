@@ -59,6 +59,8 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - Every notes folder gets its own index file, so switching folders does not mix two vaults.
 - **The trash is a folder, not a flag in the index.** A deleted note moves to `.trash/` inside the notes folder, at the same place in the tree it came from (`Projects/Plan.md` rests at `.trash/Projects/Plan.md`), with a small file beside it, `Plan.md.trash.json`, that holds the place it was deleted from and the time. A deleted folder moves there whole, notes and pictures together. Because it is files: deleting `notes.db` loses no trashed note and no deletion date; git commits the move, so a deletion reaches the other devices and a clone made later shows the same trash; the export and the import skip `.trash` as they skip every hidden folder, so a trashed note is never exported and never revived. A restore puts the note back where it was, makes the folder again if it is gone, brings back the pictures that went with its folder, and never replaces a live note: a taken name becomes `Name (restored).md`. Two notes deleted from the same place stay two entries (the older one is renamed `Name (deleted <date>).md` in the trash), so the trash list, which names a note by the place it was deleted from, never repeats a path. A note that is in `.trash/` without a sidecar (put there by hand, or by Obsidian) is a trashed note dated by its file. Vaults from before this keep their trash in the index only: the first start moves those files into `.trash/` with the time they were deleted, then ignores the old `trashed_at` column for good.
 - **Folder icons and colours live in `.monos/folders.json`**, on this computer like the templates beside it (the `.monos/` folder is not synced). The `folder_config` table is a copy that every index pass fills from the file, never the other way round, so rebuilding the index keeps every icon. The export carries them as `monos-folders.json` and the import gives them to folders that have none.
+- **A note embed is a read-only full Markdown view of another note.** `![[Note]]` renders headings, lists, tables, code and images; a local image resolves from the embedded note's own folder. Nested embeds expand recursively, but a cycle, eight levels of nesting or 32 expanded notes stops with a visible explanation instead of pulling in the whole vault. The source note keeps the portable `![[Note]]` syntax.
+- **A sync service's conflict copy can be merged without throwing either file away.** Settings → Links and notes offers a preview that combines non-overlapping changes; overlapping parts stay marked and use the normal conflict chooser. Applying checks that neither file changed after the preview, saves the original through the ordinary note service, then moves the copy to the recoverable trash.
 
 **Internationalization**
 
@@ -81,7 +83,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 **Search**
 
 - SQLite FTS5 with a trigram tokenizer, so a query matches inside a word: `сеть` finds «подсеть».
-- A search returns at most 50 results, and the interface does not say that more existed.
+- Search is paginated: the interface loads 50 results at a time, says how many matches exist and offers “Show more” instead of silently truncating the list.
 
 **Performance**
 
@@ -121,7 +123,6 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - The network access for a phone is plain HTTP, so it is only safe on a network the person trusts. Monos serves no HTTPS of its own.
 - MCP has no remote or LAN transport. A cloud agent, phone or another computer cannot connect to this computer's MCP endpoint; stdio is a local bridge to an already running Monos instance.
 - Installing on a real phone has not been tested; the manifest and the icons were checked in browser emulation only.
-- The conflict copies that another sync service leaves beside a note are listed, not merged, and each one is kept or deleted by hand.
 
 ## Brand Commitments
 
@@ -156,4 +157,4 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - The two secondary text steps of every palette are held to WCAG AA at 4.5:1 on every surface where they appear, and a test measures each pair, so a theme cannot drift below the bar without a red build.
 - Russian was written by the author rather than translated by a machine.
 
-Open, and worth stating plainly: there is no accessibility statement, the phone installation has not been tried on real hardware, and the printed output has a palette of its own, so it does not match the interface exactly.
+Open, and worth stating plainly: there is no accessibility statement, and the phone installation has not been tried on real hardware. Printed notes and PDFs use the interface's current theme tokens, including light and dark mode, radius and leading.

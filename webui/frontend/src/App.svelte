@@ -24,10 +24,11 @@ import { get } from 'svelte/store';
   import { applyTheme, applyTypographyVars, detectDarkMode, normalizeNotePath } from './lib/app-shell.js';
   import { noteRoute } from './lib/note-url.js';
   import { documentTitle } from './lib/document-title.js';
+  import { capturePrintAppearance } from './lib/print.js';
   import TitleBar from './components/TitleBar.svelte';
   import { startPreferenceSync, flushPreferences } from './lib/stores/persisted.js';
   import { localizedText, locale } from './lib/strings.js';
-  import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
+  import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
   import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentError, loadHomeRecentNotes } from './lib/dashboard.js';
 import { pickAndImport } from './lib/backup.js';
@@ -37,7 +38,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { commandPaletteOpen, commandPaletteMode, openCommandPalette, closeCommandPalette } from './lib/command-palette.js';
   import { urlSearchQuery, searchUrlReady, restoredInitialUrlSearch, searchParamFromUrl, syncSearchUrl } from './lib/search-query.js';
   import { loadShellSettings } from './lib/shell-settings.js';
-  import { runSearch } from './lib/search-results.js';
+  import { runSearch, loadMoreSearch } from './lib/search-results.js';
   import { createNoteRequest, renameItemRequest } from './lib/sidebar-api.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
   import { loadTemplateSettings } from './lib/template-library.js';
@@ -149,6 +150,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     editorFontSizeOptions,
     fontSizeOptions,
     fontOptions,
+  });
+  $: printAppearance = capturePrintAppearance({
+    theme: $activeTheme,
+    mode: isDarkMode ? 'dark' : 'light',
+    lineHeight: $lineHeight,
   });
   // An emptied search field ends the search. The query from the URL only seeds the
   // field on first load (below); falling back to it here kept old results on screen.
@@ -286,7 +292,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   $: windowTitle = (documentTitle({ route: routePath, noteTitle: $menuState.noteTitle, texts: $localizedText }));
   $: document.title = windowTitle;
   // The menu also shows what the window shows: the checkmarks and the items that need a note.
-  $: updateMenuState({ sidebar: $sidebarOpen, terminal: $terminalOpen });
+  $: updateMenuState({ sidebar: $sidebarOpen, terminal: $terminalOpen, printAppearance });
   $: menuBridge?.setState($menuState);
   // The Help takes its topic from the address when it opens; asking for a topic while it is open
   // remounts it, so the topic is applied.
@@ -560,6 +566,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     urlSearchQuery.set('');
     $searchQuery = '';
     $searchResults = [];
+    $searchHasMore = false;
+    $searchTotal = 0;
+    $searchLoadingMore = false;
     $isSearching = false;
   }
 
@@ -1233,11 +1242,15 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           <SearchResults
             query={activeSearchQuery}
             results={$searchResults}
+            hasMore={$searchHasMore}
+            total={$searchTotal}
+            loadingMore={$searchLoadingMore}
             isSearching={$isSearching}
             mobile={isMobile}
             on:openResult={(e) => handleNavigate({ detail: { path: e.detail.path, name: e.detail.name, isDir: false } })}
             on:reveal={revealInTree}
             on:clear={clearSearch}
+            on:loadMore={loadMoreSearch}
           />
         {:else}
         <Route path="/notes/*" let:params>

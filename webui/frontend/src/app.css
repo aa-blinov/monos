@@ -340,7 +340,15 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .note-embed-body h6 { font-size: 0.8125rem; }
 .note-embed-body p { margin: 0.25rem 0; font-size: 0.875rem; }
-.note-embed-body .embed-li { padding-left: 0.75rem; }
+.note-embed-body ul,
+.note-embed-body ol {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+.note-embed-body ul { list-style: disc; }
+.note-embed-body ol { list-style: decimal; }
+.note-embed-body li + li { margin-top: 0.125rem; }
 .note-embed-body blockquote {
   margin: 0.25rem 0;
   padding-left: 0.5rem;
@@ -348,19 +356,68 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--text-secondary);
   font-style: italic;
 }
+.note-embed-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.5rem 0;
+  border-radius: var(--radius);
+}
+.note-embed-body table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 0.5rem 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+.note-embed-body th,
+.note-embed-body td {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+.note-embed-body th { background: var(--bg-secondary); font-weight: 600; }
+.note-embed-body code {
+  padding: 0.0625rem 0.25rem;
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.8125em;
+}
 .note-embed-body .embed-code {
   margin: 0.25rem 0;
   padding: 0.375rem 0.5rem;
+  overflow-x: auto;
   border-radius: var(--radius);
   background: var(--bg-secondary);
   font-size: 0.75rem;
   white-space: pre-wrap;
   word-break: break-word;
 }
+.note-embed-body .embed-code code { padding: 0; background: transparent; font-size: inherit; }
+.note-embed-body .note-embed-nested {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--border-subtle);
+}
+.note-embed-body .note-embed-inline {
+  margin: 0.25rem 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+.note-embed-body .note-embed-error,
 .note-embed-body .embed-missing,
 .note-embed-body .embed-cycle,
-.note-embed-body .embed-ambiguous {
+.note-embed-body .embed-ambiguous,
+.note-embed-body .embed-empty,
+.note-embed-body .embed-depth,
+.note-embed-body .embed-limit,
+.note-embed-body .embed-error {
   color: var(--text-secondary);
+  font-size: 0.8125rem;
   font-style: italic;
 }
 

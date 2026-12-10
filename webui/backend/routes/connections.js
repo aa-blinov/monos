@@ -1,10 +1,13 @@
+import fs from 'fs';
 import { getDb } from '../database.js';
-import { linkFirstMention, linkNameCandidates, noteLinkNames, phraseRegExp, plainTextForMentions } from '../utils.js';
+import { httpError, linkFirstMention, linkNameCandidates, noteLinkNames, phraseRegExp, plainTextForMentions, resolveNotesPath } from '../utils.js';
 import { updateNotes } from '../link-rename.js';
 import { sendError } from './helpers.js';
 import { requireQueryPath } from './validate.js';
-import { findConflictCopies } from '../conflict-copies.js';
+import { conflictCopyOriginal, findConflictCopies } from '../conflict-copies.js';
 import { pathsMentioning } from '../fts.js';
+import { mergeConflictCopy } from '../conflict-copy-merge.js';
+import { NoteChangedError, readNote, trashNote, updateNote } from '../note-service.js';
 
 // Connections between notes: which links resolve, which notes name a note in plain prose without
 // linking to it, which notes have no links at all, and which have gone quiet. Every route reads the
@@ -107,6 +110,17 @@ function addEdge(edges, from, to) {
   const edge = edges.get(key);
   if (!edge) edges.set(key, { from, to, both: false });
   else if (edge.from !== from) edge.both = true;
+}
+
+function readConflictPair(copyPath) {
+  const copy = readNote(copyPath);
+  const originalPath = conflictCopyOriginal(copy.path, (candidate) => fs.existsSync(resolveNotesPath(candidate)));
+  if (!originalPath) throw httpError(400, 'This note is not a conflict copy', 'not_conflict_copy');
+  const original = readNote(originalPath);
+  if (original.readOnly || copy.readOnly) {
+    throw httpError(409, 'A conflicted file is not valid UTF-8 text, so it was left unchanged', 'read_only');
+  }
+  return { copy, original };
 }
 
 export function registerConnectionRoutes(app) {
@@ -225,6 +239,61 @@ export function registerConnectionRoutes(app) {
         conflictCopyCount: copies.length,
       });
     } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // A conflict copy from Dropbox, Syncthing, OneDrive or iCloud is merged without throwing either file away.
+  // The preview carries both versions so apply can refuse a stale decision instead of overwriting a newer edit.
+  app.get('/api/notes/conflict-copy', (req, res) => {
+    try {
+      const { copy, original } = readConflictPair(requireQueryPath(req));
+      const merged = mergeConflictCopy(original.content, copy.content);
+      res.json({
+        original: original.path,
+        copy: copy.path,
+        text: merged.text,
+        conflicts: merged.conflicts,
+        originalVersion: original.version,
+        copyVersion: copy.version,
+      });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  app.post('/api/notes/conflict-copy/apply', (req, res) => {
+    try {
+      const copyPath = typeof req.body?.path === 'string' ? req.body.path : '';
+      const content = req.body?.content;
+      const originalVersion = req.body?.original_version;
+      const copyVersion = req.body?.copy_version;
+      if (!copyPath || typeof content !== 'string' || typeof originalVersion !== 'string' || typeof copyVersion !== 'string') {
+        throw httpError(400, 'path, content, original_version and copy_version are required', 'invalid_conflict_merge');
+      }
+      const { copy, original } = readConflictPair(copyPath);
+      if (copy.version !== copyVersion) throw httpError(409, 'The conflict copy changed on disk', 'copy_changed');
+      if (original.version !== originalVersion) throw httpError(409, 'The note changed on disk', 'note_changed');
+
+      const saved = updateNote(original.path, content, { baseVersion: originalVersion });
+      try {
+        // The copy may have changed while the original was being written. Never trash a newer edit.
+        if (readNote(copy.path).version !== copyVersion) {
+          return res.json({ ...saved, copyTrashed: false, warning: 'The conflict copy changed on disk' });
+        }
+        const trashed = trashNote(copy.path);
+        res.json({ ...saved, copyTrashed: true, trashPath: trashed.trashPath });
+      } catch (error) {
+        res.json({
+          ...saved,
+          copyTrashed: false,
+          warning: error?.apiCode === 'locked' ? 'The conflict copy is locked' : 'Could not move the copy to the trash',
+        });
+      }
+    } catch (error) {
+      if (error instanceof NoteChangedError) {
+        return res.status(409).json({ detail: error.message, code: 'note_changed', content: error.content, version: error.version });
+      }
       sendError(res, error);
     }
   });

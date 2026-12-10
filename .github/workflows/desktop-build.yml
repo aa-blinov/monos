@@ -2,9 +2,6 @@ name: Desktop Builds
 
 on:
   push:
-    branches:
-      - main
-      - master
     tags:
       - 'v*'
   workflow_dispatch:
@@ -35,6 +32,7 @@ jobs:
       - run: npm run test:backend
       - run: npm run test:frontend
       - run: npm run check:frontend
+      - run: npm run test:release
       - run: node --test docs/docs-freshness.test.js
       - run: npm --prefix webui/frontend exec playwright install --with-deps chromium
       - run: npm run test:e2e
@@ -99,16 +97,25 @@ jobs:
         with:
           path: release-artifacts
           merge-multiple: true
+      - name: Prepare release notes from CHANGELOG.md
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node scripts/release-notes.mjs CHANGELOG.md "$RELEASE_TAG" > release-notes.md
+          cat >> release-notes.md <<'EOF'
+
+          ---
+
+          **macOS:** the app is not notarized yet. On first launch macOS says it cannot check the developer: open System Settings → Privacy & Security and click **Open Anyway** next to the message about Monos. Later launches open normally.
+          **Windows:** if SmartScreen stops the installer, click **More info** → **Run anyway**.
+
+          Notes are kept when you install over an older version.
+          EOF
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           name: Monos ${{ github.ref_name }}
-          generate_release_notes: true
-          body: |
-            **macOS:** the app is not notarized yet. On first launch macOS says it cannot check the developer: open System Settings → Privacy & Security and click **Open Anyway** next to the message about Monos. Later launches open normally.
-            **Windows:** if SmartScreen stops the installer, click **More info** → **Run anyway**.
-
-            Notes are kept when you install over an older version.
+          body_path: release-notes.md
           files: |
             release-artifacts/*.exe
             release-artifacts/*.dmg

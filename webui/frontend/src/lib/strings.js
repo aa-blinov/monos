@@ -423,6 +423,10 @@ const enText = {
     matches(count, query) {
       return `${count} ${count === 1 ? 'match' : 'matches'} for “${query}”`;
     },
+    loadMore(shown, total) {
+      return `Show more (${shown} of ${total})`;
+    },
+    loadingMore: 'Loading',
   },
   commandPalette: {
     title: 'Command Palette',
@@ -538,6 +542,9 @@ const enText = {
     noTemplates: 'No templates found',
     useTemplate: 'Create from template',
     loading: 'Loading',
+    loadMoreChildren(shown, total) {
+      return `Show more (${shown} of ${total})`;
+    },
     empty: 'Empty',
     notes(count) {
       return `${count} ${count === 1 ? 'Note' : 'Notes'}`;
@@ -876,6 +883,19 @@ const enText = {
     conflictTrashMessage: 'The copy can be restored from the trash, and {original} stays as it is. A copy with different text may hold edits you want, so open it first',
     conflictTrashAction: 'Move to trash',
     conflictTrashFailed: 'Could not move the copy to the trash',
+    conflictMerge: 'Merge…',
+    conflictMergeTitle: 'Merge conflict copy',
+    conflictMergeHint: 'Monos combines changes that do not overlap. Overlapping parts stay marked so you can choose them before anything is written.',
+    conflictMergeLoading: 'Building merge preview…',
+    conflictMergeFailed: 'Could not build merge preview',
+    conflictMergePreview: 'Merge preview',
+    conflictMergeApply: 'Merge and move copy to trash',
+    conflictMergeApplying: 'Merging…',
+    conflictMergeApplied: 'Merged. The copy is in the trash',
+    conflictMergeCopyKept: 'Merged, but the copy stays in place because it changed or could not be moved to the trash',
+    conflictMergeConflicts: (count) => `${count} ${count === 1 ? 'overlapping part needs' : 'overlapping parts need'} a choice`,
+    conflictMergeOriginal: 'Original',
+    conflictMergeCopy: 'Conflict copy',
     connectionsTitle: 'Links and notes',
     connectionsLoading: 'Checking links…',
     connectionsError: 'Could not check links and notes',
@@ -1846,6 +1866,10 @@ const ruText = {
       const form = count === 1 ? 'совпадение' : count > 1 && count < 5 ? 'совпадения' : 'совпадений';
       return `${count} ${form} по запросу «${query}»`;
     },
+    loadMore(shown, total) {
+      return `Показать ещё (${shown} из ${total})`;
+    },
+    loadingMore: 'Загрузка',
   },
   commandPalette: {
     title: 'Палитра команд',
@@ -1959,6 +1983,9 @@ const ruText = {
     noTemplates: 'Шаблоны не найдены',
     useTemplate: 'Создать из шаблона',
     loading: 'Загрузка',
+    loadMoreChildren(shown, total) {
+      return `Показать ещё (${shown} из ${total})`;
+    },
     empty: 'Пусто',
     notes(count) {
       const mod10 = count % 10;
@@ -2326,6 +2353,19 @@ const ruText = {
     conflictTrashMessage: 'Копию можно вернуть из корзины, заметка {original} останется как есть. Копия с другим текстом может содержать правки, которые нужно сохранить, поэтому сначала откройте её',
     conflictTrashAction: 'В корзину',
     conflictTrashFailed: 'Не удалось переместить копию в корзину',
+    conflictMerge: 'Объединить…',
+    conflictMergeTitle: 'Объединить конфликтную копию',
+    conflictMergeHint: 'Monos объединяет изменения, которые не пересекаются. Пересекающиеся части останутся отмеченными, их можно выбрать до записи.',
+    conflictMergeLoading: 'Готовим предпросмотр объединения…',
+    conflictMergeFailed: 'Не удалось подготовить объединение',
+    conflictMergePreview: 'Предпросмотр объединения',
+    conflictMergeApply: 'Объединить и убрать копию в корзину',
+    conflictMergeApplying: 'Объединяем…',
+    conflictMergeApplied: 'Объединено. Копия находится в корзине',
+    conflictMergeCopyKept: 'Объединено, но копия осталась на месте: она изменилась или её не удалось переместить в корзину',
+    conflictMergeConflicts: (count) => `${count} ${count === 1 ? 'пересекающаяся часть требует' : 'пересекающиеся части требуют'} выбора`,
+    conflictMergeOriginal: 'Оригинал',
+    conflictMergeCopy: 'Конфликтная копия',
     connectionsTitle: 'Связи и заметки',
     connectionsLoading: 'Проверяю связи…',
     connectionsError: 'Не удалось проверить связи и заметки',

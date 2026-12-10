@@ -13,6 +13,8 @@ import {
   loadMcpRequest,
   setMcpEnabledRequest,
   regenerateMcpTokenRequest,
+  loadConflictCopyPreview,
+  applyConflictCopyMerge,
 } from './editor-api.js';
 
 let lastCall = null;
@@ -77,6 +79,24 @@ test('saveFileContent: POST /api/file с body', async () => {
   assert.equal(lastCall.method, 'POST');
   assert.equal(lastCall.url, '/api/file?path=notes%2Fy.md');
   assert.match(lastCall.body, /# hi/);
+});
+
+test('loadConflictCopyPreview: GET preview с путём копии', async () => {
+  await loadConflictCopyPreview('notes/Plan (conflicted copy 2026-10-15 MacBook).md');
+  assert.equal(lastCall.method, 'GET');
+  assert.equal(lastCall.url, '/api/notes/conflict-copy?path=notes%2FPlan%20(conflicted%20copy%202026-10-15%20MacBook).md');
+});
+
+test('applyConflictCopyMerge: POST отправляет текст и обе версии', async () => {
+  await applyConflictCopyMerge('notes/Plan (conflicted copy 2026-10-15 MacBook).md', '# merged', 'original-v', 'copy-v');
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, '/api/notes/conflict-copy/apply');
+  assert.deepEqual(JSON.parse(lastCall.body), {
+    path: 'notes/Plan (conflicted copy 2026-10-15 MacBook).md',
+    content: '# merged',
+    original_version: 'original-v',
+    copy_version: 'copy-v',
+  });
 });
 
 test('setItemColorRequest: POST /api/directory/icon?path=...', async () => {

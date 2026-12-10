@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Header from './Header.svelte';
 import { locale, uiText } from '../lib/strings.js';
 import { HOVER_DELAY } from '../lib/tooltip.js';
-import { isSearching, searchQuery, searchResults } from '../stores.js';
+import { isSearching, searchQuery, searchResults, searchHasMore, searchTotal } from '../stores.js';
 
 function jsonResponse(data, ok = true) {
   return {
@@ -33,6 +33,8 @@ beforeEach(() => {
   locale.set('en');
   searchQuery.set('');
   searchResults.set([]);
+  searchHasMore.set(false);
+  searchTotal.set(0);
   isSearching.set(false);
 });
 
@@ -73,6 +75,8 @@ test('Header показывает поиск, грузит теги и запу�
   expect(JSON.parse(searchCall[1].body)).toEqual({
     query: '#alpha ',
     search_content: true,
+    limit: 50,
+    offset: 0,
   });
   expect(get(searchResults)).toEqual([
     { path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'alpha result' },
@@ -199,6 +203,7 @@ test('Header не даёт старому поисковому ответу пе
   beta.resolve(jsonResponse([
     { path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' },
   ]));
+  await vi.advanceTimersByTimeAsync(0);
   await flushPromises();
   expect(get(searchResults)).toEqual([
     { path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' },

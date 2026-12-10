@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.25.x | Yes |
+| 1.26.x | Yes |
+| 1.25.x and older | No |
 
 ## Reporting a vulnerability
 
@@ -20,6 +21,15 @@ Please include:
 
 You should get an acknowledgement within a few days. If the report is valid,
 a fix and a release follow; if it is not, you will be told why.
+
+## Known dependency advisories
+
+Checked on 2026-12-09 with `npm audit --omit=dev`. The backend has no findings. The frontend reports one vulnerable package, `svelte@4.2.20`, grouping six moderate advisories whose fixed releases are in Svelte 5:
+
+- Five advisories are specific to server-side rendering: `GHSA-crpf-4hrx-3jrp`, `GHSA-m56q-vw4c-c2cp`, `GHSA-f7gr-6p89-r883`, `GHSA-phwv-c562-gvmh` and `GHSA-pr6f-5x2q-rwfp`. Monos is a client-only SPA and does not run Svelte SSR or hydration, so those code paths are not shipped.
+- `GHSA-rcqx-6q8c-2c42` concerns DOM clobbering and requires user-controlled attribute spreading on both a form and an input or button inside it. Monos does not render note HTML as trusted form markup, and its forms do not use that spreading pattern. No exploit path is known in the current application.
+
+The remaining finding is recorded rather than hidden by lowering the audit level. Removing it requires a Svelte 5 migration; until then, keep untrusted note HTML sanitized and do not spread user-controlled attributes onto forms or their controls.
 
 ## What counts as a vulnerability
 

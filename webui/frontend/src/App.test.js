@@ -4,7 +4,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { navigate } from 'svelte-routing';
 import { locale, uiText } from './lib/strings.js';
-import { activeTheme, themeMode, isSearching, noteSaveSignal, noteView, searchQuery, searchResults, editorAction } from './stores.js';
+import { activeTheme, themeMode, isSearching, noteSaveSignal, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, editorAction } from './stores.js';
 import { homeRecentNotes, homeRecentError, homeRecentLoading } from './lib/dashboard.js';
 import NotePageStub from './components/__mocks__/NotePageStub.svelte';
 
@@ -78,6 +78,9 @@ beforeEach(() => {
   locale.set('en');
   searchQuery.set('');
   searchResults.set([]);
+  searchHasMore.set(false);
+  searchTotal.set(0);
+  searchLoadingMore.set(false);
   isSearching.set(false);
   noteSaveSignal.set(null);
   activeTheme.set('gruvbox');
@@ -331,7 +334,7 @@ test('App восстанавливает глобальный поиск из UR
   expect(get(searchQuery)).toBe('alpha body');
   expect(fetch).toHaveBeenCalledWith('/api/search', expect.objectContaining({
     method: 'POST',
-    body: JSON.stringify({ query: 'alpha body', search_content: true }),
+    body: JSON.stringify({ query: 'alpha body', search_content: true, limit: 50, offset: 0 }),
   }));
   expect(new URLSearchParams(window.location.search).get('q')).toBe('alpha body');
 });

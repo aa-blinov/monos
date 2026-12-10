@@ -2,16 +2,16 @@ import fs from 'fs';
 import path from 'path';
 import { getDb } from '../database.js';
 import { parseFrontmatterMetadata, searchEntries } from '../search.js';
-import { assertFileName, canonicalAppPath, httpError, linkNameCandidates, nowISO, readTextForRewrite, relPath, resolveNotesPath, writeFileAtomic } from '../utils.js';
+import { assertFileName, httpError, linkNameCandidates, nowISO, readTextForRewrite, relPath, resolveNotesPath, writeFileAtomic } from '../utils.js';
 import { indexFile } from '../indexing.js';
 import { upsertFrontmatter } from '../frontmatter.js';
 import { parseStoredProperties } from '../properties.js';
-import { createNote, getBacklinks, searchNotes } from '../note-service.js';
+import { createNote, getBacklinks, listTrashNotes, restoreNote, searchNotes } from '../note-service.js';
 import { protectSecret, revealSecret } from './secret-store.js';
 import { noteCardPayload, parseTags } from './helpers.js';
 import { requireBodyFields } from './validate.js';
 import { isThisComputerRequest } from '../lan-access.js';
-import { findTrashedRow, restoreFromTrash } from '../trash.js';
+import { findTrashedRow } from '../trash.js';
 import { sendError } from './helpers.js';
 
 // The value a table column compares by, or null when the note does not have the property.
@@ -252,18 +252,8 @@ export function registerNoteRoutes(app) {
     try {
       const limit = Math.min(Math.max(parseInt(req.query.limit) || 100, 1), 200);
       const offset = Math.max(parseInt(req.query.offset) || 0, 0);
-      const entries = getDb().prepare(`
-        SELECT notes_index.*, folder_config.color
-        FROM notes_index
-        LEFT JOIN folder_config ON folder_config.path = notes_index.path
-        WHERE notes_index.is_dir = 0
-          AND notes_index.trashed_at IS NOT NULL
-          AND notes_index.trashed_at != ''
-        ORDER BY notes_index.trashed_at DESC
-        LIMIT ? OFFSET ?
-      `).all(limit, offset);
-
-      res.json(entries.map(noteCardPayload));
+      const page = listTrashNotes({ limit, offset });
+      res.json(page.entries.map(noteCardPayload));
     } catch (error) {
       sendError(res, error);
     }
@@ -274,24 +264,13 @@ export function registerNoteRoutes(app) {
   // answered as restored: undoing twice is not an error.
   app.post('/api/notes/restore', (req, res) => {
     try {
-      const { path: requestPath } = req.query;
-      const appPath = canonicalAppPath(requestPath);
-      if (!appPath) throw httpError(400, 'Path required', 'path_required');
-      const db = getDb();
+      const restored = restoreNote(req.query.path);
       const withColor = `
         SELECT notes_index.*, folder_config.color
         FROM notes_index
         LEFT JOIN folder_config ON folder_config.path = notes_index.path
         WHERE notes_index.path = ? AND notes_index.is_dir = 0`;
-      const row = findTrashedRow(db, appPath);
-      if (!row) {
-        const live = db.prepare(withColor).get(appPath);
-        if (live && !live.trashed_at) return res.json(noteCardPayload(live));
-        return res.status(404).json({ detail: 'File not found', code: 'not_found' });
-      }
-
-      const restored = restoreFromTrash(db, row);
-      const entry = db.prepare(withColor).get(restored.path);
+      const entry = getDb().prepare(withColor).get(restored.path);
       res.json({ ...(entry ? noteCardPayload(entry) : { path: restored.path }), ...(restored.renamed ? { renamed: true } : {}) });
     } catch (error) {
       sendError(res, error);
@@ -371,8 +350,15 @@ export function registerNoteRoutes(app) {
 
   app.post('/api/search', (req, res) => {
     try {
-      const { query, search_content } = req.body || {};
-      res.json(searchNotes({ query, searchContent: Boolean(search_content) }));
+      const { query, search_content, limit, offset } = req.body || {};
+      const paginated = limit !== undefined || offset !== undefined;
+      res.json(searchNotes({
+        query,
+        searchContent: Boolean(search_content),
+        limit: limit === undefined ? 50 : limit,
+        offset: offset === undefined ? 0 : offset,
+        paginated,
+      }));
     } catch (error) {
       sendError(res, error);
     }

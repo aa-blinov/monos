@@ -3,7 +3,8 @@
   import { Button } from '@monos/ui';
   import TooltipIconButton from './TooltipIconButton.svelte';
   import SearchField from './SearchField.svelte';
-  import { searchQuery, searchResults, isSearching } from '../stores.js';
+  import { searchQuery, searchResults, searchHasMore, searchTotal, isSearching } from '../stores.js';
+  import { fetchSearchPage } from '../lib/search-results.js';
   import { localizedText } from '../lib/strings.js';
   import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, Plus } from 'lucide-svelte';
 
@@ -39,15 +40,20 @@
 
     if (!query.trim()) {
       $searchResults = [];
+      $searchHasMore = false;
+      $searchTotal = 0;
       $isSearching = false;
       return;
     }
 
     $isSearching = true;
     try {
-      const r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, search_content: true }) });
-      const results = r.ok ? await r.json() : null;
-      if (requestId === searchRequestId && query === $searchQuery && results) $searchResults = results;
+      const page = await fetchSearchPage(query);
+      if (requestId === searchRequestId && query === $searchQuery) {
+        $searchResults = page.results;
+        $searchHasMore = page.hasMore;
+        $searchTotal = page.total;
+      }
     } catch {} finally {
       if (requestId === searchRequestId) $isSearching = false;
     }
@@ -59,10 +65,14 @@
 
     if (!$searchQuery.trim()) {
       $searchResults = [];
+      $searchHasMore = false;
+      $searchTotal = 0;
       $isSearching = false;
       return;
     }
 
+    $searchHasMore = false;
+    $searchTotal = 0;
     $isSearching = true;
     searchTimer = setTimeout(doSearch, 300);
   }
@@ -72,6 +82,8 @@
     searchRequestId += 1;
     $searchQuery = '';
     $searchResults = [];
+    $searchHasMore = false;
+    $searchTotal = 0;
     $isSearching = false;
   }
 

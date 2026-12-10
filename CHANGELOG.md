@@ -11,6 +11,23 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## 1.27.0 — 2026-12-09
+
+### Added
+
+- Search now paginates with “Show more”, a total count and `path:` values that may contain spaces without quotes. The note tree loads folders on demand, and MCP can page through tree children, trash and attachments.
+- Embedded notes render full Markdown, including tables, images and nested embeds, with visible cycle and depth limits. Third-party sync conflict copies can be previewed and conservatively merged before the copy is moved to recoverable trash.
+- MCP can rename and move notes, restore trashed notes, and upload, read, rename, trash and restore image/PDF attachments. Git, terminal, settings, folder mutation and permanent deletion remain unavailable.
+
+### Changed
+
+- Full vault indexing runs in an Electron utility process, so a large library no longer blocks the desktop window. Print and PDF use the interface theme, radius and line height.
+- Branch pushes run CI only; `v*` tags run Desktop Builds and publish release notes extracted from the matching `CHANGELOG.md` entry. The separate release workflow is manual recovery for existing artefacts.
+
+### Fixed
+
+- Attachment REST and MCP now share one service for path confinement, MIME and size checks, locked-note handling, recoverable trash and collision-safe restore.
+
 ## 1.26.1 — 2026-12-09
 
 ### Fixed

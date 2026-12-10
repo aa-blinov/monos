@@ -1,5 +1,7 @@
 import { agentRulesStatus, ensureAgentRules } from '../agent-rules.js';
-import { indexAllFiles } from '../indexing.js';
+import { indexPaths } from '../indexing.js';
+import { NOTES_DIR } from '../config.js';
+import path from 'node:path';
 import { requireThisComputer } from './helpers.js';
 import { ensureCheckpoint, keepChange, reviewDiff, reviewList, revertChange } from '../agent-review.js';
 import { broadcast } from '../watcher.js';
@@ -17,7 +19,6 @@ export function registerAgentRoutes(app) {
   app.post('/api/agent/rules', requireThisComputer, (_req, res) => {
     try {
       const created = ensureAgentRules();
-      indexAllFiles();
       res.json({ created, files: agentRulesStatus() });
     } catch (error) {
       sendError(res, error);
@@ -56,7 +57,7 @@ export function registerAgentRoutes(app) {
     try {
       const paths = pathsOf(req);
       revertChange(paths);
-      indexAllFiles();
+      indexPaths(paths.map((item) => path.join(NOTES_DIR, item.replace(/^notes\//, ''))));
       // The open pages read the files again: the note on screen shows the old text at once.
       broadcast({ type: 'files', paths });
       broadcast({ type: 'agent-review' });

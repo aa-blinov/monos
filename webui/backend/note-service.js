@@ -3,14 +3,16 @@ import fs from 'fs';
 import path from 'path';
 import { NOTES_DIR } from './config.js';
 import { getDb } from './database.js';
-import { indexDirectoryTree, indexFile } from './indexing.js';
+import { indexDirectoryTree, indexFile, indexPaths } from './indexing.js';
 import { upsertFrontmatter } from './frontmatter.js';
-import { isLockedNote, readWithSession, sealWithSession, sessionFor } from './note-lock.js';
-import { findTrashedRow, moveNoteToTrash } from './trash.js';
+import { isLockedNote, moveSession, readWithSession, sealWithSession, sessionFor } from './note-lock.js';
+import { findTrashedRow, moveNoteToTrash, restoreFromTrash } from './trash.js';
 import { isNoteName } from './trash-store.js';
-import { ensureCheckpoint, recordOutsideChanges } from './agent-review.js';
-import { broadcast } from './watcher.js';
-import { parseSearchQuery, searchEntries } from './search.js';
+import { planLinkUpdate, refreshNotesAfterRename } from './link-rename.js';
+import { carryNoteAttachments } from './move-attachments.js';
+import { relocateIndexRows } from './index-rows.js';
+import { announceMutation, prepareAgentWrite } from './agent-write.js';
+import { parseSearchQuery, searchEntriesPage } from './search.js';
 import { searchFts } from './fts.js';
 import {
   assertFileName,
@@ -19,6 +21,7 @@ import {
   folderLinkPatterns,
   headingLinkPattern,
   httpError,
+  isPathInside,
   linkNameCandidates,
   noteLinkNames,
   nowISO,
@@ -26,6 +29,7 @@ import {
   relPath,
   resolveNotesChildPath,
   resolveNotesPath,
+  safePathName,
   textFileProblem,
   writeFileAtomic,
 } from './utils.js';
@@ -57,29 +61,6 @@ function noteTextForEdit(fullPath, filePath, { allowUnlockedSession = true } = {
   const session = sessionFor(filePath);
   if (!session) throw lockedNoteError();
   return { text: readWithSession(stored, session), session };
-}
-
-function prepareAgentWrite(agent) {
-  if (!agent) return;
-  // The checkpoint must precede the first MCP write. Taking it afterwards would photograph the new text as
-  // the baseline and leave nothing for the person to review.
-  try { ensureCheckpoint(); } catch (error) { console.error('Could not checkpoint before MCP write:', error); }
-}
-
-function announceMutation(notePaths, { agent = false } = {}) {
-  const paths = [...new Set(notePaths.filter(Boolean))];
-  if (!paths.length || !agent) return;
-  // Only an external agent's writes join the review checkpoint. A save made by Monos itself must stay an
-  // ordinary edit, or sync would hold back the person's own work as unreviewed agent changes.
-  try {
-    if (recordOutsideChanges(paths)) broadcast({ type: 'agent-review' });
-  } catch (error) {
-    console.error('Could not record MCP changes for review:', error);
-  }
-  // The watcher deliberately ignores a file whose mtime already matches the index, which is true after this
-  // service indexed it. An MCP write still needs to refresh open pages, so the agent path announces it here;
-  // an ordinary REST save does not, because its page already has the text.
-  broadcast({ type: 'files', paths });
 }
 
 export class NoteChangedError extends Error {
@@ -228,9 +209,133 @@ export function trashNote(requestPath, { agent = false } = {}) {
   return { message: 'Moved to trash', trashedAt: result.trashedAt, trashPath: result.trashPath };
 }
 
-/** The same FTS narrowing, ranking and excerpts as POST /api/search, with the product's 50-result cap. */
-export function searchNotes({ query = '', searchContent = false } = {}) {
+/** One page of notes in the recoverable trash. The file and its sidecar remain the source of truth. */
+export function listTrashNotes({ limit = 50, offset = 0 } = {}) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw httpError(400, 'limit must be an integer from 1 to 200', 'invalid_limit');
+  if (!Number.isInteger(offset) || offset < 0) throw httpError(400, 'offset must be a non-negative integer', 'invalid_offset');
+  const db = getDb();
+  const total = db.prepare("SELECT COUNT(*) AS count FROM notes_index WHERE is_dir = 0 AND trashed_at IS NOT NULL AND trashed_at != ''").get().count;
+  const entries = db.prepare(`
+    SELECT notes_index.*, folder_config.color
+    FROM notes_index
+    LEFT JOIN folder_config ON folder_config.path = notes_index.path
+    WHERE notes_index.is_dir = 0 AND notes_index.trashed_at IS NOT NULL AND notes_index.trashed_at != ''
+    ORDER BY notes_index.trashed_at DESC
+    LIMIT ? OFFSET ?
+  `).all(limit, offset);
+  return { entries, total, hasMore: offset + entries.length < total, limit, offset };
+}
+
+/** Restore by the path the trash list returns, or by the real path under `.trash/`. */
+export function restoreNote(requestPath, { agent = false } = {}) {
+  const appPath = canonicalAppPath(requestPath);
+  if (!appPath) throw httpError(400, 'Path required', 'path_required');
+  const db = getDb();
+  const row = findTrashedRow(db, appPath);
+  if (!row) {
+    const live = db.prepare("SELECT * FROM notes_index WHERE path = ? AND is_dir = 0 AND (trashed_at IS NULL OR trashed_at = '')").get(appPath);
+    if (live) return { path: appPath, renamed: false, alreadyLive: true };
+    throw httpError(404, 'File not found', 'not_found');
+  }
+  prepareAgentWrite(agent);
+  const restored = restoreFromTrash(db, row);
+  announceMutation([restored.path], { agent });
+  return { path: restored.path, renamed: restored.renamed };
+}
+
+function isSameFile(left, right) {
+  try {
+    const a = fs.statSync(left);
+    const b = fs.statSync(right);
+    return a.ino === b.ino && a.dev === b.dev;
+  } catch {
+    return false;
+  }
+}
+
+function notesBelow(dir, out = []) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name.startsWith('_') || entry.isSymbolicLink()) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) notesBelow(full, out);
+    else if (isNoteName(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+/** Rename a note or folder, preserving index rows, lock sessions and wiki links. */
+export function renameNote(requestPath, newName, { agent = false, allowFolders = true } = {}) {
+  const cleanName = safePathName(newName);
+  const fullPath = resolveNotesPath(requestPath);
+  const filePath = relPath(fullPath);
+  if (!fs.existsSync(fullPath)) missingNote(filePath);
+  const isDir = fs.statSync(fullPath).isDirectory();
+  if (isDir && !allowFolders) throw httpError(400, 'Only notes can be renamed over MCP', 'not_deletable');
+  if (!isDir && isNoteName(path.basename(fullPath)) && !NOTE_NAME.test(cleanName)) {
+    throw httpError(400, 'A note is a .md or .txt file', 'note_extension');
+  }
+  const newFullPath = path.join(path.dirname(fullPath), cleanName);
+  if (newFullPath !== fullPath && fs.existsSync(newFullPath) && !isSameFile(fullPath, newFullPath)) {
+    throw httpError(409, 'Target already exists', 'exists');
+  }
+  const newRelativePath = relPath(newFullPath);
+  const linkPlan = isDir ? null : planLinkUpdate(getDb(), filePath, newRelativePath);
+  prepareAgentWrite(agent);
+  fs.renameSync(fullPath, newFullPath);
+  relocateIndexRows(getDb(), filePath, newRelativePath, cleanName, path.dirname(newRelativePath).replace(/\\/g, '/'));
+  moveSession(filePath, newRelativePath);
+  let links = { updatedLinks: 0, updatedPaths: [], failedPaths: [] };
+  if (isDir) indexPaths([newFullPath]);
+  else links = refreshNotesAfterRename({ oldPath: filePath, newPath: newRelativePath, ...linkPlan });
+  announceMutation([filePath, newRelativePath, ...(links.updatedPaths || [])], { agent });
+  return { path: newRelativePath, name: cleanName, ...links };
+}
+
+/** Move a note or folder inside the vault, carrying the note's attachments with it. */
+export function moveNote(requestPath, target, { agent = false, allowFolders = true } = {}) {
+  const sourceFull = resolveNotesPath(requestPath);
+  const sourcePath = relPath(sourceFull);
+  const targetDir = resolveNotesPath(target, { allowRoot: true });
+  if (!fs.existsSync(sourceFull)) missingNote(sourcePath);
+  if (!fs.existsSync(targetDir)) throw httpError(404, 'Folder not found', 'folder_not_found');
+  if (!fs.statSync(targetDir).isDirectory()) throw httpError(400, 'Target is not a folder', 'not_a_folder');
+  const isDir = fs.statSync(sourceFull).isDirectory();
+  if (isDir && !allowFolders) throw httpError(400, 'Only notes can be moved over MCP', 'not_deletable');
+  if (isDir && isPathInside(sourceFull, targetDir)) throw httpError(400, 'A folder cannot be moved into itself', 'move_into_itself');
+  const destination = path.join(targetDir, path.basename(sourceFull));
+  if (path.resolve(destination) !== path.resolve(sourceFull) && fs.existsSync(destination)) {
+    throw httpError(409, 'Target already exists', 'exists');
+  }
+  const newRelativePath = relPath(destination);
+  prepareAgentWrite(agent);
+  fs.renameSync(sourceFull, destination);
+  relocateIndexRows(getDb(), sourcePath, newRelativePath, path.basename(destination), path.dirname(newRelativePath).replace(/\\/g, '/'));
+  moveSession(sourcePath, newRelativePath);
+  let carried = 0;
+  try {
+    if (isDir) {
+      for (const note of notesBelow(destination)) {
+        const before = path.join(sourceFull, path.relative(destination, note));
+        carried += carryNoteAttachments({ oldNoteFull: before, newNoteFull: note, moved: { from: sourceFull, to: destination } }).carried;
+      }
+    } else if (isNoteName(path.basename(destination))) {
+      carried = carryNoteAttachments({ oldNoteFull: sourceFull, newNoteFull: destination }).carried;
+    }
+  } catch (error) {
+    console.error('Moved, but the pictures could not all be carried along:', error);
+  }
+  indexPaths([destination]);
+  announceMutation([sourcePath, newRelativePath], { agent });
+  return { message: 'Moved', path: newRelativePath, attachments: carried };
+}
+
+/** The same FTS narrowing, ranking and excerpts as POST /api/search. */
+export function searchNotes({ query = '', searchContent = false, limit = 50, offset = 0, paginated = false } = {}) {
   if (query !== undefined && typeof query !== 'string') throw httpError(400, 'query must be a string', 'invalid_query');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw httpError(400, 'limit must be an integer from 1 to 200', 'invalid_limit');
+  if (!Number.isInteger(offset) || offset < 0) throw httpError(400, 'offset must be a non-negative integer', 'invalid_offset');
   const db = getDb();
   let candidatePaths = null;
   try {
@@ -253,7 +358,8 @@ export function searchNotes({ query = '', searchContent = false } = {}) {
           ${base}
             AND notes_index.path IN (${candidatePaths.map(() => '?').join(',')})
         `).all(...candidatePaths);
-  return searchEntries(entries, { query, searchContent: Boolean(searchContent), limit: 50 });
+  const page = searchEntriesPage(entries, { query, searchContent: Boolean(searchContent), limit, offset });
+  return paginated ? page : page.results;
 }
 
 /** The indexed tree, without note bodies. Explicit call only: a large vault makes a large answer. */
@@ -309,6 +415,101 @@ export function getTree() {
     };
   }
   return buildNode('notes');
+}
+
+/** One page of direct children for the sidebar. The full tree stays available to MCP and legacy clients. */
+export function getTreeChildren(requestPath = 'notes', { limit = 200, offset = 0 } = {}) {
+  const parentPath = canonicalAppPath(requestPath);
+  if (!parentPath) throw httpError(400, 'Invalid notes folder path', 'invalid_path');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw httpError(400, 'limit must be an integer from 1 to 500', 'invalid_limit');
+  if (!Number.isInteger(offset) || offset < 0) throw httpError(400, 'offset must be a non-negative integer', 'invalid_offset');
+
+  const db = getDb();
+  const parent = parentPath === 'notes' ? null : db.prepare('SELECT * FROM notes_index WHERE path = ?').get(parentPath);
+  if (parentPath !== 'notes' && (!parent || !parent.is_dir || parent.trashed_at)) {
+    throw httpError(404, 'Folder not found', 'folder_not_found');
+  }
+
+  const configs = new Map(db.prepare('SELECT path, icon, color FROM folder_config').all().map((row) => [row.path, row]));
+  const total = db.prepare(`
+    SELECT COUNT(*) AS count FROM notes_index
+    WHERE parent_path = ? AND (trashed_at IS NULL OR trashed_at = '')
+  `).get(parentPath).count;
+  const rows = db.prepare(`
+    SELECT path, name, is_dir, parent_path, title, date_created, category, tags, pinned
+    FROM notes_index
+    WHERE parent_path = ? AND (trashed_at IS NULL OR trashed_at = '')
+    ORDER BY is_dir DESC, name COLLATE NOCASE ASC
+    LIMIT ? OFFSET ?
+  `).all(parentPath, limit, offset);
+
+  const parentConfig = configs.get(parentPath);
+  const children = rows.map((child) => {
+    const childConfig = configs.get(child.path);
+    if (child.is_dir) {
+      return {
+        path: child.path,
+        name: child.name,
+        is_dir: true,
+        icon: childConfig?.icon || null,
+        color: childConfig?.color || null,
+        size: 0,
+        size_human: '',
+        children: [],
+        children_loaded: false,
+        children_loading: false,
+        children_has_more: false,
+        children_total: 0,
+        metadata: null,
+      };
+    }
+    return {
+      path: child.path,
+      name: child.name,
+      is_dir: false,
+      icon: childConfig?.icon || null,
+      color: childConfig?.color || null,
+      size: 0,
+      size_human: '',
+      children: [],
+      metadata: {
+        title: child.title || null,
+        date: child.date_created || null,
+        category: child.category || null,
+        tags: JSON.parse(child.tags || '[]'),
+        pinned: Boolean(child.pinned),
+      },
+    };
+  });
+
+  const result = {
+    path: parentPath,
+    name: parentPath === 'notes' ? 'notes' : parent.name,
+    is_dir: true,
+    icon: parentConfig?.icon || null,
+    color: parentConfig?.color || null,
+    size: 0,
+    size_human: '',
+    children,
+    children_loaded: true,
+    children_loading: false,
+    children_has_more: offset + children.length < total,
+    children_total: total,
+    metadata: null,
+    limit,
+    offset,
+  };
+
+  if (parentPath === 'notes') {
+    result.total_notes = db.prepare("SELECT COUNT(*) AS count FROM notes_index WHERE is_dir = 0 AND (trashed_at IS NULL OR trashed_at = '')").get().count;
+    result.pinned = db.prepare(`
+      SELECT path, title, name FROM notes_index
+      WHERE is_dir = 0 AND pinned = 1 AND (trashed_at IS NULL OR trashed_at = '')
+      ORDER BY name COLLATE NOCASE ASC
+    `).all().map((row) => ({ path: row.path, name: row.title?.trim() || row.name.replace(/\.md$/i, '') }));
+  }
+
+  return result;
 }
 
 export function getBacklinks(requestPath) {

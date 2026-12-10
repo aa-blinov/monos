@@ -11,7 +11,7 @@ import { clientId, deviceCodeBody, deviceTokenBody, parseDeviceCode, parseTokenA
 import { getDb } from '../database.js';
 import { httpError, notesRelativePath, readTextFile, writeFileAtomic } from '../utils.js';
 import { requireThisComputer, sendError } from './helpers.js';
-import { indexAllFiles, indexPaths } from '../indexing.js';
+import { indexAllFilesAsync, indexPaths } from '../indexing.js';
 import { isLockedNote, rememberSession, sealWithSession, sessionFor, unlockContent } from '../note-lock.js';
 import { pendingReview, takeKeptForSync } from '../agent-review.js';
 
@@ -172,15 +172,20 @@ function hasUnmergedFiles() {
  * board would not show them until the conflict is resolved.
  */
 function afterConflictedMerge() {
-  for (const filePath of listUnmergedFiles()) {
+  const changed = new Set(listUnmergedFiles());
+  for (const filePath of changed) {
     const stages = getConflictStages(filePath);
     if (!stages.has(2) && !stages.has(3)) gitExec(['rm', '-q', '--ignore-unmatch', '--', filePath]);
     else keepLockedNoteWhole(filePath, stages);
   }
+  try {
+    const merged = gitExec(['diff', '--name-only', '--cached', '-z']).split('\0').filter(Boolean);
+    for (const filePath of merged) changed.add(filePath);
+  } catch { /* the unmerged paths above are still enough to refresh conflict marks */ }
   if (!hasUnmergedFiles()) {
     try { commitStagedChanges('Merge: notes deleted on both devices'); } catch { /* nothing to commit */ }
   }
-  indexAllFiles();
+  indexPaths([...changed].map((filePath) => path.join(NOTES_DIR, filePath)));
 }
 
 function assertSafeGitPath(filePath) {
@@ -687,7 +692,7 @@ function currentHead() {
 
 // The index after a pull: the files the pull changed, not every note again. Falls back to the full pass when the
 // change list cannot be read. Nothing to do when the pull brought nothing.
-function reindexAfterPull(headBefore) {
+async function reindexAfterPull(headBefore) {
   const head = currentHead();
   if (head === headBefore) return;
   try {
@@ -695,7 +700,7 @@ function reindexAfterPull(headBefore) {
     const changed = gitExec(['diff', '--name-only', '--no-renames', '-z', headBefore, head]).split('\0').filter(Boolean);
     indexPaths(changed.map((name) => path.join(NOTES_DIR, name)));
   } catch {
-    indexAllFiles();
+    await indexAllFilesAsync();
   }
 }
 
@@ -1052,7 +1057,7 @@ export function registerGitRoutes(app) {
 
       // The notes that came down with the repository are on disk now; index them, or a second device
       // shows an empty board until the app restarts.
-      indexAllFiles();
+      await indexAllFilesAsync();
       res.json({ message: `Connected to ${repo}/${branch}`, conflicts: false });
     } catch (error) {
       // A setup that did not finish leaves things as they were: no repository, remote or settings that say connected.
@@ -1400,7 +1405,7 @@ export function registerGitRoutes(app) {
         if (!hasUnmergedFiles()) {
           try { commitStagedChanges(`Resolve conflict in ${safePath}`); mergeCommitted = true; } catch { /* already recorded */ }
         }
-        indexAllFiles();
+        indexPaths([absolute]);
         return res.json({ message: 'Conflict resolved', resolved: true, removed: !fs.existsSync(absolute), mergeCommitted, remaining: listUnmergedFiles() });
       }
 
@@ -1413,7 +1418,7 @@ export function registerGitRoutes(app) {
         // ordinary edit of the file, and the next sync sends it.
         if (hasConflictMarkers(fs.readFileSync(absolute, 'utf8'))) {
           writeFileAtomic(absolute, content.endsWith('\n') ? content : `${content}\n`, 'utf8');
-          indexAllFiles();
+          indexPaths([absolute]);
           return res.json({ message: 'Markers resolved', resolved: !hasConflictMarkers(content), remaining: [] });
         }
         return res.status(409).json({ detail: 'This note has no unresolved conflict' });
@@ -1434,7 +1439,7 @@ export function registerGitRoutes(app) {
       // Some parts are still undecided: keep what was chosen, but leave the note in conflict. Marking it
       // resolved would commit the remaining markers and send them to the other devices as text.
       if (hasConflictMarkers(content)) {
-        indexAllFiles();
+        indexPaths([absolute]);
         return res.json({ message: 'Partially resolved', resolved: false, remaining: listUnmergedFiles() });
       }
       gitExec(['add', '--', safePath]);
@@ -1449,7 +1454,7 @@ export function registerGitRoutes(app) {
         }
       }
 
-      indexAllFiles();
+      indexPaths([absolute]);
       res.json({ message: 'Conflict resolved', resolved: true, mergeCommitted, remaining: listUnmergedFiles() });
     } catch (error) {
       gitFailure(res, error);
@@ -1497,7 +1502,7 @@ export function registerGitRoutes(app) {
       }
 
       const after = divergenceSummary(branch);
-      reindexAfterPull(headBefore);
+      await reindexAfterPull(headBefore);
       writeGitSettings({ ...readGitSettings(), last_pull: new Date().toISOString() });
 
       res.json({
@@ -1575,7 +1580,7 @@ export function registerGitRoutes(app) {
       const after = divergenceSummary(branch);
 
       // This device's own edits were indexed as they were saved; what a pull brought in is indexed here.
-      reindexAfterPull(headBeforePull);
+      await reindexAfterPull(headBeforePull);
       writeGitSettings({ ...readGitSettings(), last_sync: new Date().toISOString() });
 
       res.json({
@@ -1731,7 +1736,7 @@ export function registerGitRoutes(app) {
       const absolute = path.join(NOTES_DIR, safePath);
       writeFileAtomic(absolute, restored, 'utf8');
       gitExec(['add', '--', safePath]);
-      indexAllFiles();
+      indexPaths([absolute]);
 
       res.json({ message: 'Note restored', path: safePath, sha });
     } catch (error) {
@@ -1814,7 +1819,11 @@ export function registerGitRoutes(app) {
       if (!hasUnmergedFiles()) {
         try { commitStagedChanges('Resolve conflicts'); } catch { /* nothing staged */ }
       }
-      indexAllFiles();
+      const changed = new Set([
+        ...(Array.isArray(files) ? files : []),
+        ...Object.keys(resolutions || {}),
+      ]);
+      indexPaths([...changed].map((filePath) => path.join(NOTES_DIR, filePath)));
       res.json({ message: 'Conflicts resolved' });
     } catch (error) {
       gitFailure(res, error);

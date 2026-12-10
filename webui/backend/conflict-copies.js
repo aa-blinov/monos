@@ -29,6 +29,28 @@ export function findConflictCopies(notes) {
   return copies.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/** The original a named conflict copy points at, by its file name alone. Numbered iCloud duplicates are not conflicts. */
+export function conflictCopyOriginal(copyPath, exists = () => true) {
+  const clean = String(copyPath || '').replace(/\\/g, '/');
+  const slash = clean.lastIndexOf('/');
+  const folder = clean.slice(0, slash + 1);
+  const file = clean.slice(slash + 1);
+  if (!file.toLowerCase().endsWith(NOTE_EXTENSION)) return null;
+  const stem = file.slice(0, -NOTE_EXTENSION.length);
+  const originalOf = (base) => {
+    const candidate = `${folder}${base}${NOTE_EXTENSION}`;
+    return exists(candidate) ? candidate : null;
+  };
+  const named = SYNCTHING.exec(stem) || DROPBOX.exec(stem);
+  if (named) return originalOf(named[1]);
+  for (let dash = stem.indexOf('-'); dash !== -1; dash = stem.indexOf('-', dash + 1)) {
+    if (!COMPUTER_NAME.test(stem.slice(dash + 1))) continue;
+    const original = originalOf(stem.slice(0, dash));
+    if (original) return original;
+  }
+  return null;
+}
+
 function copyOf(note, byPath) {
   const slash = note.path.lastIndexOf('/');
   const folder = note.path.slice(0, slash + 1);

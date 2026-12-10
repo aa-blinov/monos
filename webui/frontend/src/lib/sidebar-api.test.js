@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   loadTreeData,
+  loadTreeChildrenRequest,
   loadRecentNotesRequest,
   loadTagsRequest,
   loadDirectoriesRequest,
@@ -34,6 +35,12 @@ test('loadTreeData: GET /api/tree', async () => {
   await loadTreeData();
   assert.equal(lastCall.method, 'GET');
   assert.equal(lastCall.url, '/api/tree');
+});
+
+test('loadTreeChildrenRequest: GET /api/tree/children with path and page', async () => {
+  await loadTreeChildrenRequest('notes/Work', { limit: 100, offset: 200 });
+  assert.equal(lastCall.method, 'GET');
+  assert.equal(lastCall.url, '/api/tree/children?path=notes%2FWork&limit=100&offset=200');
 });
 
 test('loadRecentNotesRequest: GET /api/notes/recent?limit=5', async () => {

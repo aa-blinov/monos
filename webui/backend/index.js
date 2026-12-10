@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import { closeDb } from './database.js';
 import { apiErrorBodies, errorResponse } from './api-errors.js';
 import { ROOT_DIR, NOTES_DIR } from './config.js';
-import { indexAllFiles } from './indexing.js';
+import { indexAllFiles, indexAllFilesAsync, stopIndexWorker, waitForIndexing } from './indexing.js';
 import { ensureAgentSkill } from './agent-skill.js';
 import { registerFileRoutes } from './routes/files.js';
 import { registerTreeRoutes } from './routes/tree.js';
@@ -289,7 +289,7 @@ export function startServer({ port = 8000, host } = {}) {
   return new Promise((resolve, reject) => {
     // Express 5 hands a failure to listen (a busy port) to this callback as its first argument; the server it
     // would have returned is not there then.
-    const nextServer = app.listen(port, bindHost, (error) => {
+    const nextServer = app.listen(port, bindHost, async (error) => {
       if (error) {
         reject(error);
         return;
@@ -300,7 +300,7 @@ export function startServer({ port = 8000, host } = {}) {
       // The assistants' guide to this folder is made once and then left alone (a failure here must not stop the app).
       try { ensureAgentSkill(); } catch (skillError) { console.error('Could not write the agent skill:', skillError); }
       // An unreadable note is skipped inside the pass (indexing.js); a failure of the pass itself must not stop the app.
-      try { indexAllFiles(); } catch (indexError) { console.error('Could not index the notes:', indexError); }
+      try { await indexAllFilesAsync(); } catch (indexError) { console.error('Could not index the notes:', indexError); }
       startNotesWatcher();
       publishMcpEndpoint();
       resolve({ app, server, port: server.address().port });
@@ -314,6 +314,8 @@ export function startServer({ port = 8000, host } = {}) {
 // the database goes away. A connection that never ends cannot hold shutdown
 // open for longer than SHUTDOWN_GRACE_MS.
 export async function stopServer() {
+  stopIndexWorker();
+  await waitForIndexing().catch(() => {});
   if (!server) {
     await closeMcpRuntime().catch(() => {});
     closeDb();

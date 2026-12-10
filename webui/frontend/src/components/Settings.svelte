@@ -8,6 +8,7 @@
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { Button, Card, FieldControl, SegmentedControl } from '@monos/ui';
   import ConflictResolver from './ConflictResolver.svelte';
+  import ConflictCopyMergeModal from './ConflictCopyMergeModal.svelte';
   import AgentSettings from './AgentSettings.svelte';
   import { terminalBridge } from '../lib/terminal.js';
   import ConfirmModal from './ConfirmModal.svelte';
@@ -194,7 +195,9 @@
   };
   // A sync conflict copy waiting for the person's decision. Moving it to the trash waits for a confirmation.
   let copyToTrash = null;
+  let copyToMerge = null;
   let copyError = '';
+  let copyMergeNotice = '';
   let publishFolder = '';
   let publishBusy = false;
   let publishStatus = '';
@@ -410,6 +413,7 @@
     const copy = copyToTrash;
     copyToTrash = null;
     copyError = '';
+    copyMergeNotice = '';
     try {
       await deleteFileRequest(copy.path);
       await loadConnectionReport();
@@ -417,6 +421,17 @@
       console.error('Failed to move the conflict copy to the trash:', error);
       copyError = $localizedText.settings.conflictTrashFailed;
     }
+  }
+
+  function conflictCopyMerged(event) {
+    copyToMerge = null;
+    copyError = '';
+    const result = event.detail || {};
+    copyMergeNotice = result.copyTrashed
+      ? $localizedText.settings.conflictMergeApplied
+      : $localizedText.settings.conflictMergeCopyKept;
+    announceNotesPulled();
+    void loadConnectionReport();
   }
 
   // Writes the notes as a static site into `<folder>/monos-site`. The folder is typed by the person.
@@ -1968,6 +1983,9 @@
                       ? $localizedText.settings.conflictSameText.replace('{original}', noteNameOf(item.original))
                       : $localizedText.settings.conflictCopyOf.replace('{original}', noteNameOf(item.original))}
                   </span>
+                  {#if item.kind === 'conflict'}
+                    <Button variant="text" size="sm" data-testid="conflict-copy-merge" class="shrink-0" on:click={() => { copyToMerge = item; copyMergeNotice = ''; }}>{$localizedText.settings.conflictMerge}</Button>
+                  {/if}
                   <Button variant="text" size="sm" data-testid="conflict-copy-trash" class="shrink-0 !text-[var(--red-text)]" on:click={() => copyToTrash = item}>{$localizedText.settings.conflictTrash}</Button>
                 </li>
               {/each}
@@ -1979,6 +1997,16 @@
               <p role="alert" class="text-xs text-[var(--red-text)]">{copyError}</p>
             {/if}
           {/if}
+        {/if}
+        {#if copyMergeNotice}
+          <p role="status" class="text-xs text-[var(--text-secondary)]" data-testid="conflict-copy-merge-notice">{copyMergeNotice}</p>
+        {/if}
+        {#if copyToMerge}
+          <ConflictCopyMergeModal
+            item={copyToMerge}
+            on:close={() => copyToMerge = null}
+            on:applied={conflictCopyMerged}
+          />
         {/if}
         {#if copyToTrash}
           <ConfirmModal

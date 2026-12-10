@@ -39,7 +39,7 @@ export const quietMode = persisted('quietMode', false, {
 export const editorViewCommand = writable(null);
 // What the window shows right now: the native menu draws its checkmarks from this and greys out
 // the items that need an open note.
-export const menuState = writable({ hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [] });
+export const menuState = writable({ hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [], printAppearance: null });
 
 /** Report a part of the window's state to the menu. */
 export function updateMenuState(patch) {
@@ -96,6 +96,9 @@ contentWidth.subscribe(() => {
 
 export const searchQuery = writable('');
 export const searchResults = writable([]);
+export const searchHasMore = writable(false);
+export const searchTotal = writable(0);
+export const searchLoadingMore = writable(false);
 export const isSearching = writable(false);
 export const editorState = writable({ path: null, dirty: false, saving: false });
 export const editorAction = writable(null);

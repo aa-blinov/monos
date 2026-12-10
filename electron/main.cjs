@@ -67,7 +67,7 @@ function applyMenuState() {
 // A command that came when there was no window: it waits for the page of the new one.
 let pendingMenuCommand = null;
 // What the window shows right now: the menu draws its checkmarks from this.
-let menuState = { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [] };
+let menuState = { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [], printAppearance: null };
 
 function copyDirectoryIfMissing(source, target) {
   if (!source || !fs.existsSync(source) || fs.existsSync(target)) return;
@@ -249,7 +249,10 @@ async function printCurrentNote() {
   const notePath = String(menuState.notePath || '');
   const address = backendServer?.address?.();
   if (!notePath || !address) return;
-  const url = `http://${APP_HOST}:${address.port}/api/print/note?path=${encodeURIComponent(notePath)}`;
+  const appearance = menuState.printAppearance
+    ? `&appearance=${encodeURIComponent(JSON.stringify(menuState.printAppearance))}`
+    : '';
+  const url = `http://${APP_HOST}:${address.port}/api/print/note?path=${encodeURIComponent(notePath)}${appearance}`;
   // A sealed note answers with an error: the print dialog must not open on that page.
   const response = await fetch(url).catch(() => null);
   if (!response?.ok) {

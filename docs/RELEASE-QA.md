@@ -8,12 +8,18 @@ Run these in order on the commit that will be released. Everything passes, or th
 | 1 | Static checks | `npm run check:backend` and `npm run check:frontend` | The backend parses; Svelte and its a11y checks are clean (0 errors, 0 warnings) |
 | 2 | Backend and Electron tests | `npm run test:backend` and `npm run test:electron` | API, indexing, search, sync (two devices over a local remote), conflicts, the assistants' skill, MCP auth/tools/discovery and the stdio bridge. Two live GitHub tests are skipped without a token |
 | 3 | Frontend tests | `npm run test:frontend` | Pure logic, components, the design-token guards (contrast of every palette, no dashes, icon scale) |
-| 4 | Docs | `node --test docs/docs-freshness.test.js` | Every `lib/` module is in `docs/LIB.md` and the docs name what exists |
+| 4 | Docs and release notes | `npm run test:docs` and `npm run test:release` | Every `lib/` module is documented, and the tag-only release workflow reads the exact changelog entry |
 | 5 | End to end | `npm run test:e2e` | The Playwright journeys in a browser: board, notes, editor, tags, map, settings, sync settings, hotkeys, accessibility, phone widths |
 | 6 | Live sync | `gh workflow run live-github.yml` and read the run | Connect, push and pull against real GitHub with a throwaway branch (the token lives in CI only) |
 | 7 | Package | `CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --arm64 --dir --publish never` | The app packs, with `better-sqlite3` and `node-pty` unpacked beside the archive |
 | 8 | Acceptance on the package | `npm run acceptance -- --app release/mac-arm64/Monos.app` | A clean install, one real session and a restart, in the packaged app (below) |
 | 9 | Performance | see below | Start, the board on a big vault, the map, and the guard that sync never freezes the window |
+
+## Release automation
+
+Branch pushes run `ci.yml`; they do not build desktop installers. A `v*` tag runs only `desktop-build.yml`, which runs the checks, builds all three platforms, extracts that version's entry from `CHANGELOG.md` with `scripts/release-notes.mjs`, and publishes the release. A missing or empty changelog entry fails the release before assets are uploaded.
+
+`release.yml` is manual recovery only: it attaches artefacts from an already successful Desktop Builds run to an existing tag. It never rebuilds and never creates a second release on a branch push.
 
 ## The acceptance run
 

@@ -7,11 +7,51 @@
  * failing obscurely, and that message is surfaced to the user.
  */
 
+import { themes } from './themes.js';
+import { lineHeightOptions } from './fonts.js';
+
+const PRINT_COLOR_KEYS = [
+  '--bg-primary', '--bg-secondary', '--bg-tertiary',
+  '--text-primary', '--text-secondary', '--text-tertiary', '--text-muted',
+  '--border-subtle', '--blue', '--red',
+  '--code-comment', '--code-keyword', '--code-string', '--code-number',
+  '--code-function', '--code-type', '--code-tag', '--code-punctuation',
+];
+
+/** The print sheet receives the same tokens the interface is drawing with. */
+export function capturePrintAppearance(overrides = {}) {
+  if (typeof document === 'undefined') return null;
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
+  const theme = overrides.theme || root.dataset.theme || 'gruvbox';
+  const mode = overrides.mode || root.dataset.mode || 'light';
+  const palette = themes[theme]?.[mode] || themes.gruvbox.light;
+  const explicitPalette = Boolean(overrides.theme || overrides.mode);
+  const colors = {};
+  for (const key of PRINT_COLOR_KEYS) {
+    colors[key] = explicitPalette ? palette[key] : (style.getPropertyValue(key).trim() || palette[key]);
+  }
+  const lineHeight = overrides.lineHeight
+    ? lineHeightOptions.find((item) => item.value === overrides.lineHeight)?.value_css
+    : root.style.getPropertyValue('--line-height').trim();
+  return {
+    mode,
+    colors,
+    radius: Number.parseFloat(style.getPropertyValue('--radius')) || 6,
+    lineHeight: Number.parseFloat(lineHeight) || 1.625,
+  };
+}
+
+function appearanceQuery(appearance, hasQuery) {
+  return appearance ? `${hasQuery ? '&' : '?'}appearance=${encodeURIComponent(JSON.stringify(appearance))}` : '';
+}
+
 async function postPdf({ scope, path = '' }) {
+  const appearance = capturePrintAppearance();
   const response = await fetch('/api/print/pdf', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ scope, path }),
+    body: JSON.stringify({ scope, path, ...(appearance ? { appearance } : {}) }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
@@ -36,9 +76,11 @@ export function printTreeToPdf(folderPath = '') {
 
 /** Open the rendered document in the browser's own print dialog. */
 export function openPrintView({ scope = 'note', path = '' } = {}) {
-  const query = scope === 'tree'
-    ? `/api/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`
-    : `/api/print/note?path=${encodeURIComponent(path)}`;
-  const opened = window.open(query, '_blank', 'noopener');
+  const endpoint = scope === 'tree' ? '/api/print/tree' : '/api/print/note';
+  const hasQuery = scope === 'note' || Boolean(path);
+  const query = scope === 'note'
+    ? `/api/print/note?path=${encodeURIComponent(path)}`
+    : `/api/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
+  const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank', 'noopener');
   return Boolean(opened);
 }

@@ -99,6 +99,9 @@ beforeEach(async () => {
   stores.editorFontSize.set('md');
   stores.searchQuery.set('');
   stores.searchResults.set([]);
+  stores.searchHasMore.set(false);
+  stores.searchTotal.set(0);
+  stores.searchLoadingMore.set(false);
   stores.isSearching.set(false);
 
   const sidebar = await import('../lib/sidebar.js');

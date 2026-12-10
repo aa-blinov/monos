@@ -3,7 +3,7 @@ import path from 'path';
 import { getDb } from '../database.js';
 import { NOTES_DIR } from '../config.js';
 import { assertCreatableSegments, httpError, relPath, resolveNotesChildPath, resolveNotesPath } from '../utils.js';
-import { indexAllFiles } from '../indexing.js';
+import { indexAllFilesAsync } from '../indexing.js';
 import { COLOR_VALUE, ICON_NAME, setFolderConfig } from '../folder-config.js';
 import { sendError } from './helpers.js';
 
@@ -42,7 +42,7 @@ export function registerDirectoryRoutes(app) {
     }
   });
 
-  app.post('/api/directory/create', (req, res) => {
+  app.post('/api/directory/create', async (req, res) => {
     try {
       const { path: dirPath } = req.query;
       if (typeof dirPath !== 'string' || dirPath.trim() === '') {
@@ -60,7 +60,7 @@ export function registerDirectoryRoutes(app) {
         return res.status(400).json({ detail: 'Parent is not a folder', code: 'not_a_folder' });
       }
       fs.mkdirSync(fullPath, { recursive: true });
-      indexAllFiles();
+      await indexAllFilesAsync();
       res.json({ message: 'Directory created' });
     } catch (error) {
       sendError(res, error);

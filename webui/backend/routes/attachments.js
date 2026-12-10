@@ -3,95 +3,36 @@ import path from 'path';
 import crypto from 'crypto';
 import multer from 'multer';
 import { NOTES_DIR } from '../config.js';
-import { relPath, resolveNotesPath, safePathName, httpError, readTextFile } from '../utils.js';
-import { rewriteAttachmentReferences } from '../attachment-refs.js';
+import { relPath, httpError, readTextFile } from '../utils.js';
+import {
+  MAX_ATTACHMENT_BYTES,
+  assertAnyAttachmentPath,
+  attachmentMimeForPath,
+  isAllowedAttachmentMime,
+  listAttachments as listAttachmentsService,
+  listAttachmentTrash,
+  renameAttachment as renameAttachmentService,
+  restoreAttachments,
+  trashAttachments,
+  uploadAttachment as uploadAttachmentService,
+} from '../attachment-service.js';
 import { isLockedNote, readWithSession, sessionFor } from '../note-lock.js';
 import { namedReferences, referencedPaths } from '../attachment-scan.js';
 import { trashedNoteFiles } from '../trash-store.js';
 import { sendError } from './helpers.js';
 import { uploadError } from '../api-errors.js';
 
-const ATTACHMENTS_DIR = '_attachments';
-const MAX_IMAGE_SIZE = 15 * 1024 * 1024;
-
-const imageMimes = new Map([
-  ['image/jpeg', '.jpg'],
-  ['image/png', '.png'],
-  ['image/gif', '.gif'],
-  ['image/webp', '.webp'],
-]);
-
-// A PDF is kept as it is (no picture conversion) and shown by the `![[name.pdf]]` embed.
-const PDF_MIME = 'application/pdf';
-
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_IMAGE_SIZE, files: 1 },
+  limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 },
   fileFilter(req, file, cb) {
-    if (imageMimes.has(file.mimetype) || file.mimetype === PDF_MIME) {
+    if (isAllowedAttachmentMime(file.mimetype)) {
       cb(null, true);
       return;
     }
     cb(httpError(400, 'Only image and PDF files are allowed'));
   },
 });
-
-function normalizePosixPath(value) {
-  return String(value || '').replace(/\\/g, '/');
-}
-
-function attachmentDirForNote(notePath) {
-  const noteFullPath = resolveNotesPath(notePath);
-  if (fs.existsSync(noteFullPath) && fs.statSync(noteFullPath).isDirectory()) {
-    throw httpError(400, 'Path is a directory');
-  }
-  return path.join(path.dirname(noteFullPath), ATTACHMENTS_DIR);
-}
-
-function attachmentRelativePath(notePath, attachmentPath) {
-  const noteDir = path.dirname(resolveNotesPath(notePath));
-  return normalizePosixPath(path.relative(noteDir, attachmentPath));
-}
-
-function cleanAttachmentName(name, fallbackExt) {
-  const requested = safePathName(String(name || '').trim() || `image-${Date.now()}${fallbackExt}`);
-  const ext = path.extname(requested).toLowerCase();
-  const base = path.basename(requested, ext).replace(/[^\p{L}\p{N}._ -]+/gu, '-').trim() || 'image';
-  const nextExt = imageMimes.has(`image/${ext.slice(1)}`) ? ext : fallbackExt;
-  return `${base}${nextExt}`;
-}
-
-function uniquePath(dir, fileName) {
-  const ext = path.extname(fileName);
-  const base = path.basename(fileName, ext);
-  let candidate = path.join(dir, fileName);
-  let index = 2;
-  while (fs.existsSync(candidate)) {
-    candidate = path.join(dir, `${base}-${index}${ext}`);
-    index += 1;
-  }
-  return candidate;
-}
-
-function assertAttachmentPathForNote(notePath, itemPath) {
-  const attachmentDir = path.resolve(attachmentDirForNote(notePath));
-  const fullPath = path.resolve(resolveNotesPath(itemPath));
-  const relative = path.relative(attachmentDir, fullPath);
-  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
-    throw httpError(403, 'Attachment path must be inside note attachments');
-  }
-  return fullPath;
-}
-
-function assertAnyAttachmentPath(itemPath) {
-  const fullPath = resolveNotesPath(itemPath);
-  // Judged by the place the file really has: `_attachments/../Welcome.md` is the note Welcome.md, not a picture.
-  const folders = relPath(fullPath).split('/').slice(0, -1);
-  if (!folders.includes(ATTACHMENTS_DIR)) {
-    throw httpError(403, 'Attachment path required', 'not_an_attachment');
-  }
-  return fullPath;
-}
 
 export function registerAttachmentRoutes(app) {
   function uploadAttachment(req, res, next) {
@@ -109,21 +50,12 @@ export function registerAttachmentRoutes(app) {
       const { notePath } = req.query;
       if (!req.file) throw httpError(400, 'File required');
 
-      const dir = attachmentDirForNote(notePath);
-      fs.mkdirSync(dir, { recursive: true });
-
-      const fallbackExt = imageMimes.get(req.file.mimetype) || (req.file.mimetype === PDF_MIME ? '.pdf' : '.webp');
-      const fileName = cleanAttachmentName(req.body?.name || req.file.originalname, fallbackExt);
-      const fullPath = uniquePath(dir, fileName);
-      fs.writeFileSync(fullPath, req.file.buffer);
-
-      res.json({
-        path: relPath(fullPath),
-        relativePath: attachmentRelativePath(notePath, fullPath),
-        name: path.basename(fullPath),
+      res.json(uploadAttachmentService({
+        notePath,
+        name: req.body?.name || req.file.originalname,
         mime: req.file.mimetype,
-        size: req.file.size,
-      });
+        data: req.file.buffer,
+      }));
     } catch (error) {
       sendError(res, error);
     }
@@ -159,9 +91,7 @@ export function registerAttachmentRoutes(app) {
       }
 
       const ext = path.extname(fullPath).toLowerCase();
-      const mime = [...imageMimes.entries()].find(([, value]) => value === ext)?.[0]
-        || (ext === '.pdf' ? PDF_MIME : ext === '.svg' ? 'image/svg+xml' : 'application/octet-stream');
-      res.type(mime);
+      res.type(attachmentMimeForPath(fullPath));
       res.set('X-Content-Type-Options', 'nosniff');
       // A picture from an imported archive is not trusted: an SVG may carry script, so it runs in a sandbox. Only
       // an SVG: a sandbox policy on a PDF would stop the viewer from showing it.
@@ -175,28 +105,7 @@ export function registerAttachmentRoutes(app) {
   app.post('/api/attachments/rename', (req, res) => {
     try {
       const { notePath, path: itemPath, newName } = req.body || {};
-      const oldFullPath = assertAttachmentPathForNote(notePath, itemPath);
-      if (!fs.existsSync(oldFullPath) || fs.statSync(oldFullPath).isDirectory()) {
-        throw httpError(404, 'Attachment not found');
-      }
-
-      const ext = path.extname(oldFullPath).toLowerCase();
-      const nextName = cleanAttachmentName(newName, ext);
-      const nextFullPath = path.join(path.dirname(oldFullPath), nextName);
-      if (fs.existsSync(nextFullPath) && path.resolve(nextFullPath) !== path.resolve(oldFullPath)) {
-        throw httpError(409, 'Attachment already exists');
-      }
-
-      fs.renameSync(oldFullPath, nextFullPath);
-      const references = rewriteAttachmentReferences({ oldFullPath, newFullPath: nextFullPath });
-      res.json({
-        path: relPath(nextFullPath),
-        relativePath: attachmentRelativePath(notePath, nextFullPath),
-        name: path.basename(nextFullPath),
-        oldPath: relPath(oldFullPath),
-        oldRelativePath: attachmentRelativePath(notePath, oldFullPath),
-        ...references,
-      });
+      res.json(renameAttachmentService({ notePath, path: itemPath, newName }));
     } catch (error) {
       sendError(res, error);
     }
@@ -242,18 +151,6 @@ function referenceTextOf(notePath) {
   }
 }
 
-/**
- * Every picture and PDF in a `_attachments` folder, with the notes that use it. A file is used by a note that
- * links it by path or writes its name; `usedBy` is empty for an unused one. Null while a locked note is closed:
- * what it uses is unknown, so nothing is called unused.
- */
-/** The folder of the notes a file belongs to: what comes before its first `_attachments` segment. */
-function folderOfAttachment(file) {
-  const parts = path.relative(path.resolve(NOTES_DIR), file).split(path.sep);
-  const at = parts.indexOf(ATTACHMENTS_DIR);
-  return parts.slice(0, at < 0 ? -1 : at).join('/');
-}
-
 // What each note points at, remembered by the note's size and modification time: a list of the whole vault
 // reads only the notes that changed since the last one. A locked note is never remembered (its text is only
 // readable while it is unlocked in this session).
@@ -282,59 +179,6 @@ function noteReferences(notePath, baseDir = '') {
     referenceCache.set(cacheKey, { signature, ...result });
   }
   return { locked: false, ...result };
-}
-
-function listAttachments() {
-  const allFiles = collectFiles(NOTES_DIR);
-  // A note in the trash still shows its pictures once it is brought back, so it keeps them in use, read from the
-  // folder it was deleted from.
-  const notes = [
-    ...allFiles.filter((file) => /\.(md|markdown)$/i.test(file)).map((file) => ({ file, baseDir: '' })),
-    ...trashedNoteFiles().map(({ file, originalDir, originalApp }) => ({ file, baseDir: originalDir, originalApp })),
-  ];
-  const byPath = new Map();
-  const byName = new Map();
-  let lockedNotes = 0;
-  for (const { file: note, baseDir, originalApp } of notes) {
-    const references = noteReferences(note, baseDir);
-    if (references.locked) {
-      lockedNotes += 1;
-      continue;
-    }
-    const entry = { path: originalApp || relPath(note), title: path.basename(note).replace(/\.(md|markdown)$/i, '') };
-    // Listed as a user so the picture is kept; the flag tells the page that this note is in the trash.
-    const kind = baseDir ? { trashed: true } : {};
-    for (const target of references.paths) {
-      if (!byPath.has(target)) byPath.set(target, new Map());
-      byPath.get(target).set(entry.path, { ...entry, via: 'link', ...kind });
-    }
-    for (const name of references.names) {
-      if (!byName.has(name)) byName.set(name, new Map());
-      byName.get(name).set(entry.path, { ...entry, via: 'name', ...kind });
-    }
-  }
-  const items = allFiles
-    .filter((file) => path.relative(path.resolve(NOTES_DIR), file).split(path.sep).includes(ATTACHMENTS_DIR))
-    .filter((file) => /\.(png|jpe?g|gif|webp|svg|pdf)$/i.test(file))
-    .map((file) => {
-      let stats;
-      try { stats = fs.statSync(file); } catch { return null; }
-      // A note that links the file by path is told apart from one that only writes its name: a name matches every
-      // file of that name, so it is the weaker kind of use.
-      const users = new Map([...(byName.get(path.basename(file)) || []), ...(byPath.get(path.resolve(file)) || [])]);
-      return {
-        path: relPath(file),
-        name: path.basename(file),
-        kind: /\.pdf$/i.test(file) ? 'pdf' : 'image',
-        folder: folderOfAttachment(file),
-        size: stats.size,
-        modified: stats.mtime.toISOString(),
-        usedBy: [...users.values()],
-      };
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.modified.localeCompare(a.modified));
-  return { items, lockedNotes };
 }
 
 // Small copies for the Attachments page. A page of 60 cards must not load 60 originals (photos run to megabytes),
@@ -424,32 +268,6 @@ function purgeOldThumbnails() {
   }
 }
 
-const TRASH_DAYS = 30;
-const trashRoot = () => path.join(NOTES_DIR, '.monos', 'attachments-trash');
-
-function walkFiles(dir, out = []) {
-  let entries = [];
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walkFiles(full, out);
-    else out.push(full);
-  }
-  return out;
-}
-
-/** Batches older than TRASH_DAYS are gone for good; recent ones can still be restored. */
-function purgeOldBatches() {
-  const root = trashRoot();
-  let batches = [];
-  try { batches = fs.readdirSync(root); } catch { return; }
-  const limit = Date.now() - TRASH_DAYS * 86400000;
-  for (const batch of batches) {
-    const stamp = Number(batch.split('-')[0]);
-    if (Number.isFinite(stamp) && stamp < limit) fs.rmSync(path.join(root, batch), { recursive: true, force: true });
-  }
-}
-
 export function registerOrphanRoutes(app) {
   // Unused pictures and PDFs go to a local trash (`.monos/attachments-trash`, kept 30 days), never straight to
   // nothing. A file any note still uses is refused, whatever the client says.
@@ -458,28 +276,7 @@ export function registerOrphanRoutes(app) {
       const requested = Array.isArray(req.body?.paths) ? req.body.paths : [];
       if (requested.length > 5000) throw httpError(413, 'Too many files at once');
       if (requested.length === 0) throw httpError(400, 'Nothing to delete');
-      const { items, lockedNotes } = listAttachments();
-      if (lockedNotes > 0) throw httpError(409, 'A locked note is closed, so its files cannot be told from unused ones');
-      const byPath = new Map(items.map((item) => [item.path, item]));
-      const batch = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      let deleted = 0;
-      let bytes = 0;
-      const trashed = [];
-      const skipped = { used: 0, missing: 0 };
-      for (const itemPath of requested) {
-        const item = byPath.get(itemPath);
-        if (!item) { skipped.missing += 1; continue; }
-        if (item.usedBy.length > 0) { skipped.used += 1; continue; }
-        const full = assertAnyAttachmentPath(item.path);
-        const target = path.join(trashRoot(), batch, path.relative(path.resolve(NOTES_DIR), full));
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.renameSync(full, target);
-        deleted += 1;
-        bytes += item.size;
-        trashed.push(item.path);
-      }
-      purgeOldBatches();
-      res.json({ batch: deleted ? batch : null, deleted, bytes, skipped, trashed });
+      res.json(trashAttachments(requested));
     } catch (error) {
       sendError(res, error);
     }
@@ -488,19 +285,7 @@ export function registerOrphanRoutes(app) {
   // What is in the local trash, newest batch first, so a person can bring a file back after the notice is gone.
   app.get('/api/attachments/trash', (_req, res) => {
     try {
-      const root = trashRoot();
-      let batches = [];
-      try { batches = fs.readdirSync(root); } catch { batches = []; }
-      const out = batches.filter((batch) => /^\d+-[0-9a-z]+$/.test(batch)).map((batch) => {
-        const dir = path.join(root, batch);
-        const files = walkFiles(dir).map((file) => ({
-          path: path.relative(dir, file).split(path.sep).join('/'),
-          name: path.basename(file),
-          size: fs.statSync(file).size,
-        }));
-        return { batch, at: new Date(Number(batch.split('-')[0])).toISOString(), files };
-      }).filter((entry) => entry.files.length > 0).sort((a, b) => b.at.localeCompare(a.at));
-      res.json({ batches: out, days: TRASH_DAYS });
+      res.json(listAttachmentTrash());
     } catch (error) {
       sendError(res, error);
     }
@@ -510,34 +295,7 @@ export function registerOrphanRoutes(app) {
   // restored file gets "(restored)" in its name, and the answer says how many were renamed.
   app.post('/api/attachments/restore', (req, res) => {
     try {
-      const batch = String(req.body?.batch || '');
-      if (!/^\d+-[0-9a-z]+$/.test(batch)) throw httpError(400, 'Invalid batch');
-      const dir = path.join(trashRoot(), batch);
-      if (!fs.existsSync(dir)) throw httpError(404, 'Nothing to restore');
-      const only = Array.isArray(req.body?.paths) ? new Set(req.body.paths.map((value) => String(value))) : null;
-      const notesRootAbs = path.resolve(NOTES_DIR);
-      let restored = 0;
-      let renamed = 0;
-      for (const file of walkFiles(dir)) {
-        const relative = path.relative(dir, file).split(path.sep).join('/');
-        if (only && !only.has(relative) && !only.has(`notes/${relative}`)) continue;
-        let target = path.join(notesRootAbs, relative);
-        if (!path.resolve(target).startsWith(notesRootAbs + path.sep)) continue;
-        if (fs.existsSync(target)) {
-          const ext = path.extname(target);
-          let index = 1;
-          do {
-            target = path.join(path.dirname(target), `${path.basename(target, ext).replace(/ \(restored(?: \d+)?\)$/, '')} (restored${index > 1 ? ` ${index}` : ''})${ext}`);
-            index += 1;
-          } while (fs.existsSync(target));
-          renamed += 1;
-        }
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.renameSync(file, target);
-        restored += 1;
-      }
-      if (walkFiles(dir).length === 0) fs.rmSync(dir, { recursive: true, force: true });
-      res.json({ restored, renamed });
+      res.json(restoreAttachments({ batch: req.body?.batch, paths: req.body?.paths }));
     } catch (error) {
       sendError(res, error);
     }
@@ -545,7 +303,7 @@ export function registerOrphanRoutes(app) {
 
   app.get('/api/attachments/all', (_req, res) => {
     try {
-      res.json(listAttachments());
+      res.json(listAttachmentsService());
     } catch (error) {
       sendError(res, error);
     }

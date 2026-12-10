@@ -71,12 +71,92 @@ function treeNoteByPath(node, target) {
   return treeNoteByPath(node.children, target);
 }
 
+function treeNodeByPath(node, target) {
+  if (!node || typeof node !== 'object') return null;
+  if (node.path === target) return node;
+  for (const child of node.children || []) {
+    const found = treeNodeByPath(child, target);
+    if (found) return found;
+  }
+  return null;
+}
+
+function countTreeNotes(node) {
+  if (!node) return 0;
+  let count = node.is_dir ? 0 : 1;
+  for (const child of node.children || []) count += countTreeNotes(child);
+  return count;
+}
+
+function treePage(tree, parentPath) {
+  const node = treeNodeByPath(tree, parentPath) || tree;
+  const children = [...(node.children || [])]
+    .sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name))
+    .map((child) => child.is_dir
+      ? { ...child, children: [], children_loaded: false, children_loading: false, children_has_more: false, children_total: 0 }
+      : child);
+  const page = {
+    ...node,
+    children,
+    children_loaded: true,
+    children_loading: false,
+    children_has_more: false,
+    children_total: children.length,
+    limit: 200,
+    offset: 0,
+  };
+  if (parentPath === 'notes') {
+    page.total_notes = countTreeNotes(tree);
+    page.pinned = [];
+    const walk = (current) => {
+      if (!current) return;
+      if (!current.is_dir && current.metadata?.pinned) page.pinned.push({ path: current.path, name: current.metadata.title || current.name });
+      for (const child of current.children || []) walk(child);
+    };
+    walk(tree);
+  }
+  return page;
+}
+
 function createFetchMock() {
   let treeVersion = 0;
+  let currentTree = null;
   let alphaPath = 'notes/Work/Alpha.md';
   let alphaName = 'Alpha.md';
   let deletedAlpha = false;
   let alphaFavorite = false;
+
+  function buildTree() {
+    const tree = createTree();
+    // Закрепление теперь приезжает вместе с деревом — из шапки заметки.
+    for (const child of tree.children[0]?.children || []) {
+      if (typeof child.pinned === 'boolean') child.metadata = { ...child.metadata, pinned: child.pinned };
+    }
+    if (alphaPath === 'notes/Alpha.md') {
+      tree.children[0].children = tree.children[0].children.slice(1);
+      tree.children.push({
+        path: alphaPath,
+        name: alphaName,
+        is_dir: false,
+        children: [],
+        metadata: { title: 'Alpha Note', category: '', tags: ['alpha'] },
+      });
+    } else {
+      tree.children[0].children[0].path = alphaPath;
+      tree.children[0].children[0].name = alphaName;
+    }
+    if (deletedAlpha) tree.children[0].children = [];
+    if (treeVersion > 0) {
+      tree.children[0].children.push({
+        path: 'notes/Inbox.md',
+        name: 'Inbox.md',
+        is_dir: false,
+        children: [],
+        metadata: { title: 'Inbox', category: '', tags: [] },
+      });
+    }
+    return tree;
+  }
 
   return vi.fn(async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -102,37 +182,16 @@ function createFetchMock() {
       return jsonResponse({ message: 'Saved' });
     }
 
-    if (url === '/api/tree') {
-      const tree = createTree();
-      // Закрепление теперь приезжает вместе с деревом — из шапки заметки.
-      for (const child of tree.children[0]?.children || []) {
-        if (typeof child.pinned === 'boolean') child.metadata = { ...child.metadata, pinned: child.pinned };
-      }
-      if (alphaPath === 'notes/Alpha.md') {
-        tree.children[0].children = tree.children[0].children.slice(1);
-        tree.children.push({
-          path: alphaPath,
-          name: alphaName,
-          is_dir: false,
-          children: [],
-          metadata: { title: 'Alpha Note', category: '', tags: ['alpha'] },
-        });
+    if (url.startsWith('/api/tree/children')) {
+      const requestUrl = new URL(url, 'http://localhost');
+      const parentPath = requestUrl.searchParams.get('path') || 'notes';
+      if (parentPath === 'notes') {
+        currentTree = buildTree();
+        treeVersion += 1;
       } else {
-        tree.children[0].children[0].path = alphaPath;
-        tree.children[0].children[0].name = alphaName;
+        currentTree ||= buildTree();
       }
-      if (deletedAlpha) tree.children[0].children = [];
-      if (treeVersion > 0) {
-        tree.children[0].children.push({
-          path: 'notes/Inbox.md',
-          name: 'Inbox.md',
-          is_dir: false,
-          children: [],
-          metadata: { title: 'Inbox', category: '', tags: [] },
-        });
-      }
-      treeVersion += 1;
-      return jsonResponse(tree);
+      return jsonResponse(treePage(currentTree, parentPath));
     }
 
     if (url === '/api/notes/recent?limit=5') {
@@ -232,6 +291,7 @@ test('Sidebar загружает дерево и открывает заметк
   expect(screen.getByText(uiText.sidebar.knowledgeTree)).toBeTruthy();
   expect(screen.getByText((_, node) => node?.textContent === uiText.sidebar.notes(1))).toBeTruthy();
   expect(screen.queryByText(uiText.sidebar.recentThoughts)).toBeNull();
+  expect(screen.queryByText('Alpha')).toBeNull();
 
   await fireEvent.click(screen.getByText('Work'));
   const noteButton = await waitFor(() => screen.getByText('Alpha').closest('button'));
@@ -551,14 +611,14 @@ test('Sidebar после sync заново загружает дерево и д
   await tick();
 
   await waitFor(() => expect(screen.getByText((_, node) => node?.textContent === uiText.sidebar.notes(1))).toBeTruthy());
-  const treeCallsBeforeSync = fetchMock.mock.calls.filter(([url]) => url === '/api/tree').length;
+  const treeCallsBeforeSync = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/tree/children')).length;
 
   const syncButton = await waitFor(() => screen.getByRole('button', { name: uiText.sidebar.syncWithGit }));
   await fireEvent.click(syncButton);
 
   await waitFor(() => expect(screen.getByText((_, node) => node?.textContent === uiText.sidebar.notes(2))).toBeTruthy());
 
-  const treeCallsAfterSync = fetchMock.mock.calls.filter(([url]) => url === '/api/tree').length;
+  const treeCallsAfterSync = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/tree/children')).length;
 
   expect(fetchMock).toHaveBeenCalledWith('/api/git/sync', { method: 'POST' });
   expect(treeCallsAfterSync).toBeGreaterThan(treeCallsBeforeSync);

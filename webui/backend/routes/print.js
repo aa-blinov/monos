@@ -69,30 +69,119 @@ function highlightCodeBlocks(html) {
   );
 }
 
-// The printed document is not the app, so it deliberately does not inherit the
-// interface's mono-everywhere rule: a note is prose first. Warm paper, ink,
-// and the theme's own accent for links keep it recognisable as Monos without
-// turning a reading page into a terminal.
-const STYLESHEET = `
-  :root { color-scheme: light; }
+// The page sends the tokens it is actually drawing with. The defaults keep old
+// clients working, while every current print path shares the interface palette,
+// code roles, radius and leading instead of maintaining a second theme here.
+const PRINT_COLOR_KEYS = [
+  '--bg-primary', '--bg-secondary', '--bg-tertiary',
+  '--text-primary', '--text-secondary', '--text-tertiary', '--text-muted',
+  '--border-subtle', '--blue', '--red',
+  '--code-comment', '--code-keyword', '--code-string', '--code-number',
+  '--code-function', '--code-type', '--code-tag', '--code-punctuation',
+];
+const DEFAULT_PRINT_APPEARANCE = {
+  mode: 'light',
+  radius: 6,
+  lineHeight: 1.625,
+  colors: {
+    '--bg-primary': '#fbf1c7',
+    '--bg-secondary': '#ebdbb2',
+    '--bg-tertiary': '#d5c4a1',
+    '--text-primary': '#3c3836',
+    '--text-secondary': '#6a5e55',
+    '--text-tertiary': '#6a5e55',
+    '--text-muted': '#928374',
+    '--border-subtle': '#d5c4a1',
+    '--blue': '#458588',
+    '--red': '#cc241d',
+    '--code-comment': '#685d52',
+    '--code-keyword': '#8a4c69',
+    '--code-string': '#636211',
+    '--code-number': '#9e450a',
+    '--code-function': '#356669',
+    '--code-type': '#7d5913',
+    '--code-tag': '#456846',
+    '--code-punctuation': '#695d54',
+  },
+};
+
+function printAppearance(value) {
+  if (value === undefined || value === null || value === '') return DEFAULT_PRINT_APPEARANCE;
+  let input = value;
+  if (typeof input === 'string') {
+    try { input = JSON.parse(input); }
+    catch { throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance'); }
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
+  }
+  const mode = input.mode === undefined ? DEFAULT_PRINT_APPEARANCE.mode : input.mode;
+  if (!['light', 'dark'].includes(mode)) throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
+  const radius = input.radius === undefined ? DEFAULT_PRINT_APPEARANCE.radius : Number(input.radius);
+  const lineHeight = input.lineHeight === undefined ? DEFAULT_PRINT_APPEARANCE.lineHeight : Number(input.lineHeight);
+  if (!Number.isFinite(radius) || radius < 0 || radius > 32) {
+    throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
+  }
+  if (!Number.isFinite(lineHeight) || lineHeight < 1 || lineHeight > 3) {
+    throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
+  }
+  if (input.colors !== undefined && (!input.colors || typeof input.colors !== 'object' || Array.isArray(input.colors))) {
+    throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
+  }
+  const colors = { ...DEFAULT_PRINT_APPEARANCE.colors };
+  for (const key of PRINT_COLOR_KEYS) {
+    const color = input.colors?.[key];
+    if (color === undefined) continue;
+    if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) {
+      throw httpError(400, 'Invalid print appearance', 'invalid_print_appearance');
+    }
+    colors[key] = color;
+  }
+  return { mode, radius, lineHeight, colors };
+}
+
+function printStylesheet(appearance) {
+  const c = appearance.colors;
+  return `
+  :root {
+    color-scheme: ${appearance.mode};
+    --print-bg: ${c['--bg-primary']};
+    --print-surface: ${c['--bg-secondary']};
+    --print-surface-2: ${c['--bg-tertiary']};
+    --print-text: ${c['--text-primary']};
+    --print-muted: ${c['--text-secondary']};
+    --print-border: ${c['--border-subtle']};
+    --print-link: ${c['--blue']};
+    --print-danger: ${c['--red']};
+    --print-radius: ${appearance.radius}px;
+    --print-leading: ${appearance.lineHeight};
+    --print-code-comment: ${c['--code-comment']};
+    --print-code-keyword: ${c['--code-keyword']};
+    --print-code-string: ${c['--code-string']};
+    --print-code-number: ${c['--code-number']};
+    --print-code-function: ${c['--code-function']};
+    --print-code-type: ${c['--code-type']};
+    --print-code-tag: ${c['--code-tag']};
+    --print-code-punctuation: ${c['--code-punctuation']};
+  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: #fbf1c7;
-    color: #3c3836;
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--print-bg);
+    color: var(--print-text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
     font-size: 11pt;
-    line-height: 1.6;
+    line-height: var(--print-leading);
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
   .sheet { max-width: 46em; margin: 0 auto; padding: 18mm 16mm; }
   .meta {
-    color: #7c6f64;
+    color: var(--print-muted);
     font-size: 8.5pt;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    border-bottom: 1px solid #d5c4a1;
+    border-bottom: 1px solid var(--print-border);
     padding-bottom: 6pt;
     margin-bottom: 18pt;
   }
@@ -101,39 +190,33 @@ const STYLESHEET = `
   h2 { font-size: 15pt; margin-top: 20pt; }
   h3 { font-size: 12.5pt; margin-top: 16pt; }
   p { orphans: 3; widows: 3; }
-  a { color: #458588; }
-  /* Радиусы печатной таблицы тоже держатся шкалы: sm = 2px у инлайн-кода,
-     md = 6px у блока. Здесь стояло 3px — шаг мимо шкалы и мимо редактора. */
-  code { background: #ebdbb2; padding: 0.1em 0.3em; border-radius: 2px; font-size: 0.92em; }
-  pre { background: #ebdbb2; padding: 10pt; border-radius: 6px; overflow: visible; white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
+  a { color: var(--print-link); }
+  code { background: var(--print-surface); padding: 0.1em 0.3em; border-radius: calc(var(--print-radius) / 3); font-size: 0.92em; }
+  pre { background: var(--print-surface); padding: 10pt; border-radius: var(--print-radius); overflow: visible; white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
   pre code { background: transparent; padding: 0; }
-  /* Syntax colours are the same derived ramp the editor uses for gruvbox
-     light: the eight --code-* roles are walked from the accent hues until they
-     clear AA 4.5:1 on the block background. That background is #ebdbb2 in both
-     places, so the values transfer as-is — re-derived here they would be a
-     second palette to keep in sync. print.test.js asserts the contrast. */
-  .hljs-comment, .hljs-quote { color: #685d52; font-style: italic; }
-  .hljs-keyword, .hljs-literal, .hljs-doctag, .hljs-formula { color: #8a4c69; }
-  .hljs-string, .hljs-regexp, .hljs-addition { color: #636211; }
+  .hljs-comment, .hljs-quote { color: var(--print-code-comment); font-style: italic; }
+  .hljs-keyword, .hljs-literal, .hljs-doctag, .hljs-formula { color: var(--print-code-keyword); }
+  .hljs-string, .hljs-regexp, .hljs-addition { color: var(--print-code-string); }
   .hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link, .hljs-variable,
-  .hljs-template-variable, .hljs-params, .hljs-property { color: #9e450a; }
-  .hljs-title, .hljs-title.function_, .hljs-section, .hljs-name { color: #356669; }
-  .hljs-type, .hljs-title.class_, .hljs-built_in { color: #7d5913; }
+  .hljs-template-variable, .hljs-params, .hljs-property { color: var(--print-code-number); }
+  .hljs-title, .hljs-title.function_, .hljs-section, .hljs-name { color: var(--print-code-function); }
+  .hljs-type, .hljs-title.class_, .hljs-built_in { color: var(--print-code-type); }
   .hljs-tag, .hljs-attr, .hljs-selector-tag, .hljs-selector-attr,
-  .hljs-selector-class, .hljs-selector-id, .hljs-meta { color: #456846; }
-  .hljs-punctuation, .hljs-operator, .hljs-subst { color: #695d54; }
+  .hljs-selector-class, .hljs-selector-id, .hljs-meta { color: var(--print-code-tag); }
+  .hljs-punctuation, .hljs-operator, .hljs-subst { color: var(--print-code-punctuation); }
+  .hljs-deletion { color: var(--print-danger); }
   .hljs-emphasis { font-style: italic; }
   .hljs-strong { font-weight: 700; }
-  blockquote { border-left: 2px solid #d5c4a1; margin-left: 0; padding-left: 12pt; color: #7c6f64; }
+  blockquote { border-left: 2px solid var(--print-border); margin-left: 0; padding-left: 12pt; color: var(--print-muted); }
   img { max-width: 100%; }
   table { border-collapse: collapse; width: 100%; page-break-inside: avoid; }
-  th, td { border: 1px solid #d5c4a1; padding: 5pt 7pt; text-align: left; }
-  th { background: #ebdbb2; }
-  hr { border: 0; border-top: 1px solid #d5c4a1; margin: 18pt 0; }
+  th, td { border: 1px solid var(--print-border); padding: 5pt 7pt; text-align: left; }
+  th { background: var(--print-surface); }
+  hr { border: 0; border-top: 1px solid var(--print-border); margin: 18pt 0; }
   .chapter { page-break-before: always; }
   .chapter:first-of-type { page-break-before: avoid; }
   .chapter-path {
-    color: #98971a;
+    color: var(--print-link);
     font-size: 8.5pt;
     letter-spacing: 0.1em;
     text-transform: uppercase;
@@ -141,7 +224,8 @@ const STYLESHEET = `
   }
   ul, ol { padding-left: 1.4em; }
   li { margin-bottom: 2pt; }
-`;
+  `;
+}
 
 marked.setOptions({ mangle: false, headerIds: false, gfm: true, breaks: false });
 
@@ -206,10 +290,10 @@ function renderMarkdownToHtml(markdown, absoluteDir) {
   return inlineAttachments(highlightCodeBlocks(sanitizeHtml(html)), absoluteDir);
 }
 
-function wrapDocument(title, metaLine, bodyHtml) {
+function wrapDocument(title, metaLine, bodyHtml, appearance) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${NOTE_PAGE_POLICY}"><title>${escapeHtml(title)}</title>
-<style>${STYLESHEET}</style></head>
+<style>${printStylesheet(appearance)}</style></head>
 <body><main class="sheet">
 ${metaLine ? `<div class="meta">${escapeHtml(metaLine)}</div>` : ''}
 ${bodyHtml}
@@ -244,7 +328,8 @@ function collectNotes(root) {
 }
 
 /** One note as a complete, print-ready document. */
-export function buildNoteDocument(requestPath) {
+export function buildNoteDocument(requestPath, appearanceInput) {
+  const appearance = printAppearance(appearanceInput);
   const filePath = resolveNotesPath(requestPath || '');
   if (!TEXT_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
     throw httpError(400, 'Only Markdown notes can be printed');
@@ -257,11 +342,12 @@ export function buildNoteDocument(requestPath) {
   // A locked note prints only while it is unlocked in this session; a sealed note is never printed.
   if (text === null) throw httpError(423, 'Unlock the note to print it');
   const body = renderMarkdownToHtml(text, path.dirname(filePath));
-  return { html: wrapDocument(title, '', body), title, fileName: `${title}.pdf` };
+  return { html: wrapDocument(title, '', body, appearance), title, fileName: `${title}.pdf` };
 }
 
 /** Every note under a folder as one book. */
-export function buildTreeDocument(requestPath = '') {
+export function buildTreeDocument(requestPath = '', appearanceInput) {
+  const appearance = printAppearance(appearanceInput);
   // Resolved against the notes root; the root itself is a legal target and
   // means "print everything".
   const root = resolveNotesChildPath(requestPath, { allowRoot: true });
@@ -286,7 +372,7 @@ export function buildTreeDocument(requestPath = '') {
 
   const label = requestPath ? requestPath : 'All notes';
   return {
-    html: wrapDocument(label, `${printable.length} notes`, chapters),
+    html: wrapDocument(label, `${printable.length} notes`, chapters, appearance),
     title: label,
     fileName: `monos-${(requestPath ? `${requestPath}-` : '') + new Date().toISOString().slice(0, 10)}.pdf`,
   };
@@ -333,7 +419,7 @@ async function renderPdfWithElectron(html, fileName) {
 export function registerPrintRoutes(app) {
   app.get('/api/print/note', (req, res) => {
     try {
-      const { html } = buildNoteDocument(req.query.path);
+      const { html } = buildNoteDocument(req.query.path, req.query.appearance);
       noteHtmlHeaders(res);
       res.type('html').send(html);
     } catch (error) {
@@ -344,7 +430,7 @@ export function registerPrintRoutes(app) {
   app.get('/api/print/tree', (req, res) => {
     try {
       const requestPath = typeof req.query.path === 'string' ? req.query.path : '';
-      const { html } = buildTreeDocument(requestPath);
+      const { html } = buildTreeDocument(requestPath, req.query.appearance);
       noteHtmlHeaders(res);
       res.type('html').send(html);
     } catch (error) {
@@ -371,7 +457,9 @@ export function registerPrintRoutes(app) {
     try {
       const scope = req.body?.scope === 'tree' ? 'tree' : 'note';
       const requestPath = typeof req.body?.path === 'string' ? req.body.path : '';
-      const document = scope === 'tree' ? buildTreeDocument(requestPath) : buildNoteDocument(requestPath);
+      const document = scope === 'tree'
+        ? buildTreeDocument(requestPath, req.body?.appearance)
+        : buildNoteDocument(requestPath, req.body?.appearance);
       const result = await renderPdfWithElectron(document.html, document.fileName);
       if (!result) {
         throw httpError(501, 'PDF export needs the desktop app — open Notes, then use Print.');
