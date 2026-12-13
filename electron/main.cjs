@@ -9,6 +9,7 @@ const {
   readWindowState, writeWindowState, boundsOnScreen,
 } = require('./window-state.cjs');
 const { resolveDroppedNote, revealNotePath } = require('./dropped-note.cjs');
+const { resolveOpenTarget } = require('./open-target.cjs');
 const { linkDecision } = require('./link-policy.cjs');
 const { backgroundNotice } = require('./notify.cjs');
 const { hasCustomTitleBar, overlayColors, titleBarOptions, TITLEBAR_HEIGHT } = require('./titlebar.cjs');
@@ -458,6 +459,24 @@ ipcMain.handle('notify', (_event, payload) => {
 // A file dropped into the window opens the note, if it is one of the notes folder.
 // The page gets the answer and shows it there: a window over the text is not this app's style.
 ipcMain.handle('open-dropped-note', (_event, filePath) => resolveDroppedNote(notesDir, filePath));
+
+// A path written in a note: the system opens it. The page asks for a file, a folder, an attachment or a
+// path of the person's own, and answers with what the path turned out to be (open-target.cjs), so the
+// page can say "not found" instead of guessing why nothing happened.
+ipcMain.handle('open-path', async (_event, target) => {
+  const resolved = resolveOpenTarget(notesDir, target);
+  if (!resolved.ok) return resolved;
+  if (resolved.kind === 'folder') {
+    const problem = await shell.openPath(resolved.path);
+    return problem ? { ok: false, code: 'failed' } : { ok: true, kind: 'folder' };
+  }
+  if (resolved.kind === 'script') {
+    shell.showItemInFolder(resolved.path);
+    return { ok: true, kind: 'script' };
+  }
+  const problem = await shell.openPath(resolved.path);
+  return problem ? { ok: false, code: 'failed' } : { ok: true, kind: 'file' };
+});
 
 // The page reports what the window shows: the menu answers with checkmarks and greyed-out items.
 // Every window keeps its own state, and the menu shows the state of the window that is in front.

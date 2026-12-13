@@ -6,6 +6,8 @@ import {
   draggedNotePayload,
   insertTextAtDropPosition,
   insertPdfFile,
+  insertAttachedFile,
+  droppedFilePath,
   dragKind,
   handleDrop,
 } from './rich-editor-clipboard.js';
@@ -118,6 +120,36 @@ test('pdf сначала прикрепляется, потом вставляе
   assert.deepEqual(content.attrs, { name: 'd.pdf', src: 'notes/_attachments/d.pdf' });
 });
 
+test('фильм сначала прикрепляется, потом становится карточкой в месте броска', async () => {
+  const editor = fakeEditor(2);
+  const ok = await insertAttachedFile(editor, { name: 'Trip.mp4', type: 'video/mp4' }, { clientX: 1, clientY: 2 },
+    async () => ({ name: 'Trip.mp4', relativePath: '_attachments/Trip.mp4' }));
+  assert.equal(ok, true);
+  const [content] = inserted(editor);
+  assert.equal(content.type, 'fileAttachment');
+  assert.deepEqual(content.attrs, { name: 'Trip.mp4', src: '_attachments/Trip.mp4' });
+});
+
+test('drop фильма идёт карточкой, drop PDF — рамкой, а drop заметки не копирует её', async () => {
+  const drop = async (file) => {
+    const editor = fakeEditor();
+    const flags = [];
+    await handleDrop(editor, {
+      dataTransfer: { files: [file], getData: () => '' },
+      clientX: 1,
+      clientY: 1,
+      preventDefault: () => flags.push('prevent'),
+      stopPropagation: () => {},
+    }, { onDocumentFile: async (item) => ({ name: item.name, relativePath: `_attachments/${item.name}` }) });
+    return { type: inserted(editor)[0]?.type, flags };
+  };
+  assert.equal((await drop({ name: 'Trip.mp4', type: 'video/mp4' })).type, 'fileAttachment');
+  assert.equal((await drop({ name: 'Spec.pdf', type: 'application/pdf' })).type, 'pdfEmbed');
+  const note = await drop({ name: 'Plan.md', type: 'text/markdown' });
+  assert.equal(note.type, undefined, 'заметка открывается окном, а не копируется вложением');
+  assert.deepEqual(note.flags, [], 'событие остаётся общему обработчику окна');
+});
+
 test('dragKind различает ссылку заметки, файл и ничего', () => {
   const noteDrag = { getData: (type) => (type === NOTE_LINK_DRAG_TYPE ? JSON.stringify({ path: 'notes/A.md', name: 'A' }) : ''), files: [] };
   assert.equal(dragKind(noteDrag), 'note');
@@ -144,4 +176,31 @@ test('drop ссылки заметки гасит событие, снимает
   assert.deepEqual(flags, ['prevent', 'stop']);
   assert.deepEqual(dragging, [false]);
   assert.deepEqual(inserted(editor), ['[[A]]']);
+});
+
+test('⌥+drop оставляет путь, а не копирует файл', async () => {
+  const editor = fakeEditor();
+  const flags = [];
+  await handleDrop(editor, {
+    altKey: true,
+    dataTransfer: { files: [{ name: 'Trip.mp4', type: 'video/mp4' }], getData: () => '' },
+    clientX: 4,
+    clientY: 4,
+    preventDefault: () => flags.push('prevent'),
+    stopPropagation: () => {},
+  }, {
+    onDocumentFile: async () => { throw new Error('a copy must not be made'); },
+    pathForFile: () => '/Volumes/Disk/Trip.mp4',
+  });
+  assert.deepEqual(flags, ['prevent']);
+  assert.equal(inserted(editor)[0], '/Volumes/Disk/Trip.mp4');
+});
+
+test('droppedFilePath: путь берётся только с ⌥, только от оболочки и только строкой', () => {
+  const file = { name: 'a.pdf' };
+  assert.equal(droppedFilePath(file, { altKey: true }, () => '/Users/me/a.pdf'), '/Users/me/a.pdf');
+  assert.equal(droppedFilePath(file, {}, () => '/Users/me/a.pdf'), '', 'без ⌥ файл копируется');
+  assert.equal(droppedFilePath(file, { altKey: true }, null), '', 'в браузере пути не узнать');
+  assert.equal(droppedFilePath(null, { altKey: true }, () => '/x'), '');
+  assert.equal(droppedFilePath(file, { altKey: true }, () => { throw new Error('nope'); }), '');
 });

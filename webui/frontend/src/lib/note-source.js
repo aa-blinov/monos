@@ -13,7 +13,7 @@ const splitter = new MarkdownIt('commonmark', { html: false }).enable(['table', 
 // Which editor nodes a block of source may turn into. A block that turned into something else means the
 // two lists did not line up, and nothing is passed through.
 const COMPATIBLE = {
-  paragraph_open: ['paragraph', 'mathBlock', 'noteEmbed', 'pdfEmbed', 'image'],
+  paragraph_open: ['paragraph', 'mathBlock', 'noteEmbed', 'pdfEmbed', 'fileAttachment', 'image'],
   footnote_def_open: ['footnoteDefinition'],
   heading_open: ['heading'],
   fence: ['codeBlock', 'mermaidBlock'],

@@ -9,16 +9,39 @@ import { rewriteAttachmentReferences } from './attachment-refs.js';
 import { announceMutation, prepareAgentWrite } from './agent-write.js';
 
 export const ATTACHMENTS_DIR = '_attachments';
-export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-const PDF_MIME = 'application/pdf';
-const imageMimes = new Map([
-  ['image/jpeg', '.jpg'],
-  ['image/png', '.png'],
-  ['image/gif', '.gif'],
-  ['image/webp', '.webp'],
-]);
-const attachmentExtensions = /\.(png|jpe?g|gif|webp|svg|pdf)$/i;
+// A note may point at a recording or a film, not only at a picture: the limit is the size of a file a
+// person would attach, not the size of a photograph. A build that must keep a small disk small can
+// lower it (MONOS_MAX_ATTACHMENT_BYTES), and so can a test that must not write half a gigabyte.
+export const MAX_ATTACHMENT_BYTES = Number(process.env.MONOS_MAX_ATTACHMENT_BYTES) > 0
+  ? Number(process.env.MONOS_MAX_ATTACHMENT_BYTES)
+  : 512 * 1024 * 1024;
 const TRASH_DAYS = 30;
+
+// Only a picture and a PDF are ever handed to the browser to draw; the type is needed for them to be
+// drawn at all. Everything else is nobody's business here: the system opens it, not the window.
+const RENDERABLE_MIMES = new Map([
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.png', 'image/png'],
+  ['.gif', 'image/gif'],
+  ['.webp', 'image/webp'],
+  ['.avif', 'image/avif'],
+  ['.svg', 'image/svg+xml'],
+  ['.pdf', 'application/pdf'],
+]);
+// What a file is, for the list of attachments and for the card in a note: the earliest set of folders
+// that holds these kinds.
+const KIND_BY_EXTENSION = new Map([
+  ...[...RENDERABLE_MIMES.keys()].filter((ext) => ext !== '.pdf').map((ext) => [ext, 'image']),
+  ['.pdf', 'pdf'],
+  ['.mp4', 'video'], ['.mov', 'video'], ['.webm', 'video'], ['.m4v', 'video'], ['.mkv', 'video'], ['.avi', 'video'],
+  ['.mp3', 'audio'], ['.m4a', 'audio'], ['.wav', 'audio'], ['.ogg', 'audio'], ['.flac', 'audio'], ['.aac', 'audio'], ['.opus', 'audio'],
+]);
+const UPLOAD_EXTENSION = /^\.[a-z0-9]{1,12}$/;
+const FALLBACK_EXTENSION = new Map([
+  ['image/jpeg', '.jpg'], ['image/png', '.png'], ['image/gif', '.gif'], ['image/webp', '.webp'],
+  ['image/svg+xml', '.svg'], ['application/pdf', '.pdf'], ['video/mp4', '.mp4'], ['audio/mpeg', '.mp3'],
+]);
 
 const normalizePosixPath = (value) => String(value || '').replace(/\\/g, '/');
 const trashRoot = () => path.join(NOTES_DIR, '.monos', 'attachments-trash');
@@ -36,12 +59,22 @@ function attachmentRelativePath(notePath, attachmentPath) {
   return normalizePosixPath(path.relative(noteDir, attachmentPath));
 }
 
-function cleanAttachmentName(name, fallbackExt) {
-  const requested = safePathName(String(name || '').trim() || `image-${Date.now()}${fallbackExt}`);
-  const ext = path.extname(requested).toLowerCase();
-  const base = path.basename(requested, ext).replace(/[^\p{L}\p{N}._ -]+/gu, '-').trim() || 'image';
-  const nextExt = imageMimes.has(`image/${ext.slice(1)}`) ? ext : fallbackExt;
-  return `${base}${nextExt}`;
+/**
+ * The name a file keeps in the note's `_attachments` folder: what it was called, cleaned of the
+ * characters a file name cannot hold. The extension is not rewritten — a `.mp4` stays a `.mp4`, or the
+ * system would not know what to open — only cut down to something a file name can carry.
+ */
+function cleanAttachmentName(name, fallbackExt = '') {
+  const requested = safePathName(String(name || '').trim() || `file-${Date.now()}${fallbackExt}`);
+  const originalExt = path.extname(requested);
+  const ext = UPLOAD_EXTENSION.test(originalExt.toLowerCase()) ? originalExt.toLowerCase() : fallbackExt || '';
+  const base = path.basename(requested, originalExt).replace(/[^\p{L}\p{N}._ -]+/gu, '-').trim() || 'file';
+  return `${base}${ext}`;
+}
+
+/** What kind of file this is, for the list and the card: image, pdf, video, audio, or just a file. */
+export function attachmentKind(name) {
+  return KIND_BY_EXTENSION.get(path.extname(String(name || '')).toLowerCase()) || 'file';
 }
 
 function uniquePath(dir, fileName) {
@@ -74,42 +107,52 @@ export function assertAnyAttachmentPath(itemPath) {
 }
 
 function mimeForPath(fullPath) {
-  const ext = path.extname(fullPath).toLowerCase();
-  return [...imageMimes.entries()].find(([, value]) => value === ext)?.[0]
-    || (ext === '.pdf' ? PDF_MIME : ext === '.svg' ? 'image/svg+xml' : 'application/octet-stream');
-}
-
-export function isAllowedAttachmentMime(mime) {
-  return imageMimes.has(mime) || mime === PDF_MIME;
+  return RENDERABLE_MIMES.get(path.extname(fullPath).toLowerCase()) || 'application/octet-stream';
 }
 
 export function attachmentMimeForPath(fullPath) {
   return mimeForPath(fullPath);
 }
 
-export function uploadAttachment({ notePath, name, mime, data, agent = false, requireNote = false, maxBytes = MAX_ATTACHMENT_BYTES }) {
-  if (!Buffer.isBuffer(data)) throw httpError(400, 'File content must be bytes', 'invalid_attachment');
-  if (data.length > maxBytes) throw httpError(413, 'Attachment is too large', 'too_large');
-  if (!imageMimes.has(mime) && mime !== PDF_MIME) throw httpError(400, 'Only image and PDF files are allowed', 'invalid_attachment_type');
+/**
+ * Can the window draw this file itself? A picture and a PDF it can. Anything else — a film, a
+ * recording, an archive, a page of HTML — is opened by the system, and the raw address hands it over
+ * as a download, so a file from someone else's vault never runs inside the app's own origin.
+ */
+export function isRenderableAttachment(fullPath) {
+  return RENDERABLE_MIMES.has(path.extname(fullPath).toLowerCase());
+}
+
+/**
+ * Puts one file next to its note and answers where it landed. Any file: a picture, a PDF, a film, a
+ * recording, an archive — the app keeps it and the system opens it, so the kind of file is not a
+ * reason to refuse it. `data` is the bytes, or `tempPath` a file already written elsewhere (a film is
+ * not held in memory on its way in).
+ */
+export function uploadAttachment({ notePath, name, mime, data, tempPath, agent = false, requireNote = false, maxBytes = MAX_ATTACHMENT_BYTES }) {
+  if (!Buffer.isBuffer(data) && !tempPath) throw httpError(400, 'File content must be bytes', 'invalid_attachment');
+  const size = Buffer.isBuffer(data) ? data.length : fs.statSync(tempPath).size;
+  if (size > maxBytes) throw httpError(413, 'Attachment is too large', 'too_large');
   const noteFullPath = resolveNotesPath(notePath);
   if (requireNote && (!fs.existsSync(noteFullPath) || !fs.statSync(noteFullPath).isFile())) {
     throw httpError(404, 'Note not found', 'not_found');
   }
   const dir = attachmentDirForNote(notePath);
-  const fallbackExt = imageMimes.get(mime) || '.pdf';
-  const fileName = cleanAttachmentName(name, fallbackExt);
+  const fileName = cleanAttachmentName(name, FALLBACK_EXTENSION.get(mime) || '');
   const fullPath = uniquePath(dir, fileName);
   prepareAgentWrite(agent);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(fullPath, data);
+  if (Buffer.isBuffer(data)) fs.writeFileSync(fullPath, data);
+  else fs.copyFileSync(tempPath, fullPath);
   const relative = relPath(fullPath);
   announceMutation([relative], { agent });
   return {
     path: relative,
     relativePath: attachmentRelativePath(notePath, fullPath),
     name: path.basename(fullPath),
-    mime,
-    size: data.length,
+    mime: mimeForPath(fullPath),
+    kind: attachmentKind(fullPath),
+    size,
   };
 }
 
@@ -121,6 +164,7 @@ export function readAttachment(itemPath) {
     path: relPath(fullPath),
     name: path.basename(fullPath),
     mime: mimeForPath(fullPath),
+    kind: attachmentKind(fullPath),
     size: data.length,
     contentBase64: data.toString('base64'),
   };
@@ -212,14 +256,13 @@ export function listAttachments({ limit = 0, offset = 0, folder = '', allowUnloc
   const cleanFolder = normalizePosixPath(folder).replace(/^notes\/?/, '').replace(/\/+$/, '');
   const filtered = allFiles
     .filter((file) => path.relative(path.resolve(NOTES_DIR), file).split(path.sep).includes(ATTACHMENTS_DIR))
-    .filter((file) => attachmentExtensions.test(file))
     .filter((file) => !cleanFolder || folderOfAttachment(file) === cleanFolder)
     .map((file) => {
       let stats;
       try { stats = fs.statSync(file); } catch { return null; }
       const users = new Map([...(byName.get(path.basename(file)) || []), ...(byPath.get(path.resolve(file)) || [])]);
       return {
-        path: relPath(file), name: path.basename(file), kind: /\.pdf$/i.test(file) ? 'pdf' : 'image',
+        path: relPath(file), name: path.basename(file), kind: attachmentKind(file),
         folder: folderOfAttachment(file), size: stats.size, modified: stats.mtime.toISOString(), usedBy: [...users.values()],
       };
     })

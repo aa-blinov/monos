@@ -1,14 +1,16 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import multer from 'multer';
 import { NOTES_DIR } from '../config.js';
 import { relPath, httpError, readTextFile } from '../utils.js';
 import {
+  ATTACHMENTS_DIR,
   MAX_ATTACHMENT_BYTES,
   assertAnyAttachmentPath,
   attachmentMimeForPath,
-  isAllowedAttachmentMime,
+  isRenderableAttachment,
   listAttachments as listAttachmentsService,
   listAttachmentTrash,
   renameAttachment as renameAttachmentService,
@@ -22,16 +24,15 @@ import { trashedNoteFiles } from '../trash-store.js';
 import { sendError } from './helpers.js';
 import { uploadError } from '../api-errors.js';
 
+// A film runs to hundreds of megabytes and a request held in memory to copy it would be the largest
+// thing this process ever did. The upload lands in a temporary file instead, and the service copies it
+// next to its note. Any kind of file is taken: what the app keeps is the file, and the system opens it.
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+    filename: (_req, file, cb) => cb(null, `monos-upload-${crypto.randomBytes(8).toString('hex')}${path.extname(file.originalname || '')}`),
+  }),
   limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 },
-  fileFilter(req, file, cb) {
-    if (isAllowedAttachmentMime(file.mimetype)) {
-      cb(null, true);
-      return;
-    }
-    cb(httpError(400, 'Only image and PDF files are allowed'));
-  },
 });
 
 export function registerAttachmentRoutes(app) {
@@ -54,10 +55,13 @@ export function registerAttachmentRoutes(app) {
         notePath,
         name: req.body?.name || req.file.originalname,
         mime: req.file.mimetype,
-        data: req.file.buffer,
+        tempPath: req.file.path,
       }));
     } catch (error) {
       sendError(res, error);
+    } finally {
+      // The copy beside the note is the file now; the temporary one is this request's rubbish.
+      if (req.file?.path) fs.rmSync(req.file.path, { force: true });
     }
   });
 
@@ -96,6 +100,11 @@ export function registerAttachmentRoutes(app) {
       // A picture from an imported archive is not trusted: an SVG may carry script, so it runs in a sandbox. Only
       // an SVG: a sandbox policy on a PDF would stop the viewer from showing it.
       if (ext === '.svg') res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+      // Anything that is not a picture or a PDF is handed over as a down load and never drawn in the window: a
+      // film, a recording and an archive have no business running in the app's own origin.
+      if (!isRenderableAttachment(fullPath)) {
+        res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(fullPath))}`);
+      }
       res.sendFile(fullPath);
     } catch (error) {
       sendError(res, error);
@@ -269,7 +278,7 @@ function purgeOldThumbnails() {
 }
 
 export function registerOrphanRoutes(app) {
-  // Unused pictures and PDFs go to a local trash (`.monos/attachments-trash`, kept 30 days), never straight to
+  // Unused attached files go to a local trash (`.monos/attachments-trash`, kept 30 days), never straight to
   // nothing. A file any note still uses is refused, whatever the client says.
   app.post('/api/attachments/delete', (req, res) => {
     try {
@@ -340,7 +349,9 @@ export function registerOrphanRoutes(app) {
 
       const orphans = allFiles
         .filter((file) => !referenced.has(path.resolve(file)) && !named.has(path.basename(file)))
-        .filter((file) => /\.(png|jpe?g|gif|webp|svg)$/i.test(file))
+        // Only what lies in an `_attachments` folder: a note of any kind is not an attachment, and the
+        // question this answers is which attached files nothing points at.
+        .filter((file) => path.relative(path.resolve(NOTES_DIR), file).split(path.sep).includes(ATTACHMENTS_DIR))
         .map((file) => {
           const stats = fs.statSync(file);
           return {

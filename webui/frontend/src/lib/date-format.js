@@ -1,27 +1,26 @@
 /**
- * Dates the app writes into text: note titles and template placeholders.
+ * Dates the app writes: note names, titles and template placeholders.
  *
- * Each interface language has its own convention. Russian reads day first with
- * dots (14.10.2026). Everything else uses ISO (2026-10-14): it sorts correctly and
- * reads the same everywhere. Interface dates are formatted by Intl too, but the one
- * that carries a time comes through here: the Russian date reads as a phrase.
+ * A date in a file name is read by a list of files, not by a person in a sentence: `2026-10-14`
+ * sorts by year, then month, then day in every language and on every system, and it reads the
+ * same everywhere. The day-first Russian habit (`14.10.2026`) sorts by day, then month, then
+ * year — the whole journal of a year came out as the 1st of every month before the 2nd.
+ *
+ * Interface dates with a time are formatted by Intl: the Russian one reads as a phrase
+ * (`19 окт. в 21:22`, see `interfaceDateTime`). Only a bare date — the one that may become a
+ * file name — comes through here, and it is ISO in both languages.
  */
 
 const pad = (value) => String(value).padStart(2, '0');
 
-/** The date as people in this language write it: 14.10.2026 for ru, 2026-10-14 otherwise. */
-export function localeDate(date = new Date(), locale = 'en') {
-  const day = pad(date.getDate());
-  const month = pad(date.getMonth() + 1);
-  const year = date.getFullYear();
-  return locale === 'ru' ? `${day}.${month}.${year}` : `${year}-${month}-${day}`;
+/** The date as it sorts: 2026-10-14. */
+export function isoDate(date = new Date()) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Month only, for the budget and other monthly notes: 10.2026 for ru, 2026-10 otherwise. */
-export function localeMonth(date = new Date(), locale = 'en') {
-  const month = pad(date.getMonth() + 1);
-  const year = date.getFullYear();
-  return locale === 'ru' ? `${month}.${year}` : `${year}-${month}`;
+/** Month only, for the budget and other monthly notes: 2026-10. */
+export function isoMonth(date = new Date()) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
 }
 
 /**
@@ -29,8 +28,8 @@ export function localeMonth(date = new Date(), locale = 'en') {
  * for the colons, which file names cannot hold, and the seconds keep two quick notes
  * made in the same minute apart.
  */
-export function localeStamp(date = new Date(), locale = 'en') {
-  return `${localeDate(date, locale)} ${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
+export function isoStamp(date = new Date()) {
+  return `${isoDate(date)} ${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
 }
 
 const intlLocale = (locale) => (locale === 'ru' ? 'ru-RU' : locale === 'en' ? 'en-US' : locale || 'en-US');

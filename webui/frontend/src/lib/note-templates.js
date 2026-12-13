@@ -1,4 +1,4 @@
-import { localeDate, localeMonth } from './date-format.js';
+import { isoDate, isoMonth } from './date-format.js';
 
 function padDatePart(value) {
   return String(value).padStart(2, '0');
@@ -16,17 +16,21 @@ function timeLabel(date = new Date()) {
   return `${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}`;
 }
 
-// Название с датой: «Daily 14.10.2026» по-русски, «Daily 2026-10-14» в остальных языках.
+// A title with a date: «День 2026-10-14». The date is ISO in both languages, because a title
+// becomes a file name and a list of files sorts by text: day first put the 1st of every month
+// before the 2nd, whatever year it was.
 function titleWithDate(prefix, ctx) {
   return `${prefix} ${ctx.localDate}`;
 }
 
-function context(title, date = new Date(), locale = 'en') {
+// `locale` no longer shapes the date (see titleWithDate); it stays in the signature because the
+// templates and their callers pass it, and a date is not the only thing a template may want it for.
+function context(title, date = new Date()) {
   return {
     title: title || 'Untitled',
     date,
-    localDate: localeDate(date, locale),
-    monthLabel: localeMonth(date, locale),
+    localDate: isoDate(date),
+    monthLabel: isoMonth(date),
     shortDate: shortDate(date),
     time: timeLabel(date),
   };
@@ -1408,7 +1412,9 @@ const ruTemplateTranslations = {
     title: 'Встреча 1:1',
     description: 'Лёгкий шаблон для контекста, повестки, обратной связи и договорённостей.',
     category: 'Люди',
-    suggestedTitle: (ctx) => titleWithDate('1-1', ctx),
+    // «Встреча 1-1», а не «1-1»: по-русски название говорило одно и то же слово в двух языках, и
+    // проверка перевода проходила только потому, что дата была записана по-разному.
+    suggestedTitle: (ctx) => titleWithDate('Встреча 1-1', ctx),
     content: ({ localDate }) => `# 1:1
 
 Дата: ${localDate}
@@ -2450,11 +2456,11 @@ export function getTemplateById(id, currentLocale = 'en') {
   return templates.find((template) => template.id === id) || templates[0];
 }
 
-export function getTemplateContext(title, date = new Date(), locale = 'en') {
-  return context(title, date, locale);
+export function getTemplateContext(title, date = new Date()) {
+  return context(title, date);
 }
 
-export function buildTemplateContent(template, title, date = new Date(), locale = 'en') {
-  const ctx = context(title, date, locale);
+export function buildTemplateContent(template, title, date = new Date()) {
+  const ctx = context(title, date);
   return template.content(ctx).trimStart();
 }

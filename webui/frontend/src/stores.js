@@ -65,7 +65,7 @@ export const outlineHidden = persisted('outlineHidden', false, {
 });
 // The Attachments page remembers how it was sorted and which type it showed.
 export const attachmentsSort = persisted('attachmentsSort', 'new', { server: true, validate: (v) => ['new', 'size', 'name', 'notes'].includes(v) });
-export const attachmentsKind = persisted('attachmentsKind', 'all', { server: true, validate: (v) => ['all', 'image', 'pdf'].includes(v) });
+export const attachmentsKind = persisted('attachmentsKind', 'all', { server: true, validate: (v) => ['all', 'image', 'pdf', 'video', 'audio', 'file'].includes(v) });
 
 // «Закреплённые» в боковой панели можно свернуть до одной строки; выбор помнится.
 export const pinnedCollapsed = persisted('pinnedCollapsed', false, {

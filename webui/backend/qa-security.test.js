@@ -197,13 +197,9 @@ test('B21: bad input is a 400 with a code, never a 500 with an internal message'
   assert.match(vault.read('Welcome.md'), /Welcome/, 'a refused save left the note as it was');
 });
 
-test('B21: an oversized or broken upload is 413 or 400, and says nothing of the disk', async () => {
-  const big = new FormData();
-  big.append('file', new Blob([Buffer.alloc(16 * 1024 * 1024, 1)], { type: 'image/png' }), 'big.png');
-  const tooBig = await fetch(`${vault.base}/api/attachments?notePath=notes/Welcome.md`, { method: 'POST', body: big });
-  assert.equal(tooBig.status, 413);
-  assert.equal((await tooBig.json()).code, 'too_large');
-
+// The size half of B21 lives in attachment-upload-size.test.js: the limit is read when the backend loads,
+// so exceeding it in a test would mean writing half a gigabyte. What a broken body does is here.
+test('B21: a broken upload is 400 and says nothing of the disk', async () => {
   const broken = await fetch(`${vault.base}/api/attachments?notePath=notes/Welcome.md`, {
     method: 'POST',
     headers: { 'content-type': 'multipart/form-data; boundary=zzz' },

@@ -221,7 +221,7 @@ export function createMonosMcpServer() {
 
   server.registerTool('monos_list_attachments', {
     title: 'List attachments',
-    description: 'Return one page of image and PDF attachments with the notes that use them. Closed locked notes make usage unknown, so nothing is called unused.',
+    description: 'Return one page of attachments of any kind (an image, a PDF, a film, a recording, an archive) with the notes that use them. Closed locked notes make usage unknown, so nothing is called unused.',
     inputSchema: z.object({
       limit: z.number().int().min(1).max(200).default(50),
       offset: z.number().int().min(0).default(0),
@@ -232,14 +232,14 @@ export function createMonosMcpServer() {
 
   server.registerTool('monos_read_attachment', {
     title: 'Read an attachment',
-    description: 'Read one image or PDF from a _attachments folder and return its bytes as base64. Paths outside _attachments are refused.',
+    description: 'Read one file from a _attachments folder and return its bytes as base64. Paths outside _attachments are refused.',
     inputSchema: z.object({ path: attachmentPath }),
     annotations: annotations.readOnly,
   }, ({ path }) => callTool(() => readAttachment(path)));
 
   server.registerTool('monos_upload_attachment', {
     title: 'Upload an attachment',
-    description: 'Upload one image or PDF next to an existing note. The decoded file is limited to 10 MiB so the base64 JSON request stays below the MCP transport limit.',
+    description: 'Upload one image or PDF next to an existing note (pictures and PDFs only, because the request carries the bytes as base64). The decoded file is limited to 10 MiB so the base64 JSON request stays below the MCP transport limit.',
     inputSchema: z.object({
       note_path: notePath,
       name: z.string().min(1).describe('File name, for example diagram.png'),

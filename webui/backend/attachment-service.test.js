@@ -27,9 +27,22 @@ test('attachment service keeps paths, types, locked notes and recoverable trash 
   assert.deepEqual(Buffer.from(service.readAttachment(uploaded.path).contentBase64, 'base64'), bytes);
 
   assert.throws(() => service.assertAnyAttachmentPath('notes/Projects/Plan.md'), (error) => error.statusCode === 403);
-  assert.throws(() => service.uploadAttachment({
-    notePath: 'notes/Projects/Plan.md', name: 'bad.txt', mime: 'text/plain', data: bytes,
-  }), (error) => error.statusCode === 400 && error.apiCode === 'invalid_attachment_type');
+  // Any kind of file is kept, not only a picture: the system opens it, so its kind is no reason to refuse.
+  const text = service.uploadAttachment({
+    notePath: 'notes/Projects/Plan.md', name: 'notes.txt', mime: 'text/plain', data: Buffer.from('hello'),
+  });
+  assert.equal(text.path, 'notes/Projects/_attachments/notes.txt');
+  assert.equal(text.kind, 'file');
+  const film = service.uploadAttachment({
+    notePath: 'notes/Projects/Plan.md', name: 'Trip.MP4', mime: 'video/mp4', data: Buffer.from('film'),
+  });
+  assert.equal(film.path, 'notes/Projects/_attachments/Trip.mp4', 'the extension is kept, in lower case');
+  assert.equal(film.kind, 'video');
+  assert.equal(film.mime, 'application/octet-stream', 'only a picture and a PDF are handed to the window to draw');
+  assert.equal(service.isRenderableAttachment(film.path), false);
+  assert.equal(service.isRenderableAttachment(uploaded.path), true);
+  fs.rmSync(vault.file('Projects/_attachments/notes.txt'));
+  fs.rmSync(vault.file('Projects/_attachments/Trip.mp4'));
   assert.throws(() => service.uploadAttachment({
     notePath: 'notes/Projects/Plan.md', name: 'large.png', mime: 'image/png', data: Buffer.alloc(4), maxBytes: 3,
   }), (error) => error.statusCode === 413 && error.apiCode === 'too_large');

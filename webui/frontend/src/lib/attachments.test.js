@@ -150,3 +150,28 @@ test('attachmentFolders: дерево с родителями без своих 
   assert.deepEqual(filterAttachments(items, { folder: 'Work' }).map((i) => i.name), ['a.png', 'b.png']);
   assert.deepEqual(filterAttachments(items, { folder: 'Work/Alpha' }).map((i) => i.name), ['a.png']);
 });
+
+test('attachmentKindFromName и attachmentExtension называют вид файла так же, как сервер', async () => {
+  const { attachmentKindFromName, attachmentExtension } = await import('./attachments.js');
+  assert.equal(attachmentKindFromName('Trip.MP4'), 'video');
+  assert.equal(attachmentKindFromName('Song.mp3'), 'audio');
+  assert.equal(attachmentKindFromName('Plan.pdf'), 'pdf');
+  assert.equal(attachmentKindFromName('dot.png'), 'image');
+  assert.equal(attachmentKindFromName('Slides.key'), 'file');
+  assert.equal(attachmentKindFromName('без расширения'), 'file');
+  assert.equal(attachmentExtension('Trip.mp4'), 'MP4');
+  assert.equal(attachmentExtension('README'), '');
+});
+
+test('isAttachableFile: любая вещь, кроме самой заметки', async () => {
+  const { isAttachableFile, isNoteFile, firstAttachableFileFromDataTransfer } = await import('./attachments.js');
+  assert.equal(isAttachableFile({ name: 'Trip.mp4', type: 'video/mp4' }), true);
+  assert.equal(isAttachableFile({ name: 'Plan.pdf', type: 'application/pdf' }), true);
+  assert.equal(isNoteFile({ name: 'Plan.md', type: 'text/markdown' }), true);
+  assert.equal(isAttachableFile({ name: 'Plan.md', type: 'text/markdown' }), false, 'заметка открывается, а не копируется');
+  assert.equal(isAttachableFile({ name: 'Notes.txt', type: 'text/plain' }), false);
+  assert.equal(isAttachableFile(null), false);
+  const dataTransfer = { files: [{ name: 'Plan.md', type: 'text/markdown' }, { name: 'Trip.mp4', type: 'video/mp4' }] };
+  assert.equal(firstAttachableFileFromDataTransfer(dataTransfer).name, 'Trip.mp4');
+  assert.equal(firstAttachableFileFromDataTransfer({ files: [] }), null);
+});

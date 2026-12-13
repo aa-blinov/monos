@@ -6,14 +6,16 @@
 
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
-  import { Check, ChevronLeft, ChevronRight, FileText, ImageOff, Trash2 } from 'lucide-svelte';
+  import { Check, ChevronLeft, ChevronRight, FileText, ImageOff, Music, Trash2, Video } from 'lucide-svelte';
   import { localizedText, locale } from '../lib/strings.js';
   import {
     attachmentEmbed, attachmentFolders, deleteAttachmentsRequest, duplicateNames, fetchAllAttachments, fetchAttachmentTrash,
     filterAttachments, folderTail, formatAttachmentSize, restoreAttachmentsRequest, sortAttachments,
   } from '../lib/attachments.js';
   import { attachmentsKind, attachmentsSort } from '../stores.js';
-  import { interfaceDateTime, localeDate } from '../lib/date-format.js';
+  import { interfaceDateTime, isoDate } from '../lib/date-format.js';
+  import { attachmentExtension } from '../lib/attachments.js';
+  import { openLocalPath } from '../lib/local-file-open.js';
   import SearchField from './SearchField.svelte';
   import EmptyState from './EmptyState.svelte';
   import ModalShell from './ModalShell.svelte';
@@ -160,6 +162,16 @@
   function pick(item) {
     if (selecting) toggleSelected(item);
     else viewing = item;
+  }
+
+  // A picture and a PDF have something to show. A film, a recording and an archive are opened by the
+  // application the system has for them, and the card says which kind it is.
+  const isPicture = (item) => item?.kind === 'image' || item?.kind === 'pdf';
+
+  async function openFile(item) {
+    const result = await openLocalPath(item.path);
+    if (result?.ok) return;
+    showNotice($localizedText.attachments.openFailed);
   }
 
   function stopSelecting() {
@@ -320,6 +332,9 @@
           { value: 'all', label: $localizedText.attachments.kindAll },
           { value: 'image', label: $localizedText.attachments.kindImage },
           { value: 'pdf', label: $localizedText.attachments.kindPdf },
+          { value: 'video', label: $localizedText.attachments.kindVideo },
+          { value: 'audio', label: $localizedText.attachments.kindAudio },
+          { value: 'file', label: $localizedText.attachments.kindFile },
         ]} />
         <Button variant="secondary" size="sm" data-testid="attachments-folder" aria-haspopup="dialog" aria-label={$localizedText.attachments.folderLabel} class="max-w-[14rem] normal-case" on:click={() => { folderPickerOpen = true; }}>
           <span class="truncate">{folder ? folderTail(folder) : $localizedText.attachments.folderAll}</span>
@@ -386,7 +401,15 @@
                 on:click={() => pick(item)}
                 class="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-0 bg-[var(--bg-secondary)] !p-0 {selecting && !isUnused(item) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}"
               >
-                {#if !broken.has(item.path)}
+                {#if !isPicture(item)}
+                  <!-- A film, a recording and an archive have no page to show: the kind and the name say what it is. -->
+                  <span class="flex flex-col items-center gap-2 text-[var(--text-secondary)]" data-testid="attachment-file-badge">
+                    {#if item.kind === 'video'}<Video size="24" strokeWidth="1.7" aria-hidden="true" />
+                    {:else if item.kind === 'audio'}<Music size="24" strokeWidth="1.7" aria-hidden="true" />
+                    {:else}<FileText size="24" strokeWidth="1.7" aria-hidden="true" />{/if}
+                    <span class="text-xs">{attachmentExtension(item.name) || $localizedText.attachments.kindFile}</span>
+                  </span>
+                {:else if !broken.has(item.path)}
                   <img src={thumbUrl(item)} alt="" loading="lazy" decoding="async" class="h-full w-full {item.kind === 'pdf' ? 'object-cover object-top' : oddShape.has(item.path) ? 'object-cover object-top' : 'object-contain'}" on:load={(event) => { const ratio = event.currentTarget.naturalWidth / (event.currentTarget.naturalHeight || 1); if ((ratio < 0.5 || ratio > 3) && !oddShape.has(item.path)) oddShape = new Set([...oddShape, item.path]); }} on:error={() => { broken = new Set([...broken, item.path]); }} />
                 {:else if item.kind === 'image'}
                   <span class="flex flex-col items-center gap-2 px-2 text-center text-[var(--text-tertiary)]" title={$localizedText.attachments.brokenImage}>
@@ -409,7 +432,7 @@
                 <p class="truncate text-xs font-bold text-[var(--text-primary)]" title={item.name}>{item.name}</p>
                 <p class="truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" title={item.folder || '/'} data-testid="attachment-folder">{folderTail(item.folder)}</p>
                 <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
-                  {formatAttachmentSize(item.size, $locale)}, {localeDate(new Date(item.modified), $locale)}
+                  {formatAttachmentSize(item.size, $locale)}, {isoDate(new Date(item.modified))}
                 </p>
                 {#if item.usedBy.length === 0}
                   <p class="text-xs text-[var(--text-tertiary)]" data-testid="attachment-unused">{lockedNotes > 0 ? '' : $localizedText.attachments.unused}</p>
@@ -495,7 +518,7 @@
           {#each trashData.batches as entry (entry.batch)}
             <div>
               <div class="mb-1 flex items-center justify-between gap-3 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
-                <span>{localeDate(new Date(entry.at), $locale)}, {entry.files.length}</span>
+                <span>{isoDate(new Date(entry.at))}, {entry.files.length}</span>
                 <Button variant="text" size="sm" type="button" disabled={busy} on:click={() => restoreFromTrash(entry.batch)} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.restoreAll}</Button>
               </div>
               <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
@@ -524,7 +547,15 @@
     <div class="space-y-4" data-testid="attachment-viewer">
       <div class="relative">
         <div class="flex max-h-[55vh] justify-center bg-[var(--bg-secondary)] {viewing.kind === 'pdf' || (viewerAspect < 0.5 && !zoomed) ? 'items-start overflow-y-auto' : zoomed ? 'items-center overflow-auto' : 'items-center overflow-hidden'}" data-testid="attachment-stage">
-          {#if viewing.kind === 'image' && !broken.has(viewing.path)}
+          {#if !isPicture(viewing)}
+            <div class="flex flex-col items-center gap-3 p-8 text-center" data-testid="attachment-file-stage">
+              {#if viewing.kind === 'video'}<Video size="24" strokeWidth="1.7" aria-hidden="true" />
+              {:else if viewing.kind === 'audio'}<Music size="24" strokeWidth="1.7" aria-hidden="true" />
+              {:else}<FileText size="24" strokeWidth="1.7" aria-hidden="true" />{/if}
+              <p class="text-xs text-[var(--text-secondary)]">{$localizedText.attachments.opensInApp}</p>
+              <Button variant="secondary" size="md" data-testid="attachment-open-file" on:click={() => openFile(viewing)}>{$localizedText.attachments.open}</Button>
+            </div>
+          {:else if viewing.kind === 'image' && !broken.has(viewing.path)}
             <IconButton bare tooltipText="" label={zoomed ? $localizedText.attachments.zoomOut : $localizedText.attachments.zoomIn} data-testid="attachment-zoom" class="m-0 {zoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'}" on:click={() => { zoomed = !zoomed; }}>
               <img src={rawUrl(viewing)} alt={viewing.name} on:load={(event) => { viewerAspect = event.currentTarget.naturalWidth / (event.currentTarget.naturalHeight || 1); }} on:error={() => { broken = new Set([...broken, viewing.path]); }} class={zoomed ? 'max-w-none' : viewerAspect < 0.5 ? 'h-auto w-full' : 'max-h-[55vh] max-w-full object-contain'} />
             </IconButton>

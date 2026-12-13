@@ -21,7 +21,7 @@ import { get } from 'svelte/store';
 import { localizedText } from './strings.js';
 import { calloutMarker, calloutTone } from './callouts.js';
 import { NOTE_CONTENT_CHANGED_EVENT, NOTES_PULLED_EVENT } from './note-refresh.js';
-import { displayImageSrc } from './attachments.js';
+import { attachmentExtension, attachmentKindFromName, displayImageSrc } from './attachments.js';
 import { collectBareUrls, collectWikiLinks, isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from './wiki-link-decorations.js';
 
 let mermaidPromise = null;
@@ -724,6 +724,115 @@ export const PdfEmbed = Node.create({
         dom,
         update(updated) {
           if (updated.type.name !== 'pdfEmbed') return false;
+          paint(updated.attrs);
+          return true;
+        },
+      };
+    };
+  },
+
+  addStorage() {
+    return {
+      markdown: {
+        serialize(state, node) {
+          state.write(`![[${node.attrs.name}]]`);
+          state.closeBlock(node);
+        },
+      },
+    };
+  },
+});
+
+// A file the note holds and the app does not draw: a film, a recording, an archive, a presentation. It is a
+// card with the file's name and kind, and a click opens it with the application the system has for it — the
+// app does not build a player or a viewer for every format a person might attach.
+//
+// The note keeps `![[name.ext]]`, the form Obsidian writes, so the file still reads as itself in another
+// editor; the card is a node view, not a change to the text.
+export const FileAttachment = Node.create({
+  name: 'fileAttachment',
+  group: 'block',
+  atom: true,
+  selectable: true,
+
+  addOptions() {
+    // `resolve` turns the note-relative path into an app path; `open` hands it to the shell.
+    return { resolve: (src) => src, open: null };
+  },
+
+  addAttributes() {
+    return {
+      name: { default: '' },
+      src: { default: '' },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="file-attachment"]' }];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes, {
+      'data-type': 'file-attachment',
+      'data-name': node.attrs.name,
+      'data-src': node.attrs.src,
+    })];
+  },
+
+  addNodeView() {
+    const options = this.options;
+    return ({ node }) => {
+      const words = () => get(localizedText).richEditor;
+      const dom = document.createElement('div');
+      dom.dataset.type = 'file-attachment';
+      dom.className = 'file-attachment';
+      // The card is a click target, so it says so to a keyboard and to a screen reader: Enter opens the file,
+      // the same as a click, and the name is its label.
+      dom.tabIndex = 0;
+      dom.setAttribute('role', 'button');
+
+      const badge = document.createElement('span');
+      badge.className = 'file-attachment-badge';
+      const text = document.createElement('span');
+      text.className = 'file-attachment-text';
+      const name = document.createElement('span');
+      name.className = 'file-attachment-name';
+      const hint = document.createElement('span');
+      hint.className = 'file-attachment-hint';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'file-attachment-open';
+      text.append(name, hint);
+      dom.append(badge, text, open);
+
+      let current = node.attrs;
+      const paint = (attrs) => {
+        current = attrs;
+        const extension = attachmentExtension(attrs.name);
+        badge.textContent = extension || (attachmentKindFromName(attrs.name) === 'audio' ? 'AUDIO' : 'FILE');
+        name.textContent = attrs.name;
+        hint.textContent = words().fileHint;
+        open.textContent = words().fileOpen;
+        dom.setAttribute('aria-label', `${attrs.name}. ${words().fileHint}`);
+        badge.title = attrs.name;
+      };
+      paint(node.attrs);
+
+      const activate = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        options.open?.(options.resolve(current.src), current.name);
+      };
+      dom.addEventListener('click', activate);
+      dom.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        activate(event);
+      });
+
+      return {
+        dom,
+        update(updated) {
+          if (updated.type.name !== 'fileAttachment') return false;
           paint(updated.attrs);
           return true;
         },

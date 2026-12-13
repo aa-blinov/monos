@@ -76,7 +76,7 @@
   import { editorState, activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
   import { DEFAULT_ICON_COLOR, getNoteColorOptions } from '../lib/note-colors.js';
   import { extractTemplateMetadata, normalizeEmptyListItems } from '../lib/template-preview.js';
-  import { interfaceDateTime, localeStamp } from '../lib/date-format.js';
+  import { interfaceDateTime, isoStamp } from '../lib/date-format.js';
   import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { Icon } from '../lib/tree-icons.js';
@@ -410,7 +410,7 @@
 
   // Заметка «сегодня» и быстрая заметка называются датой по языку интерфейса.
   export function formatTodayNoteTitle(date = new Date()) {
-    return localeStamp(date, $locale);
+    return isoStamp(date);
   }
 
   let pendingSelectedPath = null;

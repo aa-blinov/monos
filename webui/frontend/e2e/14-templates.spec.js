@@ -30,6 +30,17 @@ test('шаблон предлагает название с датой в ISO и
   await expect(page.getByTestId('template-list-scroll').getByText('Reviews', { exact: true })).toHaveCount(0);
 });
 
+test('по-русски дневник называется по ISO-дате: список файлов сортируется по годам, а не по дням', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('locale', 'ru'));
+  await page.reload();
+  await expect(page.getByTestId('tree-new-note')).toBeVisible({ timeout: 20000 });
+  await page.getByTestId('tree-new-note').click();
+  await page.getByRole('button', { name: 'Заметка из шаблона' }).click();
+  await expect(page.getByTestId('template-list-scroll')).toBeVisible();
+  await page.getByTestId('template-list-scroll').getByText('Дневная заметка', { exact: true }).click();
+  await expect(page.locator('#template-title')).toHaveValue(/^День \d{4}-\d{2}-\d{2}$/);
+});
+
 test('модалка шаблонов называется «Templates»', async ({ page }) => {
   await openTemplateModal(page);
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Templates' })).toBeVisible();
@@ -90,11 +101,11 @@ test('создание пустой заметки по-прежнему отк�
   await expect(page.getByTestId('rich-editor-input')).toBeVisible();
 });
 
-test('русская локаль: название шаблона с датой через точку', async ({ page }) => {
+test('русская локаль: название шаблона с датой — тоже ISO', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('locale', 'ru'));
   await page.reload();
   await page.getByTestId('tree-new-note').click();
   await page.getByRole('button', { name: 'Заметка из шаблона' }).click();
   await page.getByTestId('template-list-scroll').getByText('Еженедельный обзор', { exact: true }).click();
-  await expect(page.locator('#template-title')).toHaveValue(/^Еженедельный обзор \d{2}\.\d{2}\.\d{4}$/);
+  await expect(page.locator('#template-title')).toHaveValue(/^Еженедельный обзор \d{4}-\d{2}-\d{2}$/);
 });

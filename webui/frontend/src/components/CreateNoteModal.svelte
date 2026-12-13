@@ -1,7 +1,7 @@
 <script>
   import ModalShell from './ModalShell.svelte';
   import { localizedText, locale } from '../lib/strings.js';
-  import { localeDate } from '../lib/date-format.js';
+  import { isoDate } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { createNoteRequest } from '../lib/sidebar-api.js';
   import { loadFileContent, restoreNoteRequest } from '../lib/editor-api.js';
@@ -191,7 +191,7 @@
 
   function formatTodayNoteTitle(date = new Date()) {
     // Date only: a second click on the same day opens today's note instead of making another one.
-    return localeDate(date, $locale);
+    return isoDate(date);
   }
 </script>
 

@@ -1565,6 +1565,7 @@
           on:openNote={(event) => openLinkedNote(event.detail)}
           on:scrolled={(event) => updateHeaderCompact(event.detail)}
           on:createLinkedNote={(event) => createLinkedNote(event.detail)}
+          on:openFailed={(event) => showToast(event.detail.text)}
         />
         {/if}
       </div>

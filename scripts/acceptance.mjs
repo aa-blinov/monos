@@ -215,6 +215,68 @@ await step('a file from outside the notes folder is refused, and the app says so
   await win.waitForSelector('main [role=list]');
 });
 
+// A note holds any kind of file, and the system opens it: the app keeps the file and draws a card, never a
+// player. Here the shell is asked what a path is — that answer is the whole contract of the click.
+// A note made through the API is written by the backend, not by the window: the board reads the folder again
+// on a reload, which is what a person coming back to the app sees anyway.
+const board = async () => {
+  await win.evaluate(() => { history.pushState({}, '', '/'); dispatchEvent(new PopStateEvent('popstate')); });
+  await win.reload();
+  await win.waitForSelector('main [role=list]');
+};
+
+await step('a film attached to a note becomes a card, and the shell names what a path is', async () => {
+  const created = await makeNote('Film note', 'Съёмка: ![[Trip.mp4]]');
+  assert.equal(created.status, 200);
+  const attached = await win.evaluate(async (notePath) => {
+    const form = new FormData();
+    form.append('name', 'Trip.mp4');
+    form.append('file', new File([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50])], 'Trip.mp4', { type: 'video/mp4' }), 'Trip.mp4');
+    const response = await fetch(`/api/attachments?notePath=${encodeURIComponent(notePath)}`, { method: 'POST', body: form });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  }, created.body.path);
+  assert.equal(attached.status, 200, JSON.stringify(attached.body));
+  assert.equal(attached.body.kind, 'video');
+
+  await board();
+  await card('Film note').click();
+  await win.locator('.ProseMirror').waitFor({ timeout: 15000 });
+  const attachment = win.locator('.file-attachment');
+  await attachment.waitFor({ timeout: 10000 });
+  assert.equal(await attachment.locator('.file-attachment-name').innerText(), 'Trip.mp4');
+  assert.equal(await attachment.locator('.file-attachment-badge').innerText(), 'MP4');
+  await shot('05b-file-card');
+
+  // The shell decides what a path is: one that names nothing is `missing`, one that is not a path at all is
+  // `invalid`. Neither answer opens anything, which is why both can be asked here.
+  const missing = await win.evaluate(() => window.monosMenu.openPath('/nope/definitely-not-here.mp4'));
+  assert.deepEqual(missing, { ok: false, code: 'missing' });
+  const invalid = await win.evaluate(() => window.monosMenu.openPath('Trip.mp4'));
+  assert.deepEqual(invalid, { ok: false, code: 'invalid' });
+
+  // The note is removed again: the restart step below counts the notes of this folder.
+  assert.equal((await api(`/api/file?path=${encodeURIComponent(created.body.path)}`, { method: 'DELETE' })).status, 200);
+});
+
+await step('a path typed in a note is drawn as a path, and a missing one says so in the window', async () => {
+  const created = await makeNote('Path note', 'Отчёт: /nope/definitely-not-here.pdf');
+  assert.equal(created.status, 200);
+  await board();
+  await card('Path note').click();
+  await win.locator('.ProseMirror').waitFor({ timeout: 15000 });
+  const pathInText = win.locator('.ProseMirror .local-file-link');
+  await pathInText.waitFor({ timeout: 10000 });
+  assert.equal(await pathInText.getAttribute('data-file-path'), '/nope/definitely-not-here.pdf');
+  await pathInText.click({ modifiers: [mod] });
+  const toast = win.getByTestId('editor-toast');
+  await toast.waitFor({ timeout: 10000 });
+  assert.match(await toast.innerText(), /Nothing at that path/);
+  await shot('05c-path-in-text');
+
+  assert.equal((await api(`/api/file?path=${encodeURIComponent(created.body.path)}`, { method: 'DELETE' })).status, 200);
+  await board();
+});
+
 await step('the native Select All selects the text of the note, not the whole window', async () => {
   // Предыдущий шаг оставил доску открытой: заметку открываем снова.
   await card('Acceptance note').click();

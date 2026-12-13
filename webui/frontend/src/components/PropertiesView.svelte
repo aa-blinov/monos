@@ -18,7 +18,7 @@
   import { localizedText, locale } from '../lib/strings.js';
   import SearchField from './SearchField.svelte';
   import { loadPropertyTableRequest, setPropertyRequest } from '../lib/editor-api.js';
-  import { localeDate } from '../lib/date-format.js';
+  import { isoDate } from '../lib/date-format.js';
   import { propertyInputText, propertyInputType, propertyValueFrom } from '../lib/properties.js';
 
   // The notes as a table of their custom properties. The query uses the search syntax, so
@@ -118,7 +118,7 @@
     if (!property) return '';
     if (property.type === 'checkbox') return property.value ? $localizedText.properties.yes : $localizedText.properties.no;
     // Dates as the Modified column shows them, not as stored (2026-10-20).
-    if (property.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(property.value))) return localeDate(new Date(`${property.value}T12:00:00`), $locale);
+    if (property.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(property.value))) return isoDate(new Date(`${property.value}T12:00:00`));
     return propertyInputText(property);
   }
 
@@ -250,7 +250,7 @@
   }
 
   function modifiedText(value) {
-    return value ? localeDate(new Date(value), $locale) : '';
+    return value ? isoDate(new Date(value)) : '';
   }
 
   function openRow(row) {

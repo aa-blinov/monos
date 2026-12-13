@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld('monosMenu', {
   setState: (state) => ipcRenderer.send('menu:state', state),
   // Show a note or a folder in Finder: the page asks, the shell opens (macOS only).
   reveal: (path) => ipcRenderer.invoke('reveal-in-finder', path),
+  // Open a path a note names — a file with its own application, a folder in Finder. Answers
+  // `{ ok: true, kind }` or `{ ok: false, code: 'missing'|'invalid'|'failed' }`.
+  openPath: (path) => ipcRenderer.invoke('open-path', path),
   // The path of a file the person dropped into the window.
   pathForFile: (file) => {
     try {

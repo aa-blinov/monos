@@ -7,7 +7,8 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import { Callouts, ExternalLinks, InlineMath, MathBlock, MermaidBlock, NoteEmbed, PdfEmbed, WikiLinks } from './richEditorExtras.js';
+import { Callouts, ExternalLinks, FileAttachment, InlineMath, MathBlock, MermaidBlock, NoteEmbed, PdfEmbed, WikiLinks } from './richEditorExtras.js';
+import { LocalFileLinks } from './rich-editor-file-links.js';
 import { SoftBreak } from './soft-break.js';
 import { EditableParagraph } from './blank-line.js';
 import { Markdown } from 'tiptap-markdown';
@@ -106,6 +107,10 @@ export function createRichEditorExtensions(placeholder, {
   resolveImageSrc = (src) => src,
   resolveImagePath = () => '',
   onWikiLinkActivate = null,
+  // A path in the text, an attachment card: the page resolves it and the shell opens it. Without a
+  // handler (a test, a build with no shell) a path is drawn as a path and nothing happens on a click.
+  resolveLocalPath = (src) => src,
+  onOpenLocalPath = null,
 } = {}) {
   return [
     StarterKit.configure({
@@ -139,6 +144,8 @@ export function createRichEditorExtensions(placeholder, {
     MermaidBlock,
     NoteEmbed,
     PdfEmbed.configure({ resolveSrc: resolveImageSrc }),
+    FileAttachment.configure({ resolve: resolveLocalPath, open: onOpenLocalPath }),
+    LocalFileLinks.configure({ resolve: resolveLocalPath, onOpen: onOpenLocalPath }),
     Callouts,
     WikiLinks.configure({ onActivate: onWikiLinkActivate }),
     ExternalLinks,

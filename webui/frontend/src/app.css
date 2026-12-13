@@ -291,6 +291,51 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .note-embed-body { padding: 0.5rem 0.75rem; }
 
+/* Вложение, которое приложение не рисует (фильм, запись, архив): карточка с именем и видом файла.
+   Нажатие открывает файл приложением системы — своего проигрывателя у Monos нет. */
+.file-attachment {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  cursor: pointer;
+}
+.file-attachment:hover { border-color: color-mix(in srgb, var(--blue) 45%, var(--border-subtle)); }
+.file-attachment-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-primary);
+  font-size: var(--text-whisper);
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+.file-attachment-text { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; flex: 1; }
+.file-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+.file-attachment-hint { font-size: var(--text-whisper); color: var(--text-tertiary); }
+.file-attachment-open {
+  flex: none;
+  min-height: 2rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--text-whisper-lg);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+.file-attachment-open:hover { color: var(--text-primary); }
+
 /* Вложенный PDF: рамка и шапка как у встраивания заметки, страницы — во всю ширину. */
 .pdf-embed {
   margin: 1rem 0;

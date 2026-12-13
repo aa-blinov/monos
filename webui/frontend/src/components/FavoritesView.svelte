@@ -3,7 +3,7 @@
   import { Button } from '@monos/ui';
   import { Star } from 'lucide-svelte';
   import { localizedText, locale } from '../lib/strings.js';
-  import { localeDate } from '../lib/date-format.js';
+  import { isoDate } from '../lib/date-format.js';
   import { loadFavoriteNotes, setFavoriteRequest } from '../lib/favorites.js';
   import EmptyState from './EmptyState.svelte';
 
@@ -62,7 +62,7 @@
               <span class="min-w-0 text-left">
                 <span class="block truncate text-sm font-bold text-[var(--text-primary)]">{row.title}</span>
                 <span class="block truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
-                  {row.category || ''}{row.category && row.modified ? ', ' : ''}{row.modified ? localeDate(new Date(row.modified), $locale) : ''}
+                  {row.category || ''}{row.category && row.modified ? ', ' : ''}{row.modified ? isoDate(new Date(row.modified)) : ''}
                 </span>
               </span>
             </Button>

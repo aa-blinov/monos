@@ -26,3 +26,19 @@ test('PDF узнаётся по типу файла, а из перетаски�
   assert.equal(firstPdfFileFromDataTransfer(dataTransfer).name, 'b.pdf');
   assert.equal(firstPdfFileFromDataTransfer({ files: [] }), null);
 });
+
+test('![[фильм.mp4]] и ![[запись.mp3]] становятся карточками файла, а имя без расширения — заметкой', () => {
+  const nodes = normalizeObsidianEmbeds('![[Trip.mp4]] ![[Song.mp3]] ![[Slides.key]] ![[Заметка]] ![[Daily.2026]]');
+  assert.deepEqual(nodes.filter((node) => node.type !== 'text'), [
+    { type: 'fileAttachment', attrs: { name: 'Trip.mp4', src: '_attachments/Trip.mp4' } },
+    { type: 'fileAttachment', attrs: { name: 'Song.mp3', src: '_attachments/Song.mp3' } },
+    { type: 'fileAttachment', attrs: { name: 'Slides.key', src: '_attachments/Slides.key' } },
+    { type: 'noteEmbed', attrs: { name: 'Заметка' } },
+    { type: 'noteEmbed', attrs: { name: 'Daily.2026' } },
+  ]);
+});
+
+test('путь внутри эмбеда сохраняется: ![[Docs/Trip.mp4]]', () => {
+  const [node] = normalizeObsidianEmbeds('![[Docs/Trip.mp4]]').filter((item) => item.type !== 'text');
+  assert.deepEqual(node, { type: 'fileAttachment', attrs: { name: 'Trip.mp4', src: '_attachments/Docs/Trip.mp4' } });
+});

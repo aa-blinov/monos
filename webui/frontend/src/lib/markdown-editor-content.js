@@ -3,6 +3,7 @@ import { Schema } from '@tiptap/pm/model';
 import { convertMarkdownExtras } from './markdown-extras.js';
 import { extendedMarkdownPlugin } from './markdown-extended.js';
 import { isBlankLineNode } from './blank-line.js';
+import { attachmentKindFromName } from './attachments.js';
 
 const NODE_TYPE_MAP = {
   bullet_list: 'bulletList',
@@ -438,7 +439,11 @@ const IMAGE_MARKDOWN_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g;
 // конце необязательное, поэтому обе разбираются за один проход — иначе в тексте
 // «![[a.png]] и ![[Заметка]]» находилась только первая половина, а вторая
 // оставалась литералом.
-const EMBED_ANYWHERE_RE = /!\[\[([^\]|#\n]+?)(?:\.(png|jpe?g|gif|webp|svg|pdf))?\]\]/gi;
+// The extensions an embed by name may carry. A name without one is a note; a picture becomes an image, a
+// PDF a frame of its pages, and everything else a card the system opens. A name this list does not know
+// stays a note embed, because guessing wrong turns a note into a file that is not there.
+const EMBED_EXTENSIONS = 'png|jpe?g|gif|webp|svg|avif|bmp|heic|tiff|pdf|mp4|m4v|mov|webm|mkv|avi|mpe?g|mp3|m4a|wav|ogg|flac|aac|opus|aiff|zip|7z|rar|gz|tgz|tar|docx?|xlsx?|pptx?|odt|ods|odp|pages|numbers|key|rtf|csv|json|xml|epub|djvu|psd|ai|sketch|fig|dmg|iso|ttf|otf|woff2?';
+const EMBED_ANYWHERE_RE = new RegExp(`!\\[\\[([^\\]|#\\n]+?)(?:\\.(${EMBED_EXTENSIONS}))?\\]\\]`, 'gi');
 
 function embedImageNode(target) {
   const name = String(target).split('/').pop() || target;
@@ -481,8 +486,14 @@ export function normalizeObsidianEmbeds(text) {
     }
     const name = match[1].trim();
     const extension = match[2] ? match[2].toLowerCase() : '';
-    if (extension === 'pdf') content.push(pdfEmbedNode(`${name}.pdf`));
-    else content.push(extension ? embedImageNode(`${name}.${extension}`) : noteEmbedNode(name));
+    if (!extension) content.push(noteEmbedNode(name));
+    else {
+      const target = `${name}.${extension}`;
+      const kind = attachmentKindFromName(target);
+      if (kind === 'image') content.push(embedImageNode(target));
+      else if (kind === 'pdf') content.push(pdfEmbedNode(target));
+      else content.push(fileAttachmentNode(target));
+    }
     lastIndex = match.index + match[0].length;
   }
   if (!content.length) return null;
@@ -500,6 +511,12 @@ function noteEmbedNode(name) {
 function pdfEmbedNode(target) {
   const name = String(target).split('/').pop() || target;
   return { type: 'pdfEmbed', attrs: { name, src: `_attachments/${target}` } };
+}
+
+// A film, a recording, an archive: the note keeps the file, and the card opens it with the system's app.
+function fileAttachmentNode(target) {
+  const name = String(target).split('/').pop() || target;
+  return { type: 'fileAttachment', attrs: { name, src: `_attachments/${target}` } };
 }
 
 function normalizeMarkdownImageText(node) {
@@ -521,7 +538,7 @@ function normalizeMarkdownImageText(node) {
   return { ...node, content };
 }
 
-const BLOCK_EMBED_TYPES = new Set(['noteEmbed', 'pdfEmbed']);
+const BLOCK_EMBED_TYPES = new Set(['noteEmbed', 'pdfEmbed', 'fileAttachment']);
 
 // Paragraph, block, paragraph: the text on each side of a block embed keeps its own paragraph.
 // A run of whitespace alone is dropped, so `![[a.pdf]] ` does not leave an empty paragraph.

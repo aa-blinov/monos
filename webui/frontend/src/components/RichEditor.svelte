@@ -27,6 +27,7 @@
   import { isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from '../lib/wiki-link-decorations.js';
   import { newNoteForWikiLink } from '../lib/wiki-links.js';
   import { resolveWikiLink } from '../lib/editor-api.js';
+  import { openFailureText, openLocalPath, resolveLocalFilePath } from '../lib/local-file-open.js';
 
   // Focus mode leaves the text and nothing else: the rows above it go, and Escape brings them back.
   export let focus = false;
@@ -235,6 +236,8 @@
       resolveImageSrc,
       resolveImagePath,
       onWikiLinkActivate: ({ target }) => activateWikiLink(target),
+      resolveLocalPath,
+      onOpenLocalPath: (path) => { void openLocalFile(path); },
       onUpdate: editorCallbacks.onUpdate,
       onSelectionUpdate: editorCallbacks.onSelectionUpdate,
       onTransaction: editorCallbacks.onTransaction,
@@ -317,6 +320,27 @@
     } catch (error) {
       console.error('Failed to copy the code block:', error);
     }
+  }
+
+  // A path in the note — a film, a folder, a report on the desktop — is opened by the system, which decides
+  // what the path is (electron/open-target.cjs). Words for a refusal come from the shell's answer, so a
+  // path that names nothing says so instead of doing nothing.
+  function resolveLocalPath(src) {
+    return resolveLocalFilePath(notePath, src);
+  }
+
+  async function openLocalFile(appPath) {
+    const result = await openLocalPath(appPath);
+    if (result?.ok && result.kind === 'script') {
+      dispatch('openFailed', { text: $localizedText.richEditor.fileScriptRevealed, code: 'script' });
+      return;
+    }
+    const text = openFailureText(result, {
+      missing: $localizedText.richEditor.fileMissing,
+      refused: $localizedText.richEditor.fileRefused,
+      unavailable: $localizedText.richEditor.fileUnavailable,
+    });
+    if (text) dispatch('openFailed', { text, code: result?.code || 'failed' });
   }
 
   function openExternal(href) {
@@ -409,7 +433,7 @@
   }
 
   async function handlePaste(event) {
-    await pasteIntoEditor(editor, event, { onImageFile });
+    await pasteIntoEditor(editor, event, { onImageFile, onDocumentFile });
   }
 
   function handleDragOver(event) {
@@ -425,6 +449,8 @@
       onImageFile,
       onDocumentFile,
       setDragging: (value) => { isImageDragging = value; },
+      // Only the shell knows where a dropped file lies; a browser has no such answer.
+      pathForFile: (file) => window.monosMenu?.pathForFile?.(file) || '',
     });
   }
 
@@ -803,6 +829,9 @@
      says a note is behind the name. */
   :global(.ProseMirror .wiki-link) { color: var(--text-primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 70%, transparent); text-underline-offset: 2px; text-decoration-thickness: 1.5px; }
   :global(.ProseMirror .external-link) { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 40%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  /* A path in the text: dotted, because a file on this computer is neither a note nor a web page, and
+     Ctrl/⌘+click opens it — the same gesture as the two kinds of link beside it. */
+  :global(.ProseMirror .local-file-link) { text-decoration: underline; text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, var(--text-primary) 45%, transparent); text-underline-offset: 3px; cursor: pointer; }
   :global(.ProseMirror .wiki-link-bracket) { font-size: 0; }
   :global(.ProseMirror .wiki-link-missing) { color: var(--text-secondary); text-decoration-style: dashed; }
   :global(.ProseMirror .wiki-link-ambiguous) { text-decoration-style: double; }

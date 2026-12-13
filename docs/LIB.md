@@ -55,7 +55,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `note-format.js` | `displayNoteName(note)` strips `.md`; `recentPathLabel(note, fallback)` formats a "Quick Notes" style folder label |
 | `note-format.test.js` | Edge cases: missing fields, mixed case extension, fallback behavior |
 | `preview-html.js` | Renders a sanitized HTML preview of a markdown source; consumed by the Template Library and editor preview pane |
-| `markdown-editor-content.js` | TipTap-friendly serialization of the editor's content |
+| `markdown-editor-content.js` | TipTap-friendly serialization of the editor's content; `![[name.ext]]` becomes an image, a PDF frame or a file card by its extension, and an unknown extension stays a note embed |
 | `wiki-links.js` | `parseWikiLink`, `findWikiLinks`, `replaceWikiLinks`, `wikiLinkSpans`, `newNoteForWikiLink` for `[[Note Title]]` syntax |
 | `wiki-links.test.js` | Multiple links per line, deduplication, malformed input, trailing punctuation |
 | `wiki-link-decorations.js` | `collectWikiLinks(doc)`, `wikiLinkAt`, `wikiLinkStatus`, `collectBareUrls(doc)`, `isOpenableUrl` — wiki links of an editor document with positions (code skipped) and what each one leads to; drives the `WikiLinks` editor extension |
@@ -115,7 +115,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `callouts.test.js` | Marker type and title, plain quotes and link-like brackets not taken for callouts, tone by type, escaped markers restored on save |
 | `richEditorExtensions.js` | TipTap extension set used by the rich editor |
 | `rich-editor-paste.js` | Paste handler for the rich editor: images, links, plain text fallbacks |
-| `rich-editor-clipboard.js` | Paste/drop mechanics lifted out of `RichEditor.svelte`: image/PDF insertion, Markdown paste, note-link drag payload, drop-position insertion; the editor instance arrives as an argument |
+| `rich-editor-clipboard.js` | Paste/drop mechanics lifted out of `RichEditor.svelte`: image/PDF/any-file insertion (a file becomes a card the system opens), Markdown paste, note-link drag payload, drop-position insertion; the editor instance arrives as an argument |
 | `rich-editor-clipboard.test.js` | Fake-editor tests for image insertion and path escaping, Markdown/image paste, drag payload parsing, drop-position selection, PDF embed, drag kind, note-link drop |
 | `rich-editor-input.js` | Text-entry paths that are not keystrokes: dictation/IME Markdown bursts (parsed like a paste, replacing exactly the range the input event names) and the URL prompt's answer (link over the extended selection, or an image node) |
 | `rich-editor-input.test.js` | Burst detection vs plain typing, burst insertion range, link/image prompt application and its guards, prompt copy per kind |
@@ -158,7 +158,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `template-library.js` | Manages custom user templates, hidden-library flags, persistence to `localStorage` |
 | `template-preview.js` | `extractTemplateMetadata(markdown)` splits a template's "Label: value" header from its body so the preview can show fields in a grid |
 | `template-preview.test.js` | Typical templates, missing H1, no-blank-line variants, URL values, multi-word labels |
-| `date-format.js` | `localeDate(date, locale)` writes 14.10.2026 for ru and 2026-10-14 otherwise; `localeMonth` and `localeStamp` (the title of quick and daily notes) follow the same split |
+| `date-format.js` | `isoDate(date)` writes 2026-10-14 in both languages — the date becomes a file name, and a list of files sorts by text; `isoMonth` (2026-10) and `isoStamp` (title of quick and daily notes) follow it. `interfaceDateTime` and `relativeDay` are for things a person reads, not for names |
 | `date-format.test.js` | Russian and ISO dates, months, the time stamp with dashes, no colons in file names |
 | `file-name.js` | `fileNameProblem(name)` names what a name cannot be: forbidden characters (the Windows set), a trailing dot or space, a reserved device name, too many bytes — or null; the backend applies the same rules |
 | `file-name.test.js` | Allowed names, each forbidden character, edge dots and spaces, reserved names, the UTF-8 length limit, empty input |
@@ -245,7 +245,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `markdown-extended.js` | markdown-it plugins for what CommonMark leaves as text: `==highlight==`, `H~2~O`, `x^2^` and footnotes (`[^1]`, `[^1]: text`); shared by the editor's parser and the block splitter in `note-source.js` |
 | `extended-markdown-nodes.js` | TipTap marks (highlight, subscript, superscript) and nodes (footnote reference and definition) with the serializers that write them back as `==x==`, `~x~`, `^x^`, `[^1]` and `[^1]: text` |
 | `reminders.js` | Due-date reminders: notification permission, and at most one native notification per note and due date (`notifyDue`, `wasNotified`) |
-| `richEditorExtras.js` | TipTap nodes for inline math, math blocks, Mermaid diagrams and note embeds |
+| `richEditorExtras.js` | TipTap nodes for inline math, math blocks, Mermaid diagrams, note embeds, PDF frames and file cards (`FileAttachment`, written back as `![[name.ext]]`) |
 | `richEditorExtras.test.js` | Node names, which TipTap uses to tell the nodes apart |
 | `saved-searches.js` | Saved searches stored next to the notes: load, add (saving the same query again only renames it), rename, remove; rolls back when the disk write fails |
 | `saved-searches.test.js` | Add, rename and remove; the empty query; rollback on a failed write |
@@ -282,7 +282,13 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | Module | Purpose |
 |--------|---------|
 | `icons.js` | Available `lucide-svelte` icon names for the icon picker: the shared list, the folder-only glyphs, and the note list without them |
-| `attachments.js` | Helpers for the editor's attachment model (sort, dedupe, find by name); `imageNameFor` keeps a picture's own name unless it is a generic one, `markdownLinkPath` escapes spaces and parentheses for a Markdown link |
+| `attachments.js` | Helpers for the editor's attachment model (sort, dedupe, find by name); `imageNameFor` keeps a picture's own name unless it is a generic one, `markdownLinkPath` escapes spaces and parentheses for a Markdown link; `attachmentKindFromName` and `attachmentExtension` name a kind the way the backend does, `isAttachableFile` takes any file but a note |
+| `file-paths.js` | `findLocalPaths(text)` gives the local paths in a piece of text with their positions (`/Users/…`, `~/…`, `C:\…`, `file:///…`), `looksLikeLocalPath` judges a whole inline-code span (spaces inside), `localPathFromHref` turns a Markdown link target into a path or refuses it |
+| `file-paths.test.js` | Paths in sentences with trailing punctuation, home and Windows paths, addresses and dates that are not paths, a slash alone, spaces in code |
+| `local-file-open.js` | `resolveLocalFilePath(notePath, raw)` — a path of the person's own stays as it is, `_attachments/…` resolves from the note; `openLocalPath` asks the shell and answers `{ok, kind}` / `{ok: false, code}`; `openFailureText` turns that answer into a line for the window |
+| `local-file-open.test.js` | The shell's answers passed through, a thrown call, the browser's download fallback, and the text of each refusal |
+| `rich-editor-file-links.js` | `collectLocalFileLinks(doc)`, `localFileLinkAt` and the `LocalFileLinks` extension: paths in the text, in inline code and in links to files of the notes are decorated, and Ctrl/⌘+click opens them; the text is never rewritten |
+| `rich-editor-file-links.test.js` | Positions in the document, a link to a file and one to a web page, inline code with spaces, a code block that is not a path |
 
 ## Adding a New Module
 

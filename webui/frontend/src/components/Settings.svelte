@@ -40,7 +40,7 @@
     setLanAccessRequest,
     setMcpEnabledRequest,
   } from '../lib/editor-api.js';
-  import { interfaceDateTime, localeDate } from '../lib/date-format.js';
+  import { interfaceDateTime, isoDate } from '../lib/date-format.js';
   import { pathTail, shortenHomePath } from '../lib/folder-path.js';
   import appPackage from '../../../../package.json';
   import { qrPath } from '../lib/qr-code.js';
@@ -1966,7 +1966,7 @@
                 <li>
                   <Button variant="text" size="sm" class="w-full justify-between gap-3 px-3 normal-case" on:click={() => openNote(item.path)}>
                     <span class="min-w-0 truncate text-[var(--text-primary)]">{item.title}</span>
-                    <span class="shrink-0 text-[var(--text-tertiary)]">{$localizedText.settings.staleSince.replace('{date}', localeDate(new Date(item.lastActivity), $locale))}</span>
+                    <span class="shrink-0 text-[var(--text-tertiary)]">{$localizedText.settings.staleSince.replace('{date}', isoDate(new Date(item.lastActivity)))}</span>
                   </Button>
                 </li>
               {/each}

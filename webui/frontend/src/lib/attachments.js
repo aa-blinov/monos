@@ -42,6 +42,7 @@ export function imageNameFor(file, date = new Date()) {
 }
 
 const PDF_MIME = 'application/pdf';
+const NOTE_EXTENSIONS = /\.(md|markdown|txt)$/i;
 
 export function isPdfFile(file) {
   return file?.type === PDF_MIME;
@@ -54,6 +55,42 @@ export function firstPdfFileFromDataTransfer(dataTransfer) {
 
 export function isImageFile(file) {
   return Boolean(file?.type?.startsWith(IMAGE_MIME_PREFIX));
+}
+
+/** A note is opened by the app, not copied next to a note: dropping one is not an attachment. */
+export function isNoteFile(file) {
+  return NOTE_EXTENSIONS.test(String(file?.name || ''));
+}
+
+/**
+ * A file a note may hold: anything but a note itself. A picture and a PDF are attached as they are too, but
+ * they are shown in place; everything else is kept and opened by the system.
+ */
+export function isAttachableFile(file) {
+  return Boolean(file) && !isNoteFile(file) && Boolean(file.name || file.type);
+}
+
+/** The first file in a drop that a note can hold. Two pictures are already handled one at a time. */
+export function firstAttachableFileFromDataTransfer(dataTransfer) {
+  return [...(dataTransfer?.files || [])].find(isAttachableFile) || null;
+}
+
+/**
+ * What kind of file this is, by its name: the same words the backend uses, so a card and the list of
+ * attachments say the same thing about one file.
+ */
+export function attachmentKindFromName(name) {
+  const ext = String(name || '').toLowerCase().match(/\.[a-z0-9]+$/)?.[0] || '';
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.heic', '.tiff'].includes(ext)) return 'image';
+  if (ext === '.pdf') return 'pdf';
+  if (['.mp4', '.mov', '.webm', '.m4v', '.mkv', '.avi', '.mpeg', '.mpg'].includes(ext)) return 'video';
+  if (['.mp3', '.m4a', '.wav', '.ogg', '.flac', '.aac', '.opus', '.aiff'].includes(ext)) return 'audio';
+  return 'file';
+}
+
+/** The extension of a name as a card shows it: `mp4`, or nothing when the name has none. */
+export function attachmentExtension(name) {
+  return (String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '').toUpperCase();
 }
 
 export function firstImageFileFromFileList(files) {
@@ -366,9 +403,12 @@ export function attachmentFolders(items) {
   });
 }
 
-/** What to paste into a note to show the file: a picture as an image, a PDF as an embed by name. */
+/**
+ * What to paste into a note to show the file: a picture as an image, anything else as an embed by name —
+ * a PDF draws its pages there, and a film, a recording or an archive becomes a card the system opens.
+ */
 export function attachmentEmbed(item) {
-  return item.kind === 'pdf' ? `![[${item.name}]]` : `![](_attachments/${encodeURI(item.name)})`;
+  return item.kind === 'image' ? `![](_attachments/${encodeURI(item.name)})` : `![[${item.name}]]`;
 }
 
 /** Moves unused files to the local trash; answers `{ batch, deleted, bytes, skipped }`. */

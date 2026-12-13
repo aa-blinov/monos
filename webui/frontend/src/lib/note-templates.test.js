@@ -70,11 +70,20 @@ test('каждый шаблон предлагает название, кото�
   }
 });
 
-test('по-русски даты в шаблонах пишутся через точку', () => {
+test('дата в названии шаблона — ISO в обоих языках, чтобы список файлов сортировался по годам', () => {
   const daily = noteTemplates.find((template) => template.id === 'daily-note');
   const date = new Date(2026, 0, 15, 9, 30);
-  assert.equal(daily.suggestedTitle(getTemplateContext('', date, 'ru')), 'Daily 15.01.2026');
-  assert.match(buildTemplateContent(daily, 'Утро', date, 'ru'), /Date: 15\.01\.2026/);
+  assert.equal(daily.suggestedTitle(getTemplateContext('', date, 'ru')), 'Daily 2026-01-15');
+  assert.equal(daily.suggestedTitle(getTemplateContext('', date, 'en')), 'Daily 2026-01-15');
+  assert.match(buildTemplateContent(daily, 'Утро', date, 'ru'), /Date: 2026-01-15/);
+});
+
+test('по-русски дневник называется словом «День» и сортируется по дате', () => {
+  const dailyRu = getTemplateById('daily-note', 'ru');
+  const titles = [new Date(2026, 9, 2, 8), new Date(2026, 9, 10, 8), new Date(2025, 11, 31, 8)]
+    .map((date) => dailyRu.suggestedTitle(getTemplateContext('', date, 'ru')));
+  assert.deepEqual(titles, ['День 2026-10-02', 'День 2026-10-10', 'День 2025-12-31']);
+  assert.deepEqual([...titles].sort(), ['День 2025-12-31', 'День 2026-10-02', 'День 2026-10-10']);
 });
 
 test('getTemplateContext возвращает localDate и time', () => {

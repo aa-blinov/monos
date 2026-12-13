@@ -90,7 +90,7 @@ export async function fetchNoteHtml(notePath) {
 }
 
 /**
- * The exported file with the note's pictures and PDFs: a zip that unpacks into one folder, or null when the
+ * The exported file with the note's attached files: a zip that unpacks into one folder, or null when the
  * note has none (then the plain file is enough).
  */
 export async function fetchExportBundle(notePath, fileName, content, source = content) {

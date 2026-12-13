@@ -6,7 +6,9 @@ import { resolveNotesPath, httpError } from './utils.js';
 const ATTACHMENTS_DIR = '_attachments';
 // One export is built in memory: past these limits it is refused instead of freezing the app.
 export const MAX_BUNDLE_FILES = 200;
-export const MAX_BUNDLE_BYTES = 100 * 1024 * 1024;
+// A film is attached to a note now, and a film of a hundred megabytes is ordinary: the export says so instead of
+// building a zip nobody can open, and the limit is what one download of the app may reasonably be.
+export const MAX_BUNDLE_BYTES = 1024 * 1024 * 1024;
 export const MAX_BUNDLE_TEXT = 4 * 1024 * 1024;
 
 /**

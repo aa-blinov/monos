@@ -3,7 +3,7 @@
 // only side effects are on that editor and the callbacks. RichEditor keeps thin wrappers (and the
 // exported insertImageFile/insertNoteLink surface other components call).
 
-import { firstImageFileFromDataTransfer, firstPdfFileFromDataTransfer, imageDisplayName, markdownLinkPath } from './attachments.js';
+import { firstAttachableFileFromDataTransfer, firstImageFileFromDataTransfer, imageDisplayName, isPdfFile, markdownLinkPath } from './attachments.js';
 import { NOTE_LINK_DRAG_TYPE, wikiLinkForNote } from './drag-data.js';
 import { markdownToEditorContent } from './markdown-editor-content.js';
 import { markdownTextFromClipboard } from './rich-editor-paste.js';
@@ -25,11 +25,19 @@ export async function insertImageFile(editor, file, onImageFile) {
 }
 
 /** An image on the clipboard wins over text; otherwise pasted Markdown is parsed like typed text. */
-export async function handlePaste(editor, event, { onImageFile } = {}) {
+export async function handlePaste(editor, event, { onImageFile, onDocumentFile } = {}) {
   const file = firstImageFileFromDataTransfer(event.clipboardData);
   if (file) {
     event.preventDefault();
     await insertImageFile(editor, file, onImageFile);
+    return;
+  }
+  // A file that was copied, not its name: a film, a recording, a document. A picture from the clipboard
+  // has no name of its own, and one was handled above.
+  const attached = firstAttachableFileFromDataTransfer(event.clipboardData);
+  if (attached && onDocumentFile) {
+    event.preventDefault();
+    await insertAttachedFile(editor, attached, event, onDocumentFile);
     return;
   }
 
@@ -87,6 +95,21 @@ export async function insertPdfFile(editor, file, event, onDocumentFile) {
   });
 }
 
+/**
+ * Any other file — a film, a recording, an archive: it is copied next to the note like a picture, and the
+ * note gets a card that opens it with the application the system has for it. The app shows no player of
+ * its own: what a person attaches is theirs to open.
+ */
+export async function insertAttachedFile(editor, file, event, onDocumentFile) {
+  if (!file || !onDocumentFile || !editor) return false;
+  const uploaded = await onDocumentFile(file);
+  if (!uploaded?.name || !uploaded.relativePath) return false;
+  return insertNodeAtDropPosition(editor, event, {
+    type: 'fileAttachment',
+    attrs: { name: uploaded.name, src: uploaded.relativePath },
+  });
+}
+
 export function insertNoteLink(editor, note, event = {}) {
   return insertTextAtDropPosition(editor, event, wikiLinkForNote(note));
 }
@@ -94,11 +117,24 @@ export function insertNoteLink(editor, note, event = {}) {
 /** What a drag over the editor carries: a note link, an attachable file, or nothing the editor wants. */
 export function dragKind(dataTransfer) {
   if (wikiLinkForNote(draggedNotePayload(dataTransfer))) return 'note';
-  if (firstImageFileFromDataTransfer(dataTransfer) || firstPdfFileFromDataTransfer(dataTransfer)) return 'file';
+  if (firstImageFileFromDataTransfer(dataTransfer) || firstAttachableFileFromDataTransfer(dataTransfer)) return 'file';
   return null;
 }
 
-export async function handleDrop(editor, event, { onImageFile, onDocumentFile, setDragging } = {}) {
+/**
+ * The path of a file dropped from outside, as the shell knows it (`⌥`+drop keeps the path instead of copying the
+ * file). `pathForFile` comes from the preload: the page cannot know a file's path, and `File.path` is gone.
+ */
+export function droppedFilePath(file, event, pathForFile) {
+  if (!event?.altKey || !file || !pathForFile) return '';
+  try {
+    return String(pathForFile(file) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export async function handleDrop(editor, event, { onImageFile, onDocumentFile, setDragging, pathForFile } = {}) {
   const notePayload = draggedNotePayload(event.dataTransfer);
   if (wikiLinkForNote(notePayload)) {
     event.preventDefault();
@@ -109,11 +145,22 @@ export async function handleDrop(editor, event, { onImageFile, onDocumentFile, s
   }
 
   const file = firstImageFileFromDataTransfer(event.dataTransfer);
-  const pdf = file ? null : firstPdfFileFromDataTransfer(event.dataTransfer);
+  const other = file ? null : firstAttachableFileFromDataTransfer(event.dataTransfer);
+  const dropped = file || other;
+  // With ⌥ the file is not copied: its path is written into the note, where a click opens the file itself —
+  // the file stays where the person keeps it, which is what a link to a film on an external disk needs.
+  const keptPath = droppedFilePath(dropped, event, pathForFile);
   setDragging?.(false);
-  if (pdf) {
+  if (keptPath) {
     event.preventDefault();
-    await insertPdfFile(editor, pdf, event, onDocumentFile);
+    insertTextAtDropPosition(editor, event, keptPath);
+    return;
+  }
+  if (other) {
+    event.preventDefault();
+    // A PDF draws its pages in the note; everything else is a card the system opens.
+    if (isPdfFile(other)) await insertPdfFile(editor, other, event, onDocumentFile);
+    else await insertAttachedFile(editor, other, event, onDocumentFile);
     return;
   }
   if (!file) return;

@@ -471,7 +471,7 @@ apiTest('attachments API сохраняет, отдаёт и переимено�
   assert.deepEqual(search.data, []);
 });
 
-apiTest('attachments API отклоняет небезопасные пути и не-image upload', async () => {
+apiTest('attachments API отклоняет небезопасные пути и принимает файл любого вида', async () => {
   const outsideRaw = await requestJson(buildUrl('/api/attachments/raw', { path: 'notes/Topic/Alpha.md' }));
   assert.equal(outsideRaw.response.status, 403);
 
@@ -486,13 +486,18 @@ apiTest('attachments API отклоняет небезопасные пути и
   });
   assert.equal(renameOutside.response.status, 403);
 
+  // A note may hold a film, a recording or an archive: the file is kept as it is, and the window is told
+  // to download it rather than draw it.
   const form = new FormData();
   form.append('file', new Blob(['not image'], { type: 'text/plain' }), 'note.txt');
   const textUpload = await requestJson(buildUrl('/api/attachments', { notePath: 'notes/Topic/Alpha.md' }), {
     method: 'POST',
     body: form,
   });
-  assert.equal(textUpload.response.status, 400);
+  assert.equal(textUpload.response.status, 200);
+  assert.equal(textUpload.data.kind, 'file');
+  const textRaw = await realFetch(buildUrl('/api/attachments/raw', { path: textUpload.data.path }));
+  assert.match(textRaw.headers.get('content-disposition') || '', /^attachment; /);
 });
 
 apiTest('файловые маршруты отклоняют пути вне notes', async () => {
@@ -2448,7 +2453,7 @@ apiTest('ссылка с папкой (как в Obsidian) и ссылка на 
   assert.equal(broken.data.some((item) => item.target.startsWith('Vault/Projects/Plan')), false);
 });
 
-apiTest('PDF прикрепляется как есть и отдаётся как application/pdf; текст по-прежнему не принимается', async () => {
+apiTest('PDF прикрепляется как есть и отдаётся как application/pdf; текстовый файл тоже принимается', async () => {
   const pdfBytes = Buffer.from('%PDF-1.4\n%монос\n%%EOF\n');
   const form = new FormData();
   form.append('file', new Blob([pdfBytes], { type: 'application/pdf' }), 'Spec.pdf');
@@ -2467,12 +2472,14 @@ apiTest('PDF прикрепляется как есть и отдаётся ка
   assert.equal(Buffer.from(await raw.arrayBuffer()).equals(pdfBytes), true);
 
   const textForm = new FormData();
-  textForm.append('file', new Blob(['plain'], { type: 'text/plain' }), 'note.txt');
-  const rejected = await requestJson(buildUrl('/api/attachments', { notePath: 'notes/Topic/Alpha.md' }), {
+  textForm.append('file', new Blob(['plain'], { type: 'text/plain' }), 'Spec.txt');
+  const accepted = await requestJson(buildUrl('/api/attachments', { notePath: 'notes/Topic/Alpha.md' }), {
     method: 'POST',
     body: textForm,
   });
-  assert.equal(rejected.response.status, 400);
+  assert.equal(accepted.response.status, 200);
+  assert.equal(accepted.data.name, 'Spec.txt', 'the name it came with is the name it keeps');
+  assert.equal(fs.readFileSync(path.join(notesDir, 'Topic', '_attachments', 'Spec.txt'), 'utf-8'), 'plain');
 });
 
 const SITE_FOLDER = 'monos-site';
