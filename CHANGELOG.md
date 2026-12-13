@@ -15,19 +15,21 @@ All notable changes to monos. Versions are ordered newest first.
 
 ### Added
 
-- Any file can be attached to a note, not only a picture or a PDF: a film, a recording, a presentation, an archive. It is copied next to the note and shown as a card with its name and kind, and one click opens it with the application the system has for it. Monos builds no player and no viewer of its own. Uploads moved to a temporary file on their way in, so a film no longer has to fit in memory, and the limit is 512 MB (`MONOS_MAX_ATTACHMENT_BYTES` lowers it). A file that is neither a picture nor a PDF is served to the window as a download, never drawn inside the app's own origin.
-- Paths in the text of a note are clickable: `/Users/me/report.pdf`, `~/Documents`, `C:\Files\a.docx` and `file:///…` are drawn as paths, and Ctrl/⌘+click (or Ctrl/⌘+Enter) opens a file with its own application and a folder in the file manager. A link to a file of the notes — `[Trip.mp4](_attachments/Trip.mp4)` — behaves the same way. A path that names nothing says so, instead of doing nothing.
-- The attachments page lists every attached file, with a filter for video, audio and other files, and a card that opens a file the app does not draw.
-- A file dropped with ⌥ held is not copied: its path is written into the note, so a film on an external disk is linked where it lies. Monos shows no player, and the app says so in Help.
-- «Open PDF» hands the document to the system's viewer instead of opening a page of the app's own window around it; the frame of pages inside the note stays.
+- **A note can hold any file, not only pictures and PDFs.** Drag a film, a recording, a presentation or an archive into the text: the file is copied into the `_attachments` folder beside the note, and the note shows a card with the file's name and kind (`MP4`, `PDF`, `ZIP`). One click opens it with the application your computer has for that kind of file, and a folder opens in the file manager. Monos has no player and no viewer of its own: a note is a place to keep a file, not another app to learn. Attachments are limited to 512 MB, a film no longer has to fit in memory on its way in, and a 200 MB film lands in about a fifth of a second on the machine this was measured on.
+- **Paths written in a note are clickable.** Type or paste `/Users/you/Documents/report.pdf`, `~/Documents`, `C:\Files\a.docx` or a `file:///…` address and it is drawn as a path; Ctrl/⌘+click (or Ctrl/⌘+Enter) opens a file with its own application and a folder in the file manager. A Markdown link to a file of the notes — `[Trip.mp4](_attachments/Trip.mp4)` — behaves the same way. The text itself is never rewritten, and a path that names nothing says «По этому пути ничего нет» instead of doing nothing.
+- **Hold ⌥ while dropping a file to keep its path instead of copying it.** The file stays where it lies, and the note links to it: the way to mention a film on an external disk without a copy of it in the notes folder.
+- **The attachments page lists every kind of attached file**, with a filter for video, audio and other files, and a card that opens what the app does not draw.
+- «Open PDF» in a note now opens the document with the system's viewer instead of a page of the app's own window around the document. The frame of the PDF's pages inside the note stays.
 
 ### Changed
 
-- Dates that become file names are ISO in both languages: `День 2026-10-14` instead of `День 14.10.2026`. A day-first name sorted a journal by day, then by month, then by year, so the first of every month came before the second of any. Monthly notes (`2026-10`) and quick-note titles (`2026-10-14 08-40-12`) follow the same form, and dates shown in lists do too.
+- **Dates in note names are ISO: `День 2026-10-14`, not `День 14.10.2026`.** A list of files sorts by text, and day first sorted a journal by day, then by month, then by year: the first of every month came before the second of any, whatever the year. Monthly notes are `2026-10`, quick notes `2026-10-14 08-40-12`, and dates shown in lists follow the same form. A date with a time still reads as a phrase («19 окт. в 21:22»). Notes already named the old way keep their names.
 
 ### Fixed
 
-- «1:1» had the same suggested title in both languages, and only the date format hid it; the Russian one is «Встреча 1-1» now.
+- Attaching a large film writes it to disk once instead of twice, and the ZIP export of a note refuses a bundle over 256 MB with a plain sentence instead of freezing the window while it builds one.
+- A file that is neither a picture nor a PDF is handed over as a download, never drawn inside the app's own origin: a note from someone else's vault cannot run a page here.
+- «1:1» had the same suggested name in both languages, and only the date format hid it; the Russian one is «Встреча 1-1» now.
 
 ## 1.27.5 — 2026-12-11
 
