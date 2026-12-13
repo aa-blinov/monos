@@ -226,17 +226,21 @@ const board = async () => {
 };
 
 await step('a film attached to a note becomes a card, and the shell names what a path is', async () => {
-  const created = await makeNote('Film note', 'Съёмка: ![[Trip.mp4]]');
+  const created = await makeNote('Film note', 'Съёмка: ![[Trip.mp4]]\n\nДоговор: ![[Spec.pdf]]');
   assert.equal(created.status, 200);
-  const attached = await win.evaluate(async (notePath) => {
+  const upload = async (name, type, bytes) => win.evaluate(async ([notePath, fileName, mime, data]) => {
     const form = new FormData();
-    form.append('name', 'Trip.mp4');
-    form.append('file', new File([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50])], 'Trip.mp4', { type: 'video/mp4' }), 'Trip.mp4');
+    form.append('name', fileName);
+    form.append('file', new File([new Uint8Array(data)], fileName, { type: mime }), fileName);
     const response = await fetch(`/api/attachments?notePath=${encodeURIComponent(notePath)}`, { method: 'POST', body: form });
     return { status: response.status, body: await response.json().catch(() => null) };
-  }, created.body.path);
+  }, [created.body.path, name, type, bytes]);
+  const attached = await upload('Trip.mp4', 'video/mp4', [0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50]);
   assert.equal(attached.status, 200, JSON.stringify(attached.body));
   assert.equal(attached.body.kind, 'video');
+  const pdf = await upload('Spec.pdf', 'application/pdf', [...Buffer.from('%PDF-1.4\n%%EOF\n')]);
+  assert.equal(pdf.status, 200, JSON.stringify(pdf.body));
+  assert.equal(pdf.body.kind, 'pdf');
 
   await board();
   await card('Film note').click();
@@ -245,6 +249,12 @@ await step('a film attached to a note becomes a card, and the shell names what a
   await attachment.waitFor({ timeout: 10000 });
   assert.equal(await attachment.locator('.file-attachment-name').innerText(), 'Trip.mp4');
   assert.equal(await attachment.locator('.file-attachment-badge').innerText(), 'MP4');
+
+  // A PDF keeps its frame of pages, and its one way out is the system's viewer: a button where a browser would
+  // have a link to the document itself.
+  await win.locator('.pdf-embed iframe').waitFor({ timeout: 10000 });
+  assert.equal(await win.locator('.pdf-embed-head button.pdf-embed-open').count(), 1);
+  assert.equal(await win.locator('.pdf-embed-head a').count(), 0);
   await shot('05b-file-card');
 
   // The shell decides what a path is: one that names nothing is `missing`, one that is not a path at all is

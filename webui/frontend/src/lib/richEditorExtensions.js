@@ -111,6 +111,8 @@ export function createRichEditorExtensions(placeholder, {
   // handler (a test, a build with no shell) a path is drawn as a path and nothing happens on a click.
   resolveLocalPath = (src) => src,
   onOpenLocalPath = null,
+  // Is there a shell to open a file with? In the app there is; in a browser the same words are a link.
+  hasShell = false,
 } = {}) {
   return [
     StarterKit.configure({
@@ -143,7 +145,7 @@ export function createRichEditorExtensions(placeholder, {
     MathBlock,
     MermaidBlock,
     NoteEmbed,
-    PdfEmbed.configure({ resolveSrc: resolveImageSrc }),
+    PdfEmbed.configure({ resolveSrc: resolveImageSrc, resolvePath: resolveLocalPath, open: onOpenLocalPath, shell: hasShell }),
     FileAttachment.configure({ resolve: resolveLocalPath, open: onOpenLocalPath }),
     LocalFileLinks.configure({ resolve: resolveLocalPath, onOpen: onOpenLocalPath }),
     Callouts,

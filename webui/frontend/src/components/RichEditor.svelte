@@ -238,6 +238,8 @@
       onWikiLinkActivate: ({ target }) => activateWikiLink(target),
       resolveLocalPath,
       onOpenLocalPath: (path) => { void openLocalFile(path); },
+      // No shell without Electron: the same words there are a link, never a button that does nothing.
+      hasShell: Boolean(window.monosMenu?.openPath),
       onUpdate: editorCallbacks.onUpdate,
       onSelectionUpdate: editorCallbacks.onSelectionUpdate,
       onTransaction: editorCallbacks.onTransaction,

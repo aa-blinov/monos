@@ -19,6 +19,7 @@ All notable changes to monos. Versions are ordered newest first.
 - Paths in the text of a note are clickable: `/Users/me/report.pdf`, `~/Documents`, `C:\Files\a.docx` and `file:///…` are drawn as paths, and Ctrl/⌘+click (or Ctrl/⌘+Enter) opens a file with its own application and a folder in the file manager. A link to a file of the notes — `[Trip.mp4](_attachments/Trip.mp4)` — behaves the same way. A path that names nothing says so, instead of doing nothing.
 - The attachments page lists every attached file, with a filter for video, audio and other files, and a card that opens a file the app does not draw.
 - A file dropped with ⌥ held is not copied: its path is written into the note, so a film on an external disk is linked where it lies. Monos shows no player, and the app says so in Help.
+- «Open PDF» hands the document to the system's viewer instead of opening a page of the app's own window around it; the frame of pages inside the note stays.
 
 ### Changed
 

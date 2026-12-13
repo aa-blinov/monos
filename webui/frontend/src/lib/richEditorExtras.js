@@ -658,8 +658,10 @@ export const Callouts = Extension.create({
   },
 });
 
-// A PDF from the note's attachments, shown as a frame of its pages with a link to open it whole. The
-// node writes `![[name.pdf]]` back, so the note reads the same in git as the embed it came from.
+// A PDF from the note's attachments, shown as a frame of its pages with a way to open it whole. In the app
+// that way is the system's own viewer: a page-in-a-window is what the app does not do. In a browser there is
+// no shell, so the same words are a link to the document itself. The node writes `![[name.pdf]]` back, so the
+// note reads the same in git as the embed it came from.
 export const PdfEmbed = Node.create({
   name: 'pdfEmbed',
   group: 'block',
@@ -667,8 +669,9 @@ export const PdfEmbed = Node.create({
   selectable: true,
 
   addOptions() {
-    // The app turns the note-relative path into an address the window can load (RichEditor's resolveImageSrc).
-    return { resolveSrc: (src) => src };
+    // `resolveSrc` turns the note-relative path into an address the window can load; `resolvePath` and `open`
+    // hand that path to the shell, which opens it with the system's viewer.
+    return { resolveSrc: (src) => src, resolvePath: null, open: null, shell: false };
   },
 
   addAttributes() {
@@ -700,9 +703,15 @@ export const PdfEmbed = Node.create({
       const head = document.createElement('div');
       head.className = 'pdf-embed-head';
       const title = document.createElement('span');
-      const open = document.createElement('a');
-      open.target = '_blank';
-      open.rel = 'noopener noreferrer';
+      const shell = Boolean(options.shell && options.open);
+      const open = document.createElement(shell ? 'button' : 'a');
+      if (shell) {
+        open.type = 'button';
+        open.className = 'pdf-embed-open';
+      } else {
+        open.target = '_blank';
+        open.rel = 'noopener noreferrer';
+      }
       open.textContent = get(localizedText).richEditor.pdfOpen;
       head.append(title, open);
 
@@ -716,9 +725,16 @@ export const PdfEmbed = Node.create({
         title.textContent = attrs.name;
         frame.title = attrs.name;
         frame.src = url;
-        open.href = url;
+        if (!shell) open.href = url;
       };
       paint(node.attrs);
+
+      if (shell) {
+        open.addEventListener('click', (event) => {
+          event.preventDefault();
+          options.open(options.resolvePath(node.attrs.src), node.attrs.name);
+        });
+      }
 
       return {
         dom,
