@@ -75,6 +75,17 @@ test('attachment service keeps paths, types, locked notes and recoverable trash 
   assert.equal(vault.read('Projects/_attachments/drop (restored).png'), 'drop');
   assert.deepEqual(restored.paths, ['notes/Projects/_attachments/drop (restored).png']);
 
+  // A file that arrives as a temporary file is moved into place, not written a second time.
+  const temp = path.join(vault.root, 'uploading-temp.mp4');
+  fs.writeFileSync(temp, 'film-bytes');
+  const moved = service.uploadAttachment({
+    notePath: 'notes/Projects/Plan.md', name: 'Clip.mp4', mime: 'video/mp4', tempPath: temp,
+  });
+  assert.equal(moved.name, 'Clip.mp4');
+  assert.equal(vault.read('Projects/_attachments/Clip.mp4'), 'film-bytes');
+  assert.equal(fs.existsSync(temp), false, 'the temporary file is gone once the note has the file');
+  fs.rmSync(vault.file('Projects/_attachments/Clip.mp4'));
+
   const page = service.listAttachments({ limit: 1, offset: 0 });
   assert.equal(page.items.length, 1);
   assert.equal(page.total >= 3, true);

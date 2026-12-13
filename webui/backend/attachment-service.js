@@ -77,6 +77,20 @@ export function attachmentKind(name) {
   return KIND_BY_EXTENSION.get(path.extname(String(name || '')).toLowerCase()) || 'file';
 }
 
+/**
+ * The uploaded file becomes the attachment. A move when both are on the same disk — which they are on every
+ * ordinary install, since the temporary folder is on the system disk — so a 500 MB film is not written twice.
+ * A temporary folder on another volume (a vault on an external disk) falls back to a copy.
+ */
+function moveIntoPlace(from, to) {
+  try {
+    fs.renameSync(from, to);
+  } catch (error) {
+    if (error?.code !== 'EXDEV') throw error;
+    fs.copyFileSync(from, to);
+  }
+}
+
 function uniquePath(dir, fileName) {
   const ext = path.extname(fileName);
   const base = path.basename(fileName, ext);
@@ -143,7 +157,7 @@ export function uploadAttachment({ notePath, name, mime, data, tempPath, agent =
   prepareAgentWrite(agent);
   fs.mkdirSync(dir, { recursive: true });
   if (Buffer.isBuffer(data)) fs.writeFileSync(fullPath, data);
-  else fs.copyFileSync(tempPath, fullPath);
+  else moveIntoPlace(tempPath, fullPath);
   const relative = relPath(fullPath);
   announceMutation([relative], { agent });
   return {
