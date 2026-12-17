@@ -6,6 +6,12 @@ export async function prepareMonos(page, {
   clipboardText = '',
   clipboardImageBase64 = tinyPngBase64,
 } = {}) {
+  // Every spec starts from the seeded vault: the fixture restores its snapshot (the backend
+  // restarts around the wipe), so notes, settings and modes a previous spec left behind cannot
+  // leak into this one and make the result depend on run order.
+  const resetPort = Number(process.env.E2E_BACKEND_PORT || 8120) + 1;
+  await page.request.post(`http://127.0.0.1:${resetPort}/reset`, { timeout: 30_000 });
+
   await page.addInitScript(({ clipboardText, clipboardImageBase64 }) => {
     localStorage.setItem('locale', 'en');
     localStorage.setItem('darkMode', 'true');

@@ -93,6 +93,13 @@ export default defineConfig({
     // 2026-12-11; see AGENTS.md, "Measured bounds accepted by the user".
     setupFiles: ["./src/test/setup.js"],
     deps: { inline: [/monos-test-kit/] },
+    // Report-only until now had no floor: these thresholds sit a few points under the measured
+    // component-suite coverage (lines 68.5, branches 60.7, functions 44.7) so a drop fails CI
+    // without demanding heroics from ordinary changes. Raise them as coverage grows.
+    coverage: {
+      provider: "v8",
+      thresholds: { lines: 60, branches: 50, functions: 38, statements: 60 },
+    },
   },
   // Modules that are only imported when a feature is first used (the terminal, the map) are bundled at start. Left to
   // be found on first use, the dev server bundles them then and reloads the page, which drops what was on screen.

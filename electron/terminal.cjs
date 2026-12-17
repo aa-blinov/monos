@@ -45,7 +45,7 @@ function safeRealpath(target) {
   }
 }
 
-function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
+function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd, ptyImpl = null, killEscalationMs = 1000 }) {
   let pty = null;
   const sessions = new Map();
   let nextId = 1;
@@ -76,7 +76,7 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
         try { proc.kill('SIGKILL'); } catch { /* already gone */ }
       }
       try { proc.destroy?.(); } catch { /* already gone */ }
-    }, 1000).unref?.();
+    }, killEscalationMs).unref?.();
   }
 
   function send(channel, ...args) {
@@ -87,7 +87,7 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
   ipcMain.handle('terminal:create', (event, options = {}) => {
     if (!trusted(event)) throw new Error('Not allowed');
     if (sessions.size >= MAX_SESSIONS) throw new Error('Too many terminals');
-    pty ??= require('node-pty');
+    pty ??= ptyImpl || require('node-pty');
     const { file, args } = defaultShell();
     const root = getCwd();
     const cwd = resolveSessionCwd(root, options.folder);

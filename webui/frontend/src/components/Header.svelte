@@ -140,8 +140,6 @@
       bind:inputEl={searchInputEl}
       placeholder={$localizedText.header.search}
       label={$localizedText.header.search}
-      role="combobox"
-      aria-autocomplete="list"
       aria-expanded={showTagSuggestions}
       aria-controls="header-tag-suggestions"
       title={$localizedText.header.searchHint}
