@@ -3,7 +3,7 @@ import path from 'path';
 import { getDb } from '../database.js';
 import { parseFrontmatterMetadata } from '../search.js';
 import { assertCreatableSegments, canonicalAppPath, httpError, humanSize, nowISO, readTextFile, readTextForRewrite, relPath, resolveNotesPath, textFileProblem, writeFileAtomic } from '../utils.js';
-import { indexFile } from '../indexing.js';
+import { indexFileSafely } from '../indexing.js';
 import { NoteChangedError, moveNote, readNote, renameNote, saveNewNote, textVersion, updateNote } from '../note-service.js';
 import { setFrontmatterProperty, upsertFrontmatter } from '../frontmatter.js';
 import { rewriteNoteFile } from '../link-rename.js';
@@ -234,7 +234,7 @@ export function registerFileRoutes(app) {
       if (editable.session) {
         // A locked note keeps its properties inside the sealed text: change them there, and seal it again.
         const next = setFrontmatterProperty(editable.text, key, property);
-        indexFile(fullPath, storeNoteText(fullPath, next, editable.session));
+        indexFileSafely(fullPath, storeNoteText(fullPath, next, editable.session));
         res.json({ path: filePath, properties: readProperties(next) });
         return;
       }
@@ -249,7 +249,7 @@ export function registerFileRoutes(app) {
         throw error;
       }
       const text = readTextFile(fullPath);
-      indexFile(fullPath, text);
+      indexFileSafely(fullPath, text);
       res.json({ path: filePath, properties: readProperties(text) });
     } catch (error) {
       sendError(res, error);
@@ -283,7 +283,7 @@ export function registerFileRoutes(app) {
         pinned: typeof pinned === 'boolean' ? pinned : currentMetadata.pinned,
       };
       const nextContent = upsertFrontmatter(originalContent, nextMetadata);
-      indexFile(fullPath, storeNoteText(fullPath, nextContent, editable.session));
+      indexFileSafely(fullPath, storeNoteText(fullPath, nextContent, editable.session));
 
       const db = getDb();
       const updated = db.prepare('SELECT * FROM notes_index WHERE path = ?').get(filePath);

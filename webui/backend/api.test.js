@@ -986,6 +986,28 @@ apiTest('resolve-link находит заметку, даже если имя н
   fs.rmSync(file, { force: true });
 });
 
+apiTest('resolve-link при двух заметках с одним именем честно отвечает ambiguous со всеми кандидатами', async () => {
+  for (const folder of ['AmbA', 'AmbB']) {
+    const dir = path.join(notesDir, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'DupName.md'), `# Dup in ${folder}\n`, 'utf8');
+  }
+  indexAllFiles();
+  try {
+    const resolved = await requestJson(buildUrl('/api/notes/resolve-link', { name: 'DupName' }));
+    assert.equal(resolved.response.status, 200);
+    assert.equal(resolved.data.ambiguous, true, JSON.stringify(resolved.data));
+    assert.deepEqual(
+      resolved.data.matches.map((item) => item.path).sort(),
+      ['notes/AmbA/DupName.md', 'notes/AmbB/DupName.md'],
+    );
+  } finally {
+    fs.rmSync(path.join(notesDir, 'AmbA'), { recursive: true, force: true });
+    fs.rmSync(path.join(notesDir, 'AmbB'), { recursive: true, force: true });
+    indexAllFiles();
+  }
+});
+
 apiTest('миграция НЕ возвращает удалённые из файла метаданные', async () => {
   // Регрессия: ручная правка шапки отменялась при каждом старте бэкенда.
   // Пользователь удалил category из файла, БД её помнил — и миграция писала

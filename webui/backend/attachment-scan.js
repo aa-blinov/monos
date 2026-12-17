@@ -8,7 +8,7 @@ export function referencedPaths(noteDir, markdown) {
   const found = new Set();
   for (const match of String(markdown || '').matchAll(/\]\(([^)\s]+)/g)) {
     let target = match[1].trim();
-    if (/^(https?:|data:)/i.test(target)) continue;
+    if (/^(https?:|data:)/i.test(target) || target.startsWith('#')) continue;
     try {
       target = decodeURI(target);
     } catch {

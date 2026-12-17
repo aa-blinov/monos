@@ -73,6 +73,42 @@ function hasHiddenSegment(notesRoot, fullPath) {
   return path.relative(notesRoot, fullPath).split(path.sep).some((segment) => segment.startsWith('.'));
 }
 
+// The real path a target has (or would have, for the part that does not exist yet): the nearest existing
+// ancestor with its symlinks followed, plus the missing tail. Null when nothing on the way exists.
+function resolvedRealPath(target, notesRoot) {
+  const missing = [];
+  for (let current = target; ; current = path.dirname(current)) {
+    try {
+      return path.join(fs.realpathSync(current), ...missing.reverse());
+    } catch {
+      if (current === notesRoot || path.dirname(current) === current) return null;
+      missing.push(path.basename(current));
+    }
+  }
+}
+
+/**
+ * Whether the real place a path lands in sits under a hidden folder, symlinks followed. A link inside the
+ * vault can point at `.git` while its own name looks innocent (`notes/link -> .git`), and the lexical check
+ * above cannot see that; reads and writes follow the link all the same.
+ */
+export function hasHiddenRealSegment(fullPath) {
+  const notesRoot = path.resolve(NOTES_DIR);
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync(notesRoot);
+  } catch {
+    return false;
+  }
+  const real = resolvedRealPath(path.resolve(fullPath), notesRoot);
+  if (real === null || !isPathInside(realRoot, real)) return false;
+  return path.relative(realRoot, real).split(path.sep).some((segment) => segment.startsWith('.'));
+}
+
+function hasHiddenPath(notesRoot, fullPath) {
+  return hasHiddenSegment(notesRoot, fullPath) || hasHiddenRealSegment(fullPath);
+}
+
 export function resolveNotesPath(requestPath, { allowRoot = false, allowHidden = false } = {}) {
   if (typeof requestPath !== 'string' || requestPath.trim() === '') {
     throw httpError(400, 'Path required', 'path_required');
@@ -91,12 +127,12 @@ export function resolveNotesPath(requestPath, { allowRoot = false, allowHidden =
     throw httpError(403, 'Path must be inside notes', 'outside_notes');
   }
 
-  if (!allowHidden && hasHiddenSegment(notesRoot, fullPath)) {
-    throw httpError(403, 'This folder is not available', 'hidden_path');
-  }
-
   if (!isRealPathInside(notesRoot, fullPath)) {
     throw httpError(403, 'Path must be inside notes', 'outside_notes');
+  }
+
+  if (!allowHidden && hasHiddenPath(notesRoot, fullPath)) {
+    throw httpError(403, 'This folder is not available', 'hidden_path');
   }
 
   return fullPath;
@@ -138,11 +174,14 @@ export function isRealPathInsideNotes(fullPath) {
 }
 
 /** The same containment rule for routes that resolve a path themselves instead of using resolveNotesPath. */
-export function assertRealPathInsideNotes(fullPath, { allowRoot = true } = {}) {
+export function assertRealPathInsideNotes(fullPath, { allowRoot = true, allowHidden = false } = {}) {
   const notesRoot = path.resolve(NOTES_DIR);
   const target = path.resolve(fullPath);
   if (!isPathInside(notesRoot, target) || (!allowRoot && target === notesRoot) || !isRealPathInsideNotes(target)) {
     throw httpError(403, 'Path must be inside notes', 'outside_notes');
+  }
+  if (!allowHidden && hasHiddenPath(notesRoot, target)) {
+    throw httpError(403, 'This folder is not available', 'hidden_path');
   }
   return target;
 }

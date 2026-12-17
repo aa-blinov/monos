@@ -43,7 +43,8 @@ test('токен создаётся и лежит с правами 0600', () =>
   assert.match(token, /^[0-9a-f]{64}$/);
   const file = path.join(tempRoot, '.data', 'clipper-token');
   assert.ok(fs.existsSync(file));
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'token file must not be world-readable');
+  // POSIX permission bits do not exist on Windows filesystems; the mode is enforced where they do.
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'token file must not be world-readable');
 });
 
 test('запись без токена отклоняется и не создаёт файл', async () => {

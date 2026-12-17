@@ -322,7 +322,7 @@ export function registerOrphanRoutes(app) {
     try {
       const allFiles = collectFiles(NOTES_DIR);
       const notes = [
-        ...allFiles.filter((file) => /\.(md|markdown)$/i.test(file)).map((file) => ({ file, baseDir: '' })),
+        ...allFiles.filter((file) => /\.(md|markdown|txt)$/i.test(file)).map((file) => ({ file, baseDir: '' })),
         // A note in the trash keeps its pictures in use: they are needed again when it is restored.
         ...trashedNoteFiles().map(({ file, originalDir }) => ({ file, baseDir: originalDir })),
       ];

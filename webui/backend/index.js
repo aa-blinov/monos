@@ -15,7 +15,7 @@ import { registerNoteRoutes } from './routes/notes.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerDirectoryRoutes } from './routes/directories.js';
 import { registerAttachmentRoutes, registerOrphanRoutes } from './routes/attachments.js';
-import { registerGitRoutes } from './routes/git.js';
+import { awaitGitIdle, registerGitRoutes } from './routes/git.js';
 import { registerSavedSearchRoutes } from './routes/saved-searches.js';
 import { registerTemplateRoutes } from './routes/templates.js';
 import { registerBackupRoutes } from './routes/backup.js';
@@ -46,6 +46,9 @@ const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173
 // 100 kB limit answered 413 to saves of longer notes, so they never reached disk.
 const JSON_BODY_LIMIT = '20mb';
 const SHUTDOWN_GRACE_MS = 5000;
+// How long shutdown waits for git work already running (a sync is fetch+pull+push, each with its own
+// timeout) before closing the database under it anyway. Bounded, so a hung network cannot hold the quit.
+const GIT_SHUTDOWN_GRACE_MS = 40000;
 
 function getAllowedOrigins() {
   return new Set((process.env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS.join(','))
@@ -316,6 +319,12 @@ export function startServer({ port = 8000, host } = {}) {
 export async function stopServer() {
   stopIndexWorker();
   await waitForIndexing().catch(() => {});
+  // Git in flight finishes before the database closes under it: quitting mid-sync used to leave the
+  // HTTP caller aborted while the queued task ran on into a closed database.
+  await Promise.race([
+    awaitGitIdle().catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, GIT_SHUTDOWN_GRACE_MS)),
+  ]);
   if (!server) {
     await closeMcpRuntime().catch(() => {});
     closeDb();

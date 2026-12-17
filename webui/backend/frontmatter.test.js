@@ -69,3 +69,13 @@ test('блочные теги видны индексу', () => {
   const parsed = parseFrontmatterMetadata('---\ntags:\n  - "раз"\n  - "два: три"\n---\n\nТело\n');
   assert.deepEqual(parsed.tags, ['раз', 'два: три']);
 });
+
+test('блочный список без отступа читается и не остаётся мусором после перезаписи', () => {
+  // Валидный YAML допускает пункты списка в нулевом отступе; перестройка шапки
+  // обязана убирать их вместе со старым ключом, а не оставлять под новым tags:.
+  const note = '---\ntitle: "A"\ntags:\n- раз\n- два\n---\n\nТело\n';
+  assert.deepEqual(parseFrontmatterMetadata(note).tags, ['раз', 'два']);
+  const next = upsertFrontmatter(note, { title: 'A', tags: ['три'] });
+  assert.doesNotMatch(next, /^- раз$/m);
+  assert.deepEqual(parseFrontmatterMetadata(next).tags, ['три']);
+});

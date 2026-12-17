@@ -280,7 +280,7 @@ function parseFrontmatterTags(rawValue) {
 function readBlockListItems(lines, index) {
   const items = [];
   let next = index;
-  while (next + 1 < lines.length && /^\s+-\s/.test(lines[next + 1])) {
+  while (next + 1 < lines.length && /^\s*-\s/.test(lines[next + 1])) {
     next += 1;
     const item = stripWrappingQuotes(lines[next].trim().replace(/^-\s*/, ''));
     if (item) items.push(item);
@@ -459,7 +459,9 @@ function scoreSearchEntry(entry, cleanQuery, terms, searchContent, { optional = 
   const name = normalizeSearchText(String(entry.name || '').replace(/\.md$/i, ''));
   const title = normalizeSearchText(entry.title);
   const pathText = normalizeSearchText(entry.path);
-  const content = normalizeSearchText(entry.content);
+  // Normalizing copies the whole text to lower case; only a content search pays it (the excerpt
+  // reads the raw entry content on demand, for the returned page only).
+  const content = searchContent ? normalizeSearchText(entry.content) : '';
   const tags = parseTags(entry.tags);
   const normalizedTags = tags.map(tag => normalizeSearchText(tag));
   const tagText = normalizedTags.join(' ');

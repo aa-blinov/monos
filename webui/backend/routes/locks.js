@@ -2,7 +2,7 @@ import fs from 'fs';
 import { getDb } from '../database.js';
 import { httpError, readTextFile, relPath, resolveNotesPath, writeFileAtomic } from '../utils.js';
 import { findTrashedRow } from '../trash.js';
-import { indexFile } from '../indexing.js';
+import { indexFileSafely } from '../indexing.js';
 import { rewriteNoteFile } from '../link-rename.js';
 import { forgetSession, isLockedNote, lockContent, rememberSession, unlockContent } from '../note-lock.js';
 import { requireQueryPath } from './validate.js';
@@ -47,7 +47,7 @@ export function registerLockRoutes(app) {
         return { content: locked.text, count: 1 };
       });
       rememberSession(filePath, session);
-      indexFile(fullPath, readTextFile(fullPath));
+      indexFileSafely(fullPath, readTextFile(fullPath));
       res.json({ locked: true, unlocked: true });
     } catch (error) {
       sendError(res, error);
@@ -92,7 +92,7 @@ export function registerLockRoutes(app) {
       const { plaintext } = unlockContent(stored, passphraseOf(req));
       writeKeepingTime(fullPath, plaintext);
       forgetSession(filePath);
-      indexFile(fullPath, plaintext);
+      indexFileSafely(fullPath, plaintext);
       res.json({ locked: false, unlocked: false });
     } catch (error) {
       sendError(res, error);

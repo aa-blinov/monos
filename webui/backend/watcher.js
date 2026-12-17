@@ -17,6 +17,7 @@ const SETTLE_MS = 300;
 
 let watcher = null;
 let timer = null;
+let retries = 0;
 const pending = new Set();
 const clients = new Set();
 
@@ -34,30 +35,41 @@ function changedOutside(relative) {
 }
 
 function flush() {
+  timer = null;
+  if (!pending.size) return;
+  // Paths leave the queue only through a finished flush: clearing first (as before) dropped a whole
+  // batch on a transient failure — a locked database, say — leaving the board stale until a restart
+  // and agent edits outside the review checkpoint, where they would sync as ordinary changes.
+  const paths = [...pending];
+  pending.clear();
   try {
-    const paths = [...pending];
-    pending.clear();
-    let outside;
-    try {
-      outside = paths.filter(changedOutside);
-    } catch {
-      return; // the database is closing
+    const outside = paths.filter(changedOutside);
+    if (!outside.length) {
+      retries = 0;
+      return;
     }
-    if (!outside.length) return;
-    // Only what changed: reading every note again for each file an agent writes was seconds on a big vault.
-    indexPaths(outside.map((relative) => path.join(NOTES_DIR, relative)));
-    const notePaths = outside.map((relative) => `notes/${relative}`);
-    broadcast({ type: 'files', paths: notePaths });
     // Changed outside Monos while an agent session is open: they wait for review (agent-review.js).
-    // Moving a note to the trash (or back) is the app's own doing, not an edit to review.
+    // Moving a note to the trash (or back) is the app's own doing, not an edit to review. Recorded
+    // before indexing, so the checkpoint stands even when the index pass itself fails.
     const files = outside.filter((relative) => {
       if (relative === TRASH_NAME || relative.startsWith(`${TRASH_NAME}/`)) return false;
       try { return !fs.statSync(path.join(NOTES_DIR, relative)).isDirectory(); } catch { return true; }
     });
     if (files.length && recordOutsideChanges(files.map((relative) => `notes/${relative}`))) broadcast({ type: 'agent-review' });
+    // Only what changed: reading every note again for each file an agent writes was seconds on a big vault.
+    indexPaths(outside.map((relative) => path.join(NOTES_DIR, relative)));
+    broadcast({ type: 'files', paths: outside.map((relative) => `notes/${relative}`) });
+    retries = 0;
   } catch (error) {
     // This runs from a timer, where nothing catches: a lock held by another backend on the same vault would end the app.
     console.error('Could not index files changed outside Monos; the app keeps running:', error);
+    if (retries < 5) {
+      retries += 1;
+      for (const relative of paths) pending.add(relative);
+      timer = setTimeout(flush, 1000 * 2 ** retries);
+    } else {
+      retries = 0;
+    }
   }
 }
 
@@ -88,6 +100,8 @@ export function startNotesWatcher() {
 
 export function stopNotesWatcher() {
   clearTimeout(timer);
+  timer = null;
+  retries = 0;
   pending.clear();
   watcher?.close();
   watcher = null;

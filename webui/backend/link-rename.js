@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { indexFile } from './indexing.js';
+import { indexFileSafely } from './indexing.js';
 import { NOTES_DIR } from './config.js';
 import { readTextFile, relPath, resolveNotesPath, rewriteWikiTargets, writeFileAtomic } from './utils.js';
 import { isLockedNote } from './note-lock.js';
@@ -105,7 +105,7 @@ export function updateNotes(notePaths, transform) {
       failedPaths.push(notePath);
     }
     try {
-      indexFile(fullPath, readTextFile(fullPath));
+      indexFileSafely(fullPath, readTextFile(fullPath));
     } catch {
       if (!failedPaths.includes(notePath)) failedPaths.push(notePath);
     }

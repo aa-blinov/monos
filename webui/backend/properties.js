@@ -97,7 +97,7 @@ export function readProperties(content) {
     const raw = line.slice(separator + 1).trim();
     if (raw === '') {
       const items = [];
-      while (index + 1 < lines.length && /^\s+-\s/.test(lines[index + 1])) {
+      while (index + 1 < lines.length && /^\s*-\s/.test(lines[index + 1])) {
         index += 1;
         const item = unquote(lines[index].trim().replace(/^-\s*/, ''));
         if (item !== '') items.push(item);

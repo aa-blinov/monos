@@ -232,7 +232,7 @@ export function createMonosMcpServer() {
 
   server.registerTool('monos_read_attachment', {
     title: 'Read an attachment',
-    description: 'Read one file from a _attachments folder and return its bytes as base64. Paths outside _attachments are refused.',
+    description: 'Read one file from a _attachments folder and return its bytes as base64 (files over 10 MiB are refused as too large). Paths outside _attachments are refused.',
     inputSchema: z.object({ path: attachmentPath }),
     annotations: annotations.readOnly,
   }, ({ path }) => callTool(() => readAttachment(path)));

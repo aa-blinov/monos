@@ -96,7 +96,8 @@ test('B15: entries the system cannot make are named and left out, the rest are i
   assert.ok(!JSON.stringify(summary).includes(vault.root));
 });
 
-test('B15: an import that fails on the way takes back what it wrote', { skip: process.getuid?.() === 0 }, async () => {
+// The failure is simulated with a read-only folder, which Windows does not honour — POSIX CI covers it.
+test('B15: an import that fails on the way takes back what it wrote', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
   const locked = path.join(vault.notesDir, 'Locked');
   fs.mkdirSync(locked);
   fs.chmodSync(locked, 0o555);
@@ -140,13 +141,17 @@ test('B14: the print page filters the note, forbids scripts and is not sniffed',
   assert.doesNotMatch(response.headers['content-security-policy'], /script-src[^;]*'unsafe/);
   assert.equal(response.headers['x-content-type-options'], 'nosniff');
   assert.match(response.text, /alert\(7\)/, 'the text of the script is shown as text');
+  vault.write('Code.md', '```js\nconst answer = 42;\n```\n');
   const book = await vault.get('/api/print/tree', q(''));
   assert.equal(book.status, 200);
   noScriptInHtml(book.text, 'print book');
+  // The book's code blocks carry real highlight spans, not the raw fence: the behavioural half of
+  // what four-fixes used to assert by regex over the print route's source.
+  assert.match(book.text, /<span class="hljs-keyword">const<\/span>/, 'code is highlighted in the printed book');
   assert.equal(book.headers['x-content-type-options'], 'nosniff');
 });
 
-test('B6: a site that cannot be built does not take the published one away', { skip: process.getuid?.() === 0 }, async () => {
+test('B6: a site that cannot be built does not take the published one away', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
   const target = fs.mkdtempSync(path.join(os.tmpdir(), 'monos-site-keep-'));
   try {
     assert.equal((await vault.post('/api/publish', { body: { target } })).status, 200);

@@ -67,6 +67,24 @@ test('clipper не создаёт заметку через симлинк вн�
   assert.equal(fs.existsSync(path.join(dir, 'clip.md')), false);
 });
 
+test('симлинк внутри vault на скрытую папку не открывает её файлы', async () => {
+  const hidden = path.join(vault.notesDir, '.vault-hidden');
+  fs.mkdirSync(hidden, { recursive: true });
+  fs.writeFileSync(path.join(hidden, 'Secret.md'), 'HIDDEN-SECRET');
+  fs.symlinkSync(hidden, path.join(vault.notesDir, 'hidden-link'));
+  fs.symlinkSync(path.join(hidden, 'Secret.md'), path.join(vault.notesDir, 'hidden-file.md'));
+
+  const viaDir = await vault.get('/api/file', { query: { path: 'notes/hidden-link/Secret.md' } });
+  assert.equal(viaDir.status, 403);
+  assert.equal(viaDir.data.code, 'hidden_path');
+  assert.ok(!viaDir.text.includes('HIDDEN-SECRET'));
+
+  const viaFile = await vault.get('/api/file', { query: { path: 'notes/hidden-file.md' } });
+  assert.equal(viaFile.status, 403);
+  assert.equal(viaFile.data.code, 'hidden_path');
+  assert.ok(!viaFile.text.includes('HIDDEN-SECRET'));
+});
+
 test('restore не возвращает заметку в папку, заменённую симлинком наружу', async () => {
   const dir = path.join(outside, 'restore');
   fs.mkdirSync(dir, { recursive: true });

@@ -47,11 +47,18 @@ const roots = () => [NOTES_DIR, ROOT_DIR, os.tmpdir(), os.homedir()]
   .filter((root, index, all) => root.length > 1 && all.indexOf(root) === index)
   .sort((a, b) => b.length - a.length);
 
+const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** A message with this computer's folders taken out ("/Users/x/notes/a.md" becomes "a.md"). */
 export function scrubPaths(message) {
   let text = String(message ?? '');
+  // Git on Windows writes paths with forward slashes ("C:/Users/x/repo/.git/index.lock") and in whatever
+  // case its config holds, so the root is matched separator-agnostically and, on Windows,
+  // case-insensitively. A plain split on the native separator let those paths through.
+  const flags = process.platform === 'win32' ? 'gi' : 'g';
   for (const root of roots()) {
-    text = text.split(`${root}${path.sep}`).join('').split(root).join('');
+    const pattern = escapeRegExp(root).replace(/\\\\|\//g, '[/\\\\]');
+    text = text.replace(new RegExp(`${pattern}[/\\\\]`, flags), '').replace(new RegExp(pattern, flags), '');
   }
   return text;
 }

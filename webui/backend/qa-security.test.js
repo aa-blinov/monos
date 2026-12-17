@@ -68,7 +68,9 @@ test('B12: a file created through the note route is a note with a name every sys
   const bad = ['a:b?.md', 'CON.md', 'evil.exe', 'noext', 'evil.html'];
   for (const name of bad) {
     const response = await vault.post('/api/file', { query: { path: `notes/${name}`, create: '1' }, body: { content: 'x' } });
-    assert.equal(response.status, 400, `${name} -> ${response.status}`);
+    // On Windows "a:…" is a drive-relative path, refused as outside-notes (403) before the name rules run.
+    const expected = process.platform === 'win32' && name.startsWith('a:') ? 403 : 400;
+    assert.equal(response.status, expected, `${name} -> ${response.status}`);
     noInternals(response);
     assert.equal(fs.existsSync(path.join(vault.notesDir, name)), false, `${name} was not written`);
   }
@@ -79,8 +81,9 @@ test('B12: a file created through the note route is a note with a name every sys
 
 test('B12: every segment of a folder or a category is checked, not only the last; rename keeps its rules', async () => {
   for (const folder of ['a:b/con', 'a./b', 'ok/CON', 'x/y?/z', 'dir /x']) {
-    assert.equal((await vault.post('/api/directory/create', q(folder))).status, 400, `directory ${folder}`);
-    assert.equal((await vault.post('/api/notes/create', { body: { title: 'Note', category: folder } })).status, 400, `category ${folder}`);
+    const expected = process.platform === 'win32' && folder.startsWith('a:') ? 403 : 400;
+    assert.equal((await vault.post('/api/directory/create', q(folder))).status, expected, `directory ${folder}`);
+    assert.equal((await vault.post('/api/notes/create', { body: { title: 'Note', category: folder } })).status, expected, `category ${folder}`);
   }
   assert.equal(fs.existsSync(path.join(vault.notesDir, 'a:b')), false);
   assert.equal(fs.existsSync(path.join(vault.notesDir, 'a.')), false);

@@ -281,6 +281,7 @@ export function stripFrontmatter(markdown) {
 // A sheet is made in one go from the whole note; past this size the renderer runs out of stack and the answer is
 // a failure that says nothing, so the note is refused with a reason instead.
 const MAX_PRINT_CHARS = 4_000_000;
+const MAX_PRINT_TOTAL_CHARS = 16_000_000;
 
 function renderMarkdownToHtml(markdown, absoluteDir) {
   if (String(markdown).length > MAX_PRINT_CHARS) throw httpError(413, 'The note is too large to print', 'note_too_large');
@@ -359,16 +360,23 @@ export function buildTreeDocument(requestPath = '', appearanceInput) {
   const files = collectNotes(root);
   if (files.length === 0) throw httpError(404, 'No notes found in this folder');
 
-  // The notes in the trash rest in a hidden folder, which the walk above does not enter.
-  const printable = files.filter((filePath) => {
-    // A sealed note is never printed in a book: its text is unreadable here, and ciphertext is not a chapter.
-    return !isLockedNote(readTextFile(filePath));
-  });
-  if (printable.length === 0) throw httpError(404, 'No notes found in this folder');
+  // Every note is read once, here: the sealed ones are left out (ciphertext is not a chapter), and the
+  // whole book is capped before anything renders — each note alone is capped in renderMarkdownToHtml,
+  // but a folder of them could still assemble a document no renderer survives.
+  const readable = [];
+  let totalChars = 0;
+  for (const filePath of files) {
+    const text = readTextFile(filePath);
+    if (isLockedNote(text)) continue;
+    totalChars += text.length;
+    if (totalChars > MAX_PRINT_TOTAL_CHARS) throw httpError(413, 'Too much to print at once', 'notes_too_large');
+    readable.push({ filePath, text });
+  }
+  if (readable.length === 0) throw httpError(404, 'No notes found in this folder');
 
-  const chapters = printable.map((filePath) => {
+  const chapters = readable.map(({ filePath, text }) => {
     const rel = path.relative(path.resolve(NOTES_DIR), filePath);
-    const html = renderMarkdownToHtml(readTextFile(filePath), path.dirname(filePath));
+    const html = renderMarkdownToHtml(text, path.dirname(filePath));
     return `<section class="chapter">
   <div class="chapter-path">${escapeHtml(rel.replace(/\.[^.]+$/, ''))}</div>
   ${html}
@@ -377,7 +385,7 @@ export function buildTreeDocument(requestPath = '', appearanceInput) {
 
   const label = requestPath ? requestPath : 'All notes';
   return {
-    html: wrapDocument(label, `${printable.length} notes`, chapters, appearance),
+    html: wrapDocument(label, `${readable.length} notes`, chapters, appearance),
     title: label,
     fileName: `monos-${(requestPath ? `${requestPath}-` : '') + new Date().toISOString().slice(0, 10)}.pdf`,
   };

@@ -35,7 +35,7 @@ function metadataEqual(left, right) {
     && JSON.stringify(left.tags) === JSON.stringify(right.tags);
 }
 
-export function indexFile(filePath, storedContent) {
+function indexFileRow(filePath, storedContent) {
   // A locked note's text is sealed on disk: the index keeps none of it, so search cannot read it.
   const content = isLockedNote(storedContent) ? '' : storedContent;
   const db = getDb();
@@ -121,17 +121,45 @@ export function indexFile(filePath, storedContent) {
     for (const alias of metadata.aliases || []) insertAlias.run(relativePath, alias, alias.normalize('NFC'));
   }
 
+  return { relativePath, name, metadata, content, isDir };
+}
+
+/**
+ * One file into the index, in a single transaction: the row, its links and its aliases land together or
+ * not at all. Written statement by statement, a crash in the middle left a half-updated row that the
+ * holds-check (content/mtime/name) then trusted forever — backlinks and alias search silently wrong.
+ * The FTS text index follows after the commit, best effort: it is an accelerator, rebuilt by the next
+ * full pass when it falls out of step, and losing it must not block a save.
+ */
+export function indexFile(filePath, storedContent) {
+  const db = getDb();
+  const written = db.transaction(() => indexFileRow(filePath, storedContent))();
   try {
     indexNoteForFts(db, {
-      path: relativePath,
-      name,
-      title: metadata.title || '',
-      tags: JSON.stringify(metadata.tags),
-      content: content || '',
-      is_dir: isDir ? 1 : 0,
+      path: written.relativePath,
+      name: written.name,
+      title: written.metadata.title || '',
+      tags: JSON.stringify(written.metadata.tags),
+      content: written.content || '',
+      is_dir: written.isDir ? 1 : 0,
     });
   } catch {
     // The FTS table is an accelerator; losing it must not block a save.
+  }
+}
+
+/**
+ * Indexing after a file is already written must never fail the request that wrote it: the text is on
+ * disk, and a 500 would send the client into a retry that meets its own save as a stale-base conflict.
+ * The failure is logged; the watcher and the next full pass bring the index back.
+ */
+export function indexFileSafely(filePath, storedContent) {
+  try {
+    indexFile(filePath, storedContent);
+    return true;
+  } catch (error) {
+    console.error(`Indexing failed for ${path.basename(filePath)}: ${error.message}`);
+    return false;
   }
 }
 
@@ -389,10 +417,12 @@ function indexSubtree(db, dir, seen) {
       indexTrash(db, fullPath, seen);
       continue;
     }
+    // Hidden names are not notes in any pass: the incremental look skips them (indexPathsSync), so the
+    // full pass must too — and must not add them to `seen`, or the sweep would keep their stale rows.
+    if (isHiddenSegment(entry.name)) continue;
     seen?.add(relPath(fullPath));
 
     if (entry.isDirectory()) {
-      if (isHiddenSegment(entry.name)) continue;
       upsertDirectory(db, fullPath, entry.name);
       indexSubtree(db, fullPath, seen);
       continue;

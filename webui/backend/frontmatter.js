@@ -64,7 +64,7 @@ function keptFrontmatterLines(frontmatter, reservedKeys) {
   let inReservedBlock = false;
   for (const line of frontmatter.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    if (inReservedBlock && /^\s/.test(line)) continue;
+    if (inReservedBlock && (/^\s/.test(line) || /^-\s/.test(line))) continue;
     inReservedBlock = false;
     const separatorIndex = line.indexOf(':');
     if (separatorIndex !== -1 && reservedKeys.has(line.slice(0, separatorIndex).trim().toLowerCase())) {
@@ -129,7 +129,7 @@ export function setFrontmatterProperty(content, key, property) {
   let inKey = false;
   for (const current of match[1].split(/\r?\n/)) {
     // Items and blank lines under the key belong to it; the next top-level key ends it.
-    if (inKey && (/^\s/.test(current) || current.trim() === '')) continue;
+    if (inKey && (/^\s/.test(current) || /^-\s/.test(current) || current.trim() === '')) continue;
     inKey = false;
     const name = topLevelKeyOf(current);
     if (name !== null && name.toLowerCase() === wanted) {

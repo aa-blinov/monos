@@ -68,7 +68,8 @@ test('MCP is opt-in, local-only, authenticated and limited to the shared note se
       assert.equal(endpoint.url, enabled.data.url);
       assert.equal(endpoint.token, token);
       assert.equal(endpoint.schema, 1);
-      assert.equal(fs.statSync(endpointFile).mode & 0o777, 0o600);
+      // POSIX permission bits do not exist on Windows filesystems; the mode is enforced where they do.
+      if (process.platform !== 'win32') assert.equal(fs.statSync(endpointFile).mode & 0o777, 0o600);
       assert.ok(endpoint.protocolVersions.includes('2025-06-18'));
 
       const initialized = await rpc('initialize', {

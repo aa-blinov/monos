@@ -4,7 +4,7 @@ import { Marked } from 'marked';
 import { getDb } from './database.js';
 import { NOTES_DIR } from './config.js';
 import { stripFrontmatter } from './routes/helpers.js';
-import { httpError, isRealPathInsideNotes, linkNameCandidates, noteLinkNames, notesRelativePath, readTextFile, replaceOutsideCode, resolveNotesPath, wikiLinkTarget } from './utils.js';
+import { hasHiddenRealSegment, httpError, isRealPathInsideNotes, linkNameCandidates, noteLinkNames, notesRelativePath, readTextFile, replaceOutsideCode, resolveNotesPath, wikiLinkTarget } from './utils.js';
 import { isLockedNote } from './note-lock.js';
 import { sanitizeHtml } from './html-safety.js';
 
@@ -17,6 +17,12 @@ export const SITE_FOLDER = 'monos-site';
 const MARKER = '.monos-site.json';
 const IMAGE_EXTENSIONS = /^(png|jpe?g|gif|webp|svg)$/i;
 const PDF_EXTENSION = /^pdf$/i;
+// What a published page may carry out of the vault: pictures and PDFs only, and never through a hidden
+// folder — a note that names `.trash/…`, `.git/config` or a `.md` file must not republish it on the site.
+const PUBLISHABLE_ASSET = /\.(png|jpe?g|gif|webp|avif|svg|pdf)$/i;
+function isPublishableAsset(asset) {
+  return PUBLISHABLE_ASSET.test(asset) && !asset.split('/').some((segment) => segment.startsWith('.') || segment === '..');
+}
 
 const SITE_STYLE = `
 body { margin: 0; font: 16px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: #1d1c1a; background: #faf8f3; }
@@ -269,7 +275,7 @@ export function publishSite({ target, folder = '' } = {}) {
     const assetHref = (src) => {
       if (/^(https?:|data:|mailto:|#)/i.test(String(src || '').trim()) || String(src || '').startsWith('/')) return src;
       const asset = path.posix.normalize(path.posix.join(noteDir, safeDecode(String(src || ''))));
-      if (asset.startsWith('..')) return '#';
+      if (!isPublishableAsset(asset)) return '#';
       noteAssets.add(asset);
       return hrefBetween(pageDir, path.posix.join('assets', asset));
     };
@@ -309,7 +315,7 @@ export function publishSite({ target, folder = '' } = {}) {
 
     for (const asset of assets) {
       const source = path.join(NOTES_DIR, asset);
-      if (!fs.existsSync(source) || fs.statSync(source).isDirectory() || !isRealPathInsideNotes(source)) {
+      if (!isPublishableAsset(asset) || !fs.existsSync(source) || fs.statSync(source).isDirectory() || !isRealPathInsideNotes(source) || hasHiddenRealSegment(source)) {
         missing.push(asset);
         continue;
       }

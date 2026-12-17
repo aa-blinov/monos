@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
+import { NOTES_DIR } from './config.js';
 import { isLockedNote } from './note-lock.js';
-import { isPathInside, readTextFile, replaceOutsideCode, writeFileAtomic } from './utils.js';
+import { hasHiddenRealSegment, isPathInside, isRealPathInsideNotes, readTextFile, replaceOutsideCode, writeFileAtomic } from './utils.js';
 
 // A note's pictures live in the `_attachments` folder next to it, and the note points at them with relative links.
 // Moving the note to another folder leaves them behind, so every picture would break. After a move the files the
@@ -114,13 +115,17 @@ export function carryNoteAttachments({ oldNoteFull, newNoteFull, moved = null, k
   };
 
   const href = (destination) => encodeURI(`${ATTACHMENTS_DIR}/${path.basename(destination)}`);
+  // Only a file inside the vault may be carried (or later removed as an original): a note that names a
+  // picture outside the vault (`../../_attachments/pic.png`) must not pull it in or delete it on a move.
+  const carryable = (source) =>
+    isPathInside(NOTES_DIR, source) && isRealPathInsideNotes(source) && !hasHiddenRealSegment(source) && isFile(source);
   // A target that already reaches the same file from the new folder needs nothing.
   const carryTarget = (rawTarget) => {
     if (!isRelativeTarget(rawTarget)) return null;
     const target = decodeTarget(rawTarget);
     if (!target || !FILE_EXTENSIONS.test(target)) return null;
     const source = whereNow(path.resolve(oldDir, target));
-    if (!isFile(source)) return null;
+    if (!carryable(source)) return null;
     const reachable = path.resolve(newDir, target);
     if (isFile(reachable) && path.resolve(reachable) === path.resolve(source)) return null;
     return place(source);
@@ -141,7 +146,7 @@ export function carryNoteAttachments({ oldNoteFull, newNoteFull, moved = null, k
     const trimmed = name.trim();
     if (!FILE_EXTENSIONS.test(trimmed) || trimmed.includes('/')) return null;
     const source = whereNow(path.join(oldDir, ATTACHMENTS_DIR, trimmed));
-    if (!isFile(source)) return null;
+    if (!carryable(source)) return null;
     const reachable = path.join(newDir, ATTACHMENTS_DIR, trimmed);
     if (isFile(reachable) && sameBytes(reachable, source)) return null;
     const destination = place(source);
@@ -153,6 +158,7 @@ export function carryNoteAttachments({ oldNoteFull, newNoteFull, moved = null, k
   // The originals nothing else shows any more go from the old place; one another note shows stays for it.
   const gone = new Set([...keep, oldNoteFull]);
   for (const source of sources) {
+    if (!carryable(source)) continue;
     if (path.basename(path.dirname(source)) !== ATTACHMENTS_DIR) continue;
     if (stillUsed(source, gone)) continue;
     try {

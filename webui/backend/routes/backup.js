@@ -18,6 +18,10 @@ const MAX_ENTRIES = 50_000;
 const MAX_TEXT_ENTRY_BYTES = 20 * 1024 * 1024;
 const MAX_FILE_ENTRY_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
+// The export is built in memory (AdmZip has no streaming build), so its budget is the stricter bundle
+// cap the app already applies elsewhere: past this the vault is refused with a reason instead of
+// taking the process down with it while zipping.
+const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
 const MAX_REPORTED = 50;
 // Where the export keeps the icons and colours of folders; the import reads it back (hidden folders are skipped, so
 // the file the app keeps them in is not exported as it is).
@@ -103,7 +107,7 @@ function shouldSkipExportPath(relativePath) {
   return segments.some(segment => segment.startsWith('.') || SKIPPED_SEGMENTS.has(segment) || SKIPPED_FILES.has(segment));
 }
 
-function addDirectoryToArchive(zip, absoluteDir, relativeDir = '') {
+function addDirectoryToArchive(zip, absoluteDir, relativeDir = '', budget = { bytes: 0, files: 0 }) {
   const entries = fs.readdirSync(absoluteDir, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name));
   let exported = 0;
@@ -114,7 +118,7 @@ function addDirectoryToArchive(zip, absoluteDir, relativeDir = '') {
     if (shouldSkipExportPath(relativePath)) continue;
 
     if (entry.isDirectory()) {
-      const nestedCount = addDirectoryToArchive(zip, absolutePath, relativePath);
+      const nestedCount = addDirectoryToArchive(zip, absolutePath, relativePath, budget);
       if (nestedCount === 0) {
         zip.addFile(`${relativePath}/`, Buffer.alloc(0));
       }
@@ -123,6 +127,12 @@ function addDirectoryToArchive(zip, absoluteDir, relativeDir = '') {
     }
 
     if (entry.isFile()) {
+      // Counted from stat before anything is read: past the budget the export is refused, not OOM-killed.
+      budget.bytes += fs.statSync(absolutePath).size;
+      budget.files += 1;
+      if (budget.bytes > MAX_EXPORT_BYTES || budget.files > MAX_ENTRIES) {
+        throw httpError(413, 'The vault is too large to export at once', 'export_too_large');
+      }
       const ext = path.extname(relativePath).toLowerCase();
       zip.addFile(relativePath, TEXT_EXTENSIONS.has(ext) ? textFileBuffer(readTextFile(absolutePath)) : fs.readFileSync(absolutePath));
       exported += 1;

@@ -338,8 +338,10 @@ export function searchNotes({ query = '', searchContent = false, limit = 50, off
   if (!Number.isInteger(offset) || offset < 0) throw httpError(400, 'offset must be a non-negative integer', 'invalid_offset');
   const db = getDb();
   let candidatePaths = null;
+  let parsedQuery = null;
   try {
-    candidatePaths = searchFts(db, parseSearchQuery(String(query || '')), { searchContent: Boolean(searchContent) });
+    parsedQuery = parseSearchQuery(String(query || ''));
+    candidatePaths = searchFts(db, parsedQuery, { searchContent: Boolean(searchContent) });
   } catch {
     candidatePaths = null;
   }
@@ -349,15 +351,38 @@ export function searchNotes({ query = '', searchContent = false, limit = 50, off
     WHERE notes_index.is_dir = 0
       AND (notes_index.trashed_at IS NULL OR notes_index.trashed_at = '')
   `;
-  const entries = candidatePaths === null
-    ? db.prepare(`SELECT notes_index.*, folder_config.color ${base}`).all()
+  // Without a content search the fallback is still a whole-vault scan (short, negated and
+  // filter-only queries never reach FTS), and pulling every note's text into memory for it made
+  // each such search copy the corpus. The rows then carry no content; a page excerpt loads its
+  // own note's text on demand through the getter below.
+  const needsContent = Boolean(searchContent) || Boolean(parsedQuery?.body?.terms?.length);
+  const columns = needsContent
+    ? 'notes_index.*'
+    : 'notes_index.path, notes_index.name, notes_index.name_nfc, notes_index.is_dir, notes_index.parent_path, notes_index.title, notes_index.tags, notes_index.category, notes_index.date_created, notes_index.modified_at, notes_index.last_opened, notes_index.board_order, notes_index.trashed_at, notes_index.pinned, notes_index.props, notes_index.original_path, notes_index.locked, notes_index.conflict';
+  const rows = candidatePaths === null
+    ? db.prepare(`SELECT ${columns}, folder_config.color ${base}`).all()
     : candidatePaths.length === 0
       ? []
       : db.prepare(`
-          SELECT notes_index.*, folder_config.color
+          SELECT ${columns}, folder_config.color
           ${base}
             AND notes_index.path IN (${candidatePaths.map(() => '?').join(',')})
         `).all(...candidatePaths);
+  const entries = needsContent ? rows : rows.map((row) => {
+    let loaded = false;
+    let value = '';
+    Object.defineProperty(row, 'content', {
+      enumerable: true,
+      get() {
+        if (!loaded) {
+          loaded = true;
+          value = db.prepare('SELECT content FROM notes_index WHERE path = ?').get(row.path)?.content || '';
+        }
+        return value;
+      },
+    });
+    return row;
+  });
   const page = searchEntriesPage(entries, { query, searchContent: Boolean(searchContent), limit, offset });
   return paginated ? page : page.results;
 }

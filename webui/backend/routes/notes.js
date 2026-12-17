@@ -3,13 +3,14 @@ import path from 'path';
 import { getDb } from '../database.js';
 import { parseFrontmatterMetadata, searchEntries } from '../search.js';
 import { assertFileName, httpError, linkNameCandidates, nowISO, readTextForRewrite, relPath, resolveNotesPath, writeFileAtomic } from '../utils.js';
-import { indexFile } from '../indexing.js';
+import { indexFileSafely } from '../indexing.js';
 import { upsertFrontmatter } from '../frontmatter.js';
 import { parseStoredProperties } from '../properties.js';
 import { createNote, getBacklinks, listTrashNotes, restoreNote, searchNotes } from '../note-service.js';
 import { protectSecret, revealSecret } from './secret-store.js';
 import { noteCardPayload, parseTags } from './helpers.js';
 import { requireBodyFields } from './validate.js';
+import { isLockedNote, readWithSession, sealWithSession, sessionFor } from '../note-lock.js';
 import { isThisComputerRequest } from '../lan-access.js';
 import { findTrashedRow } from '../trash.js';
 import { sendError } from './helpers.js';
@@ -98,7 +99,12 @@ export function registerNoteRoutes(app) {
       }
 
       const targetPath = path.join(dir, fileName);
-      const content = readTextForRewrite(sourcePath);
+      // A locked source is edited through its session like everywhere else (routes/files.js): without
+      // an unlock session the duplicate is refused instead of copying the sealed envelope as plain text.
+      const storedSource = readTextForRewrite(sourcePath);
+      const sourceSession = isLockedNote(storedSource) ? sessionFor(relPath(sourcePath)) : null;
+      if (isLockedNote(storedSource) && !sourceSession) throw httpError(423, 'This note is locked');
+      const content = sourceSession ? readWithSession(storedSource, sourceSession) : storedSource;
       const metadata = parseFrontmatterMetadata(content);
       const nextContent = upsertFrontmatter(content, {
         title: `${metadata.title || base} ${suffix}`,
@@ -106,8 +112,9 @@ export function registerNoteRoutes(app) {
         tags: metadata.tags,
         pinned: false,
       });
-      writeFileAtomic(targetPath, nextContent, 'utf-8');
-      indexFile(targetPath, nextContent);
+      const storedNext = sourceSession ? sealWithSession(nextContent, sourceSession) : nextContent;
+      writeFileAtomic(targetPath, storedNext, 'utf-8');
+      indexFileSafely(targetPath, storedNext);
 
       res.json({
         path: relPath(targetPath),
@@ -133,10 +140,13 @@ export function registerNoteRoutes(app) {
         return res.status(400).json({ detail: 'paths is required' });
       }
       if (!cleanTag) return res.status(400).json({ detail: 'tag is required' });
+      if (cleanTag.length > 100) return res.status(400).json({ detail: 'Tag is too long', code: 'tag_too_long' });
+      const uniquePaths = [...new Set(paths)];
+      if (uniquePaths.length > 1000) return res.status(400).json({ detail: 'Too many paths', code: 'too_many_paths' });
 
       const changed = [];
       const missing = [];
-      for (const requestPath of paths) {
+      for (const requestPath of uniquePaths) {
         if (typeof requestPath !== 'string' || !requestPath) continue;
         let absolute;
         try {
@@ -149,14 +159,22 @@ export function registerNoteRoutes(app) {
           missing.push(requestPath);
           continue;
         }
-        let content;
+        let stored;
         try {
-          content = readTextForRewrite(absolute);
+          stored = readTextForRewrite(absolute);
         } catch {
           // A note whose bytes text cannot hold is left as it is, and named among those that were not changed.
           missing.push(requestPath);
           continue;
         }
+        // A locked note's tags live inside the sealed text: without its unlock session the tag cannot
+        // be changed there, and pretending otherwise reports a change that never landed.
+        const session = isLockedNote(stored) ? sessionFor(relPath(absolute)) : null;
+        if (isLockedNote(stored) && !session) {
+          missing.push(requestPath);
+          continue;
+        }
+        const content = session ? readWithSession(stored, session) : stored;
         const metadata = parseFrontmatterMetadata(content);
         const has = metadata.tags.includes(cleanTag);
         if (remove && !has) continue;
@@ -171,8 +189,9 @@ export function registerNoteRoutes(app) {
           tags: nextTags,
           pinned: metadata.pinned,
         });
-        writeFileAtomic(absolute, updated, 'utf-8');
-        indexFile(absolute, updated);
+        const storedNext = session ? sealWithSession(updated, session) : updated;
+        writeFileAtomic(absolute, storedNext, 'utf-8');
+        indexFileSafely(absolute, storedNext);
         changed.push(requestPath);
       }
 
@@ -687,7 +706,7 @@ export function registerNoteRoutes(app) {
         pinned: metadata.pinned,
       });
       writeFileAtomic(absolute, (hasBom ? '\uFEFF' : '') + updated, 'utf-8');
-      indexFile(absolute, updated);
+      indexFileSafely(absolute, updated);
       changed.push(row.path);
     }
     return changed;

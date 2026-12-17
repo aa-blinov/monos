@@ -62,6 +62,9 @@ export async function connectLocal(device, remote, { branch = 'master', first = 
   git(cwd, ['config', 'user.email', `${device.name}@example.test`]);
   git(cwd, ['config', 'user.name', device.name]);
   git(cwd, ['config', 'merge.conflictStyle', 'zdiff3']);
+  // Test repositories keep the exact bytes the app wrote: a Windows installer's core.autocrlf=true
+  // would rewrite LF to CRLF on checkout and make content assertions compare line endings, not text.
+  git(cwd, ['config', 'core.autocrlf', 'false']);
   git(cwd, ['remote', 'add', 'origin', remote]);
   // What the app's connect step does before its first `git add -A`: the per-device skill stays out of the repository.
   excludeAgentSkillFromGit(cwd);

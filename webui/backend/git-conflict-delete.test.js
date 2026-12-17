@@ -32,6 +32,8 @@ function deleteVersusChange(name) {
 
 test.before(async () => {
   git(['init', '-q', '-b', 'master']);
+  // Exact bytes are asserted below; a Windows installer's autocrlf would rewrite LF on checkout.
+  git(['config', 'core.autocrlf', 'false']);
   git(['config', 'user.email', 't@example.com']);
   git(['config', 'user.name', 'Test']);
   write('Начало.md', 'Начало.\n');

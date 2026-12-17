@@ -170,9 +170,19 @@ export function uploadAttachment({ notePath, name, mime, data, tempPath, agent =
   };
 }
 
+// Reading an attachment hands its bytes back base64-encoded, so the file is held at the MCP upload size:
+// a film a person attached (up to MAX_ATTACHMENT_BYTES) must not become a ~4/3 larger JSON string that
+// takes the process down with it. The raw download route streams files of any size; this cap is only here.
+export const MAX_READ_ATTACHMENT_BYTES = Number(process.env.MONOS_MAX_READ_ATTACHMENT_BYTES) > 0
+  ? Number(process.env.MONOS_MAX_READ_ATTACHMENT_BYTES)
+  : 10 * 1024 * 1024;
+
 export function readAttachment(itemPath) {
   const fullPath = assertAnyAttachmentPath(itemPath);
   if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) throw httpError(404, 'Attachment not found', 'not_found');
+  if (fs.statSync(fullPath).size > MAX_READ_ATTACHMENT_BYTES) {
+    throw httpError(413, 'Attachment is too large to read back', 'too_large');
+  }
   const data = fs.readFileSync(fullPath);
   return {
     path: relPath(fullPath),
@@ -221,8 +231,27 @@ function collectFiles(dir, out = []) {
   return out;
 }
 
+// Raw note texts by path, keyed by size+mtime: listing attachments scans every note, and re-reading
+// the whole vault from disk on each call froze the main process for seconds on a large vault. Only the
+// raw bytes are cached — a locked note is still decrypted per call through its session, never stored.
+const referenceCache = new Map();
 function referenceTextOf(notePath, allowUnlockedSession) {
-  const text = fs.readFileSync(notePath, 'utf8');
+  let text;
+  try {
+    const stats = fs.statSync(notePath);
+    const key = `${stats.size}:${stats.mtimeMs}`;
+    const cached = referenceCache.get(notePath);
+    if (cached && cached.key === key) {
+      text = cached.raw;
+    } else {
+      text = fs.readFileSync(notePath, 'utf8');
+      if (referenceCache.size > 5000) referenceCache.clear();
+      referenceCache.set(notePath, { key, raw: text });
+    }
+  } catch {
+    referenceCache.delete(notePath);
+    text = fs.readFileSync(notePath, 'utf8');
+  }
   if (!isLockedNote(text)) return text;
   if (!allowUnlockedSession) return null;
   const session = sessionFor(relPath(notePath));
@@ -247,7 +276,7 @@ export function listAttachments({ limit = 0, offset = 0, folder = '', allowUnloc
   if (!Number.isInteger(offset) || offset < 0) throw httpError(400, 'offset must be a non-negative integer', 'invalid_offset');
   const allFiles = collectFiles(NOTES_DIR);
   const notes = [
-    ...allFiles.filter((file) => /\.(md|markdown)$/i.test(file)).map((file) => ({ file, baseDir: '' })),
+    ...allFiles.filter((file) => /\.(md|markdown|txt)$/i.test(file)).map((file) => ({ file, baseDir: '' })),
     ...trashedNoteFiles().map(({ file, originalDir, originalApp }) => ({ file, baseDir: originalDir, originalApp })),
   ];
   const byPath = new Map();
@@ -256,7 +285,7 @@ export function listAttachments({ limit = 0, offset = 0, folder = '', allowUnloc
   for (const { file: note, baseDir, originalApp } of notes) {
     const references = noteReferences(note, baseDir, allowUnlockedSession);
     if (references.locked) { lockedNotes += 1; continue; }
-    const entry = { path: originalApp || relPath(note), title: path.basename(note).replace(/\.(md|markdown)$/i, '') };
+    const entry = { path: originalApp || relPath(note), title: path.basename(note).replace(/\.(md|markdown|txt)$/i, '') };
     const kind = baseDir ? { trashed: true } : {};
     for (const target of references.paths) {
       if (!byPath.has(target)) byPath.set(target, new Map());

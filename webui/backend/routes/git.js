@@ -9,7 +9,7 @@ import { revealSecret } from './secret-store.js';
 import { createRepoBody, createRepoFailure, repoNameFromTitle } from '../github-repo.js';
 import { clientId, deviceCodeBody, deviceTokenBody, parseDeviceCode, parseTokenAnswer } from '../github-device-flow.js';
 import { getDb } from '../database.js';
-import { httpError, notesRelativePath, readTextFile, writeFileAtomic } from '../utils.js';
+import { httpError, notesRelativePath, readTextFile, resolveNotesPath, writeFileAtomic } from '../utils.js';
 import { requireThisComputer, sendError } from './helpers.js';
 import { indexAllFilesAsync, indexPaths } from '../indexing.js';
 import { isLockedNote, rememberSession, sealWithSession, sessionFor, unlockContent } from '../note-lock.js';
@@ -105,6 +105,7 @@ function gitExec(args, options = {}) {
       cwd,
       encoding: 'utf-8',
       timeout: 30000,
+      maxBuffer: 64 * 1024 * 1024,
       env: gitEnv(token),
     }).trim();
   } catch (error) {
@@ -139,6 +140,7 @@ function gitExecBuffer(args, options = {}) {
     return execFileSync('git', args, {
       cwd,
       timeout: 30000,
+      maxBuffer: 64 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: gitEnv(token),
     });
@@ -649,10 +651,21 @@ function hasStagedChanges() {
 // Git work on the notes folder runs one task at a time: the automatic sync and a manual one must not hold the
 // index together. A task that arrives while another one runs waits for it.
 let gitQueue = Promise.resolve();
+let activeGitTask = null;
 function runGitTask(task) {
   const run = gitQueue.then(task);
   gitQueue = run.catch(() => {});
+  activeGitTask = run;
+  run.then(
+    () => { if (activeGitTask === run) activeGitTask = null; },
+    () => { if (activeGitTask === run) activeGitTask = null; },
+  );
   return run;
+}
+
+/** Resolves when every git task queued so far has settled. Shutdown waits on this before closing the database. */
+export function awaitGitIdle() {
+  return gitQueue;
 }
 
 // The commit this device stands on, or '' before the first commit.
@@ -1604,11 +1617,22 @@ export function registerGitRoutes(app) {
   app.post('/api/git/sync', requireThisComputer, (req, res) => runGitTask(() => syncRoute(req, res)));
 
   // Called by the desktop app just before it quits. Nothing is sent unless the person chose it in Settings.
-  app.post('/api/git/sync-on-quit', requireThisComputer, (req, res) => runGitTask(async () => {
-    if (readSetting('git_auto_upload_quit') !== true) return res.json({ skipped: 'off' });
-    if (!isGitRepo()) return res.json({ skipped: 'not-connected' });
-    return syncRoute(req, res);
-  }));
+  // A sync already running IS the upload the quit is waiting for: attach to it instead of queueing a
+  // second sync behind it (the shell's abort would then abandon the HTTP wait while this one ran on
+  // into a database the shutdown is about to close).
+  app.post('/api/git/sync-on-quit', requireThisComputer, (req, res) => {
+    if (activeGitTask) {
+      return activeGitTask.then(
+        () => res.json({ skipped: 'already-running' }),
+        () => res.json({ skipped: 'already-running' }),
+      );
+    }
+    return runGitTask(async () => {
+      if (readSetting('git_auto_upload_quit') !== true) return res.json({ skipped: 'off' });
+      if (!isGitRepo()) return res.json({ skipped: 'not-connected' });
+      return syncRoute(req, res);
+    });
+  });
 
   app.get('/api/git/log', async (req, res) => {
     try {
@@ -1692,7 +1716,9 @@ export function registerGitRoutes(app) {
 
       const { text: shown, thenPath } = noteAtRevision(sha, safePath);
       const oldText = shown || '';
-      const currentPath = path.join(NOTES_DIR, safePath);
+      // The working file is resolved like every other route's: a symlink folder inside the vault must
+      // not make history read (or, below, restore write) outside it.
+      const currentPath = resolveNotesPath(`notes/${safePath}`);
       const currentText = fs.existsSync(currentPath) ? readTextFile(currentPath) : '';
       // Without core.quotePath=false git escapes every non-ASCII byte, so a
       // Russian note name arrives as "\320\237\321\200..." in the diff header —
@@ -1733,7 +1759,7 @@ export function registerGitRoutes(app) {
         throw httpError(404, 'That version of the note is no longer available');
       }
 
-      const absolute = path.join(NOTES_DIR, safePath);
+      const absolute = resolveNotesPath(`notes/${safePath}`);
       writeFileAtomic(absolute, restored, 'utf8');
       gitExec(['add', '--', safePath]);
       indexPaths([absolute]);

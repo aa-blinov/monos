@@ -4,7 +4,7 @@ import { NOTES_DIR } from './config.js';
 import { removeNoteFromFts } from './fts.js';
 import { removeFolderConfig } from './folder-config.js';
 import { relocateIndexRows } from './index-rows.js';
-import { indexDirectoryTree, indexFile } from './indexing.js';
+import { indexDirectoryTree, indexFileSafely } from './indexing.js';
 import { isLockedNote, moveSession } from './note-lock.js';
 import { namedReferences, referencedPaths } from './attachment-scan.js';
 import {
@@ -69,7 +69,7 @@ function displaceOlderTwin(db, occupied) {
   const hadRow = db.prepare('SELECT 1 FROM notes_index WHERE path = ?').get(from);
   if (hadRow) relocateIndexRows(db, from, to, path.basename(aside), parentOf(to));
   moveSession(from, to);
-  indexFile(aside, readTextFile(aside));
+  indexFileSafely(aside, readTextFile(aside));
 }
 
 /**
@@ -94,7 +94,7 @@ export function moveNoteToTrash(db, fullPath, { trashedAt = nowISO() } = {}) {
   const trashApp = relPath(destination);
   if (rowBefore) relocateIndexRows(db, originalApp, trashApp, path.basename(destination), parentOf(trashApp));
   moveSession(originalApp, trashApp);
-  indexFile(destination, readTextFile(destination));
+  indexFileSafely(destination, readTextFile(destination));
   db.prepare('UPDATE notes_index SET board_order = NULL WHERE path = ?').run(trashApp);
   return { trashPath: trashApp, originalPath: originalApp, trashedAt };
 }
@@ -212,7 +212,7 @@ export function restoreFromTrash(db, row) {
   moveSession(row.path, targetApp);
   const text = readTextFile(target);
   if (!isLockedNote(text)) bringBackFiles(text, folder);
-  indexFile(target, text);
+  indexFileSafely(target, text);
   return { path: targetApp, renamed };
 }
 
