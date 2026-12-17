@@ -6,7 +6,7 @@ const { registerTerminal } = require('./terminal.cjs');
 const { APP_NAME, buildMenuTemplate, buildDockTemplate, buildContextMenuTemplate } = require('./menu.cjs');
 const {
   MIN_WIDTH, MIN_HEIGHT, DEFAULT_WIDTH, DEFAULT_HEIGHT,
-  readWindowState, writeWindowState, boundsOnScreen,
+  readWindowState, writeWindowState, boundsOnScreen, clampBoundsToDisplays,
 } = require('./window-state.cjs');
 const { resolveDroppedNote, revealNotePath } = require('./dropped-note.cjs');
 const { resolveOpenTarget } = require('./open-target.cjs');
@@ -37,7 +37,10 @@ let mainWindow = null;
 let backendModule = null;
 let backendServer = null;
 // A window that closes on its own flushes first; so does a quit, once, before any window closes.
-let windowFlushed = false;
+// The flush is a promise while it runs (a second close in that time waits for the same one instead
+// of slipping through) and a settled success afterwards (the close it then triggers goes through).
+let windowFlush = null;
+let windowFlushDone = false;
 let quitFlushed = false;
 let backendStopped = false;
 let appOrigin = '';
@@ -65,8 +68,9 @@ function applyMenuState() {
   const focused = BrowserWindow.getFocusedWindow();
   applyWindowState(focused || mainWindow);
 }
-// A command that came when there was no window: it waits for the page of the new one.
-let pendingMenuCommand = null;
+// Commands that came while there was no window, or while its page was still loading: they wait for
+// the page of the new one instead of being sent into a webContents nobody is listening on yet.
+const pendingMenuCommands = [];
 // What the window shows right now: the menu draws its checkmarks from this.
 let menuState = { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [], printAppearance: null };
 
@@ -102,13 +106,14 @@ function runtimeIconPath() {
 }
 
 function configureApplicationMenu() {
+  // The menu speaks the interface language. The system language is the first guess; the page
+  // sends the language it actually uses, so a choice made in Settings wins. Computed on every
+  // platform: the startup error dialog is localized too, and it must not stay English on Windows.
+  menuLocale = String(app.getLocale() || '').slice(0, 2) === 'ru' ? 'ru' : 'en';
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null);
     return;
   }
-  // The menu speaks the interface language. The system language is the first guess; the page
-  // sends the language it actually uses, so a choice made in Settings wins.
-  menuLocale = String(app.getLocale() || '').slice(0, 2) === 'ru' ? 'ru' : 'en';
   applyApplicationMenu();
 }
 
@@ -149,7 +154,7 @@ function sendMenuCommand(command, payload) {
   }
   // «Печать…» — тоже дело оболочки: путь к заметке она знает и системный диалог печати открывает она.
   if (command === 'print') {
-    void printCurrentNote();
+    if (mainWindow && !mainWindow.isDestroyed()) void printCurrentNote();
     return;
   }
   // «Закрыть окно» — дело оболочки: окно её. Правки страницы она сольёт сама (см. обработчик close).
@@ -167,10 +172,11 @@ function sendMenuCommand(command, payload) {
     return;
   }
   const win = mainWindow;
-  if (!win || win.isDestroyed()) {
-    // Окна нет: команда ждёт нового окна, иначе она упала бы в закрытый webContents.
-    pendingMenuCommand = { command, payload };
-    if (backendServer?.address?.()) createWindow(backendServer.address().port);
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) {
+    // Окна нет или страница ещё грузится: команда ждёт загрузки, иначе она упала бы в закрытый
+    // webContents или прошла мимо ещё не зарегистрированного слушателя страницы.
+    pendingMenuCommands.push({ command, payload });
+    if ((!win || win.isDestroyed()) && backendServer?.address?.()) createWindow(backendServer.address().port);
     return;
   }
   win.webContents.send('menu:command', command, payload);
@@ -215,11 +221,21 @@ async function startBackend() {
 }
 
 function configureSessionPermissions() {
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(ALLOWED_PERMISSIONS.has(permission));
+  // The permission is granted only to this app's own origin: an allowed permission (notifications,
+  // clipboard) must not silently extend to whatever page a child window navigated to.
+  const allowed = (permission, requestingUrl) => {
+    if (!ALLOWED_PERMISSIONS.has(permission)) return false;
+    try {
+      return new URL(requestingUrl || '').origin === appOrigin;
+    } catch {
+      return false;
+    }
+  };
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    callback(allowed(permission, details?.requestingUrl));
   });
-  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => (
-    ALLOWED_PERMISSIONS.has(permission)
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => (
+    allowed(permission, requestingOrigin)
   ));
 }
 
@@ -246,7 +262,10 @@ function focusMainWindow() {
 
 // The note goes to the printer as a document of its own: a hidden window loads the printed
 // version of the note and hands it to the system print dialog.
+let printing = false;
+
 async function printCurrentNote() {
+  if (printing) return;
   const notePath = String(menuState.notePath || '');
   const address = backendServer?.address?.();
   if (!notePath || !address) return;
@@ -261,16 +280,26 @@ async function printCurrentNote() {
     reportPrintFailure(detail || response?.status || 'no answer');
     return;
   }
-  const printer = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
+  // The precheck body is not consumed here — loadURL fetches the page again — so cancel it instead
+  // of leaving the connection hanging, and mark the print single-flight from here on.
+  try { response.body?.cancel?.()?.catch?.(() => {}); } catch { /* already closed */ }
+  printing = true;
+  const printer = new BrowserWindow({
+    show: false,
+    webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  const destroyPrinter = () => { if (!printer.isDestroyed()) printer.destroy(); };
   try {
     await printer.loadURL(url);
     printer.webContents.print({ printBackground: true }, (ok, reason) => {
-      printer.destroy();
+      destroyPrinter();
+      printing = false;
       // The person closing the print panel is not a failure; anything else is.
       if (!ok && !/cancel/i.test(reason || '')) reportPrintFailure(reason);
     });
   } catch (error) {
-    printer.destroy();
+    destroyPrinter();
+    printing = false;
     reportPrintFailure(error?.message);
   }
 }
@@ -287,23 +316,73 @@ function reportPrintFailure(reason) {
  */
 // Every window of the app obeys the same rule about links: its own pages inside, everything else in the system
 // browser (`link-policy.cjs`). The settings window used to be left without it, so the GitHub sign-in page opened as
-// a child window of Settings, with the app's traffic lights around a password field.
-function guardLinks(win) {
-  win.webContents.on('will-navigate', (event, targetUrl) => {
+// a child window of Settings, with the app's traffic lights around a password field. The guard is therefore
+// attached to every webContents the app ever creates, not to the windows remembered by name: a child window
+// (the print view) inherits security preferences from its parent — preload included — so letting the browser
+// open it would hand the parent's bridge to a page nobody guards.
+function guardContents(contents) {
+  const navigate = (event, targetUrl) => {
     const decision = linkDecision(targetUrl, appOrigin);
     if (decision.allow) return;
     event.preventDefault();
     if (decision.external) void shell.openExternal(decision.external);
-  });
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  };
+  contents.on('will-navigate', navigate);
+  contents.on('will-redirect', navigate);
+  contents.on('will-frame-navigate', navigate);
+  contents.setWindowOpenHandler(({ url }) => {
     const decision = linkDecision(url, appOrigin);
     if (decision.allow) {
-      // The print view: this app's own page, so it may open. It gets no preload and no terminal bridge.
-      return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { ...SECURE_WEB_PREFERENCES } } };
+      // This app's own page (the print view): opened by hand, in a window created without a preload,
+      // so no bridge ever reaches it. The new window's contents are guarded on creation like any other.
+      const win = new BrowserWindow({ webPreferences: { ...SECURE_WEB_PREFERENCES } });
+      void win.loadURL(url);
+      return { action: 'deny' };
     }
     if (decision.external) void shell.openExternal(decision.external);
     return { action: 'deny' };
   });
+}
+
+app.on('web-contents-created', (_event, contents) => guardContents(contents));
+
+/** Only this app's own window showing this app's page may drive the shell's IPC bridges. */
+function trustedSender(event) {
+  const sender = event?.sender;
+  if (!sender || sender.isDestroyed()) return false;
+  const win = BrowserWindow.fromWebContents(sender);
+  if (!win || win.isDestroyed()) return false;
+  try {
+    return new URL(event.senderFrame?.url || sender.getURL() || '').origin === appOrigin;
+  } catch {
+    return false;
+  }
+}
+
+/** The page's menu state, taken only in the shapes the menu templates actually read. */
+function sanitizeMenuState(patch) {
+  if (!patch || typeof patch !== 'object') return {};
+  const out = {};
+  for (const key of ['hasNote', 'editable', 'outline', 'focus', 'sidebar', 'terminal']) {
+    if (typeof patch[key] === 'boolean') out[key] = patch[key];
+  }
+  if (typeof patch.notePath === 'string') out.notePath = patch.notePath.slice(0, 1000);
+  if (typeof patch.noteTitle === 'string') out.noteTitle = patch.noteTitle.slice(0, 200);
+  if (Array.isArray(patch.recent)) {
+    out.recent = patch.recent
+      .slice(0, 10)
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({
+        label: typeof item.label === 'string' ? item.label.slice(0, 200) : '',
+        path: typeof item.path === 'string' ? item.path.slice(0, 1000) : '',
+        name: typeof item.name === 'string' ? item.name.slice(0, 200) : '',
+      }));
+  }
+  if (patch.printAppearance === null) out.printAppearance = null;
+  else if (patch.printAppearance && typeof patch.printAppearance === 'object') {
+    out.printAppearance = JSON.stringify(patch.printAppearance).length <= 65536 ? patch.printAppearance : null;
+  }
+  return out;
 }
 
 // Full screen hides the traffic lights, and the strip's room for them goes with them.
@@ -317,9 +396,14 @@ function announceFullScreen(win) {
 // The page draws the strip, so it knows the colours; the Windows buttons are tinted to match.
 ipcMain.on('titlebar:colors', (event, colors) => {
   if (process.platform !== 'win32' || !hasCustomTitleBar(process.platform)) return;
+  if (!trustedSender(event)) return;
   const sender = BrowserWindow.fromWebContents(event.sender);
   if (!sender || sender.isDestroyed()) return;
-  sender.setTitleBarOverlay({ ...overlayColors(colors), height: TITLEBAR_HEIGHT });
+  try {
+    sender.setTitleBarOverlay({ ...overlayColors(colors), height: TITLEBAR_HEIGHT });
+  } catch {
+    // A colour the overlay refuses must not take the main process down from an IPC handler.
+  }
 });
 
 function createWindow(port) {
@@ -328,10 +412,12 @@ function createWindow(port) {
   if (icon && app.dock) app.dock.setIcon(icon);
 
   // The window opens where it was left. A window saved on a monitor that is now gone would open
-  // outside the desktop, so it opens at the usual size instead.
+  // outside the desktop, so it opens at the usual size instead. A saved size without a place is
+  // still a size: it opens at the default position, clamped to the screens there are now.
   const saved = readWindowState(app.getPath('userData'));
-  const bounds = saved && boundsOnScreen(saved, screen.getAllDisplays())
-    ? saved
+  const displays = screen.getAllDisplays();
+  const bounds = saved && (saved.x === undefined || boundsOnScreen(saved, displays))
+    ? clampBoundsToDisplays(saved, displays)
     : { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
 
   mainWindow = new BrowserWindow({
@@ -353,7 +439,7 @@ function createWindow(port) {
   // browser tab ("Trash — Monos"); here that would replace the note's.
   mainWindow.webContents.on('page-title-updated', (event) => event.preventDefault());
   // Links (such as the GitHub token help) open in the system browser, not in a new window inside the app.
-  guardLinks(mainWindow);
+  // The guard itself is attached to every webContents on creation (guardContents above).
   // Правый клик: в тексте — родное меню macOS, в остальном — меню приложения (оно нарисовано в странице).
   // Меню Chromium с пунктами «Reload» и «Inspect» в приложении не появляется никогда.
   mainWindow.webContents.on('context-menu', (event, params) => {
@@ -377,29 +463,45 @@ function createWindow(port) {
   // Closing the window must not drop the last edits: the page saves first, then the
   // window closes. Components are not destroyed on close, so the page cannot do this itself.
   // During a quit the flush already happened (see before-quit), so the close is not held.
-  windowFlushed = false;
+  // While a flush is running, further closes wait for that same flush instead of slipping past it;
+  // once it has saved, the close it triggers goes straight through.
+  windowFlush = null;
+  windowFlushDone = false;
   mainWindow.on('close', (event) => {
     writeWindowState(app.getPath('userData'), mainWindow.getNormalBounds());
-    if (quitFlushed || windowFlushed) return;
+    if (quitFlushed || windowFlushDone) return;
     event.preventDefault();
-    windowFlushed = true;
+    if (windowFlush) return;
     const win = mainWindow;
-    void flushPendingEdits(win).then((saved) => {
+    windowFlush = flushPendingEdits(win).then((saved) => {
+      windowFlush = null;
+      if (saved) windowFlushDone = true;
       if (saved && win && !win.isDestroyed()) win.close();
-      else windowFlushed = false;
     });
   });
-  // A closed window's shells end with it.
-  mainWindow.on('closed', () => killTerminals());
+  // A closed window's shells end with it, and its menu state stops pretending a note is open:
+  // on macOS the menu bar outlives the window, and stale state would print or reveal a closed note.
+  const thisWindowId = mainWindow.id;
+  mainWindow.on('closed', () => {
+    killTerminals();
+    windowStates.delete(thisWindowId);
+    if (mainWindow && mainWindow.id === thisWindowId) {
+      mainWindow = null;
+      menuState = { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [], printAppearance: null };
+      if (process.platform === 'darwin') applyApplicationMenu();
+    }
+  });
   // The window came to the front: the menu shows its state again.
   mainWindow.on('focus', () => applyMenuState());
   mainWindow.once('ready-to-show', () => mainWindow?.show());
-  // The command that came while there was no window goes to the page that has just loaded.
+  // Commands that came while there was no window (or its page was still loading) go to the page
+  // that has just loaded, in the order they arrived.
   mainWindow.webContents.on('did-finish-load', () => {
-    if (!pendingMenuCommand) return;
-    const { command, payload } = pendingMenuCommand;
-    pendingMenuCommand = null;
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('menu:command', command, payload);
+    if (!pendingMenuCommands.length) return;
+    const queued = pendingMenuCommands.splice(0);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      for (const { command, payload } of queued) mainWindow.webContents.send('menu:command', command, payload);
+    }
   });
   mainWindow.loadURL(`${appOrigin}/`);
 }
@@ -417,8 +519,10 @@ async function boot() {
     });
     createWindow(port);
   } catch (error) {
-    // Приложение ещё не поднялось — язык интерфейса известен только по системе.
-    dialog.showErrorBox(menuLocale === 'ru' ? 'Monos не запустился' : 'Monos failed to start', error?.stack || error?.message || String(error));
+    // Приложение ещё не поднялось — язык интерфейса известен только по системе. The stack goes to the
+    // console, not the dialog: paths and internals in a screenshot help nobody reading the reason.
+    console.error(error);
+    dialog.showErrorBox(menuLocale === 'ru' ? 'Monos не запустился' : 'Monos failed to start', error?.message || String(error));
     app.quit();
   }
 }
@@ -426,7 +530,8 @@ async function boot() {
 // One running copy per notes folder: a second copy would index the same database.
 // The second launch hands its focus to the window that is already open.
 // The page knows the language it is in; the menu follows it.
-ipcMain.on('menu:locale', (_event, locale) => {
+ipcMain.on('menu:locale', (event, locale) => {
+  if (!trustedSender(event)) return;
   const next = locale === 'ru' ? 'ru' : 'en';
   if (next === menuLocale) return;
   menuLocale = next;
@@ -434,13 +539,15 @@ ipcMain.on('menu:locale', (_event, locale) => {
 });
 
 // The page asks to show a note or a folder in Finder (the tree's context menu).
-ipcMain.handle('reveal-in-finder', (_event, notePath) => {
+ipcMain.handle('reveal-in-finder', (event, notePath) => {
+  if (!trustedSender(event)) return;
   revealInFinder(notePath);
 });
 
 // A background event the person cannot see from the window: the system says it, not the app.
 // The window in front means the person sees it already, so the system stays quiet.
-ipcMain.handle('notify', (_event, payload) => {
+ipcMain.handle('notify', (event, payload) => {
+  if (!trustedSender(event)) return false;
   const notice = backgroundNotice(payload, {
     focused: Boolean(BrowserWindow.getFocusedWindow()),
     supported: Notification.isSupported(),
@@ -458,12 +565,15 @@ ipcMain.handle('notify', (_event, payload) => {
 
 // A file dropped into the window opens the note, if it is one of the notes folder.
 // The page gets the answer and shows it there: a window over the text is not this app's style.
-ipcMain.handle('open-dropped-note', (_event, filePath) => resolveDroppedNote(notesDir, filePath));
+ipcMain.handle('open-dropped-note', (event, filePath) => (
+  trustedSender(event) ? resolveDroppedNote(notesDir, filePath) : { ok: false, code: 'invalid' }
+));
 
 // A path written in a note: the system opens it. The page asks for a file, a folder, an attachment or a
 // path of the person's own, and answers with what the path turned out to be (open-target.cjs), so the
 // page can say "not found" instead of guessing why nothing happened.
-ipcMain.handle('open-path', async (_event, target) => {
+ipcMain.handle('open-path', async (event, target) => {
+  if (!trustedSender(event)) return { ok: false, code: 'invalid' };
   const resolved = resolveOpenTarget(notesDir, target);
   if (!resolved.ok) return resolved;
   if (resolved.kind === 'folder') {
@@ -481,8 +591,9 @@ ipcMain.handle('open-path', async (_event, target) => {
 // The page reports what the window shows: the menu answers with checkmarks and greyed-out items.
 // Every window keeps its own state, and the menu shows the state of the window that is in front.
 ipcMain.on('menu:state', (event, state) => {
+  if (!trustedSender(event)) return;
   const sender = BrowserWindow.fromWebContents(event.sender);
-  const patch = state && typeof state === 'object' ? state : {};
+  const patch = sanitizeMenuState(state);
   if (!sender) return;
   windowStates.set(sender.id, { ...(windowStates.get(sender.id) || {}), ...patch });
   // The title names the note that is open, and the app when no note is.
@@ -540,7 +651,10 @@ async function syncOnQuit() {
 app.on('before-quit', (event) => {
   if (quitFlushed) return;
   event.preventDefault();
-  Promise.all(BrowserWindow.getAllWindows().map(flushPendingEdits)).then((results) => {
+  // Only the main window holds edits: the hidden print window has JavaScript off and nothing to
+  // flush, and asking it made every quit cancel while the print dialog stood open.
+  const wins = mainWindow && !mainWindow.isDestroyed() ? [mainWindow] : [];
+  Promise.all(wins.map(flushPendingEdits)).then((results) => {
     if (results.some((saved) => saved === false)) return false;
     return syncOnQuit().then(() => true);
   }).then((proceed) => {
@@ -555,11 +669,19 @@ app.on('before-quit', (event) => {
 // The last step exits directly. A quit that starts from a terminal signal (SIGTERM, SIGINT, Ctrl+C where the app was
 // started) does not end the process when this step calls app.quit() again: the window has closed and the backend
 // has stopped, so there is nothing left to wait for. app.exit ends the process at once.
+const QUIT_STOP_TIMEOUT_MS = 10_000;
+
 app.on('will-quit', (event) => {
   if (backendStopped || !backendModule?.stopServer) return;
   event.preventDefault();
-  backendModule.stopServer().finally(() => {
+  // Bounded: a stop that never settles (a hanging connection, a stuck worker) must not leave closed
+  // windows and a live process behind it — after the budget the exit is forced, terminals included.
+  const stopped = backendModule.stopServer().catch(() => {});
+  const budget = new Promise((resolve) => setTimeout(resolve, QUIT_STOP_TIMEOUT_MS));
+  Promise.race([stopped, budget]).finally(() => {
+    if (backendStopped) return;
     backendStopped = true;
+    killTerminals();
     app.exit(0);
   });
 });

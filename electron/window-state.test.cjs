@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { readWindowState, writeWindowState, boundsOnScreen, MIN_WIDTH } = require('./window-state.cjs');
+const { readWindowState, writeWindowState, boundsOnScreen, clampBoundsToDisplays, MIN_WIDTH } = require('./window-state.cjs');
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'monos-window-state-'));
@@ -39,4 +39,25 @@ test('окно на ушедшем мониторе не возвращаетс�
   assert.equal(boundsOnScreen({ x: 100, y: 100, width: 800, height: 600 }, displays), true);
   assert.equal(boundsOnScreen({ x: 3000, y: 100, width: 800, height: 600 }, displays), false);
   assert.equal(boundsOnScreen({ x: 100, y: 100, width: 800, height: 600 }, []), false);
+});
+
+test('окно, уехавшее за край почти целиком, не считается видимым', () => {
+  const displays = [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }];
+  // A handhold of window on screen: reachable.
+  assert.equal(boundsOnScreen({ x: 1800, y: 100, width: 800, height: 600 }, displays), true);
+  // One pixel or a sliver, and a window whose title strip is above the work area: not reachable.
+  assert.equal(boundsOnScreen({ x: 1910, y: 100, width: 800, height: 600 }, displays), false);
+  assert.equal(boundsOnScreen({ x: 100, y: -200, width: 800, height: 600 }, displays), false);
+});
+
+test('размер больше любого экрана обрезается под самый большой', () => {
+  const displays = [
+    { workArea: { x: 0, y: 0, width: 1920, height: 1080 } },
+    { workArea: { x: 1920, y: 0, width: 1280, height: 900 } },
+  ];
+  assert.deepEqual(
+    clampBoundsToDisplays({ width: 4000, height: 3000, x: 10, y: 10 }, displays),
+    { width: 1920, height: 1080, x: 10, y: 10 },
+  );
+  assert.deepEqual(clampBoundsToDisplays({ width: 800, height: 600 }, []), { width: 800, height: 600 });
 });

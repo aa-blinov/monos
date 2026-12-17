@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const { spawn } = require('node:child_process');
 
 const SAFE_COMMAND = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MAX_COMMANDS = 64;
@@ -50,22 +50,47 @@ function findInDirs(commands, dirs, { platform, fsLike }) {
   return found;
 }
 
-function findViaShell(commands, { shell, env, exec, timeoutMs }) {
+function findViaShell(commands, { shell, env, spawnImpl, timeoutMs }) {
   return new Promise((resolve) => {
     if (!shell || !POSIX_SHELLS.has(path.basename(shell))) return resolve([]);
     const script = `for c in "$@"; do command -v "$c" >/dev/null 2>&1 && echo "${MARK}$c"; done`;
     // -i as well as -l: a PATH set up in .zshrc or .bashrc (nvm, pnpm) is what the terminal tab has.
-    exec(shell, ['-l', '-i', '-c', script, 'monos-detect', ...commands], { env, timeout: timeoutMs, windowsHide: true }, (error, stdout) => {
-      // A timed-out or failing shell still printed what it found before.
-      const lines = String(stdout || '').split('\n');
+    // Spawned and collected by hand, with our own timer: execFile's timeout kills the shell, but its
+    // callback waits for every inherited stdout pipe to close — a background job from an interactive
+    // rc inherits the pipe and would hold the answer (and the page's agent list) past the budget.
+    let child;
+    try {
+      child = (spawnImpl || spawn)(shell, ['-l', '-i', '-c', script, 'monos-detect', ...commands], { env, windowsHide: true });
+    } catch {
+      return resolve([]);
+    }
+    let out = '';
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const lines = out.split('\n');
       resolve(lines.filter((line) => line.startsWith(MARK)).map((line) => line.slice(MARK.length).trim()));
+    };
+    const timer = setTimeout(() => {
+      finish();
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.setEncoding?.('utf8');
+    child.stdout?.on('data', (chunk) => {
+      out += chunk;
+      if (out.length > 65536) out = out.slice(-65536);
     });
+    child.on('error', finish);
+    child.on('close', finish);
   });
 }
 
 /**
  * @param {unknown} requested the commands the page asks about
- * @param {{ env?: object, shell?: string, platform?: string, home?: string, exec?: Function, fsLike?: object, timeoutMs?: number }} [options]
+ * @param {{ env?: object, shell?: string, platform?: string, home?: string, spawnImpl?: Function, fsLike?: object, timeoutMs?: number }} [options]
  * @returns {Promise<string[]>} the requested commands that exist here, in the order asked
  */
 async function detectAgents(requested, options = {}) {
@@ -80,7 +105,7 @@ async function detectAgents(requested, options = {}) {
     : await findViaShell(commands, {
         shell: options.shell || env.SHELL,
         env,
-        exec: options.exec || execFile,
+        spawnImpl: options.spawnImpl,
         timeoutMs: options.timeoutMs || SHELL_TIMEOUT_MS,
       });
   const found = new Set([...viaDirs, ...viaShell]);

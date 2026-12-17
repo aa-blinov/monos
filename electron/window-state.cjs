@@ -55,6 +55,11 @@ function writeWindowState(userDataDir, bounds) {
   }
 }
 
+// How much of the window must be reachable for it to count as on a screen: its title strip (the top
+// edge, how the window is dragged) plus a handhold of width. A one-pixel overlap is a ghost window.
+const MIN_VISIBLE_WIDTH = 120;
+const TITLEBAR_HEIGHT = 40;
+
 /**
  * True when the window would be visible on one of the screens: a monitor that is gone must not
  * leave the window outside of the desktop, where nothing can reach it.
@@ -63,14 +68,29 @@ function boundsOnScreen(bounds, displays) {
   if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return false;
   return (displays || []).some((display) => {
     const area = display.workArea || display;
-    return bounds.x < area.x + area.width
-      && bounds.x + bounds.width > area.x
-      && bounds.y < area.y + area.height
-      && bounds.y + bounds.height > area.y;
+    const visibleWidth = Math.min(bounds.x + bounds.width, area.x + area.width) - Math.max(bounds.x, area.x);
+    const titlebarVisible = bounds.y >= area.y && bounds.y < area.y + area.height;
+    return titlebarVisible && visibleWidth >= Math.min(MIN_VISIBLE_WIDTH, bounds.width);
   });
 }
 
+/** The size a saved window may keep: the largest work area on the screens there are now. */
+function clampBoundsToDisplays(bounds, displays) {
+  const max = (displays || []).reduce((limit, display) => {
+    const area = display.workArea || display;
+    return {
+      width: Math.max(limit.width, area.width || 0),
+      height: Math.max(limit.height, area.height || 0),
+    };
+  }, { width: 0, height: 0 });
+  return {
+    ...bounds,
+    width: max.width > 0 ? Math.min(bounds.width, max.width) : bounds.width,
+    height: max.height > 0 ? Math.min(bounds.height, max.height) : bounds.height,
+  };
+}
+
 module.exports = {
-  FILE, MIN_WIDTH, MIN_HEIGHT, DEFAULT_WIDTH, DEFAULT_HEIGHT,
-  readWindowState, writeWindowState, boundsOnScreen,
+  FILE, MIN_WIDTH, MIN_HEIGHT, DEFAULT_WIDTH, DEFAULT_HEIGHT, MIN_VISIBLE_WIDTH, TITLEBAR_HEIGHT,
+  readWindowState, writeWindowState, boundsOnScreen, clampBoundsToDisplays,
 };

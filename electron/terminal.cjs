@@ -4,7 +4,6 @@
 // (window.monosTerminal), over IPC that answers this app's own window and nothing else; the backend
 // has no terminal route, so a browser or a phone that opens the notes over Wi-Fi has no way in.
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { resolveSessionCwd } = require('./terminal-cwd.cjs');
 const { detectAgents } = require('./agent-detect.cjs');
@@ -38,6 +37,14 @@ function shellEnv() {
 /**
  * @param {{ ipcMain: Electron.IpcMain, getWindow: () => Electron.BrowserWindow | null, getOrigin: () => string, getCwd: () => string }} options
  */
+function safeRealpath(target) {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return target;
+  }
+}
+
 function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
   let pty = null;
   const sessions = new Map();
@@ -46,12 +53,30 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
   // Only this app's window, showing this app's page, may drive a shell.
   function trusted(event) {
     const win = getWindow();
-    if (!win || event.sender !== win.webContents) return false;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) return false;
     try {
       return new URL(event.senderFrame?.url || '').origin === getOrigin();
     } catch {
       return false;
     }
+  }
+
+  // Kill means the shell and whatever it started are gone, the session is forgotten at once, and a
+  // program that ignores the first signal is escalated to SIGKILL instead of outliving its tab.
+  function killSession(session) {
+    if (!session) return;
+    if (session.timer) clearTimeout(session.timer);
+    const proc = session.proc;
+    try { proc.kill(); } catch { /* already gone */ }
+    const pid = proc.pid;
+    setTimeout(() => {
+      let alive = false;
+      try { alive = Boolean(pid) && process.kill(pid, 0); } catch { alive = false; }
+      if (alive) {
+        try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+      }
+      try { proc.destroy?.(); } catch { /* already gone */ }
+    }, 1000).unref?.();
   }
 
   function send(channel, ...args) {
@@ -66,12 +91,15 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
     const { file, args } = defaultShell();
     const root = getCwd();
     const cwd = resolveSessionCwd(root, options.folder);
+    // A folder that vanished between the check and the spawn is a failure the page shows, never a
+    // silent change of workplace: an agent started at home edits home files while the tab says vault.
+    if (!fs.existsSync(cwd)) throw new Error('Folder is gone');
     const id = nextId++;
     const proc = pty.spawn(file, args, {
       name: 'xterm-256color',
       cols: Math.max(20, Math.min(500, Number(options.cols) || 80)),
       rows: Math.max(5, Math.min(200, Number(options.rows) || 24)),
-      cwd: fs.existsSync(cwd) ? cwd : os.homedir(),
+      cwd,
       env: shellEnv(),
     });
     const session = { proc, buffer: '', timer: null, shell: file };
@@ -92,7 +120,15 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
       send('terminal:exit', id, exitCode);
     });
     sessions.set(id, session);
-    return { id, cwd: path.basename(cwd), root, folder: path.relative(root, cwd).split(path.sep).join('/'), shell: path.basename(file) };
+    const realCwd = safeRealpath(cwd);
+    const realRoot = safeRealpath(root);
+    return {
+      id,
+      cwd: path.basename(realCwd),
+      root,
+      folder: path.relative(realRoot, realCwd).split(path.sep).join('/'),
+      shell: path.basename(file),
+    };
   });
 
   ipcMain.on('terminal:write', (event, id, data) => {
@@ -133,14 +169,15 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd }) {
 
   ipcMain.on('terminal:kill', (event, id) => {
     if (!trusted(event)) return;
-    sessions.get(id)?.proc.kill();
+    const session = sessions.get(id);
+    if (!session) return;
+    sessions.delete(id);
+    killSession(session);
   });
 
   /** Ends every shell: the window closed or the app quits. */
   return function killAll() {
-    for (const { proc } of sessions.values()) {
-      try { proc.kill(); } catch { /* already gone */ }
-    }
+    for (const session of sessions.values()) killSession(session);
     sessions.clear();
   };
 }

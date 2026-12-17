@@ -7,19 +7,38 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { fileURLToPath } = require('node:url');
 
 // What a double click *runs* rather than opens. A note from someone else's vault may name one of these, and
 // a click in the text would be the click that starts it: those are shown in Finder, never opened.
 const RUNNABLE_EXTENSIONS = new Set([
   '.command', '.sh', '.bash', '.zsh', '.fish', '.csh', '.ksh', '.tool', '.terminal', '.workflow', '.scpt',
   '.app', '.exe', '.bat', '.cmd', '.com', '.ps1', '.jar', '.appimage', '.desktop', '.lnk', '.vbs', '.scr',
+  '.pkg', '.mpkg', '.dmg', '.msi', '.msp', '.hta', '.jse', '.jsf', '.wsf', '.wsh', '.cpl', '.inf', '.reg',
+  '.url', '.gadget',
 ]);
+
+function isInside(parent, candidate) {
+  const relative = path.relative(parent, candidate);
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+/** The extension the shell will act on: from the name as written, with Windows' trailing dots/spaces and
+ * NTFS alternate-stream suffixes (`evil.exe.`, `file.bat:hidden`) taken off before judging it. */
+function extensionOf(target) {
+  let base = path.basename(target);
+  if (process.platform === 'win32') base = base.replace(/:.*$/, '').replace(/[. ]+$/, '');
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(dot).toLowerCase() : '';
+}
 
 /** `file:///Users/me/a%20b.pdf` is the same file as `/Users/me/a b.pdf`. */
 function fromFileUrl(value) {
   if (!/^file:\/\//i.test(value)) return value;
   try {
-    return decodeURIComponent(new URL(value).pathname);
+    // fileURLToPath, not URL.pathname: on Windows the pathname keeps a leading slash
+    // ("/C:/…") that no stat can find, so every file:// path in a note read as missing there.
+    return fileURLToPath(value);
   } catch {
     return '';
   }
@@ -53,9 +72,14 @@ function resolveOpenTarget(notesDir, raw) {
     if (!notesDir) return { ok: false, code: 'invalid' };
     value = appPath === 'notes' ? notesDir : path.resolve(notesDir, appPath.slice('notes/'.length));
     // `notes/../../etc/passwd` is not an app path with a detour: it is a path that left the folder, and a
-    // path written as `notes/…` means a file in the notes.
-    const inside = path.relative(path.resolve(notesDir), path.resolve(value));
-    if (inside.startsWith('..') || path.isAbsolute(inside)) return { ok: false, code: 'invalid' };
+    // path written as `notes/…` means a file in the notes. The same by real path: a link inside the folder
+    // that leads out is not a note's file either, whatever its name looks like.
+    if (!isInside(path.resolve(notesDir), path.resolve(value))) return { ok: false, code: 'invalid' };
+    try {
+      if (!isInside(fs.realpathSync(notesDir), fs.realpathSync(value))) return { ok: false, code: 'invalid' };
+    } catch {
+      // Does not exist yet: the lexical verdict above stands, and the stat below answers missing.
+    }
   }
 
   let stats;
@@ -65,8 +89,19 @@ function resolveOpenTarget(notesDir, raw) {
     return { ok: false, code: 'missing' };
   }
   const full = path.resolve(value);
+  // Judged by what the path really is, not by the name the note wrote: a link named `notes/run.md` whose
+  // target is a shell script is a script, and a bundle directory (`Evil.app`) is one too — the runnable
+  // check therefore comes before the directory one, and the extension comes from the real target.
+  let realFull = full;
+  try {
+    realFull = fs.realpathSync(full);
+  } catch {
+    // Raced with a deletion between stat and realpath; the name as written is all that is left.
+  }
+  if (RUNNABLE_EXTENSIONS.has(extensionOf(realFull)) || RUNNABLE_EXTENSIONS.has(extensionOf(full))) {
+    return { ok: true, kind: 'script', path: full };
+  }
   if (stats.isDirectory()) return { ok: true, kind: 'folder', path: full };
-  if (RUNNABLE_EXTENSIONS.has(path.extname(full).toLowerCase())) return { ok: true, kind: 'script', path: full };
   return { ok: true, kind: 'file', path: full };
 }
 

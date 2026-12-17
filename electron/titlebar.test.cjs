@@ -26,4 +26,7 @@ test('Windows keeps its native buttons, as tall as the strip and in the theme co
 test('a colour that is not a colour falls back to the dark theme', () => {
   assert.deepEqual(overlayColors({ color: 42, symbolColor: 'red; x' }), { color: '#282828', symbolColor: '#ebdbb2' });
   assert.deepEqual(overlayColors(undefined), { color: '#282828', symbolColor: '#ebdbb2' });
+  // A bare word is not a colour the overlay accepts either, however harmless it looks.
+  assert.deepEqual(overlayColors({ color: 'notacolor', symbolColor: 'red' }), { color: '#282828', symbolColor: '#ebdbb2' });
+  assert.deepEqual(overlayColors({ color: 'rgba(40, 40, 40, 0.5)', symbolColor: 'hsl(40, 30%, 80%)' }), { color: 'rgba(40, 40, 40, 0.5)', symbolColor: 'hsl(40, 30%, 80%)' });
 });

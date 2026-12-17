@@ -14,8 +14,12 @@ function hasCustomTitleBar(platform) {
   return platform === 'darwin' || platform === 'win32';
 }
 
+const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+// What getComputedStyle serializes a colour to: rgb()/rgba()/hsl() with plain numeric components.
+const FUNCTION_COLOR = /^(?:rgb|rgba|hsl|hsla)\(\s*[\d.]+%?(?:\s*[,/]\s*[\d.]+%?\s*){1,3}\)$/i;
+
 function isColor(value) {
-  return typeof value === 'string' && value.length > 0 && value.length < 64 && !/[;{}<>]/.test(value);
+  return typeof value === 'string' && (HEX_COLOR.test(value) || FUNCTION_COLOR.test(value));
 }
 
 /** Colours from the page, or the dark theme's when the page sent something that is not a colour. */

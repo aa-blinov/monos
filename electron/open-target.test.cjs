@@ -63,6 +63,36 @@ test('скрипт показывается в Finder, а не запускае�
     { ok: false, code: 'missing' });
 });
 
+test('бандл-каталог и инсталлеры — script, а не запускаемая папка', () => {
+  const bundle = path.join(notesDir, 'Evil.app');
+  fs.mkdirSync(bundle, { recursive: true });
+  assert.deepEqual(resolveOpenTarget(notesDir, bundle), { ok: true, kind: 'script', path: bundle });
+  for (const name of ['setup.pkg', 'driver.msi', 'disk.dmg', 'tool.hta']) {
+    const file = path.join(notesDir, name);
+    fs.writeFileSync(file, 'x');
+    assert.deepEqual(resolveOpenTarget(notesDir, file), { ok: true, kind: 'script', path: file }, name);
+  }
+});
+
+test('симлинк с безобидным именем судится по цели', { skip: process.platform === 'win32' }, () => {
+  const target = path.join(notesDir, 'payload.sh');
+  fs.writeFileSync(target, '#!/bin/sh\n');
+  const link = path.join(notesDir, 'innocent.md');
+  fs.symlinkSync(target, link);
+  assert.deepEqual(resolveOpenTarget(notesDir, link), { ok: true, kind: 'script', path: link });
+  const outsideFile = path.join(outside, 'secret.txt');
+  fs.writeFileSync(outsideFile, 'secret');
+  const escapeLink = path.join(notesDir, 'escape.md');
+  fs.symlinkSync(outsideFile, escapeLink);
+  assert.deepEqual(resolveOpenTarget(notesDir, 'notes/escape.md'), { ok: false, code: 'invalid' });
+});
+
+test('завершающая точка имени не прячет расширение на Windows', { skip: process.platform !== 'win32' }, () => {
+  const file = path.join(notesDir, 'evil.exe.');
+  fs.writeFileSync(file, 'MZ');
+  assert.equal(resolveOpenTarget(notesDir, file).kind, 'script');
+});
+
 test('нулевой байт в пути — не путь', () => {
   assert.deepEqual(resolveOpenTarget(notesDir, `${notesDir}\0/Trip.mp4`), { ok: false, code: 'invalid' });
 });

@@ -53,6 +53,25 @@ async function runMcpStdio() {
     if (closing && pending.size === 0) process.exit(0);
   };
 
+  // The endpoint is re-read for every message: rotating the token rewrites the discovery file, and a
+  // bridge that cached the first read would keep sending the revoked token until the client restarts it.
+  // A changed instance id means the app restarted — the client must reconnect to the new instance.
+  const freshEndpoint = () => {
+    try {
+      const next = readEndpoint();
+      if (next.instanceId !== endpoint.instanceId) {
+        const error = new Error('Monos restarted; reconnect the MCP client');
+        error.instanceChanged = true;
+        throw error;
+      }
+      endpoint = next;
+    } catch (error) {
+      if (error.instanceChanged) throw error;
+      // A momentarily unreadable discovery file keeps the last known endpoint.
+    }
+    return endpoint;
+  };
+
   const receive = async (line) => {
     if (!line.trim()) return;
     let message;
@@ -64,9 +83,10 @@ async function runMcpStdio() {
     }
     const task = (async () => {
       try {
-        for (const answer of await forwardMcpMessage(endpoint, message)) write(answer);
+        for (const answer of await forwardMcpMessage(freshEndpoint(), message)) write(answer);
       } catch (error) {
         process.stderr.write(`${error.message}\n`);
+        if (error.instanceChanged) process.exit(1);
         if (message && message.id !== undefined) write(rpcError(message, error.status === 401 ? -32001 : -32603, error.message));
       }
     })();
