@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, dirname, basename, relative } from 'node:path';
+import { join, dirname, basename, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -99,7 +99,7 @@ test('README ссылается на все docs/ файлы', () => {
 
 test('relative paths в тесте корректны', () => {
   // smoke test, чтобы при перемещении теста сразу увидеть поломку
-  assert.equal(relative(repoRoot, libDir), 'webui/frontend/src/lib');
+  assert.equal(relative(repoRoot, libDir).split(sep).join('/'), 'webui/frontend/src/lib');
 });
 
 test('каждый lib/*.js имеет парный *.test.js (TDD convention)', () => {

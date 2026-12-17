@@ -3,11 +3,9 @@
   import { get } from 'svelte/store';
   import { sidebarOpen, setSidebarOpen } from '../lib/sidebar.js';
   import EditorHeader from './EditorHeader.svelte';
-  import ModalShell from './ModalShell.svelte';
   import RichEditor from './RichEditor.svelte';
   import OutlinePanel from './OutlinePanel.svelte';
   import { scrollBehavior } from '../lib/motion.js';
-  import TooltipIconButton from './TooltipIconButton.svelte';
   import DuePanel from './DuePanel.svelte';
   import NoteFooter from './NoteFooter.svelte';
   import { createPropertyPanelController } from '../lib/property-panels.js';
@@ -23,7 +21,7 @@
   import LockPanel from './LockPanel.svelte';
   import PropertiesPanel from './PropertiesPanel.svelte';
   import ExportPanel from './ExportPanel.svelte';
-  import { Button, FieldControl } from '@monos/ui';
+  import { Button, FieldControl, Modal, Portal } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
@@ -256,7 +254,9 @@
     onClose: (panel, restoreFocus) => {
       dueFocused = false;
       dueInvalid = false;
-      if (restoreFocus) propertyTriggers[panel]?.focus();
+      // Category/related bind their button element through the kit Button; tags/due are kit
+      // IconButtons (no node handed out), found by their test ids instead.
+      if (restoreFocus) (propertyTriggers[panel] ?? document.querySelector(`[data-testid="property-${panel}-button"]`))?.focus();
     },
   });
   $: propertyPanel = $propertyPanels;
@@ -1706,7 +1706,7 @@
 
 
 {#if imageRename}
-  <ModalShell title={$localizedText.editor.renameImageTitle} widthClass="w-[90%] lg:w-[30rem]" closeOnEscape={true} on:close={() => imageRename = null}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.editor.renameImageTitle} widthClass="w-[90%] lg:w-[30rem]" closeOnEscape={true} on:close={() => imageRename = null}>
     <div class="space-y-6">
       <p class="text-sm leading-relaxed text-[var(--text-secondary)]">
         {$localizedText.editor.renameImageHint}
@@ -1728,7 +1728,7 @@
         {$localizedText.editor.renameImage}
       </Button>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}
 
 {#if formatToast}

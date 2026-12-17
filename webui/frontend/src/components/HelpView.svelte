@@ -6,8 +6,7 @@
    */
   import { onMount, tick } from 'svelte';
   import { ChevronRight } from 'lucide-svelte';
-  import { Button, Card, FilterChip } from '@monos/ui';
-  import SearchField from './SearchField.svelte';
+  import { Button, Card, FilterChip, SearchField } from '@monos/ui';
   import { locale, localizedText } from '../lib/strings.js';
   import { helpSections } from '../lib/help-content.js';
   import { searchHelp } from '../lib/help-search.js';
@@ -163,7 +162,7 @@
     <div class="mx-auto max-w-5xl">
       <h1 class="font-serif text-3xl tracking-tight">{$localizedText.help.title}</h1>
       <p class="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.help.subtitle}</p>
-      <SearchField class="mt-6" bind:value={query} bind:inputEl={searchField} testid="help-search" placeholder={$localizedText.help.searchPlaceholder} />
+      <SearchField class="mt-6 monos-search-field" bind:value={query} bind:inputEl={searchField} data-testid="help-search" placeholder={$localizedText.help.searchPlaceholder} label={$localizedText.help.searchPlaceholder} clearLabel={$localizedText.header.closeSearch} />
     </div>
   </div>
 
@@ -221,7 +220,7 @@
                         data-testid="help-topic"
                         aria-current={activeTopic === item.id ? 'true' : undefined}
                         on:click={() => go(section.id, item.id)}
-                        class="w-full justify-start truncate normal-case {activeTopic === item.id ? 'font-bold text-accent-text' : ''}"
+                        class="w-full justify-start truncate normal-case {activeTopic === item.id ? 'ui-selected font-bold' : ''}"
                         title={item.title}
                       >{item.title}</Button>
                     </li>

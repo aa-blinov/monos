@@ -16,7 +16,7 @@ test('a name held by a note in the Trash is explained, with a way to restore tha
 
 test('the reason goes away once the name is changed', async () => {
   render(RenameModal, { currentName: 'Old.md', serverProblem: 'A reason', canRestore: true });
-  // The dialog portals to the end of <body> (ModalShell), so it is no longer inside the render container.
+  // The dialog portals to the end of <body> (the kit Portal), so it is no longer inside the render container.
   const input = document.querySelector('#rename-input');
   await fireEvent.input(input, { target: { value: 'New.md' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.sidebar.modals.rename }));

@@ -21,7 +21,6 @@
 
   const dispatch = createEventDispatcher();
 
-  let closeButton;
   let openerEl = null;
   let wasOpen = false;
 
@@ -36,7 +35,8 @@
     wasOpen = open;
     if (open) {
       openerEl = document.activeElement;
-      tick().then(() => closeButton?.focus());
+      // The kit IconButton hands no node out; its close button is found by test id.
+      tick().then(() => document.querySelector('[data-testid="outline-close"]')?.focus());
     } else {
       openerEl?.focus?.();
       openerEl = null;
@@ -140,7 +140,7 @@
          is closed from the note's header, where the button that opened it stands. -->
     <IconButton
       bare
-      bind:buttonEl={closeButton}
+      data-testid="outline-close"
       label={$localizedText.editor.closeOutline}
       tooltipText=""
       class="-my-2 -mr-2 h-11 w-11 text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] lg:hidden"

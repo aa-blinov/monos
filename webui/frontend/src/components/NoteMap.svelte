@@ -6,13 +6,10 @@
    * canvas (thousands of dots), so the search and its list are the way to a note without a pointer.
    */
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
-  import { Button } from '@monos/ui';
+  import { Button, Checkbox, IconButton, SearchField } from '@monos/ui';
   import { useLocation } from 'svelte-routing';
   import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
   import { Maximize2, Minus, Plus, X } from 'lucide-svelte';
-  import SearchField from './SearchField.svelte';
-  import Checkbox from './Checkbox.svelte';
-  import TooltipIconButton from './TooltipIconButton.svelte';
   import { get } from '../lib/api/client.js';
   import { localizedText } from '../lib/strings.js';
   import {
@@ -384,8 +381,9 @@
   }
 
   function onSearchKeydown(event) {
-    if (event.key === 'Enter' && matchList.length) {
-      event.preventDefault();
+    // The kit dispatches the KeyboardEvent as the component event's detail.
+    if (event.detail?.key === 'Enter' && matchList.length) {
+      event.detail.preventDefault();
       dispatch('open', matchList[0].path);
     }
   }
@@ -405,8 +403,11 @@
     <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.map.title}</h1>
     <div class="relative min-w-0 flex-1 basis-60 sm:max-w-sm sm:flex-none sm:basis-72">
       <SearchField
-        testid="map-search"
+        data-testid="map-search"
         placeholder={$localizedText.map.search}
+        label={$localizedText.map.search}
+        clearLabel={$localizedText.header.closeSearch}
+        class="monos-search-field"
         bind:value={query}
         on:keydown={onSearchKeydown}
       />
@@ -437,15 +438,15 @@
         </Checkbox>
       {/if}
       <div class="inline-flex items-center gap-1 rounded-ui border border-[var(--border-subtle)] p-1">
-        <TooltipIconButton label={$localizedText.map.zoomOut} class="flex h-7 w-8 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => zoomBy(0.8)}>
+        <IconButton bare label={$localizedText.map.zoomOut} class="flex h-7 w-8 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => zoomBy(0.8)}>
           <Minus size="14" strokeWidth="1.7" aria-hidden="true" />
-        </TooltipIconButton>
-        <TooltipIconButton label={$localizedText.map.zoomIn} class="flex h-7 w-8 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => zoomBy(1.25)}>
+        </IconButton>
+        <IconButton bare label={$localizedText.map.zoomIn} class="flex h-7 w-8 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => zoomBy(1.25)}>
           <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
-        </TooltipIconButton>
-        <TooltipIconButton label={$localizedText.map.fit} tooltipAlign="end" class="flex h-7 w-8 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => fitAll()}>
+        </IconButton>
+        <IconButton bare label={$localizedText.map.fit} class="flex h-7 w-8 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => fitAll()}>
           <Maximize2 size="14" strokeWidth="1.7" aria-hidden="true" />
-        </TooltipIconButton>
+        </IconButton>
       </div>
     </div>
   </div>

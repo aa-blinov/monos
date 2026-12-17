@@ -1,9 +1,8 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import Checkbox from './Checkbox.svelte';
   import { localizedText } from '../lib/strings.js';
   import { flushOpenNote } from '../lib/note-refresh.js';
-  import { Button, FieldControl, IconButton } from '@monos/ui';
+  import { Button, Checkbox, FieldControl, IconButton } from '@monos/ui';
   import { setPropertyRequest } from '../lib/editor-api.js';
   import {
     PROPERTY_TYPES,

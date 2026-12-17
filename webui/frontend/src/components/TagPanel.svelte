@@ -1,8 +1,6 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
-  import ModalShell from './ModalShell.svelte';
-  import SearchField from './SearchField.svelte';
-  import { Button, FieldControl, IconButton } from '@monos/ui';
+  import { Button, FieldControl, IconButton, SearchField, Modal, Portal } from '@monos/ui';
   import ConfirmModal from './ConfirmModal.svelte';
   import { localizedText } from '../lib/strings.js';
   import { deleteTag, filterTagStats, loadTagStats, renameTag } from '../lib/tags.js';
@@ -98,14 +96,14 @@
 </script>
 
 {#if open}
-  <ModalShell
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={$localizedText.tags.title}
     widthClass="w-[min(94vw,34rem)]"
     closeOnEscape={true}
     on:close={() => open = false}
   >
     <div class="space-y-3">
-      <SearchField testid="tag-filter" placeholder={$localizedText.tags.filter} bind:value={filter} />
+      <SearchField data-testid="tag-filter" placeholder={$localizedText.tags.filter} label={$localizedText.tags.filter} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" bind:value={filter} />
 
       {#if error}
         <p class="text-sm text-[var(--red-text)]">{error}</p>
@@ -161,5 +159,5 @@
         on:cancel={() => { pendingRemoval = null; }}
       />
     {/if}
-  </ModalShell>
+  </Modal></Portal>
 {/if}

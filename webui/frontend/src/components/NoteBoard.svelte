@@ -10,7 +10,6 @@
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import BoardTags from './BoardTags.svelte';
   import NoteCard from './NoteCard.svelte';
-  import TooltipIconButton from './TooltipIconButton.svelte';
   import { loadFileContent, setItemColorRequest } from '../lib/editor-api.js';
   import { localizedText } from '../lib/strings.js';
   import { boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
@@ -360,32 +359,30 @@
       </svelte:fragment>
     </Menu>
     <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
-    <TooltipIconButton
+    <IconButton
+      bare
       label={$boardGroupByColor ? $localizedText.app.board.ungroupByColor : $localizedText.app.board.groupByColor}
-      tooltip={$boardGroupByColor ? $localizedText.app.board.ungroupByColor : $localizedText.app.board.groupByColor}
-      tooltipAlign="end"
-      aria-pressed={$boardGroupByColor}
+      pressed={$boardGroupByColor}
       data-testid="board-group-color"
-      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByColor ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByColor ? 'ui-selected font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
       on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; }}
     >
       <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
       <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByColorShort}</span>
-    </TooltipIconButton>
+    </IconButton>
     <!-- The board by project: a folder with two hundred notes on one sheet is a wall, and the folder was a small grey
          word on the card. -->
-    <TooltipIconButton
+    <IconButton
+      bare
       label={$boardGroupByFolder ? $localizedText.app.board.ungroupByFolder : $localizedText.app.board.groupByFolder}
-      tooltip={$boardGroupByFolder ? $localizedText.app.board.ungroupByFolder : $localizedText.app.board.groupByFolder}
-      tooltipAlign="end"
-      aria-pressed={$boardGroupByFolder}
+      pressed={$boardGroupByFolder}
       data-testid="board-group-folder"
-      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByFolder ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByFolder ? 'ui-selected font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
       on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; }}
     >
       <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
       <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByFolderShort}</span>
-    </TooltipIconButton>
+    </IconButton>
     <!-- A phone has one line for the order: the grouping is a select there, not two pressed buttons. -->
     <div class="shrink-0 sm:hidden">
       <FieldControl
@@ -407,16 +404,15 @@
       <!-- The word names the group, so the numbers need no "columns" after each. -->
       <span class="px-1 text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]" aria-hidden="true">{$localizedText.app.board.columnsLabel}</span>
       {#each availableColumnCounts as columnCount}
-        <TooltipIconButton
-          class="h-7 min-w-8 rounded-ui px-2 text-[length:var(--text-whisper-lg)] tabular-nums transition {drawnColumns === columnCount ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+        <IconButton
+          bare
+          class="h-7 min-w-8 rounded-ui px-2 text-[length:var(--text-whisper-lg)] tabular-nums transition {drawnColumns === columnCount ? 'ui-selected font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
           label={$localizedText.app.board.columns(columnCount)}
-          tooltip={$localizedText.app.board.columns(columnCount)}
-          tooltipAlign="end"
-          aria-pressed={drawnColumns === columnCount}
+          pressed={drawnColumns === columnCount}
           on:click={() => $boardColumns = String(columnCount)}
         >
           {columnCount}
-        </TooltipIconButton>
+        </IconButton>
       {/each}
     {/if}
   </div>

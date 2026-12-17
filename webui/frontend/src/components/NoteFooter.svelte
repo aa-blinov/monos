@@ -2,8 +2,7 @@
   // The note's bottom bar: property triggers (folder, tags, due, links), the save line, pin, and the
   // right-hand state buttons (git, agent, terminal) with the "…" menu. The property panels themselves
   // are slots passed by the editor, which owns their state; this row owns only their triggers and layout.
-  import { Button, Menu } from '@monos/ui';
-  import TooltipIconButton from './TooltipIconButton.svelte';
+  import { Button, IconButton, Menu } from '@monos/ui';
   import AgentIcon from './AgentIcon.svelte';
   import { Folder, Tag, CalendarDays, Link2, Pin, GitBranch, TerminalSquare, MoreHorizontal } from 'lucide-svelte';
   import { localizedText } from '../lib/strings.js';
@@ -84,46 +83,40 @@
     <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? '' : 'sr-only'} {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:justify-start max-sm:whitespace-normal max-sm:bg-[var(--note-page-panel)] max-sm:px-3 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>{/if}</p>
 
     <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-panel-anchor="tags">
-      <TooltipIconButton
+      <IconButton
+        bare
         type="button"
-        bind:buttonEl={triggers.tags}
         data-testid="property-tags-button"
-        showLabel={true}
         aria-haspopup="dialog"
         aria-expanded={openPanel === 'tags'}
         label={tagsLabel}
-        tooltip={tagsLabel}
-        tooltipPosition="top"
-        tooltipAlign="end"
         on:click={() => togglePanel('tags')}
         class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'ui-selected' : ''}"
       >
         <Tag size="14" strokeWidth="1.7" aria-hidden="true" />
         <span class={footerWord}>{$localizedText.editor.footer.tags}{tagsCount ? ` ${tagsCount}` : ''}</span>
-      </TooltipIconButton>
+        <span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{tagsLabel}</span>
+      </IconButton>
       {#if openPanel === 'tags'}
         <slot name="tags" />
       {/if}
     </div>
 
     <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-panel-anchor="due">
-      <TooltipIconButton
+      <IconButton
+        bare
         type="button"
-        bind:buttonEl={triggers.due}
         data-testid="property-due-button"
-        showLabel={true}
         aria-haspopup="dialog"
         aria-expanded={openPanel === 'due'}
         label={dueLabel}
-        tooltip={dueLabel}
-        tooltipPosition="top"
-        tooltipAlign="end"
         on:click={() => togglePanel('due')}
         class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'ui-selected-surface' : ''} {dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : 'text-[var(--text-secondary)]'}"
       >
         <CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />
         <span class={footerWord}>{$localizedText.editor.footer.due}</span>
-      </TooltipIconButton>
+        <span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{dueLabel}</span>
+      </IconButton>
       {#if openPanel === 'due'}
         <slot name="due" />
       {/if}
@@ -154,20 +147,18 @@
       </div>
     {/if}
 
-    <TooltipIconButton
+    <IconButton
+      bare
       type="button"
       data-testid="property-pin"
-      showLabel={true}
-      aria-pressed={pinnedNow}
+      pressed={pinnedNow}
       label={pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo}
-      tooltip={pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo}
-      tooltipPosition="top"
-      tooltipAlign="end"
       on:click={onTogglePin}
-      class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {pinnedNow ? 'ui-selected' : ''}"
     >
       <Pin size="14" strokeWidth="1.7" fill={pinnedNow ? 'currentColor' : 'none'} aria-hidden="true" />
-    </TooltipIconButton>
+      <span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo}</span>
+    </IconButton>
   </div>
 
   <div class="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
@@ -180,54 +171,50 @@
     <!-- What happened to the note's changes in the repository: said where the note is read, not behind Settings.
          Quiet when there is no repository yet — then there is nothing to confirm, and the Settings screen says so. -->
     {#if gitKind === 'clean' || gitKind === 'dirty' || gitKind === 'conflict'}
-      <TooltipIconButton
+      <IconButton
+        bare
         type="button"
         data-testid="footer-git-state"
         data-git-kind={gitKind}
         on:click={onGitSync}
         class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:!hidden {gitTone} hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
         label={gitLine}
-        tooltip={gitLine}
-        tooltipPosition="top"
-        tooltipAlign="end"
       >
         <GitBranch size="14" strokeWidth="1.7" aria-hidden="true" />
-      </TooltipIconButton>
+      </IconButton>
     {/if}
 
     <!-- What the agent changed in this note and the person has not reviewed yet: said in the bar where the note's own
          properties are, and one press from the review. Shown only while there is something to review. -->
     {#if agentChanged && !inConflict}
-      <TooltipIconButton
+      <IconButton
+        bare
         type="button"
         data-testid="footer-agent-changes"
         on:click={() => agentReviewOpen.set(true)}
         class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--blue)] transition max-sm:h-11 max-sm:w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
         label={$localizedText.agentReview.badge}
-        tooltip={$localizedText.agentReview.footerHint}
-        tooltipPosition="top"
-        tooltipAlign="end"
+        tooltipText={$localizedText.agentReview.footerHint}
       >
         <AgentIcon agent={$agentCommand} size={16} />
         <span class="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--blue)]" aria-hidden="true"></span>
-      </TooltipIconButton>
+      </IconButton>
     {/if}
 
     <!-- The terminal next to the note it works on (⌘J does the same). Desktop app only. -->
     {#if terminalBridge}
-      <TooltipIconButton
+      <IconButton
+        bare
         type="button"
         data-testid="footer-terminal"
-        aria-pressed={$terminalOpen}
+        pressed={$terminalOpen}
         on:click={toggleTerminal}
-        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:hidden hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:hidden hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {$terminalOpen ? 'ui-selected' : ''}"
         label={$localizedText.terminal.open}
-        tooltip={$localizedText.terminal.toggleHint}
-        tooltipPosition="top"
-        tooltipAlign="end"
+        tooltipText={$localizedText.terminal.toggleHint}
       >
         <TerminalSquare size="14" strokeWidth="1.7" aria-hidden="true" />
-      </TooltipIconButton>
+      </IconButton>
     {/if}
     <!-- The ⋯ button also anchors the password panel: locking a note is an action on the note, not one of its fields. -->
     <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-footer-more data-panel-anchor="lock">
@@ -242,20 +229,18 @@
         on:select={(event) => onMenuPick(event.detail.value)}
       >
         <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
-          <TooltipIconButton
+          <IconButton
+            bare
             {...triggerProps}
             type="button"
             data-testid="editor-more"
             class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-primary)] max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:!w-full max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none {open ? 'ui-selected' : ''}"
             label={$localizedText.editor.moreActions}
-            tooltip={$localizedText.editor.moreActions}
-            tooltipPosition="top"
-            tooltipAlign="end"
             on:click={toggle}
           >
             <MoreHorizontal class="h-4 w-4" strokeWidth="1.7" aria-hidden="true" />
         <span class={footerWord}>{$localizedText.editor.footer.more}</span>
-          </TooltipIconButton>
+          </IconButton>
         </svelte:fragment>
       </Menu>
       {#if openPanel === 'lock'}

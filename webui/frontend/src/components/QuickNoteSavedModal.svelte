@@ -1,7 +1,6 @@
 <script>
   import { createEventDispatcher, tick } from 'svelte';
-  import ModalShell from './ModalShell.svelte';
-  import { Button, FieldControl } from '@monos/ui';
+  import { Button, FieldControl, Modal, Portal } from '@monos/ui';
   import { resolveQuickNoteRename } from '../lib/quick-note-rename.js';
   import { localizedText } from '../lib/strings.js';
   import { displayNoteName } from '../lib/note-format.js';
@@ -50,9 +49,9 @@
 </script>
 
 {#if note}
-  <ModalShell
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={$localizedText.sidebar.modals.quickNoteSaved}
-    subtitle={$localizedText.sidebar.modals.quickNoteSavedHint}
+    description={$localizedText.sidebar.modals.quickNoteSavedHint}
     widthClass="w-[min(92vw,32rem)]"
     closeOnEscape={true}
     on:close={() => dispatch('close')}
@@ -82,5 +81,5 @@
       <Button variant="secondary" size="md" class="flex-1" on:click={() => dispatch('close')}>{$localizedText.sidebar.modals.stayHere}</Button>
       <Button variant="primary" size="md" class="flex-1" on:click={handleOpen} disabled={!canOpen} data-testid="quick-note-open-button">{$localizedText.sidebar.modals.openNote}</Button>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}

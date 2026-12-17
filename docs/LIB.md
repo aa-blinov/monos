@@ -33,9 +33,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `themes.test.js` | Locks the official palette values for all 6 themes; prevents accidental drift |
 | `note-colors.js` | Ten-color palette per theme for tagging notes; `getNoteColorOptions(themeName)` |
 | `note-colors.test.js` | Per-theme color list length, hex validity, unknown theme falls back to gruvbox |
-| `form-field.js` | `formFieldClass({ extraClass })` — locks `text-sm leading-6 py-1.5` for input/select baseline alignment |
-| `form-field.test.js` | Required utility presence, theme variable usage, focus state |
-| `form-field-alignment.test.js` | Reads `app.css` and asserts the global input rule's `py-N` matches `formFieldClass()` so the cascade doesn't silently win and shift the underline |
+| `form-field-alignment.test.js` | Reads `app.css` and asserts the global input rule carries no vertical geometry, so the cascade doesn't silently win over the field component's own height and shift the underline |
 | `favorites.js` | Favourite notes: the `favorite` property, `loadFavoriteNotes`, `setFavoriteRequest`; used by `Editor.svelte` and `FavoritesView.svelte` |
 | `favorites.test.js` | Which property lists mark a favourite |
 | `tabs.js` | `replaceTabs` (tabs to spaces outside fenced code) and the saved `tabsToSpaces` setting; used by `editor-api.js` saves |
@@ -197,7 +195,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `sidebar-utils.test.js` | Tree shape edge cases |
 | `sidebar-pinned.js` | `pinnedNotes` store + `pinNote` / `unpinNote` / `updatePinnedPath` actions |
 | `sidebar-pinned.test.js` | Pin/unpin flow, reordering, stale-path repair after rename |
-| `tooltip.js` | `installTooltips(document)`, `tooltipClass`, `placeTooltip`, `hintOf` — the app's one tooltip: every `title=`/`data-tooltip` shows in the TooltipIconButton look after the same delay, beside or under its element, kept on screen |
+| `tooltip.js` | `installTooltips(document)`, `tooltipClass`, `placeTooltip`, `hintOf` — the app's one tooltip: every `title=`/`data-tooltip` shows in the kit tooltip look after the same delay, beside or under its element, kept on screen |
 | `tooltip.test.js` | Label vs sentence look, placement below/above/right and inside the window, where the hint comes from |
 | `tree-icons.js` | Named lucide icons used by the tree and sidebar, exported as one `Icon` object (no namespace import, so unused icons are tree-shaken) |
 | `tree-icons.test.js` | Every imported icon is exported by `lucide-svelte` |
@@ -295,5 +293,5 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 1. Put the source in `lib/<feature>.js`.
 2. Put the test in `lib/<feature>.test.js`.
 3. Use `node:test` and `node:assert/strict` — match the existing style.
-4. If the module exposes a function for a class string (like `formFieldClass` or `modalButtonClass`), tests should assert that the right Tailwind utilities are present so the visual behavior can't drift.
+4. If the module exposes a function for a class string, tests should assert that the right Tailwind utilities are present so the visual behavior can't drift.
 5. Add a one-line entry to the table above.

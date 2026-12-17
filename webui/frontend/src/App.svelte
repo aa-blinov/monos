@@ -2,12 +2,10 @@
   import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
   import { Router, Route, navigate } from 'svelte-routing';
-  import { Button } from '@monos/ui';
+  import { Button, IconButton } from '@monos/ui';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
   import NoteBoard from './components/NoteBoard.svelte';
-  import ModalShell from './components/ModalShell.svelte';
-  import TooltipIconButton from './components/TooltipIconButton.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { refreshGitState } from './lib/git-state.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
@@ -1205,18 +1203,17 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         />
         {#if !isMobile && $sidebarOpen}
           <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-px bg-[var(--border-subtle)]"></span>
-          <TooltipIconButton
-            type="button"
-            label={$localizedText.app.resizeSidebar}
-            tooltip={$localizedText.app.resizeSidebar}
-            class="absolute inset-y-0 right-0 z-20 w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none group"
-            on:pointerdown={startSidebarResize}
-            on:mousedown={startSidebarResize}
-            on:dblclick={resetSidebarWidth}
-            on:keydown={handleSidebarResizeKeydown}
-          >
-            <span class="absolute inset-y-0 right-0 w-px bg-transparent transition group-hover:bg-[color-mix(in_srgb,var(--text-secondary)_30%,transparent)] group-focus:bg-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] group-focus-visible:w-0.5 group-focus-visible:bg-[var(--text-primary)]"></span>
-          </TooltipIconButton>
+          <span role="presentation" on:pointerdown={startSidebarResize} on:mousedown={startSidebarResize} on:dblclick={resetSidebarWidth}>
+            <IconButton
+              bare
+              type="button"
+              label={$localizedText.app.resizeSidebar}
+              class="absolute inset-y-0 right-0 z-20 w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none group"
+              on:keydown={handleSidebarResizeKeydown}
+            >
+              <span class="absolute inset-y-0 right-0 w-px bg-transparent transition group-hover:bg-[color-mix(in_srgb,var(--text-secondary)_30%,transparent)] group-focus:bg-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] group-focus-visible:w-0.5 group-focus-visible:bg-[var(--text-primary)]"></span>
+            </IconButton>
+          </span>
         {/if}
       </nav>
 

@@ -7,11 +7,10 @@
    */
   import { createEventDispatcher, tick } from 'svelte';
   import { Check, ChevronDown } from 'lucide-svelte';
-  import SearchField from './SearchField.svelte';
   import { boardTag, homeTags } from '../lib/dashboard.js';
   import { filterTagStats } from '../lib/tags.js';
   import { localizedText } from '../lib/strings.js';
-  import { Button, FilterChip } from '@monos/ui';
+  import { Button, FilterChip, SearchField } from '@monos/ui';
 
   // Desktop filters are 36px; the phone's single tag button keeps the 44px touch target.
   const CHIPS = 4;
@@ -139,8 +138,11 @@
             aria-label={$localizedText.app.board.tagsLabel}
           >
             <SearchField
-              testid="board-tags-filter"
+              data-testid="board-tags-filter"
               placeholder={$localizedText.tags.filter}
+              label={$localizedText.tags.filter}
+              clearLabel={$localizedText.header.closeSearch}
+              class="monos-search-field"
               bind:value={filter}
               bind:inputEl
             />

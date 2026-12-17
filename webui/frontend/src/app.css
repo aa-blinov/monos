@@ -8,11 +8,12 @@
 @tailwind utilities;
 
 /* Selected, pressed and current states share the kit's accent role. The tripled selector beats Tailwind's
-   `hover:`/`focus:` utilities, so the selected accent stays visible under the pointer. */
+   `hover:`/`focus:` utilities, so the selected accent stays visible under the pointer. The label stays in
+   ink (kit 3.5.1): the tint and the edge carry the state, not a coloured word. */
 .ui-selected.ui-selected.ui-selected {
   border-color: var(--ui-accent-text);
   background-color: color-mix(in srgb, var(--ui-accent) 12%, transparent);
-  color: var(--ui-accent-text);
+  color: var(--ui-ink);
 }
 
 /* A selected surface whose text carries a status colour of its own, such as an overdue due date. */
@@ -127,7 +128,7 @@
   }
 
   /* Текстовые поля и textarea по умолчанию — underline-стилистика, согласованная
-     с formFieldClass(). Три правила, и все три важны:
+     с полями кита. Три правила, и все три важны:
 
      1. Правило живёт в @layer base. Tailwind 3 не использует нативные каскадные
         слои: @layer — его собственные корзины, и базовая печатается раньше
@@ -145,7 +146,7 @@
         специфичности.
 
      3. Вертикальную геометрию здесь не задаём намеренно: высота принадлежит
-        компоненту. У полей-подчёркиваний это formFieldClass() (h-9), у остальных
+        компоненту. У полей кита это h-9 из fieldControlClass, у остальных
         — собственная высота или свои py-N. Иначе базовый padding снова задаст
         высоту за компонент, и расхождение в 1px вернётся. */
   :where(input[type="text"], textarea) {
@@ -495,6 +496,16 @@ html:not(.dark) select { color-scheme: light; }
 input::placeholder,
 textarea::placeholder,
 ::placeholder {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   opacity: 1;
+}
+
+/* In-field buttons of the kit's SearchField (clear, trailing action) stay 24px wide on every width, but
+   below sm they take the field's full 44px height: 24px high was a miss for a thumb inside a 44px field.
+   The width stays 24px — widening both buttons in the ~170px phone header left the typed text a few
+   letters wide (measured). */
+@media (max-width: 639px) {
+  .monos-search-field button {
+    min-height: 2.75rem;
+  }
 }

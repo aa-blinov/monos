@@ -1,7 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button } from '@monos/ui';
-  import ModalShell from './ModalShell.svelte';
+  import { Button, Modal, Portal } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
 
   /** Title shown in the modal header. */
@@ -12,7 +11,7 @@
   export let message = '';
   /** Optional detail card (object with name and path). */
   export let detail = null;
-  /** Width class passed to ModalShell. */
+  /** Width class passed to the kit Modal. */
   export let widthClass = 'w-[min(92vw,28rem)]';
   /** Label for the secondary button (left). Empty to hide. */
   export let secondaryLabel = '';
@@ -24,7 +23,7 @@
   const dispatch = createEventDispatcher();
 </script>
 
-<ModalShell {title} {widthClass} closeOnEscape={true} on:close={() => dispatch('close')}>
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close} {title} {widthClass} closeOnEscape={true} on:close={() => dispatch('close')}>
   <div class="space-y-4">
     {#if hint}
       <p class="text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -63,4 +62,4 @@
       </Button>
     {/if}
   </div>
-</ModalShell>
+</Modal></Portal>

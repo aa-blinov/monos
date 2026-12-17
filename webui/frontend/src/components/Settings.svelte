@@ -6,13 +6,12 @@
   import { preferenceSnapshot } from '../lib/stores/persisted.js';
   import { detectPlatform } from '../lib/shortcut-label.js';
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
-  import { Button, Card, FieldControl, SegmentedControl } from '@monos/ui';
+  import { Button, Card, Checkbox, FieldControl, SegmentedControl } from '@monos/ui';
   import ConflictResolver from './ConflictResolver.svelte';
   import ConflictCopyMergeModal from './ConflictCopyMergeModal.svelte';
   import AgentSettings from './AgentSettings.svelte';
   import { terminalBridge } from '../lib/terminal.js';
   import ConfirmModal from './ConfirmModal.svelte';
-  import Checkbox from './Checkbox.svelte';
   import { DEFAULT_SYNC_MINUTES, gitFailureText, normalizeSyncMinutes, setAutoSyncPolicy, uploadsChanges } from '../lib/git-sync.js';
   import { themes } from '../lib/themes.js';
   import { fontOptions, fontSizeOptions, editorFontSizeOptions, lineHeightOptions, contentWidthOptions, currentFontName } from '../lib/fonts.js';

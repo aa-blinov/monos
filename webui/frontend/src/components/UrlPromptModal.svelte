@@ -6,8 +6,7 @@
    * matched the rest of the system.
    */
   import { createEventDispatcher } from 'svelte';
-  import ModalShell from './ModalShell.svelte';
-  import { Button, FieldControl } from '@monos/ui';
+  import { Button, FieldControl, Modal, Portal } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
 
   export let title = '';
@@ -35,7 +34,7 @@
   }
 </script>
 
-<ModalShell {title} widthClass="w-96" closeOnEscape={true} on:close={cancel}>
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close} {title} widthClass="w-96" closeOnEscape={true} on:close={cancel}>
   <form
     class="block"
     on:submit|preventDefault={submit}
@@ -58,4 +57,4 @@
       <Button type="submit" variant="primary" size="md" class="flex-1" disabled={!canSubmit}>{submitLabel || $localizedText.modal.confirm}</Button>
     </div>
   </form>
-</ModalShell>
+</Modal></Portal>

@@ -16,10 +16,8 @@
   import { interfaceDateTime, isoDate } from '../lib/date-format.js';
   import { attachmentExtension } from '../lib/attachments.js';
   import { openLocalPath } from '../lib/local-file-open.js';
-  import SearchField from './SearchField.svelte';
   import EmptyState from './EmptyState.svelte';
-  import ModalShell from './ModalShell.svelte';
-  import { Button, FieldControl, FilterChip, IconButton } from '@monos/ui';
+  import { Button, FieldControl, FilterChip, IconButton, SearchField, Modal, Portal } from '@monos/ui';
 
   // Every picture and PDF of the notes in one grid, as large as the vault: sorted, narrowed by type, folder and
   // use, drawn in pages of 60. A click on a picture shows it large with its notes; unused files can be moved to a
@@ -31,6 +29,7 @@
   let lockedNotes = 0;
   let status = 'loading';
   let query = session.query;
+  let queryEl;
   let filter = session.filter;
   let folder = session.folder;
   let limit = session.limit;
@@ -306,7 +305,7 @@
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.attachments.title}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.attachments.hint}</p>
       </div>
-      <SearchField bind:value={query} on:input={narrowed} on:clear={narrowed} placeholder={$localizedText.attachments.search} testid="attachments-query" />
+      <SearchField bind:value={query} bind:inputEl={queryEl} on:input={narrowed} on:clear={() => { narrowed(); queryEl?.focus(); }} placeholder={$localizedText.attachments.search} label={$localizedText.attachments.search} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" data-testid="attachments-query" />
     </div>
 
     {#if status === 'loading'}
@@ -461,9 +460,9 @@
 </section>
 
 {#if folderPickerOpen}
-  <ModalShell title={$localizedText.attachments.folderLabel} widthClass="w-[min(94vw,32rem)]" on:close={() => { folderPickerOpen = false; folderQuery = ''; }}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.attachments.folderLabel} widthClass="w-[min(94vw,32rem)]" on:close={() => { folderPickerOpen = false; folderQuery = ''; }}>
     <div class="space-y-3" data-testid="attachments-folder-picker">
-      <SearchField bind:value={folderQuery} placeholder={$localizedText.attachments.folderSearch} testid="attachments-folder-query" />
+      <SearchField bind:value={folderQuery} placeholder={$localizedText.attachments.folderSearch} label={$localizedText.attachments.folderSearch} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" data-testid="attachments-folder-query" />
       <ul class="max-h-[50vh] overflow-y-auto" role="listbox" aria-label={$localizedText.attachments.folderLabel}>
         {#if !folderQuery.trim()}
           <li role="option" aria-selected={folder === ''}>
@@ -482,7 +481,7 @@
         {/each}
       </ul>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}
 
 {#if notice}
@@ -504,7 +503,7 @@
 {/if}
 
 {#if trashOpen}
-  <ModalShell title={$localizedText.attachments.removed} widthClass="w-[min(94vw,40rem)]" on:close={() => { trashOpen = false; }}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.attachments.removed} widthClass="w-[min(94vw,40rem)]" on:close={() => { trashOpen = false; }}>
     <div class="space-y-4" data-testid="attachments-trash-view">
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.removedHint(trashData?.days || 30)}</p>
       {#if trashStatus === 'loading'}
@@ -536,14 +535,14 @@
         </div>
       {/if}
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}
 
 <svelte:window on:keydown={viewerKeys} />
 
 {#if viewing}
   {@const at = filtered.findIndex((item) => item.path === viewing.path)}
-  <ModalShell title={viewing.name.length > 48 ? `${viewing.name.slice(0, 30)}…${viewing.name.slice(-14)}` : viewing.name} widthClass="w-[min(94vw,56rem)]" on:close={() => { viewing = null; zoomed = false; }}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={viewing.name.length > 48 ? `${viewing.name.slice(0, 30)}…${viewing.name.slice(-14)}` : viewing.name} widthClass="w-[min(94vw,56rem)]" on:close={() => { viewing = null; zoomed = false; }}>
     <div class="space-y-4" data-testid="attachment-viewer">
       <div class="relative">
         <div class="flex max-h-[55vh] justify-center bg-[var(--bg-secondary)] {viewing.kind === 'pdf' || (viewerAspect < 0.5 && !zoomed) ? 'items-start overflow-y-auto' : zoomed ? 'items-center overflow-auto' : 'items-center overflow-hidden'}" data-testid="attachment-stage">
@@ -600,5 +599,5 @@
         {/if}
       </div>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}

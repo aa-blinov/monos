@@ -1,10 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { EyeOff, Eye, Pencil, Plus, Trash2 } from 'lucide-svelte';
-  import ModalShell from './ModalShell.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
-  import TooltipIconButton from './TooltipIconButton.svelte';
-  import SearchField from './SearchField.svelte';
   import {
     customNoteTemplates,
     deleteCustomTemplate,
@@ -16,7 +13,7 @@
     showLibraryTemplate,
   } from '../lib/template-library.js';
   import { locale, localizedText } from '../lib/strings.js';
-  import { Button, FieldControl } from '@monos/ui';
+  import { Button, FieldControl, IconButton, SearchField, Modal, Portal } from '@monos/ui';
   import { templateRequest } from '../stores.js';
 
   let pendingDelete = null;
@@ -151,7 +148,7 @@
     </div>
 
     <div class="mb-6">
-      <SearchField bind:value={query} placeholder={$localizedText.templates.searchPlaceholder} />
+      <SearchField bind:value={query} placeholder={$localizedText.templates.searchPlaceholder} label={$localizedText.templates.searchPlaceholder} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" />
     </div>
 
     <div class="grid gap-4">
@@ -230,12 +227,12 @@
                     {/if}
                   </div>
                   <div class="flex shrink-0 items-center gap-1">
-                    <TooltipIconButton type="button" class="h-9 w-9 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={$localizedText.templates.edit} tooltip={$localizedText.templates.edit} on:click={() => editTemplate(template)}>
+                    <IconButton bare type="button" class="h-9 w-9 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={$localizedText.templates.edit} on:click={() => editTemplate(template)}>
                       <Pencil size="16" strokeWidth="1.7" aria-hidden="true" />
-                    </TooltipIconButton>
-                    <TooltipIconButton type="button" class="h-9 w-9 rounded-ui text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)]" label={$localizedText.templates.delete} tooltip={$localizedText.templates.delete} on:click={() => requestRemoveCustomTemplate(template)}>
+                    </IconButton>
+                    <IconButton bare type="button" class="h-9 w-9 rounded-ui text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)]" label={$localizedText.templates.delete} on:click={() => requestRemoveCustomTemplate(template)}>
                       <Trash2 size="16" strokeWidth="1.7" aria-hidden="true" />
-                    </TooltipIconButton>
+                    </IconButton>
                   </div>
                 </div>
                 <div class="mt-3 flex flex-wrap gap-1.5">
@@ -256,7 +253,7 @@
 </div>
 
 {#if showFormModal}
-  <ModalShell title={form.id ? $localizedText.templates.edit : $localizedText.templates.newTemplate} widthClass="w-[min(94vw,52rem)] max-h-[88vh]" fill closeOnEscape={true} on:close={closeForm}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={form.id ? $localizedText.templates.edit : $localizedText.templates.newTemplate} widthClass="w-[min(94vw,52rem)] max-h-[88vh] !overflow-hidden flex flex-col [&>.mt-4]:flex [&>.mt-4]:min-h-0 [&>.mt-4]:flex-1 [&>.mt-4]:flex-col" closeOnEscape={true} on:close={closeForm}>
     <div class="min-h-0 overflow-y-auto pr-1">
       <div class="grid gap-4">
       <div>
@@ -301,7 +298,7 @@
         {form.id ? $localizedText.templates.saveChanges : $localizedText.templates.createTemplate}
       </Button>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}
 
 {#if pendingDelete}

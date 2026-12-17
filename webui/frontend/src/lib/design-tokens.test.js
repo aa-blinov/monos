@@ -371,10 +371,7 @@ test('заголовок страницы одного размера — displa
 test('окна и карточки делят один радиус', () => {
   // Модалка и карточка — одна и та же поверхность. Если у них разные углы,
   // окно выглядит вклеенным поверх доски.
-  const shell = read(path.join(SRC, 'components', 'ModalShell.svelte'));
-  const modal = shell.includes('@monos/ui')
-    ? read(path.join(SRC, '..', 'node_modules', '@monos', 'ui', 'src', 'components', 'Modal.svelte'))
-    : shell;
+  const modal = read(path.join(SRC, '..', 'node_modules', '@monos', 'ui', 'src', 'components', 'Modal.svelte'));
   assert.match(
     modal,
     new RegExp(`rounded-${CONTAINER_RADIUS}\\b`),
@@ -409,7 +406,7 @@ test('no opacity modifier on a var() colour — Tailwind drops the class', () =>
 // `::placeholder` loses to it on specificity, so every hint in every field came out the wrong colour.
 test('placeholders take the theme colour, not the preflight grey', () => {
   const css = read(path.join(SRC, 'app.css'));
-  assert.match(css, /input::placeholder,\s*textarea::placeholder[^{]*\{\s*color:\s*var\(--text-tertiary\)/);
+  assert.match(css, /input::placeholder,\s*textarea::placeholder[^{]*\{\s*color:\s*var\(--text-secondary\)/);
 });
 
 // Items in the interface are set apart by space, a comma or a colon, never by a middle dot ("main · synced",

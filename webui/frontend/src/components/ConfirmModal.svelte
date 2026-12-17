@@ -8,8 +8,7 @@
    * modal, so the delete flow never looks like it came from somewhere else.
    */
   import { createEventDispatcher } from 'svelte';
-  import { Button } from '@monos/ui';
-  import ModalShell from './ModalShell.svelte';
+  import { Button, Modal, Portal } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
 
   export let title = '';
@@ -32,7 +31,7 @@
   }
 </script>
 
-<ModalShell {title} widthClass="w-96" closeOnEscape={true} on:close={cancel}>
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close} {title} widthClass="w-96" closeOnEscape={true} on:close={cancel}>
   {#if message}
     <p class="text-sm leading-relaxed text-[var(--text-secondary)] break-anywhere">{message}</p>
   {/if}
@@ -53,7 +52,7 @@
       {resolvedConfirm}
     </Button>
   </div>
-</ModalShell>
+</Modal></Portal>
 
 <style>
   .break-anywhere {

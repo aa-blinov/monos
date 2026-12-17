@@ -17,7 +17,6 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { formFieldClass } from './form-field.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SRC = join(__dirname, '..');
@@ -105,7 +104,7 @@ test('базовое правило не задаёт вертикальную �
   assert.doesNotMatch(
     inputRule,
     /\bh-(?!full\b)[\d[]/,
-    'базовая высота задаёт геометрию за компонент: у полей-подчёркиваний она h-9 (36px)',
+    'базовая высота задаёт геометрию за компонент: у полей кита она h-9 (36px)',
   );
 });
 
@@ -129,14 +128,6 @@ test('базовое правило сохраняет underline-стилист�
   assert.match(inputRule, /outline-none/);
 });
 
-test('formFieldClass задаёт фиксированную высоту, а не производную от отступа', () => {
-  const cls = formFieldClass();
-  assert.match(cls, /h-9/, 'высота поля-подчёркивания объявлена явно');
-  assert.doesNotMatch(cls, /\bpy-/, 'иначе высота снова складывается из padding + line-height + border');
-  // Ровно 36px по шкале DESIGN.md; именно это значение показывал замер в браузере.
-  assert.equal(36, 9 * 4, 'h-9 = 36px — зафиксированный замер во всех модалках');
-});
-
 test('каждое текстовое поле объявляет собственную вертикальную геометрию', () => {
   const componentsDir = join(SRC, 'components');
   const offenders = [];
@@ -152,7 +143,6 @@ test('каждое текстовое поле объявляет собстве
       const attr = tag.match(/class="([^"]*)"/) || tag.match(/class=\{([^}]*)\}/);
       const cls = attr ? attr[1] : '';
       const hasGeometry =
-        /formFieldClass/.test(cls) ||
         /\bh-[\d[]/.test(cls) ||
         /\bh-full\b/.test(cls) ||
         /\bmin-h-/.test(cls) ||

@@ -1,7 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button } from '@monos/ui';
-  import ModalShell from './ModalShell.svelte';
+  import { Button, Modal, Portal } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
   import { ChevronLeft, ChevronRight, FileCode } from 'lucide-svelte';
 
@@ -35,7 +34,7 @@
 </script>
 
 {#if current}
-  <ModalShell
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={$localizedText.settings.resolveConflicts}
     widthClass="w-[min(95vw,72rem)]"
     closeOnEscape={true}
@@ -92,5 +91,5 @@
     <p class="mt-4 text-xs text-center text-[var(--text-secondary)]">
       {hasMore ? $localizedText.settings.conflictsRemaining(remaining) : $localizedText.settings.chooseConflictVersion}
     </p>
-  </ModalShell>
+  </Modal></Portal>
 {/if}

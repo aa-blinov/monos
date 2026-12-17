@@ -1,8 +1,7 @@
 <script>
-  import ModalShell from './ModalShell.svelte';
   import { localizedText } from '../lib/strings.js';
   import { displayNoteName, recentPathLabel } from '../lib/note-format.js';
-  import { Button, Card } from '@monos/ui';
+  import { Button, Card, Modal, Portal } from '@monos/ui';
 
   export let open = false;
   export let notes = [];
@@ -12,7 +11,7 @@
 </script>
 
 {#if open}
-  <ModalShell
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={$localizedText.app.continueWork.modalTitle}
     widthClass="w-[min(92vw,36rem)]"
     closeOnEscape={true}
@@ -37,5 +36,5 @@
       <Button variant="secondary" size="md" class="flex-1" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
       <Button variant="primary" size="md" class="flex-1" on:click={onOpenAll}>{$localizedText.app.continueWork.all}</Button>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}

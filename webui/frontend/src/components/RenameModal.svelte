@@ -1,8 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import ModalShell from './ModalShell.svelte';
   import { localizedText } from '../lib/strings.js';
-  import { Button } from '@monos/ui';
+  import { Button, Modal, Portal } from '@monos/ui';
   import { FieldControl } from '@monos/ui';
   import { fileNameProblem } from '../lib/file-name.js';
 
@@ -42,8 +41,9 @@
   }
 </script>
 
-<ModalShell
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close}
   title={$localizedText.sidebar.modals.renameTitle(isDir ? sectionLabel : noteLabel)}
+  widthClass="w-96"
   on:close={() => dispatch('close')}
 >
   <div class="space-y-8">
@@ -75,4 +75,4 @@
       {busy ? $localizedText.sidebar.modals.renaming : $localizedText.sidebar.modals.rename}
     </Button>
   </div>
-</ModalShell>
+</Modal></Portal>

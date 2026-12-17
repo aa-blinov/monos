@@ -8,9 +8,7 @@
    * itself visible the next time the note syncs.
    */
   import { createEventDispatcher } from 'svelte';
-  import { Button } from '@monos/ui';
-  import ModalShell from './ModalShell.svelte';
-  import TooltipIconButton from './TooltipIconButton.svelte';
+  import { Button, Modal, Portal } from '@monos/ui';
   import { locale, localizedText } from '../lib/strings.js';
   import { noteHistoryRequest, noteRevisionRequest, restoreNoteRevisionRequest, revisionTitle, groupRevisionsByDay, relativeDay } from '../lib/git-history.js';
 
@@ -99,7 +97,7 @@
   $: if (notePath) load();
 </script>
 
-<ModalShell
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close}
   title={$localizedText.history.title}
   widthClass="w-[min(94vw,60rem)]"
   closeOnEscape={true}
@@ -182,4 +180,4 @@
       </div>
     </div>
   {/if}
-</ModalShell>
+</Modal></Portal>

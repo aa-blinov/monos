@@ -1,6 +1,7 @@
 /**
- * One tooltip for the whole app. TooltipIconButton draws its own from the same look and placement; every other
- * element gets it from a `title` (or `data-tooltip`) through one listener on the document, so the browser's
+ * One tooltip for the whole app. Kit IconButtons draw theirs with the kit's tooltip action, to the same look
+ * and placement; every other element gets it from a `title` (or `data-tooltip`) through one listener on the
+ * document, so the browser's
  * grey system tooltip never shows and every hint looks, waits and sits the same way.
  *
  * - A short label ("Trash") reads as a small capital tag; a sentence wraps in ordinary case.

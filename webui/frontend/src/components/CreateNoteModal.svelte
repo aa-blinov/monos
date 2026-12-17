@@ -1,11 +1,10 @@
 <script>
-  import ModalShell from './ModalShell.svelte';
   import { localizedText, locale } from '../lib/strings.js';
   import { isoDate } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { createNoteRequest } from '../lib/sidebar-api.js';
   import { loadFileContent, restoreNoteRequest } from '../lib/editor-api.js';
-  import { Button, Card, FieldControl } from '@monos/ui';
+  import { Button, Card, FieldControl, Modal, Portal } from '@monos/ui';
 
   export let open = false;
   export let category = '';
@@ -196,7 +195,7 @@
 </script>
 
 {#if open}
-  <ModalShell
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={$localizedText.sidebar.modals.newNote}
     widthClass="w-[min(92vw,40rem)]"
     closeOnEscape={true}
@@ -293,5 +292,5 @@
         {isCreating ? $localizedText.sidebar.modals.creating : $localizedText.sidebar.modals.create}
       </Button>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}

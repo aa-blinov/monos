@@ -1,6 +1,6 @@
 <script>
   import { terminalBridge } from '../lib/terminal.js';
-  import { Button } from '@monos/ui';
+  import { Button, SearchField } from '@monos/ui';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { customNoteTemplates, getTemplateCatalog, hiddenLibraryTemplateIds } from '../lib/template-library.js';
   import { loadRecentNotesRequest, loadTreeData } from '../lib/sidebar-api.js';
@@ -9,7 +9,6 @@
   import { locale, localizedText } from '../lib/strings.js';
   import { keywordsFor, searchText } from '../lib/palette-keywords.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
-  import SearchField from './SearchField.svelte';
 
   export let open = false;
   export let mode = 'commands';
@@ -411,6 +410,8 @@
           placeholder={mode === 'notes' ? $localizedText.commandPalette.quickSwitcherPlaceholder : $localizedText.commandPalette.placeholder}
           size="lg"
           clearOnEscape={false}
+          clearLabel={$localizedText.header.closeSearch}
+          class="monos-search-field"
           role="combobox"
           aria-expanded="true"
           aria-controls="command-palette-results"

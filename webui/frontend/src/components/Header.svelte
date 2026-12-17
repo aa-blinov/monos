@@ -1,8 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button } from '@monos/ui';
-  import TooltipIconButton from './TooltipIconButton.svelte';
-  import SearchField from './SearchField.svelte';
+  import { Button, IconButton, SearchField } from '@monos/ui';
   import { searchQuery, searchResults, searchHasMore, searchTotal, isSearching } from '../stores.js';
   import { fetchSearchPage } from '../lib/search-results.js';
   import { localizedText } from '../lib/strings.js';
@@ -85,6 +83,8 @@
     $searchHasMore = false;
     $searchTotal = 0;
     $isSearching = false;
+    // The kit's clear button leaves the DOM with the query, taking focus with it; hand it back to the field.
+    searchInputEl?.focus();
   }
 
   function toggleSidebar() { dispatch('toggleSidebar'); }
@@ -104,36 +104,33 @@
      they must not step down by four pixels when the screen changes. -->
 <header class="relative flex min-h-14 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4">
   {#if showBack}
-    <TooltipIconButton
+    <IconButton
+      bare
       on:click={goHome}
       class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
       label={$localizedText.header.back}
-      tooltip={$localizedText.header.back}
-      tooltipAlign="start"
     >
       <ArrowLeft class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
-    </TooltipIconButton>
-    <TooltipIconButton
+    </IconButton>
+    <IconButton
+      bare
       on:click={toggleSidebar}
       class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
       label={sidebarToggleLabel}
-      tooltip={sidebarToggleLabel}
-      tooltipAlign="start"
     >
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
       <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
-    </TooltipIconButton>
+    </IconButton>
   {:else}
-    <TooltipIconButton
+    <IconButton
+      bare
       on:click={toggleSidebar}
       class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
       label={sidebarToggleLabel}
-      tooltip={sidebarToggleLabel}
-      tooltipAlign="start"
     >
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
       <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
-    </TooltipIconButton>
+    </IconButton>
   {/if}
 
   {#if showSearch}
@@ -144,10 +141,11 @@
       placeholder={$localizedText.header.search}
       label={$localizedText.header.search}
       title={$localizedText.header.searchHint}
-      class="flex-1"
+      class="flex-1 monos-search-field"
+      clearLabel={$localizedText.header.closeSearch}
       on:input={handleSearchInput}
       on:clear={clearSearch}
-      on:keydown={(e) => { if (e.key === 'Escape' && !$searchQuery) clearSearch(); }}
+      on:keydown={(e) => { if (e.detail?.key === 'Escape' && !$searchQuery) clearSearch(); }}
       on:focus={loadTags}
     >
       <svelte:fragment slot="trailing">
@@ -210,16 +208,15 @@
       <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
     </Button>
   {/if}
-  <TooltipIconButton
+  <IconButton
+    bare
     data-testid="header-quick-note"
     on:click={createQuickNote}
     class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
     label={$localizedText.sidebar.quickNoteFromClipboard}
-    tooltip={$localizedText.sidebar.quickNoteFromClipboard}
-    tooltipAlign="end"
   >
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-  </TooltipIconButton>
+  </IconButton>
   {:else}
     <div class="flex-1"></div>
   {/if}

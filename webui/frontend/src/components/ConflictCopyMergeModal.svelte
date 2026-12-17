@@ -1,7 +1,6 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
-  import { Button } from '@monos/ui';
-  import ModalShell from './ModalShell.svelte';
+  import { Button, Modal, Portal } from '@monos/ui';
   import ConflictNoteView from './ConflictNoteView.svelte';
   import { renderMarkdownPreview } from '../lib/preview-html.js';
   import { resolveRegion } from '../lib/conflict-markers.js';
@@ -56,9 +55,9 @@
   onMount(load);
 </script>
 
-<ModalShell
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close}
   title={$localizedText.settings.conflictMergeTitle}
-  subtitle={$localizedText.settings.conflictMergeHint}
+  description={$localizedText.settings.conflictMergeHint}
   widthClass="w-[min(95vw,72rem)]"
   fill={true}
   closeOnEscape={!applying}
@@ -101,7 +100,7 @@
       <p class="mt-3 text-sm text-[var(--red-text)]" role="alert">{error}</p>
     {/if}
   {/if}
-</ModalShell>
+</Modal></Portal>
 
 <style>
   .prose-plain :global(h1) { font-size: 1.15rem; font-weight: 700; line-height: 1.3; margin: 0 0 0.6rem; }

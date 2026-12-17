@@ -5,8 +5,7 @@
    * in a commit of their own; reverted files are back as they were, and an open note shows it at once.
    */
   import { createEventDispatcher } from 'svelte';
-  import { Button, Card } from '@monos/ui';
-  import ModalShell from './ModalShell.svelte';
+  import { Button, Card, Modal, Portal } from '@monos/ui';
   import { displayFolderName, localizedText } from '../lib/strings.js';
   import { agentDiff, agentReview, keepAgentChanges, revertAgentChanges } from '../lib/agent-review.js';
 
@@ -66,7 +65,7 @@
   }
 </script>
 
-<ModalShell title={$localizedText.agentReview.title} subtitle={$localizedText.agentReview.subtitle(changes.length)} widthClass="w-[min(95vw,72rem)]" closeOnEscape={true} on:close={() => dispatch('close')}>
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.agentReview.title} description={$localizedText.agentReview.subtitle(changes.length)} widthClass="w-[min(95vw,72rem)]" closeOnEscape={true} on:close={() => dispatch('close')}>
   <div class="grid min-h-[22rem] grid-cols-1 gap-4 md:grid-cols-[18rem_1fr]" data-testid="agent-review">
     <ul class="max-h-[56vh] space-y-1 overflow-y-auto">
       {#each changes as change (change.path)}
@@ -115,4 +114,4 @@
     <Button variant="secondary" size="sm" data-testid="agent-review-revert-all" disabled={busy} on:click={() => act('revert', changes.map((c) => c.path))}>{$localizedText.agentReview.revertAll}</Button>
     <Button variant="primary" size="sm" data-testid="agent-review-keep-all" disabled={busy} on:click={() => act('keep', changes.map((c) => c.path))}>{$localizedText.agentReview.keepAll}</Button>
   </div>
-</ModalShell>
+</Modal></Portal>

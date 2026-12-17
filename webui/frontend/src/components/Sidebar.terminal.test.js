@@ -38,7 +38,9 @@ test('Sidebar держит переключатель терминала вни�
   await fireEvent.click(button);
   expect(get(terminalOpen)).toBe(true);
   expect(button.getAttribute('aria-pressed')).toBe('true');
-  expect(button.className).toContain('text-accent-text');
+  // Kit 3.5.1+: selected rows keep ink labels; the accent tint and inset edge carry the state.
+  expect(button.className).toContain('font-bold');
+  expect(button.className).toContain('text-ink');
 
   await fireEvent.click(button);
   expect(get(terminalOpen)).toBe(false);

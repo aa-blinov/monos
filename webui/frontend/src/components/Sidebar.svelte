@@ -2,8 +2,7 @@
   import { onMount, createEventDispatcher, tick } from 'svelte';
   import { marked } from 'marked';
   import FileTree from './FileTree.svelte';
-  import SearchField from './SearchField.svelte';
-  import { Button, Card, FieldControl, Sidebar as KitSidebar, SidebarItem, SidebarSection } from '@monos/ui';
+  import { Button, Card, FieldControl, IconButton, SearchField, Sidebar as KitSidebar, SidebarItem, SidebarSection, Modal, Portal } from '@monos/ui';
   import { announceTrashed, trashedNote } from '../lib/trash-undo.js';
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { loadSavedSearches, savedSearches } from '../lib/saved-searches.js';
@@ -12,7 +11,6 @@
   import { terminalBridge, terminalOpen, toggleTerminal } from '../lib/terminal.js';
   import { agentReviewOpen, syncBlockedByReview } from '../lib/agent-review.js';
   import { get as getRequest } from '../lib/api/client.js';
-  import ModalShell from './ModalShell.svelte';
   import RenameModal from './RenameModal.svelte';
   import IconPickerModal from './IconPickerModal.svelte';
   import { Copy, FilePlus, FolderOpen, FolderPlus, Pencil, Pin, PinOff, Smile, Star, Tag, Trash2 } from 'lucide-svelte';
@@ -30,7 +28,6 @@
   import { isFavoriteProperties, setFavoriteRequest } from '../lib/favorites.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
-  import TooltipIconButton from './TooltipIconButton.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import { iconOptions, noteIconOptions } from '../lib/icons.js';
   import { getTemplateContext, noteTemplates } from '../lib/note-templates.js';
@@ -1287,15 +1284,14 @@
   >
     <!-- Mobile Navigation Sheet Header -->
     <div class="flex min-h-14 items-center px-4 lg:hidden">
-        <TooltipIconButton
+        <IconButton
+          bare
           on:click={() => dispatch('toggleSidebar')}
           class="h-11 w-11 shrink-0 justify-center rounded-ui border border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           label={$localizedText.sidebar.close}
-          tooltip={$localizedText.sidebar.close}
-          tooltipAlign="start"
         >
           <Icon.X class="mx-auto h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-        </TooltipIconButton>
+        </IconButton>
     </div>
 
   <!-- Pinned Notes Section -->
@@ -1517,13 +1513,13 @@
         <!-- These rows show their names, so they carry no tooltip that repeats it; only a row whose name needs
              explaining (the notes table) has one. -->
         {#if gitConfigured}
-          <TooltipIconButton
+          <IconButton
+            bare
             on:click={handleSync}
             disabled={isSyncing || $editorState.saving || $editorState.dirty}
             class="flex min-h-8 w-full !justify-start gap-2 px-2 text-left text-sm normal-case tracking-normal text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-30"
             label={syncRowLabel}
-            tooltip={syncRowTooltip}
-            tooltipAlign="end"
+            tooltipText={syncRowTooltip}
           >
             {#if isSyncing}
               <span class="block w-3 h-3 rounded-full border border-[var(--text-secondary)] border-t-transparent motion-safe:animate-spin"></span>
@@ -1533,7 +1529,7 @@
               <Icon.RefreshCw class="w-4 h-4" strokeWidth="1.7" aria-hidden="true" />
             {/if}
             <span class="truncate">{syncRowLabel}</span>
-          </TooltipIconButton>
+          </IconButton>
         {/if}
         <!-- Everything that is not a place of its own shares one row, so the footer keeps three lines:
              Other, Terminal, Settings. Each item is also in the command palette (⌘K). -->
@@ -1652,7 +1648,7 @@
 
 <!-- Bulk Tag Modal -->
 {#if showBulkTagPrompt}
-  <ModalShell
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={bulkTagPaths.length > 1
       ? $localizedText.sidebar.modals.tagSelectedTitle(bulkTagPaths.length)
       : $localizedText.sidebar.context.addTag}
@@ -1677,7 +1673,7 @@
         <Button variant="secondary" size="md" class="flex-1" on:click={() => showBulkTagPrompt = false}>{$localizedText.editor.cancel}</Button>
       </div>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}
 
 <!-- Rename Modal -->
@@ -1712,7 +1708,7 @@
 
 <!-- Create Folder Modal -->
 {#if showCreateFolderModal}
-  <ModalShell title={$localizedText.sidebar.modals.newSection} closeOnEscape={true} on:close={() => showCreateFolderModal = false}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.modals.newSection} closeOnEscape={true} on:close={() => showCreateFolderModal = false}>
       <div>
         <label for="folder-name" class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.folderName}</label>
         <FieldControl id="folder-name" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { const key = (e.detail ?? e).key; if (key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (key === 'Escape') showCreateFolderModal = false; }} />
@@ -1726,17 +1722,17 @@
           {isCreating ? $localizedText.sidebar.modals.creating : $localizedText.sidebar.modals.create}
         </Button>
       </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}
 
 <!-- Templates Modal -->
 {#if showTemplatesModal}
-  <ModalShell title={$localizedText.sidebar.templateLibrary} subtitle={$localizedText.sidebar.templateLibrarySubtitle} widthClass="w-[min(94vw,68rem)] h-[88vh] max-h-[88vh]" fill closeOnEscape={true} on:close={() => showTemplatesModal = false}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.templateLibrary} description={$localizedText.sidebar.templateLibrarySubtitle} widthClass="w-[min(94vw,68rem)] h-[88vh] max-h-[88vh] !overflow-hidden flex flex-col [&>.mt-4]:flex [&>.mt-4]:min-h-0 [&>.mt-4]:flex-1 [&>.mt-4]:flex-col" closeOnEscape={true} on:close={() => showTemplatesModal = false}>
     <div class="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.05fr)_minmax(20rem,0.95fr)]">
       <div class="min-h-0 flex flex-col overflow-hidden">
         <div class="mb-3">
           <label for="template-search" class="block text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] mb-1.5 tracking-[0.12em]">{$localizedText.sidebar.templateSearch}</label>
-          <SearchField id="template-search" bind:value={templateQuery} placeholder={$localizedText.sidebar.templateSearchPlaceholder} />
+          <SearchField id="template-search" bind:value={templateQuery} placeholder={$localizedText.sidebar.templateSearchPlaceholder} label={$localizedText.sidebar.templateSearchPlaceholder} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" />
         </div>
 
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 space-y-4" data-testid="template-list-scroll">
@@ -1871,7 +1867,7 @@
         </div>
       </div>
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}
 
 <style>

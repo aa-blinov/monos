@@ -1,8 +1,12 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const kitCacheIndex = new URL("./node_modules/.cache/monos-test-kit/index.js", import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows the pathname keeps a leading slash
+// ("/E:/…"), the cache looks absent, and vitest falls back to compiling the whole
+// kit from source in every worker.
+const kitCacheIndex = fileURLToPath(new URL("./node_modules/.cache/monos-test-kit/index.js", import.meta.url));
 
 // The Content-Security-Policy belongs to the production build: the app loads nothing
 // from third parties and runs no inline script, so the policy only blocks what it

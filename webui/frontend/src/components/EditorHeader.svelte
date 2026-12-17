@@ -3,8 +3,7 @@
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import { ArrowLeft, Maximize2, Menu, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
-  import TooltipIconButton from './TooltipIconButton.svelte';
-  import { Button, FieldControl } from '@monos/ui';
+  import { Button, FieldControl, IconButton } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
 
   export let editedTitle = '';
@@ -81,14 +80,14 @@
   <span class="pointer-events-none absolute inset-0 -z-10 !mt-0" style="background: radial-gradient(ellipse 45% 160% at 100% 0%, var(--note-header-glow, transparent), transparent 70%);" aria-hidden="true"></span>
   <!-- The bar row matches the app header: 56px tall, its icons 16px from the edges, wherever the text column sits. -->
   <div class="!mt-0 flex min-h-14 min-w-0 items-center gap-1 short:min-h-11 lg:-mx-8">
-    <TooltipIconButton on:click={onBack} class={navButtonClass} label={$localizedText.header.back} tooltip={$localizedText.header.back} tooltipAlign="start">
+    <IconButton bare on:click={onBack} class={navButtonClass} label={$localizedText.header.back}>
       <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-    </TooltipIconButton>
-    <TooltipIconButton on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel} tooltip={sidebarToggleLabel} tooltipAlign="start">
+    </IconButton>
+    <IconButton bare on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel}>
       <!-- Three lines in both states: the toggle is navigation, and a panel drawn with a fold in it read as a
            picture of two panes next to the outline's own panel icon. -->
       <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-    </TooltipIconButton>
+    </IconButton>
     {#if folded}
       <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>
     {:else}
@@ -109,16 +108,16 @@
     {#if focusMode}
       <Button variant="text" size="sm" data-testid="exit-focus" on:click={onExitFocus}>{$localizedText.editor.focusOff} <span class="normal-case text-[var(--text-tertiary)]">Esc</span></Button>
     {:else}
-      <TooltipIconButton
+      <IconButton
+        bare
         on:click={onEnterFocus}
         class={navButtonClass}
         label={$localizedText.editor.focusOn}
-        tooltip={$localizedText.editor.focusOnHint}
-        tooltipAlign="end"
+        tooltipText={$localizedText.editor.focusOnHint}
         data-testid="enter-focus"
       >
         <Maximize2 class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-      </TooltipIconButton>
+      </IconButton>
     {/if}
     <!-- The right column is opened and closed from here: the note's actions sit at one end of one row,
          and the line under the title stays a sentence. -->
@@ -133,12 +132,11 @@
       >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
     {/if}
     {#if outlineAvailable && !focusMode}
-      <TooltipIconButton
+      <IconButton
+        bare
         on:click={onToggleOutline}
         class={navButtonClass}
         label={$localizedText.editor.outline}
-        tooltip={$localizedText.editor.outline}
-        tooltipAlign="end"
         data-testid="outline-toggle"
         aria-expanded={outlineOpen}
       >
@@ -147,7 +145,7 @@
         {:else}
           <PanelRightOpen class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
         {/if}
-      </TooltipIconButton>
+      </IconButton>
     {/if}
   </div>
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->

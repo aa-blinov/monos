@@ -4,7 +4,6 @@
   // right edge. The editor owns the document and the commands; this panel owns fitting the row to the room.
   import { onMount, tick } from 'svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
-  import TooltipIconButton from './TooltipIconButton.svelte';
   import { menuItemClass, menuPanelClass } from '../lib/menu-style.js';
   import { fitMenuHeight } from '../lib/context-menu-position.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
@@ -162,27 +161,27 @@
   <!-- Undo and redo are keyboard actions, and on a phone the row opens with what a thumb reaches for: bold and
        italic. The pair waits in «…» there, so nothing is lost. -->
   <span class="contents max-sm:hidden">
-    <TooltipIconButton on:click={() => run('undo')} disabled={!canUndo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-    <TooltipIconButton on:click={() => run('redo')} disabled={!canRedo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
+    <IconButton bare on:click={() => run('undo')} disabled={!canUndo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+    <IconButton bare on:click={() => run('redo')} disabled={!canRedo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
     <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
   </span>
 
-  <TooltipIconButton on:click={() => run('toggleBold')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bold ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.bold)}><Bold size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-  <TooltipIconButton on:click={() => run('toggleItalic')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.italic ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.italic)}><Italic size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
+  <IconButton bare on:click={() => run('toggleBold')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bold ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.bold)}><Bold size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleItalic')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.italic ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.italic)}><Italic size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
   <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
 
-  <TooltipIconButton on:click={() => run('toggleHeading', { level: 1 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 1 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading1}><Heading1 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-  <TooltipIconButton on:click={() => run('toggleHeading', { level: 2 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 2 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading2}><Heading2 size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
+  <IconButton bare on:click={() => run('toggleHeading', { level: 1 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 1 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading1}><Heading1 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleHeading', { level: 2 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 2 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading2}><Heading2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
   <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
 
-  <TooltipIconButton on:click={() => run('toggleBulletList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bullet ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.bulletList}><List size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-  <TooltipIconButton on:click={() => run('toggleOrderedList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.ordered ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.numberedList}><ListOrdered size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
-  <TooltipIconButton on:click={() => run('toggleTaskList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.task ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.checklist}><CheckSquare size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
+  <IconButton bare on:click={() => run('toggleBulletList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bullet ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.bulletList}><List size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleOrderedList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.ordered ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.numberedList}><ListOrdered size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleTaskList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.task ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.checklist}><CheckSquare size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
   {#if visibleExtras > 0}
     <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
     <div class="flex shrink-0 items-center gap-0.5" bind:this={extrasEl} data-testid="toolbar-extras">
       {#each extraTools.slice(0, visibleExtras) as tool (tool.id)}
-        <TooltipIconButton on:click={tool.run} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {tool.on ? 'bg-[var(--bg-secondary)]' : ''}" label={tool.label}><svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" /></TooltipIconButton>
+        <IconButton bare on:click={tool.run} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {tool.on ? 'bg-[var(--bg-secondary)]' : ''}" label={tool.label}><svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
       {/each}
     </div>
   {/if}
@@ -219,25 +218,25 @@
   <span class="w-px h-5 max-sm:hidden bg-[var(--border-subtle)] mx-1.5 shrink-0"></span>
   <!-- The preset is one press, not four panels: prose wants its own face, measure and leading, and the person
        who writes prose should not hunt for three settings before the first paragraph. -->
-  <TooltipIconButton
+  <IconButton bare
     on:click={() => applyWritingPreset({ fontFamily, editorFontSize, contentWidth, lineHeight })}
     class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition max-sm:hidden"
     data-testid="writing-preset-button"
     label={$localizedText.settings.presetWriting}
-    tooltip={$localizedText.settings.presetWritingHint}
+    tooltipText={$localizedText.settings.presetWritingHint}
   >
     <Feather size="16" strokeWidth="1.7" aria-hidden="true" />
-  </TooltipIconButton>
+  </IconButton>
   {#each viewControls as control (control.id)}
     <div class="relative max-sm:hidden shrink-0" data-view-panel={control.id}>
-      <TooltipIconButton
+      <IconButton bare
         on:click={() => { viewPanel = viewPanel === control.id ? null : control.id; moreOpen = false; }}
         class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {viewPanel === control.id ? 'ui-selected' : ''}"
         label={control.label}
-        tooltip="{control.label}: {control.options.find((option) => option.value === control.value)?.label || ''}"
+        tooltipText="{control.label}: {control.options.find((option) => option.value === control.value)?.label || ''}"
       >
         <svelte:component this={control.icon} size="16" strokeWidth="1.7" aria-hidden="true" />
-      </TooltipIconButton>
+      </IconButton>
       {#if viewPanel === control.id}
         <div class="absolute right-0 top-full z-30 mt-1 w-56 {menuPanelClass}" role="menu" aria-label={control.label}>
           {#each control.options as option (option.value)}
@@ -317,7 +316,7 @@
 
 <style>
   /* Toolbar buttons are square icons; the items of the menus here are rows and keep their own layout. */
-  /* The toolbar's buttons are TooltipIconButtons, children of this component, so a plain selector never reached
+  /* The toolbar's buttons are kit IconButtons, children of this component, so a plain selector never reached
      them and they stayed 28px on a phone. On a phone they are 44px, the size of a finger (the strip scrolls sideways, so a larger
      button costs tools on screen: 44 shows six of them); with a pointer they tighten to 28px. */
   [data-more-tools] :global(button:not([role='menuitem']):not([role='menuitemradio']):not([role='option'])) { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }

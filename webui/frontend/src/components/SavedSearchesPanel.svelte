@@ -1,7 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import ModalShell from './ModalShell.svelte';
-  import { Button, FieldControl, IconButton } from '@monos/ui';
+  import { Button, FieldControl, IconButton, Modal, Portal } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
   import {
     addSavedSearch,
@@ -81,7 +80,7 @@
 </script>
 
 {#if open}
-  <ModalShell
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={$localizedText.savedSearches.title}
     widthClass="w-[min(94vw,34rem)]"
     closeOnEscape={true}
@@ -179,5 +178,5 @@
         </ul>
       {/if}
     </div>
-  </ModalShell>
+  </Modal></Portal>
 {/if}

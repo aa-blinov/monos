@@ -178,7 +178,7 @@ notes/              # Markdown заметки
 12. **Нижняя панель: слева путь, справа свойства.** Путь ведёт до папки, без имени заметки: имя уже стоит
     заголовком выше, и в пути оно повторялось бы через слэш. У заметки без папки путь говорит «Без папки». Путь
     обрезается только когда места нет. Свойства (теги, срок, поля, закрепить, корзина) стоят у правого края, и в
-    широком окне рядом со значком написано имя (`showLabel` у `TooltipIconButton`): ряд из восьми немых значков
+    широком окне рядом со значком написано имя (спан с именем в `NoteFooter.svelte`): ряд из восьми немых значков
     называл что-то одному тому, кто уже знает, и «Related» был единственным словом в этом ряду — от этого он
     выглядел случайным. В узком окне имя уходит, остаётся значок и подсказка. **В ряду остаётся то, что меняет
     заметку** (папка, теги, срок, связи), знаки состояния (git, правка агента, терминал) и «…»: «Поля», «История»,
@@ -198,9 +198,10 @@ notes/              # Markdown заметки
     пунктом меню и для скринридера, и для счёта пунктов Отступы между кнопками — одинаковые:
     пустая надпись о сохранении места не занимает. Сама надпись о сохранении стоит слева от них, а не между ними, на
     телефоне — полосой над панелью
-13. **Иконка с подсказкой — `TooltipIconButton`, имя кнопки — в пропе `label`.** Компонент ставит свой `aria-label`
-    после `$$restProps`, поэтому переданный извне `aria-label` молча пропадает, и кнопка остаётся без имени для
-    скринридера
+13. **Иконка с подсказкой — `IconButton` кита напрямую, имя кнопки — в пропе `label`.** Кит ставит свой `aria-label`
+    из `label`, а `$$restProps` разворачивает после него, поэтому переданный извне `aria-label` перебивает имя
+    молча. Подсказку рисует `tooltip`-action кита; отдельного текста подсказки, отличного от имени, у `IconButton`
+    нет — для него есть `tooltipText`
 14. **Дата с временем в русской локали читается как фраза**: «Изменено 19 окт. в 21:22», а не «19 окт., 21:22», как
     выдаёт Intl. Формат живёт в `lib/date-format.js` (`interfaceDateTime`)
 15. **Нативное меню — только macOS**, собирает его главный процесс (`electron/menu.cjs`). Подписи живут там же на двух
@@ -531,7 +532,7 @@ notes/              # Markdown заметки
 - **The slash menu filters by what was typed after the `/`, and executing a command deletes the whole trigger.** The menu opens on a tick after the slash lands, so a fast typist is already letters past it: the trigger position is recovered by walking back from the caret (`findSlashTriggerFrom`), and the query is re-read before Enter executes — capturing it only at open loses the race and leaves the full list with Heading 1 preselected. Typing `/tab` used to apply Heading 1 and leave the literal `/tab` in the text (only the slash itself was deleted, and only when it was the last character). No match closes the menu instead of executing the first command. The query is re-read on editor transactions (`updateSlashQuery` from `onUpdate`/`onSelectionUpdate`), not only on keyup: Cyrillic through an IME or inserted-text path changes the doc with no keyup carrying the letter, and a keyup-only filter never narrows («/таб» kept all eleven commands in the Russian interface). In the phone's all-tools menu the narrow block must not repeat a tool that already stands in `menuTools` (the quote did, twice read as two tools).
 - **The terminal shell starts after the agent-review checkpoint, not before it.** `startSession` awaits `ensureAgentCheckpoint()` before `terminalBridge.create`: a PTY that spawns first can run an agent (or a fast shell command) whose edits land in the baseline snapshot, and the review then compares against a baseline that already includes them — the changes become invisible. Verified in the real Electron build: shell edit → badge → review with the real diff, in both locales, second session included. The print path's native dialog also needs a configured printer to appear at all: with none, Monos shows its own localized "no printer found" box — that failure is the shell telling the truth, not a stall.
 - **The kit `Button` does not forward `mouseenter`.** It forwards click/focus/blur/keydown explicitly, and its `$$restProps` spread does not carry handlers — so `on:mouseenter` on a kit `Button` silently never fires (slash menu, wiki suggestions and the command palette all had this dead hover; arrows worked, the pointer never highlighted). Hover that must sync selection lives on a wrapper element around the button. Native elements (`li`, `div`) are unaffected.
-- **Dialogs portal to the end of `<body>`** (`portalToBody` in `ModalShell.svelte`, wrapping the kit modal). Mounted where their state lives (rename in the sidebar, agent review in the terminal panel), a dialog's H2 preceded the page H1 in the document outline; at the end of body every dialog heading follows the page heading it belongs to. Component tests must query the document for dialog content, not the render container — the node is no longer inside it.
+- **Dialogs portal to the end of `<body>`** (the kit `Portal` around the kit `Modal`, at every call site). Mounted where their state lives (rename in the sidebar, agent review in the terminal panel), a dialog's H2 preceded the page H1 in the document outline; at the end of body every dialog heading follows the page heading it belongs to. Component tests must query the document for dialog content, not the render container — the node is no longer inside it.
 
 ## Where the product truth lives
 

@@ -14,9 +14,8 @@
 
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
-  import { Button, FieldControl } from '@monos/ui';
+  import { Button, FieldControl, SearchField } from '@monos/ui';
   import { localizedText, locale } from '../lib/strings.js';
-  import SearchField from './SearchField.svelte';
   import { loadPropertyTableRequest, setPropertyRequest } from '../lib/editor-api.js';
   import { isoDate } from '../lib/date-format.js';
   import { propertyInputText, propertyInputType, propertyValueFrom } from '../lib/properties.js';
@@ -272,7 +271,10 @@
           bind:inputEl={searchInput}
           on:input={onQueryInput}
           placeholder={$localizedText.properties.tableSearch}
-          testid="properties-query"
+          label={$localizedText.properties.tableSearch}
+          clearLabel={$localizedText.header.closeSearch}
+          class="monos-search-field"
+          data-testid="properties-query"
         />
         {#if suggestions.length > 0 && searchFocused}
           <ul class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
@@ -308,12 +310,13 @@
         {/if}
         {#if showAllKeys}
           <SearchField
-            testid="properties-column-search"
+            data-testid="properties-column-search"
             bind:value={keyQuery}
             label={$localizedText.properties.findColumn}
             placeholder={$localizedText.properties.findColumn}
+            clearLabel={$localizedText.header.closeSearch}
             size="sm"
-            class="w-full"
+            class="w-full monos-search-field"
           />
         {/if}
       </div>
