@@ -86,17 +86,36 @@
   // The block tools (table, code) take room too: fit again when they come and go.
   $: blockToolsShown = active.table || active.codeBlock;
   $: if (toolbarEl) { blockToolsShown; tick().then(fitExtras); }
+  // Choosing from a menu unmounts the focused item: without this, keyboard focus falls to the body
+  // and the next Tab starts from the top of the page instead of the toolbar. Hand it back to the
+  // trigger that opened the menu, as the kit Menu does.
+  function focusToolbarTrigger(selector) {
+    tick().then(() => document.querySelector(selector)?.focus());
+  }
   function runMore(action) {
     action();
     moreOpen = false;
+    focusToolbarTrigger('[data-testid="toolbar-more"]');
+  }
+  function pickViewOption(control, option) {
+    control.store.set(option.value);
+    viewPanel = null;
+    focusToolbarTrigger(`[data-view-panel="${control.id}"] button`);
   }
   function closeMoreOnOutsideClick(event) {
     if (moreOpen && !event.target.closest?.('[data-more-tools]')) moreOpen = false;
     if (viewPanel && !event.target.closest?.('[data-view-panel]')) viewPanel = null;
   }
   function closeMoreOnEscape(event) {
-    if (moreOpen && event.key === 'Escape') moreOpen = false;
-    if (viewPanel && event.key === 'Escape') viewPanel = null;
+    if (event.key !== 'Escape') return;
+    if (moreOpen) {
+      moreOpen = false;
+      focusToolbarTrigger('[data-testid="toolbar-more"]');
+    } else if (viewPanel) {
+      const panel = viewPanel;
+      viewPanel = null;
+      focusToolbarTrigger(`[data-view-panel="${panel}"] button`);
+    }
   }
 
   // The toolbar reads by meaning: what the text looks like, what it is called, what shape it has, and
@@ -246,7 +265,7 @@
               role="menuitemradio"
               aria-checked={control.value === option.value}
               class="{menuItemClass} {control.value === option.value ? 'ui-selected' : ''}"
-              on:click={() => { control.store.set(option.value); viewPanel = null; }}
+              on:click={() => pickViewOption(control, option)}
             >
               <span class="w-3.5 shrink-0">{#if control.value === option.value}<Check size="14" strokeWidth="1.7" aria-hidden="true" />{/if}</span>
               {option.label}
@@ -263,6 +282,7 @@
   <IconButton
     bare
     tooltipText=""
+    data-testid="toolbar-more"
     class="h-8 w-8 shrink-0 {moreOpen ? 'ui-selected' : 'text-ink-soft'}"
     label={hiddenTools > 0 ? $localizedText.richEditor.more : $localizedText.richEditor.allTools}
     aria-haspopup="menu"
@@ -301,7 +321,7 @@
               role="menuitemradio"
               aria-checked={control.value === option.value}
               class="{menuItemClass} {control.value === option.value ? 'ui-selected' : ''}"
-              on:click={() => { control.store.set(option.value); moreOpen = false; }}
+              on:click={() => { control.store.set(option.value); moreOpen = false; focusToolbarTrigger('[data-testid="toolbar-more"]'); }}
             >
               <span class="w-3.5 shrink-0">{#if control.value === option.value}<Check size="14" strokeWidth="1.7" aria-hidden="true" />{/if}</span>
               {option.label}

@@ -18,7 +18,11 @@
 
   $: changes = $agentReview.changes || [];
   $: if (changes.length && (!selected || !changes.some((change) => change.path === selected))) select(changes[0].path);
-  $: if (!changes.length) dispatch('close');
+  // Close when the last change is dealt with — not merely because the list is empty while it is
+  // still loading, or after a failed refresh.
+  let sawChanges = false;
+  $: if (changes.length) sawChanges = true;
+  $: if (sawChanges && !changes.length) dispatch('close');
   $: current = changes.find((change) => change.path === selected) || null;
 
   function label(path) {
@@ -28,17 +32,22 @@
     return { name, folder };
   }
 
+  let selectToken = 0;
   async function select(path) {
+    const mine = ++selectToken;
     selected = path;
     loading = true;
     error = '';
     try {
-      diff = await agentDiff(path);
+      const result = await agentDiff(path);
+      if (mine !== selectToken) return;
+      diff = result;
     } catch (failure) {
+      if (mine !== selectToken) return;
       diff = '';
       error = failure?.message || String(failure);
     } finally {
-      loading = false;
+      if (mine === selectToken) loading = false;
     }
   }
 
@@ -105,7 +114,7 @@
           <pre class="rounded-ui max-h-[52vh] flex-1 overflow-auto border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)] p-3 font-mono text-xs leading-relaxed" data-testid="agent-review-diff">{#each diff.split('\n') as line}<span class="block {lineClass(line)}">{line.startsWith('@@') ? '⋯' : line || ' '}</span>{/each}</pre>
         {/if}
       {/if}
-      {#if error}<p class="mt-2 text-xs text-[var(--red-text)]">{error}</p>{/if}
+      {#if error || $agentReview.error}<p class="mt-2 text-xs text-[var(--red-text)]">{error || $agentReview.error}</p>{/if}
     </div>
   </div>
   <div class="mt-6 flex flex-wrap items-center justify-end gap-x-6 gap-y-2 border-t border-[var(--border-subtle)] pt-4">

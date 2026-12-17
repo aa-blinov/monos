@@ -443,31 +443,42 @@ async function loadEmbedNote(name) {
   }
 }
 
-function embedErrorMessage(reason, matches = []) {
-  if (reason === 'ambiguous') {
-    const count = matches.length;
+// The embed error words come from the interface language (RichEditor sets them via setEmbedText);
+// the defaults below are the Russian texts notes were first read in, so any other caller keeps them.
+const EMBED_TEXT_DEFAULTS = {
+  missing: 'Заметка не найдена',
+  cycle: 'Циклическая ссылка — содержимое не разворачивается',
+  depth: 'Слишком глубокая вложенность заметок',
+  limit: 'Слишком много вложенных заметок',
+  empty: 'Пустая ссылка',
+  error: 'Не удалось развернуть заметку',
+  fallback: 'Не удалось развернуть',
+  emptyNote: 'Заметка пуста',
+  ambiguous: (count) => {
     const word = count % 10 === 1 && count % 100 !== 11
       ? 'заметка'
       : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20)
         ? 'заметки'
         : 'заметок';
     return `Под этим именем ${count} ${word} — вставка не знает какую`;
-  }
-  return {
-    missing: 'Заметка не найдена',
-    cycle: 'Циклическая ссылка — содержимое не разворачивается',
-    depth: 'Слишком глубокая вложенность заметок',
-    limit: 'Слишком много вложенных заметок',
-    empty: 'Пустая ссылка',
-    error: 'Не удалось развернуть заметку',
-  }[reason] || 'Не удалось развернуть';
+  },
+};
+let embedText = EMBED_TEXT_DEFAULTS;
+
+export function setEmbedText(texts) {
+  embedText = { ...EMBED_TEXT_DEFAULTS, ...(texts || {}) };
+}
+
+function embedErrorMessage(reason, matches = []) {
+  if (reason === 'ambiguous') return embedText.ambiguous(matches.length);
+  return embedText[reason] || embedText.fallback;
 }
 
 function embedResultHtml(result) {
   if (!result.ok) {
     return `<div class="note-embed-error embed-${escapeHtml(result.reason)}">${escapeHtml(embedErrorMessage(result.reason, result.matches))}</div>`;
   }
-  return `<div class="note-embed-nested" data-note-path="${escapeHtml(result.path)}">${result.html || '<p>Заметка пуста</p>'}</div>`;
+  return `<div class="note-embed-nested" data-note-path="${escapeHtml(result.path)}">${result.html || `<p>${escapeHtml(embedText.emptyNote)}</p>`}</div>`;
 }
 
 async function renderEmbedMarkdown(markdown, notePath, context) {
@@ -573,7 +584,7 @@ export const NoteEmbed = Node.create({
           return;
         }
         dom.dataset.notePath = result.path;
-        body.innerHTML = result.html || '<p>Заметка пуста</p>';
+        body.innerHTML = result.html || `<p>${escapeHtml(embedText.emptyNote)}</p>`;
       };
 
       let currentName = node.attrs.name;

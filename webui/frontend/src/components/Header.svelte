@@ -140,6 +140,10 @@
       bind:inputEl={searchInputEl}
       placeholder={$localizedText.header.search}
       label={$localizedText.header.search}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={showTagSuggestions}
+      aria-controls="header-tag-suggestions"
       title={$localizedText.header.searchHint}
       class="flex-1 monos-search-field"
       clearLabel={$localizedText.header.closeSearch}
@@ -164,10 +168,10 @@
       </svelte:fragment>
     </SearchField>
     {#if showTagSuggestions}
-      <div class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
+      <div id="header-tag-suggestions" role="listbox" aria-label={$localizedText.tags.title} class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
         <div class="px-3 pb-1 pt-2.5 text-[length:var(--text-whisper-lg)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.tags.title}</div>
         {#each filteredTags as tag}
-          <Button variant="text" size="sm"
+          <Button variant="text" size="sm" role="option" aria-selected="false"
             on:click={() => { clearTimeout(searchTimer); $searchQuery = `#${tag} `; doSearch(); }}
             class="flex w-full items-center text-left px-3 py-2.5 text-sm hover:bg-[var(--bg-secondary)] transition"
           >#{tag}</Button>

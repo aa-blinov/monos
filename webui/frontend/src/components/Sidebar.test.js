@@ -433,8 +433,8 @@ test('Sidebar не предлагает папки в иконках замет�
   await fireEvent.click(screen.getByText(uiText.sidebar.context.editIcon));
   let dialog = await screen.findByRole('dialog');
   expect(within(dialog).queryByRole('button', { name: 'folder' })).toBeNull();
-  expect(within(dialog).queryByRole('button', { name: 'folder-open' })).toBeNull();
-  expect(within(dialog).getByRole('button', { name: 'file-text' })).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: 'folder open' })).toBeNull();
+  expect(within(dialog).getByRole('button', { name: 'file text' })).toBeTruthy();
   await fireEvent.click(within(dialog).getByText(uiText.sidebar.modals.cancel));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
@@ -443,7 +443,7 @@ test('Sidebar не предлагает папки в иконках замет�
   await fireEvent.click(screen.getByText(uiText.sidebar.context.editIcon));
   dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('button', { name: 'folder' })).toBeTruthy();
-  expect(within(dialog).getByRole('button', { name: 'folder-open' })).toBeTruthy();
+  expect(within(dialog).getByRole('button', { name: 'folder open' })).toBeTruthy();
 });
 
 test('Sidebar создаёт quick note из буфера обмена в Quick Notes', async () => {

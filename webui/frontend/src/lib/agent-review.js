@@ -28,8 +28,10 @@ const post = (url, body) => call(url, { method: 'POST', headers: { 'Content-Type
 export async function refreshAgentReview() {
   try {
     agentReview.set(await call('/api/agent/review'));
-  } catch {
-    agentReview.set({ changes: [] });
+  } catch (error) {
+    // A failed refresh keeps the changes already known (and says so): wiping them made the review
+    // window snap shut on a transient failure, with the agent's edits suddenly looking reviewed.
+    agentReview.update((current) => ({ ...current, error: error?.message || String(error) }));
   }
 }
 

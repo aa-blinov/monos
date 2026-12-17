@@ -1491,6 +1491,15 @@ const enText = {
     fileRefused: 'Could not open the file',
     fileUnavailable: 'Opening a file works in the desktop app',
     fileScriptRevealed: 'Shown in Finder: a click does not run a script',
+    embedMissing: 'Note not found',
+    embedCycle: 'Cyclic link — content does not expand',
+    embedDepth: 'Nested notes are too deep',
+    embedLimit: 'Too many nested notes',
+    embedEmptyLink: 'Empty link',
+    embedFailed: 'Could not expand the note',
+    embedFallback: 'Could not expand',
+    embedEmptyNote: 'Note is empty',
+    embedAmbiguous: (count) => `${count} ${count === 1 ? 'note' : 'notes'} share this name — the embed cannot tell which`,
     slashCommands: {
       heading1: 'Heading 1',
       heading2: 'Heading 2',
@@ -3010,6 +3019,22 @@ const ruText = {
     fileRefused: 'Не удалось открыть файл',
     fileUnavailable: 'Открыть файл можно в приложении для компьютера',
     fileScriptRevealed: 'Показал в Finder: нажатие не запускает скрипт',
+    embedMissing: 'Заметка не найдена',
+    embedCycle: 'Циклическая ссылка: содержимое не разворачивается',
+    embedDepth: 'Слишком глубокая вложенность заметок',
+    embedLimit: 'Слишком много вложенных заметок',
+    embedEmptyLink: 'Пустая ссылка',
+    embedFailed: 'Не удалось развернуть заметку',
+    embedFallback: 'Не удалось развернуть',
+    embedEmptyNote: 'Заметка пуста',
+    embedAmbiguous: (count) => {
+      const word = count % 10 === 1 && count % 100 !== 11
+        ? 'заметка'
+        : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20)
+          ? 'заметки'
+          : 'заметок';
+      return `Под этим именем ${count} ${word}: вставка не знает какую`;
+    },
     slashCommands: {
       heading1: 'Заголовок 1',
       heading2: 'Заголовок 2',

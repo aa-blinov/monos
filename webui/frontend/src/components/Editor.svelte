@@ -1714,7 +1714,7 @@
       <FieldControl
         type="text"
         bind:value={attachmentNewName}
-        on:keydown={(e) => { const key = (e.detail ?? e).key; if (key === 'Enter') saveImageRename(); if (key === 'Escape') imageRename = null; }}
+        on:keydown={(e) => { if (e.key === 'Enter') saveImageRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); imageRename = null; } }}
       />
       {#if attachmentProblem && attachmentProblem !== 'empty'}
         <p role="alert" class="text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(attachmentProblem)}</p>

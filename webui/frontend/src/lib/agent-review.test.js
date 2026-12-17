@@ -15,7 +15,7 @@ test('список изменений агента и пометки замет�
   assert.ok(get(agentTouched).has('notes/План.md'));
 });
 
-test('оставить и откатить отправляют пути и обновляют список; ошибка сервера даёт пустой список', async () => {
+test('оставить и откатить отправляют пути и обновляют список; ошибка сервера сохраняет список и помечает ошибку', async () => {
   const sent = [];
   globalThis.fetch = async (url, options) => {
     sent.push([url, JSON.parse(options.body).paths]);
@@ -28,7 +28,9 @@ test('оставить и откатить отправляют пути и об
 
   globalThis.fetch = async () => answer({ detail: 'boom' }, false);
   await refreshAgentReview();
-  assert.deepEqual(get(agentReview), { changes: [] });
+  // A failed refresh must not wipe the review list (the window would snap shut and the edits would
+  // look reviewed); the previous state stays and carries the failure's message.
+  assert.deepEqual(get(agentReview), { changes: [], error: 'boom' });
 });
 
 test('проверенный файл больше не держит синхронизацию', async () => {

@@ -6,6 +6,7 @@
    * Ни пунктирной рамки, ни картинки: пустой экран не должен весить как карточка, которую надо заполнить.
    */
   import { createEventDispatcher } from 'svelte';
+  import { Button } from '@monos/ui';
 
   export let title = '';
   export let hint = '';
@@ -21,10 +22,6 @@
     <p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{hint}</p>
   {/if}
   {#if actionLabel}
-    <button
-      type="button"
-      class="mt-4 min-h-9 rounded-ui text-xs font-bold uppercase tracking-[0.12em] text-[var(--text-primary)] transition hover:opacity-60"
-      on:click={() => dispatch('action')}
-    >{actionLabel}</button>
+    <Button variant="text" size="md" type="button" class="mt-4" on:click={() => dispatch('action')}>{actionLabel}</Button>
   {/if}
 </div>

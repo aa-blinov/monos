@@ -121,6 +121,12 @@
   }
 
   // The section in view is marked in the list on the left.
+  // One pass per frame: trackSection measures every section and topic, and scroll fires far more often.
+  let trackRaf = 0;
+  function scheduleTrackSection() {
+    if (trackRaf) return;
+    trackRaf = requestAnimationFrame(() => { trackRaf = 0; trackSection(); });
+  }
   function trackSection() {
     const box = container();
     if (query || !box) return;
@@ -144,20 +150,33 @@
   }
 
   function highlight(text) {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = [...new Set(query.trim().toLowerCase().split(/\s+/).filter(Boolean))];
     const escape = (value) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-    let html = escape(text);
-    for (const word of words) {
-      const pattern = new RegExp(`(${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/е/g, '[её]')})`, 'gi');
-      html = html.replace(pattern, '<mark>$1</mark>');
+    if (!words.length) return escape(text);
+    // Matches are found in the raw text and each segment escaped on its own: replacing pass after pass
+    // over already-marked html matched inside entities and inside the <mark> tags themselves.
+    const pattern = words
+      .slice()
+      .sort((a, b) => b.length - a.length)
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/е/g, '[её]').replace(/ё/g, '[её]'))
+      .join('|');
+    const re = new RegExp(`(${pattern})`, 'gi');
+    let html = '';
+    let last = 0;
+    let match;
+    while ((match = re.exec(text))) {
+      html += escape(text.slice(last, match.index));
+      html += `<mark>${escape(match[0])}</mark>`;
+      last = match.index + match[0].length;
+      if (!match[0].length) re.lastIndex += 1;
     }
-    return html;
+    return html + escape(text.slice(last));
   }
 </script>
 
 <svelte:window on:keydown={helpKeys} />
 
-<div class="h-full overflow-y-auto md:flex md:min-h-0 md:flex-col md:overflow-hidden" data-testid="help-view" bind:this={rootEl} on:scroll={trackSection}>
+<div class="h-full overflow-y-auto md:flex md:min-h-0 md:flex-col md:overflow-hidden" data-testid="help-view" bind:this={rootEl} on:scroll={scheduleTrackSection}>
   <div class="border-b border-[var(--border-subtle)] px-4 pb-4 pt-4 sm:pt-6 md:shrink-0 lg:px-12 lg:pt-8">
     <div class="mx-auto max-w-5xl">
       <h1 class="font-serif text-3xl tracking-tight">{$localizedText.help.title}</h1>
@@ -195,7 +214,7 @@
     {/if}
   </div>
 
-  <div class="px-4 py-6 md:min-h-0 md:flex-1 md:overflow-y-auto lg:px-12" bind:this={scroller} on:scroll={trackSection}>
+  <div class="px-4 py-6 md:min-h-0 md:flex-1 md:overflow-y-auto lg:px-12" bind:this={scroller} on:scroll={scheduleTrackSection}>
     <div class="mx-auto flex max-w-5xl gap-8">
       <!-- Sections, in view while reading; hidden on a phone, where the search does the finding. -->
       <nav class="sticky top-6 hidden max-h-[calc(100vh-14rem)] w-56 shrink-0 self-start overflow-y-auto md:block" aria-label={$localizedText.help.sections}>

@@ -100,15 +100,9 @@
   let error = '';
 
   /** @type {boolean} */
-  let showCreateModal = false;
-  /** @type {boolean} */
   let showCreateFolderModal = false;
   /** @type {boolean} */
   let showTemplatesModal = false;
-  /** @type {string} */
-  let newNoteTitle = '';
-  /** @type {string} */
-  let newNoteCategory = '';
   /** @type {string} */
   let selectedTemplateId = noteTemplates[0]?.id || '';
   /** @type {string} */
@@ -478,12 +472,19 @@
 
   async function ensureFolderLoaded(folderPath) {
     let node = findNode(tree, folderPath);
+    let attempts = 0;
     while (!node) {
       const parent = folderPath === 'notes' ? '' : parentPath(folderPath);
       const parentNode = findNode(tree, parent || 'notes');
       if (!parentNode?.children_has_more) return false;
+      const before = parentNode.children?.length ?? 0;
       await loadChildren(parent || 'notes', { append: true });
       node = findNode(tree, folderPath);
+      // A page that adds nothing (the folder shifted under an outside write and dedupe ate the page)
+      // would re-request the same page forever; no progress is an answer, not a reason to spin.
+      attempts += 1;
+      if (!node && attempts > 10000) return false;
+      if (!node && (findNode(tree, parent || 'notes')?.children?.length ?? 0) <= before) return false;
     }
     if (!node.children_loaded) await loadChildren(folderPath);
     return true;
@@ -646,11 +647,6 @@
     showTemplatesModal = true;
   }
 
-  function openTemplatesFromCreate() {
-    showCreateModal = false;
-    openTemplates();
-  }
-
   function selectTemplate(template) {
     selectedTemplateId = template.id;
     applyTemplateDefaults(template);
@@ -703,28 +699,6 @@
       await loadDirectories();
     } catch (err) {
       error = $localizedText.sidebar.errors.createFolder(err.message);
-    } finally {
-      isCreating = false;
-    }
-  }
-
-  async function createNewNote() {
-    if (!newNoteTitle.trim()) return;
-    try {
-      isCreating = true;
-      const title = newNoteTitle.trim();
-      const data = await createNoteRequest({
-        title,
-        category: newNoteCategory,
-        tags: [],
-        content: '',
-      });
-      showCreateModal = false;
-      newNoteTitle = '';
-      await loadTree();
-      dispatch('navigate', { path: data.path, name: title, isDir: false });
-    } catch (err) {
-      error = err.status === 409 ? $localizedText.sidebar.errors.duplicateNote : $localizedText.sidebar.errors.createNote(err.message);
     } finally {
       isCreating = false;
     }
@@ -960,7 +934,6 @@
     }
 
     if (action === 'newNote') {
-      newNoteCategory = categoryPath;
       dispatch('openCreateNote', { category: categoryPath });
     } else if (action === 'newFolder') {
       newFolderName = categoryPath;
@@ -1101,6 +1074,9 @@
       return true;
     } catch (err) {
       error = $localizedText.sidebar.errors.delete(err.message);
+      // A delete that failed part-way may already have moved some items: the tree must say so, not keep
+      // showing them until the next manual reload.
+      await loadTree();
       return false;
     }
   }
@@ -1126,6 +1102,7 @@
       else if (movedPaths.length === 1) navigateToPath(movedPaths[0], false);
     } catch (err) {
       error = isTrashedNameClash(err) ? $localizedText.sidebar.errors.trashedName : $localizedText.sidebar.errors.move(err.message);
+      await loadTree();
     }
   }
 
@@ -1425,6 +1402,13 @@
     </div>
   </div>
 
+  {#if error}
+    <div class="flex shrink-0 items-start justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2" role="alert">
+      <p class="text-xs leading-relaxed text-[var(--red-text)]">{error}</p>
+      <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; }}>{$localizedText.modal.close}</Button>
+    </div>
+  {/if}
+
   <!-- Stats Footer -->
   <div class="{mobile ? 'flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-4 pb-6 pt-3' : 'flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-whisper-lg)] uppercase'} tracking-[0.12em]">
     {#if mobile}
@@ -1663,7 +1647,7 @@
         type="text"
         placeholder={$localizedText.sidebar.modals.tagPlaceholder}
         bind:value={bulkTagValue}
-        on:keydown={(e) => { if ((e.detail ?? e).key === 'Enter') applyBulkTag(); }}
+        on:keydown={(e) => { if (e.key === 'Enter') applyBulkTag(); }}
       />
       {#if bulkError}
         <p class="text-sm text-[var(--red-text)]">{bulkError}</p>
@@ -1711,9 +1695,11 @@
   <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.modals.newSection} closeOnEscape={true} on:close={() => showCreateFolderModal = false}>
       <div>
         <label for="folder-name" class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.folderName}</label>
-        <FieldControl id="folder-name" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { const key = (e.detail ?? e).key; if (key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (key === 'Escape') showCreateFolderModal = false; }} />
+        <FieldControl id="folder-name" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { if (e.key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showCreateFolderModal = false; } }} />
         {#if folderNameProblem && folderNameProblem !== 'empty'}
           <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(folderNameProblem)}</p>
+        {:else if error}
+          <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{error}</p>
         {/if}
       </div>
       <div class="flex gap-6 mt-8">

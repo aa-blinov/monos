@@ -31,6 +31,16 @@ test('highlightExcerpt экранирует HTML перед подсветкой
   assert.match(result, /<mark[^>]*>RAG<\/mark>/);
 });
 
+test('highlightExcerpt не подсвечивает внутри сущностей и собственных тегов', () => {
+  const amp = highlightExcerpt('хлеб & сыр', '&');
+  assert.match(amp, /<mark[^>]*>&amp;<\/mark>/);
+  assert.doesNotMatch(amp, /&am<mark/);
+  const word = highlightExcerpt('mark и market', 'mark');
+  assert.match(word, /<mark[^>]*>mark<\/mark>/);
+  assert.doesNotMatch(word, /<<mark/);
+  assert.equal((word.match(/<mark/g) || []).length, 2);
+});
+
 test('searchSnippet показывает контекст вокруг совпадения', () => {
   const result = searchSnippet('Начало заметки без совпадений, потом много вводного текста, и только ближе к концу появляется release marker.', 'release', 64);
 

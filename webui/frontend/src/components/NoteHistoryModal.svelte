@@ -40,32 +40,41 @@
   }
   $: groups = groupRevisionsByDay(revisions);
 
+  let loadToken = 0;
   async function load() {
+    const mine = ++loadToken;
     loading = true;
     error = '';
     selected = null;
     selectedContent = null;
     try {
       const data = await noteHistoryRequest(notePath);
+      if (mine !== loadToken) return;
       revisions = data.revisions || [];
       tracked = data.tracked !== false;
     } catch (e) {
+      if (mine !== loadToken) return;
       error = e?.message || String(e);
     } finally {
-      loading = false;
+      if (mine === loadToken) loading = false;
     }
   }
 
+  let revisionToken = 0;
   async function openRevision(revision) {
+    const mine = ++revisionToken;
     selected = revision;
     loadingContent = true;
     try {
-      selectedContent = await noteRevisionRequest(notePath, revision.sha);
+      const content = await noteRevisionRequest(notePath, revision.sha);
+      if (mine !== revisionToken) return;
+      selectedContent = content;
     } catch (e) {
+      if (mine !== revisionToken) return;
       error = e?.message || String(e);
       selectedContent = null;
     } finally {
-      loadingContent = false;
+      if (mine === revisionToken) loadingContent = false;
     }
   }
 

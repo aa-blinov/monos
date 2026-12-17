@@ -23,7 +23,7 @@
   import { createEditorCallbacks, openSlashMenuSequence } from '../lib/rich-editor-callbacks.js';
   import { executeSlashCommandWith, selectWikiSuggestionWith } from '../lib/rich-editor-execute.js';
   import { localizedText } from '../lib/strings.js';
-  import { externalLinkAt, wikiLinksKey } from '../lib/richEditorExtras.js';
+  import { externalLinkAt, setEmbedText, wikiLinksKey } from '../lib/richEditorExtras.js';
   import { isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from '../lib/wiki-link-decorations.js';
   import { newNoteForWikiLink } from '../lib/wiki-links.js';
   import { resolveWikiLink } from '../lib/editor-api.js';
@@ -61,22 +61,28 @@
   $: activeSlashIndex = $slashMenu.activeIndex;
   $: slashQuery = $slashMenu.query;
 
-  // While the menu is open the text box says so and names the highlighted command, which a screen reader
-  // cannot see: focus stays in the text.
-  $: syncSlashAria(slashMenuOpen, activeSlashIndex);
+  // While a typing menu is open the text box says so and names the highlighted item, which a screen
+  // reader cannot see: focus stays in the text. One sync for both menus, so closing one never wipes
+  // the other's attributes.
+  $: syncSlashAria(slashMenuOpen, activeSlashIndex, wikiSuggestionsOpen, activeWikiSuggestionIndex);
   // The menu can be shorter than the list of commands, so the highlighted one has to stay in view inside it.
   $: if (slashMenuOpen) scrollSlashOption(activeSlashIndex);
   function scrollSlashOption(index) {
     tick().then(() => document.getElementById(`slash-option-${index}`)?.scrollIntoView({ block: 'nearest' }));
   }
-  function syncSlashAria(open, index) {
+  function syncSlashAria(slashOpen, slashIndex, wikiOpen, wikiIndex) {
     const dom = editor?.view?.dom;
     if (!dom) return;
-    if (open) {
+    if (slashOpen) {
       dom.setAttribute('aria-haspopup', 'listbox');
       dom.setAttribute('aria-expanded', 'true');
       dom.setAttribute('aria-controls', 'slash-menu');
-      dom.setAttribute('aria-activedescendant', `slash-option-${index}`);
+      dom.setAttribute('aria-activedescendant', `slash-option-${slashIndex}`);
+    } else if (wikiOpen) {
+      dom.setAttribute('aria-haspopup', 'listbox');
+      dom.setAttribute('aria-expanded', 'true');
+      dom.setAttribute('aria-controls', 'wiki-suggestions-menu');
+      dom.setAttribute('aria-activedescendant', `wiki-option-${wikiIndex}`);
     } else {
       for (const name of ['aria-haspopup', 'aria-expanded', 'aria-controls', 'aria-activedescendant']) dom.removeAttribute(name);
     }
@@ -687,9 +693,30 @@
     }
   }
 
+  // The embed error words follow the interface language; the extras module keeps them in the
+  // language it was handed last, which is also the language already-open embeds redraw in.
+  $: setEmbedText({
+    missing: $localizedText.richEditor.embedMissing,
+    cycle: $localizedText.richEditor.embedCycle,
+    depth: $localizedText.richEditor.embedDepth,
+    limit: $localizedText.richEditor.embedLimit,
+    empty: $localizedText.richEditor.embedEmptyLink,
+    error: $localizedText.richEditor.embedFailed,
+    fallback: $localizedText.richEditor.embedFallback,
+    emptyNote: $localizedText.richEditor.embedEmptyNote,
+    ambiguous: $localizedText.richEditor.embedAmbiguous,
+  });
+
   onMount(() => {
-    tick().then(createEditor);
-    return () => editor?.destroy();
+    // Unmounted before the tick lands, the cleanup has already run with no editor to destroy —
+    // creating one then would mount into a detached element and leak it. The flag holds it off.
+    let destroyed = false;
+    tick().then(() => { if (!destroyed) createEditor(); });
+    return () => {
+      destroyed = true;
+      if (codeCopiedTimer) clearTimeout(codeCopiedTimer);
+      editor?.destroy();
+    };
   });
   $: promptCopy = pendingUrl ? urlPromptCopy(pendingUrl.kind, $localizedText.richEditor) : null;
 

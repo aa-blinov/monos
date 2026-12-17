@@ -37,7 +37,13 @@
 
   function onKeydown(event) {
     if (event.key === 'Enter') submit();
-    if (event.key === 'Escape') dispatch('close');
+    if (event.key === 'Escape') {
+      // The kit Modal would also close on this Escape (its window listener): stop it here so the
+      // close is dispatched once, from this handler.
+      event.preventDefault();
+      event.stopPropagation();
+      dispatch('close');
+    }
   }
 </script>
 
@@ -54,7 +60,7 @@
         type="text"
         bind:value={newName}
         placeholder={$localizedText.sidebar.modals.newNamePlaceholder}
-        on:keydown={(event) => onKeydown(event.detail ?? event)}
+        on:keydown={onKeydown}
       />
       {#if nameProblem && nameProblem !== 'empty'}
         <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(nameProblem)}</p>

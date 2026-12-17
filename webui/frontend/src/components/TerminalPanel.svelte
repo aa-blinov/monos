@@ -255,11 +255,19 @@
       // can change files the review then compares against a baseline that already includes the change —
       // the edits become invisible to review. The panel is already on screen while this settles.
       await ensureAgentCheckpoint();
+      // The tab may have been closed while the checkpoint ran: then no shell is started at all, and
+      // one whose create lands after the close is killed at once instead of outliving its tab.
+      if (!tabs.includes(tab)) return;
       const session = await terminalBridge.create({ cols: tab.term.cols, rows: tab.term.rows, folder: tab.folder });
+      if (!tabs.includes(tab)) {
+        terminalBridge.kill(session.id);
+        return;
+      }
       tab.sessionId = session.id;
       root = session.root || '';
       void refreshAgentReview();
     } catch (error) {
+      if (!tabs.includes(tab)) return;
       tab.term.writeln(`\r\n${$localizedText.terminal.startFailed}: ${error?.message || error}`);
       tab.exited = true;
     } finally {

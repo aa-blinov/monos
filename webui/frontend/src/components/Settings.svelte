@@ -204,6 +204,11 @@
   // Access from other devices. A device that got in with a link sees 'remote' here: the server answers
   // this computer's settings only to this computer.
   let lan = { enabled: false, token: null, urls: [], restartRequired: false };
+  // Remount nonce for the toggles below: the kit Checkbox binds its own checked internally, so a
+  // failed save that leaves the prop unchanged never writes it back — the box keeps showing the
+  // state the server refused. Bumping the nonce after a failure remounts it from the true value.
+  let lanCheckboxNonce = 0;
+  let mcpCheckboxNonce = 0;
   let lanStatus = 'loading';
   let lanBusy = false;
   let lanError = '';
@@ -307,6 +312,7 @@
       console.error('Failed to change access from other devices:', error);
       lanError = $localizedText.settings.lanFailed;
       lan = { ...lan };
+      lanCheckboxNonce += 1;
     } finally {
       lanBusy = false;
     }
@@ -367,6 +373,7 @@
       console.error('Failed to change MCP settings:', error);
       mcpError = $localizedText.settings.mcpFailed;
       mcp = { ...mcp };
+      mcpCheckboxNonce += 1;
     } finally {
       mcpBusy = false;
     }
@@ -1077,6 +1084,12 @@
   // The part that fills the window is the part named. The old rule marked the last heading that passed 140px from the
   // top, and half a screen of «Данные» was labelled «Внешний вид» in three rounds of a review: the tab said one place
   // while the person looked at another. Area counts, not the line a heading crossed.
+  // One pass per frame: updateActive measures every section, and scroll fires far more often than frames.
+  let activeRaf = 0;
+  function scheduleUpdateActive() {
+    if (activeRaf) return;
+    activeRaf = requestAnimationFrame(() => { activeRaf = 0; updateActive(); });
+  }
   function updateActive() {
     if (!scroller || Date.now() < navLockUntil) return;
     const box = scroller.getBoundingClientRect();
@@ -1113,13 +1126,16 @@
     void loadDeviceAvailability();
   });
   onDestroy(() => {
+    cancelAnimationFrame(activeRaf);
     clearInterval(connectTicker);
     if (deviceTimer) clearTimeout(deviceTimer);
     if (mcpCopyTimer) clearTimeout(mcpCopyTimer);
+    if (tokenCheckTimer) clearTimeout(tokenCheckTimer);
+    if (storageCopyTimer) clearTimeout(storageCopyTimer);
   });
 </script>
 
-<div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" bind:this={scroller} on:scroll={updateActive}>
+<div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" bind:this={scroller} on:scroll={scheduleUpdateActive}>
   <div class="mx-auto w-full max-w-6xl">
 
     <div class="mb-6">
@@ -1712,9 +1728,11 @@
       {:else if lanStatus === 'error'}
         <p class="text-xs text-[var(--red-text)]">{$localizedText.settings.lanLoadFailed}</p>
       {:else if lanStatus === 'ready'}
+        {#key lanCheckboxNonce}
         <Checkbox id="lan-enabled" checked={lan.enabled} disabled={lanBusy} on:change={(event) => toggleLanAccess(event.target.checked)}>
           {$localizedText.settings.lanToggle}
         </Checkbox>
+        {/key}
         {#if lan.enabled}
           {#if lan.urls.length}
             <div class="space-y-2" data-testid="lan-urls">
@@ -1725,8 +1743,8 @@
                     type="text"
                     readonly
                     value={url}
-                    aria-label={url}
-                    on:focus={(event) => event.detail?.target?.select()}
+                    aria-label={$localizedText.settings.lanUrlsTitle}
+                    on:focus={(event) => event.target?.select?.()}
                     class="font-mono text-xs"
                   />
                   <Button variant="text" size="md" on:click={() => copyLanUrl(url)} class="shrink-0">{$localizedText.settings.lanCopy}</Button>
@@ -1797,9 +1815,11 @@
         {:else if mcpStatus === 'error'}
           <p class="text-xs text-[var(--red-text)]">{$localizedText.settings.mcpLoadFailed}</p>
         {:else if mcpStatus === 'ready'}
+          {#key mcpCheckboxNonce}
           <Checkbox id="mcp-enabled" checked={mcp.enabled} disabled={mcpBusy} on:change={(event) => toggleMcp(event.target.checked)}>
             {$localizedText.settings.mcpToggle}
           </Checkbox>
+          {/key}
           {#if mcp.enabled}
             <div class="space-y-3" data-testid="mcp-connection">
               <div class="space-y-1">

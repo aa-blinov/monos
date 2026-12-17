@@ -41,18 +41,25 @@ export function getSearchTerms(query) {
 }
 
 export function highlightExcerpt(excerpt, query) {
-  const safeExcerpt = escapeHtml(excerpt || '');
+  const text = String(excerpt || '');
   const terms = getSearchTerms(query);
 
-  if (terms.length === 0) return safeExcerpt;
+  if (terms.length === 0) return escapeHtml(text);
 
-  const pattern = terms.map(escapeRegExp).join('|');
-  const re = new RegExp(`(${pattern})`, 'gi');
-
-  return safeExcerpt.replace(
-    re,
-    '<mark class="rounded-ui bg-[var(--text-primary)] text-[var(--bg-primary)] px-0.5">$1</mark>'
-  );
+  // Matches are found in the raw text and each segment is escaped on its own: searching the already
+  // escaped text matched inside entities ("&" landed inside "&amp;") and inside the marks themselves
+  // (a query for "mark" rewrote the tags it had just inserted).
+  const re = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi');
+  let out = '';
+  let last = 0;
+  let match;
+  while ((match = re.exec(text))) {
+    out += escapeHtml(text.slice(last, match.index));
+    out += `<mark class="rounded-ui bg-[var(--text-primary)] text-[var(--bg-primary)] px-0.5">${escapeHtml(match[0])}</mark>`;
+    last = match.index + match[0].length;
+    if (!match[0].length) re.lastIndex += 1;
+  }
+  return out + escapeHtml(text.slice(last));
 }
 
 /**

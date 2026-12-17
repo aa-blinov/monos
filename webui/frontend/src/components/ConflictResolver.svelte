@@ -18,18 +18,18 @@
   $: hasMore = currentIndex < conflicts.length - 1;
   $: remaining = conflicts.length - currentIndex - 1;
 
+  // The parent removes the resolved conflict from the list when its request lands, and the next one
+  // shifts into this same index. Advancing the index here as well (before that removal) skipped one.
   function chooseOurs() {
     if (!current) return;
     dispatch('resolve', { path: current.path, choice: 'ours' });
-    if (hasMore) currentIndex++;
-    else dispatch('done');
+    if (!hasMore) dispatch('done');
   }
 
   function chooseTheirs() {
     if (!current) return;
     dispatch('resolve', { path: current.path, choice: 'theirs' });
-    if (hasMore) currentIndex++;
-    else dispatch('done');
+    if (!hasMore) dispatch('done');
   }
 </script>
 

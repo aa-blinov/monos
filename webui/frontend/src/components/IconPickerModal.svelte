@@ -10,6 +10,9 @@
   export let noneLabel = '';
 
   const dispatch = createEventDispatcher();
+
+  // An icon's slug ("graduation-cap") read aloud is noise; spoken as words it names the picture.
+  const iconLabel = (icon) => icon.replace(/-/g, ' ');
 </script>
 
 <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
@@ -27,7 +30,7 @@
             on:click={() => dispatch('color', c)}
             class="w-7 h-7 rounded-ui border-2 transition-[border-color,transform] max-sm:w-11 max-sm:h-11 {selectedColor === c ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:scale-105'}"
             style="background: {c}"
-            label={c}
+            label={$localizedText.app.board.applyColor(c)}
           />
         {/each}
       </div>
@@ -45,7 +48,7 @@
         bare
         on:click={() => dispatch('icon', icon)}
         class="w-full aspect-square flex items-center justify-center hover:bg-[var(--border-subtle)] transition rounded-ui border border-transparent hover:border-[var(--border-subtle)]"
-        label={icon}
+        label={iconLabel(icon)}
       >
         {#if iconMap[icon]}
           <svelte:component this={iconMap[icon]} size="20" aria-hidden="true" />

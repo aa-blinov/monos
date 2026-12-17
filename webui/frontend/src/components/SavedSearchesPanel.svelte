@@ -100,7 +100,7 @@
         type="text"
         placeholder={$localizedText.savedSearches.namePlaceholder}
         bind:value={name}
-        on:keydown={(e) => { if ((e.detail ?? e).key === 'Enter') save(); }}
+        on:keydown={(e) => { if (e.key === 'Enter') save(); }}
       />
 
       <!--
@@ -149,7 +149,7 @@
                   type="text"
                   class="min-w-0 flex-1"
                   bind:value={editValue}
-                  on:keydown={(e) => { const key = (e.detail ?? e).key; if (key === 'Enter') confirmRename(); if (key === 'Escape') editing = null; }}
+                  on:keydown={(e) => { if (e.key === 'Enter') confirmRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editing = null; } }}
                 />
                 <Button variant="primary" size="sm" data-testid="saved-search-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.savedSearches.save}</Button>
               {:else}

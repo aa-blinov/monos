@@ -154,7 +154,12 @@
   }
 }
 
-* {
+/* Colour transitions belong to the controls whose colour answers the pointer. On every element they
+   animated the whole document on a theme change (forced layout over the editor and the lists) and
+   lagged every interactive colour change by 200 ms. */
+button, a, input, select, textarea, summary,
+[role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'],
+[role='switch'], [role='checkbox'], [role='radio'] {
   @apply transition-colors duration-200;
 }
 

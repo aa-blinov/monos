@@ -118,8 +118,10 @@
   <!-- `line-clamp` sets its own display: a `block` beside it wins and the title runs to any length. -->
   <span class="relative shrink-0 font-serif {compact ? 'line-clamp-2 text-base' : 'block truncate text-lg sm:text-xl'} font-bold leading-tight tracking-tight break-words">
     {#if note?.pinned}
-      <!-- Pinned notes lead the board; the pin says why this one is first. -->
-      <Pin class="mr-1.5 inline-block h-3.5 w-3.5 -translate-y-px align-baseline text-[var(--text-tertiary)]" fill="currentColor" strokeWidth="1.7" aria-label={$localizedText.app.board.pinned} data-testid="card-pinned" />
+      <!-- Pinned notes lead the board; the pin says why this one is first. The word is sr-only text:
+           an aria-label on a bare svg without a role is not announced. -->
+      <span class="sr-only">{$localizedText.app.board.pinned}</span>
+      <Pin class="mr-1.5 inline-block h-3.5 w-3.5 -translate-y-px align-baseline text-[var(--text-tertiary)]" fill="currentColor" strokeWidth="1.7" aria-hidden="true" data-testid="card-pinned" />
     {/if}
     {#if highlight && query}
       {@html highlightExcerpt(shownName, query)}

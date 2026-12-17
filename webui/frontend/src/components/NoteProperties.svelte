@@ -21,6 +21,10 @@
 
   let error = '';
   let busy = false;
+  // Remount nonce for the checkboxes: the kit Checkbox binds its own checked internally, so a failed
+  // save that leaves the properties unchanged never writes the prop back — the box would keep showing
+  // the state the server refused. Bumping it after a failure remounts them from the true values.
+  let checkboxNonce = 0;
   let newName = '';
   let newType = 'text';
   let newText = '';
@@ -43,6 +47,7 @@
     } catch (failure) {
       console.error('Failed to save the property:', failure);
       error = $localizedText.properties.saveFailed;
+      checkboxNonce += 1;
       return false;
     } finally {
       busy = false;
@@ -100,11 +105,13 @@
           <span class="w-24 shrink-0 truncate text-xs text-[var(--text-secondary)]" title={property.key}>{property.key}</span>
           {#if property.type === 'checkbox'}
             <div class="flex flex-1 items-center">
+              {#key checkboxNonce}
               <Checkbox
                 checked={property.value === true}
                 disabled={busy}
                 on:change={(event) => saveValue(property, event.target.checked)}
               />
+              {/key}
             </div>
           {:else}
             <FieldControl

@@ -16,6 +16,7 @@
 </script>
 
 <div
+  id="wiki-suggestions-menu"
   bind:this={el}
   class="absolute z-20 max-h-56 w-[min(28rem,calc(100%-1rem))] overflow-y-auto rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 text-left shadow-2xl shadow-black/15"
   style="left: {position.left}px; top: {position.top}px"
@@ -33,6 +34,7 @@
     <!-- svelte-ignore a11y-mouse-events-have-key-events a11y-no-static-element-interactions -->
     <span class="block" on:mouseenter={() => dispatch('hover', index)}>
       <Button variant="text" size="sm"
+        id={`wiki-option-${index}`}
         type="button"
         role="option"
         aria-selected={activeIndex === index}
