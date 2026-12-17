@@ -171,7 +171,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `search-query.test.js` | Quotes, exclusions, mixed syntax |
 | `search-results.js` | Ranks and groups raw matches; consumed by the search panel |
 | `search-results.test.js` | Score ordering, empty results, group boundaries |
-| `search.js` | Client-side search that combines the query parser and results ranker (consumed by the sidebar search bar) |
+| `search.js` | Search highlighting for result cards: `getSearchTerms` (the query terms, phrase first), `highlightExcerpt` (marks in escaped text), `searchSnippet` (the window around a match) |
 | `search.test.js` | End-to-end behavior with mock notes |
 | `command-palette.js` | Item model and keyboard navigation logic for the Cmd+K palette |
 | `command-palette.test.js` | Filtering, selection wrapping, disabled items |
@@ -189,8 +189,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 
 | Module | Purpose |
 |--------|---------|
-| `sidebar.js` | The Sidebar component's public API surface (re-exported for `App.svelte` via `bind:this`) |
-| `sidebar.test.js` | Public method contracts |
+| `sidebar.js` | Sidebar open/width stores (`sidebarOpen`, `sidebarWidth`, `isResizingSidebar`) and their clamps; the component's own methods are exported from `Sidebar.svelte` itself via `bind:this` |
+| `sidebar.test.js` | Width clamping and store defaults |
 | `sidebar-utils.js` | Tree manipulation helpers: sort, filter, find-by-path |
 | `sidebar-utils.test.js` | Tree shape edge cases |
 | `sidebar-pinned.js` | `pinnedNotes` store + `pinNote` / `unpinNote` / `updatePinnedPath` actions |
@@ -213,9 +213,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | Module | Purpose |
 |--------|---------|
 | `strings.js` | The complete en + ru string tree. Adding a key requires updating both blocks |
-| `i18n.js` | Helpers for locale detection, fallback handling, and `pluralize` |
-| `i18n.test.js` | Locale detection, fallback rules |
-| `i18n/t.js` | `localizedText` derived store + `t(keyPath, ...args)` accessor |
+| `i18n/t.js` | `localizedText` derived store + `t(keyPath, ...args)` accessor; locale detection and fallback live in `strings.js` (`detectLocale`, `isSupportedLocale`) |
 | `i18n/t.test.js` | Subscription, fallback to en on missing key, formatter functions |
 
 ## Editor helpers
@@ -234,6 +232,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `motion.test.js` | Smooth by default, instant under `prefers-reduced-motion` |
 | `categories.js` | Category field helpers: `normalizeCategory`, `canonicalCategory` (reuses an existing spelling, ignoring case) and `filterCategories` for the suggestions |
 | `categories.test.js` | Whitespace cleanup, case-insensitive matching, prefix matches ranked first |
+| `tags.js` | Tag requests and filtering: `loadTagStats`, `renameTag`, `deleteTag`, `filterTagStats` |
+| `tags.test.js` | Request paths for rename/delete, filter matching |
 | `frontmatter.js` | YAML frontmatter helpers: `splitFrontmatter`, `parseFrontmatter`, `upsertFrontmatter`, `setFrontmatterKey`, plus the due-date helpers `dueStatus` and `dueLabel` |
 | `due-input.js` | `parseDueInput(text)` accepts an ISO (`2026-12-24`) or dotted (`24.12.2026`) date and returns the stored `YYYY-MM-DD`, or refuses it; `formatDueInput(due, locale)` is the reverse for the field |
 | `due-input.test.js` | Dotted and ISO input, two-digit years, impossible dates, leap years, the display form per language |
@@ -265,8 +265,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `print.test.js` | Request shapes, desktop-only error, print-view URLs |
 | `clipper.js` | Reads the web-clipper token from the app (app origin only) |
 | `clipper.test.js` | Token fetch, refusal path |
-| `info.js` | Reads the real notes folder from `/api/info`, shown in Settings |
-| `info.test.js` | Path fetch, error path |
 | `folder-path.js` | `readablePath`: a folder as a person reads it — the last steps of the path, the whole one in the tooltip, never `/var/folders/…` in full |
 | `git-state.js` | `gitState` store and `describeGitState`: `/api/git/status` in one state (none, clean, dirty, conflict) for the note's bar and the sidebar's tooltip |
 | `palette-keywords.js` | Words people search a command by when its label does not contain them — «коммит» finds Sync, «shell» finds the terminal |

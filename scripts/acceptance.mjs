@@ -22,8 +22,15 @@ const appArg = option('--app');
 const shots = option('--shots') || fs.mkdtempSync(path.join(os.tmpdir(), 'monos-acceptance-'));
 fs.mkdirSync(shots, { recursive: true });
 
+function devElectronBinary() {
+  const dist = path.join(root, 'node_modules', 'electron', 'dist');
+  if (process.platform === 'darwin') return path.join(dist, 'Electron.app', 'Contents', 'MacOS', 'Electron');
+  if (process.platform === 'win32') return path.join(dist, 'electron.exe');
+  return path.join(dist, 'electron');
+}
+
 function launchTarget() {
-  if (!appArg) return { executablePath: path.join(root, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron'), prefix: [root], label: 'dev app' };
+  if (!appArg) return { executablePath: devElectronBinary(), prefix: [root], label: 'dev app' };
   const full = path.resolve(appArg);
   const binary = full.endsWith('.app') ? path.join(full, 'Contents', 'MacOS', 'Monos') : full;
   assert.ok(fs.existsSync(binary), `no app at ${binary}`);

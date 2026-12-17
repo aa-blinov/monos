@@ -36,12 +36,11 @@ test('заметка: исходный Markdown открывается кноп�
   await expect(raw).toBeVisible();
   await expect(raw).toHaveValue(/first line/);
   await raw.fill('# Edited by hand\n\nfrontmatter stays: yes\n');
-  // The note saves itself a second and a quarter after the last keystroke.
-  await page.waitForTimeout(2200);
+  // The note saves itself a second and a quarter after the last keystroke: poll for the saved text
+  // instead of trusting a fixed wait on a loaded runner.
+  await expect.poll(async () => String((await (await page.request.get(`/api/file?path=${encodeURIComponent(created.path)}`)).json()).content), { timeout: 10_000 })
+    .toContain('Edited by hand');
   await page.locator('input[placeholder="Note Title"]').click();
-
-  const saved = await (await page.request.get(`/api/file?path=${encodeURIComponent(created.path)}`)).json();
-  expect(saved.content).toContain('Edited by hand');
   // Back to the rich view without losing the text.
   await toggle.click();
   await expect(page.getByTestId('raw-source')).toHaveCount(0);

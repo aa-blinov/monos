@@ -59,6 +59,25 @@ for (const name of Object.keys(shipped)) {
   }
 }
 
+// A package both the backend (root copy) and the frontend declare must be one version in both installs:
+// the same Markdown is rendered by marked on the print sheet and in the preview, and two versions
+// quietly diverging made those disagree (marked 18.1.1 behind, 18.0.3 ahead).
+const frontend = path.join(root, 'webui', 'frontend');
+const frontendPackage = readJson(path.join(frontend, 'package.json'));
+const frontendDeps = frontendPackage.dependencies ?? {};
+for (const name of Object.keys(shipped)) {
+  if (!(name in frontendDeps)) continue;
+  if (frontendDeps[name] !== shipped[name]) {
+    problems.push(`"${name}" is "${shipped[name]}" at the root and "${frontendDeps[name]}" in webui/frontend`);
+    continue;
+  }
+  const rootCopy = loadedCopy(root, name);
+  const frontendCopy = loadedCopy(frontend, name);
+  if (rootCopy && frontendCopy && versionOf(rootCopy) !== versionOf(frontendCopy)) {
+    problems.push(`"${name}" is ${versionOf(rootCopy)} at the root and ${versionOf(frontendCopy)} in webui/frontend`);
+  }
+}
+
 if (!(rootPackage.build?.files ?? []).includes('!webui/backend/node_modules/**')) {
   problems.push('build.files must leave out webui/backend/node_modules, or the app would ship the build for plain Node');
 }

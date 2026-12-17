@@ -9,6 +9,7 @@
 // by kit version + svelte version + the used-name set makes repeat runs skip the compile.
 
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -69,7 +70,23 @@ if (missing.length) {
 
 const kitVersion = JSON.parse(readFileSync(join(frontend, 'node_modules/@monos/ui/package.json'), 'utf8')).version;
 const svelteVersion = JSON.parse(readFileSync(join(frontend, 'node_modules/svelte/package.json'), 'utf8')).version;
-const stamp = JSON.stringify({ kitVersion, svelteVersion, used });
+// A content hash over the kit sources, so a kit update that keeps its version string (a git dependency
+// does not bump one) still invalidates the cache. vite.config.js recomputes the same hash to decide
+// whether a bare `vitest run` may use the cache at all.
+function kitHash() {
+  const hash = createHash('sha256');
+  const files = [...walk(kitSrc)]
+    .map((file) => relative(kitSrc, file).split('\\').join('/'))
+    .sort();
+  for (const rel of files) {
+    hash.update(rel);
+    hash.update('\0');
+    hash.update(readFileSync(join(kitSrc, rel)));
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+const stamp = JSON.stringify({ kitVersion, svelteVersion, used, kitHash: kitHash() });
 const stampPath = join(outDir, 'stamp.json');
 if (existsSync(join(outDir, 'index.js')) && existsSync(stampPath) && readFileSync(stampPath, 'utf8') === stamp) {
   console.log(`precompiled @monos/ui for tests: cache fresh (${used.length} used exports)`);

@@ -1,0 +1,39 @@
+name: acceptance
+
+# The one run of the real (dev-mode) Electron app: a clean install, a session, a restart.
+# Manual by design — it needs a display and minutes of real-window time. macOS because the
+# acceptance script drives Finder and Meta-key shortcuts; run it before a release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    name: Acceptance (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            webui/backend/package-lock.json
+            webui/frontend/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: webui/backend
+      - run: npm ci
+        working-directory: webui/frontend
+      - run: npm run build:frontend
+      - run: node scripts/acceptance.mjs --shots acceptance-shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: acceptance-shots
+          path: acceptance-shots
+          if-no-files-found: ignore

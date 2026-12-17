@@ -36,9 +36,15 @@ Current persisted stores:
 | `editorFontSize` | `'md'` | editor-only override |
 | `noteView` | `'board'` | `board` / `list` |
 | `boardColumns` | `'3'` | |
+| `boardGroupByFolder` | `false` | boolean via `serialize`/`deserialize` |
 | `boardGroupByColor` | `false` | boolean via `serialize`/`deserialize` |
+| `pinnedCollapsed` | `false` | boolean via `serialize`/`deserialize` |
 | `outlineHidden` | `false` | desktop only: the editor's outline column is folded into a rail; boolean via `serialize`/`deserialize` |
-| `contentWidth` | `'wide'` | has a `migrate` function for a 1.x → 1.2 transition |
+| `outlineWidth` | `clampOutlineWidth()` | the outline column's width in px, clamped to its range |
+| `quietMode` | `false` | «Только текст»: hides chrome around the note (⌘⇧F in a note) |
+| `attachmentsSort` | `'new'` | attachments page order: `new` / `size` / `name` / `notes` |
+| `attachmentsKind` | `'all'` | attachments page kind filter |
+| `contentWidth` | `'snug'` | has a `migrate` function for a 1.x → 1.2 transition |
 
 Adding a new persisted store: define it in `stores.js` next to the others, document it here.
 
@@ -48,7 +54,7 @@ A few writable stores are intentionally **not** persisted:
 
 - `editorState` — the currently open file path and dirty status
 - `isMobile` — derived from `window.matchMedia`, reset on reload
-- `route` — current page (managed by `svelte-spa-router`)
+- `route` — current page (managed by `svelte-routing`)
 
 These are constructed in `stores.js` as plain `writable(initial)` and never read from `localStorage`.
 

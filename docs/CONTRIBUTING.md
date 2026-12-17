@@ -100,6 +100,7 @@ Never put a user-facing string directly in a Svelte template.
 Run the checks that match your change:
 
 ```bash
+npm run check:deps
 npm run check:backend
 npm run test:backend
 npm run test:electron
@@ -137,4 +138,4 @@ Use small synthetic notes in tests and fixtures.
 - Prefer existing local patterns over new dependencies.
 - Avoid UI churn unless the change improves a concrete workflow.
 - Keep user data migrations conservative and reversible when possible.
-- Run `npm run check:backend`, `npm run test:backend`, `npm run test:electron`, `npm run test:docs`, `npm run check:frontend`, `npm run test:frontend` and `npm run build:frontend` from the root before opening the PR.
+- Run `npm run check:deps`, `npm run check:backend`, `npm run test:backend`, `npm run test:electron`, `npm run test:docs`, `npm run check:frontend`, `npm run test:frontend` and `npm run build:frontend` from the root before opening the PR.

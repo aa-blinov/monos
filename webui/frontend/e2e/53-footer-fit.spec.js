@@ -41,35 +41,27 @@ test('настройки: внизу страницы отмечена та ча
     return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 40;
   }), { timeout: 5000, message: 'the marked part of Settings is the part on screen' }).toBe(true);
   await buttons.nth(count - 2).click();
-  await page.waitForTimeout(1300);
   await expect(buttons.nth(count - 2)).toHaveAttribute('aria-current', 'true');
   await buttons.nth(0).click();
-  await page.waitForTimeout(1300);
   await expect(buttons.nth(0)).toHaveAttribute('aria-current', 'true');
 });
 
 // Narrow window: the strip keeps the marked part in sight, so the list does not seem to fly away to the left.
 test('настройки на узком окне: отмеченная часть всегда видна в полосе', async ({ page }) => {
-  // Chromium on the Linux CI hangs in page.evaluate after this 360px scroll; the
-  // strip itself is covered by the footer and desktop Settings tests here.
-  test.skip(process.env.CI === 'true', 'Chromium CI hangs in page.evaluate at 360px');
   await prepareMonos(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/settings');
   await page.getByTestId('settings-nav').waitFor({ state: 'attached' });
-  // Scroll to the end, where Help becomes the marked part. The strip then has to
-  // bring it into view; clicking the clipped last button is a different problem.
-  await page.evaluate(() => {
-    const scroller = document.querySelector('main [class*="overflow-y-auto"]');
-    scroller.scrollTop = scroller.scrollHeight;
-  });
-  await page.waitForTimeout(1300);
-  const visible = await page.evaluate(() => {
-    const strip = document.querySelector('[data-testid="settings-nav"]');
-    const mark = strip.querySelector('[aria-current="true"]');
-    const s = strip.getBoundingClientRect();
-    const m = mark.getBoundingClientRect();
-    return m.left >= s.left - 1 && m.right <= s.right + 1;
-  });
-  expect(visible).toBe(true);
+  // Scroll to the end with the wheel, where Help becomes the marked part: page.evaluate after a
+  // 360px scroll hung Chromium on the Linux CI. The strip then has to bring it into view;
+  // clicking the clipped last button is a different problem.
+  await page.mouse.move(180, 400);
+  await page.mouse.wheel(0, 100000);
+  const strip = page.getByTestId('settings-nav');
+  const mark = strip.locator('[aria-current="true"]');
+  await expect.poll(async () => {
+    const s = await strip.boundingBox();
+    const m = await mark.boundingBox();
+    return Boolean(s && m && m.x >= s.x - 1 && m.x + m.width <= s.x + s.width + 1);
+  }, { timeout: 5000, message: 'the marked part is inside the strip' }).toBe(true);
 });

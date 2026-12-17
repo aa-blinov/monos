@@ -144,7 +144,7 @@ npm run check:backend    # node --check on six backend files
 npm run test:backend     # node --test over the backend
 npm run check:frontend   # svelte-check
 npm run test:frontend    # node --test for lib/, vitest for the components
-npm run test:e2e         # Playwright, 84 spec files
+npm run test:e2e         # Playwright e2e specs
 npm run build:frontend   # the production bundle
 npm run electron:dev     # the desktop app, with the frontend built first
 npm run dist:mac         # a .dmg
@@ -176,6 +176,7 @@ The documents:
 - [PUBLISHING](docs/PUBLISHING.md) describes the release process.
 - [ACCESS](docs/ACCESS.md) explains opening Monos from a phone.
 - [MCP](docs/MCP.md) is the complete guide to local AI connections: HTTP, stdio, clients, tools, resources, prompts, security and troubleshooting.
+- [API](docs/API.md) lists every backend route the app registers.
 - [RELEASE-QA](docs/RELEASE-QA.md) lists what to check before a release.
 - [webui/README.md](webui/README.md) describes the internals of the web app.
 

@@ -2,6 +2,9 @@ version: 2
 
 # Dependency updates are the cheapest maintenance a repository can do, and
 # dependabot's grouping keeps the pull requests small enough to review.
+# Every package.json in the tree is covered: the root, the frontend and the
+# backend each get their own npm updates. There is no Go, Rust, Docker or
+# Python dependency left in this repository to watch over.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -17,15 +20,6 @@ updates:
         # instead, and it arrives on its own.
         patterns: ['*', '!aa-blinov/golden-repo']
 
-  - package-ecosystem: pip
-    directory: /
-    schedule:
-      interval: weekly
-    labels: [dependencies, python]
-    groups:
-      python:
-        patterns: ['*']
-
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -35,26 +29,20 @@ updates:
       npm:
         patterns: ['*']
 
-  - package-ecosystem: gomod
-    directory: /
+  - package-ecosystem: npm
+    directory: /webui/frontend
     schedule:
       interval: weekly
-    labels: [dependencies, go]
+    labels: [dependencies, javascript]
     groups:
-      go:
+      npm:
         patterns: ['*']
 
-  - package-ecosystem: cargo
-    directory: /
+  - package-ecosystem: npm
+    directory: /webui/backend
     schedule:
       interval: weekly
-    labels: [dependencies, rust]
+    labels: [dependencies, javascript]
     groups:
-      cargo:
+      npm:
         patterns: ['*']
-
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
-    labels: [dependencies, docker]

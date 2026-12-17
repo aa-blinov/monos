@@ -52,16 +52,18 @@ npm run test:electron  # из корня: тесты меню на node:test
 npm run test:docs  # из корня: docs-freshness сверяет код с документацией
 npm run test:release  # из корня: changelog-driven release notes и branch/tag workflow
 
-# Домашний стиль (house style) — тот же чек, что гоняет CI
-gh api "repos/aa-blinov/golden-repo/contents/scripts/housecheck.py?ref=$(gh api repos/aa-blinov/golden-repo/commits/main --jq .sha)" --jq .content | base64 -d > /tmp/housecheck.py
-gh api "repos/aa-blinov/golden-repo/contents/standard.json?ref=$(gh api repos/aa-blinov/golden-repo/commits/main --jq .sha)" --jq .content | base64 -d > /tmp/standard.json
+# Домашний стиль (house style) — тот же чек и тот же пин, что в CI (.github/workflows/house-style.yml)
+gh api "repos/aa-blinov/golden-repo/contents/scripts/housecheck.py?ref=6673454f1e903c7bb7fd0254dea3d98272156834" --jq .content | base64 -d > /tmp/housecheck.py
+gh api "repos/aa-blinov/golden-repo/contents/standard.json?ref=6673454f1e903c7bb7fd0254dea3d98272156834" --jq .content | base64 -d > /tmp/standard.json
 python3 /tmp/housecheck.py .
 ```
 
-Проверка стиля живёт в CI отдельным workflow и в локальный список не входила: с 1.23.9 она девять коммитов
-подряд была красной на двух строках `note-templates.js` с пробелом после `>`, и никто этого не видел, потому
-что смотрели только на `ci`. Чекер не вендорится намеренно — он тянется из `aa-blinov/golden-repo` по пину,
-поэтому локальный прогон берёт его оттуда же, командой выше.
+Проверка стиля живёт в CI отдельным workflow (`house-style`) и в локальный список не входила: с 1.23.9 она
+девять коммитов подряд была красной на двух строках `note-templates.js` с пробелом после `>`, и никто этого
+не видел, потому что смотрели только на `ci`. Чекер не вендорится намеренно — он тянется из
+`aa-blinov/golden-repo` по пину, поэтому локальный прогон берёт его оттуда же, командой выше: пин в команде
+тот же SHA, что в workflow, иначе локально зелёное расходится с CI. Отдельный workflow виден в проверках
+PR своим именем `House style` — смотрите оба чека, а не только `ci`.
 
 Тесты лежат рядом с тем, что проверяют, и запускаются по одному:
 
@@ -95,7 +97,7 @@ webui/
       lib/          # Общие модули (icons.js, search.js)
         search.js   # Подсветка и разбор поискового запроса
         search.test.js # Тесты клиентского поиска на node:test
-      stores.js     # Svelte stores (editMode, syncScroll)
+      stores.js     # Svelte stores (состояние редактора, persisted-настройки, тема)
       app.css       # Gruvbox тема
   .data/            # SQLite БД, настройки Git
 notes/              # Markdown заметки
@@ -103,42 +105,23 @@ notes/              # Markdown заметки
 
 ## API эндпоинты
 
-| Метод  | Путь                             | Описание                  |
-| ------ | -------------------------------- | ------------------------- |
-| GET    | `/api/tree`                      | Дерево директорий         |
-| GET    | `/api/file?path=`                | Читать файл               |
-| POST   | `/api/file?path=`                | Сохранить файл            |
-| DELETE | `/api/file?path=`                | В корзину (`.trash/`), папка целиком; `permanent=1` — насовсем |
-| POST   | `/api/file/rename?path=`         | Переименовать             |
-| POST   | `/api/file/move?source=&target=` | Переместить               |
-| GET    | `/api/file-info?path=`           | Инфо о файле              |
-| PUT    | `/api/file/metadata?path=`       | Обновить метаданные       |
-| POST   | `/api/notes/create`              | Создать заметку           |
-| GET    | `/api/notes/recent`              | Последние открытые        |
-| GET    | `/api/notes/trash`               | Корзина (путь — откуда удалена) |
-| POST   | `/api/notes/restore?path=`       | Из корзины на место       |
-| POST   | `/api/search`                    | Поиск                     |
-| GET    | `/api/notes/backlinks?path=`     | Обратные ссылки           |
-| GET    | `/api/notes/resolve-link?name=`  | Найти заметку по названию |
-| GET    | `/api/directories`               | Список папок              |
-| POST   | `/api/directory/create?path=`    | Создать папку             |
-| POST   | `/api/directory/icon?path=`      | Иконка и цвет             |
-| GET    | `/api/git/status`                | Git статус                |
-| POST   | `/api/git/setup`                 | Настроить Git             |
-| POST   | `/api/git/sync`                  | Синхронизация             |
-| GET    | `/api/git/log`                   | История коммитов          |
-| GET    | `/api/git/repos?token=`          | Список репозиториев       |
-| GET    | `/api/git/branches?token=&repo=` | Ветки                     |
-| GET    | `/api/git/user?token=`           | Пользователь GitHub       |
-| GET    | `/api/git/conflicts`             | Конфликты                 |
-| POST   | `/api/git/conflicts/resolve`     | Разрешить конфликты       |
+Полный список роутов (метод, путь, файл регистрации) — в [docs/API.md](docs/API.md). Он не пишется
+руками: генерируется из регистраций в `webui/backend/`, и `docs-freshness` падает, когда таблица и
+код расходятся. Карта файлов: `routes/tree.js` (дерево), `routes/files.js` (файлы и свойства),
+`routes/locks.js` (замки), `routes/notes.js` (заметки, теги, настройки), `routes/git.js` (git,
+устройство, конфликты), `routes/attachments.js` (вложения), `routes/backup.js` (экспорт/импорт
+ZIP), `routes/print.js` (печать и PDF), `routes/publish.js` (публикация сайта), `routes/agent.js`
+(ревью агента), `routes/mcp.js` и `mcp-runtime.js` (`/mcp`), `routes/clip.js` (клиппер),
+`routes/lan.js` (доступ с других устройств), `routes/storage.js` (папка заметок), `routes/templates.js`,
+`routes/saved-searches.js`, `routes/connections.js` (граф, обратные ссылки, обслуживание),
+`watcher.js` (`/api/events`), `index.js` (`/health`).
 
 ## Git и версионирование
 
 1. Перед синхронизацией — нажать **Format** (иконка волшебной палочки в редакторе)
-1. **Sync** в футере сайдбара — pull + commit + push
+2. **Sync** в футере сайдбара — commit + pull + push (сначала коммит: pull в грязное дерево git откажет, а это ровно тот случай, ради которого sync существует)
 3. Pre-commit хуки в репозитории: mdformat, ruff, pre-commit-hooks
-2. **Фоновая синхронизация не прерывает работу**: упавший раунд показывается в строке синхронизации сайдбара (значок,
+4. **Фоновая синхронизация не прерывает работу**: упавший раунд показывается в строке синхронизации сайдбара (значок,
    подпись и причина в подсказке), а не окном поверх текста. Успешный раунд снимает отметку
 
 ## Интерфейс
@@ -492,8 +475,7 @@ notes/              # Markdown заметки
 - **MCP is local-only and shares the note service.** `/mcp` is mounted before LAN/page auth and checks its own `mcp_` token plus a direct loopback address; LAN, clipper and phone tokens never authorize it. REST and MCP both call `note-service.js`. MCP writes prepare the agent-review checkpoint before changing the file, while ordinary REST saves must not be marked as agent changes. Locked notes never inherit an unlock session. The user and protocol contract is `docs/MCP.md`.
 - **The stdio MCP command is a bridge, not a second backend.** `Monos --mcp-stdio` skips the single-instance lock and window, reads the owner-only `.data/mcp-endpoint.json` written after a successful bind, and forwards to the running app. Do not start SQLite or a watcher in that mode. Remove discovery only when its instance id still belongs to the stopping process.
 - **The backend loads its dependencies from the root `node_modules`.** `webui/backend/package.json` holds only `better-sqlite3`, because that one is compiled and has to match the runtime that loads it: the tests run on plain Node with the copy in `webui/backend/node_modules`, the app runs on Electron with the copy in the root. `npm run check:deps` fails when a runtime dependency is missing from the root file, and CI runs it. A new backend dependency goes into the root `package.json` too.
-- **`webui/run.sh` and `pyproject.toml` are leftovers.** The project was a Python app with a FastAPI backend once. `run.sh` installs `requirements.txt` and starts `uvicorn`, and neither exists now; `pyproject.toml` carries the mdformat, ruff and pre-commit tooling the hooks use, and a `tui` group for a text interface that was never built. There is no Python in the application.
-- **The last line of `docs/CONTRIBUTING.md` names two scripts that do not exist.** It asks for `npm run check` and `npm run test` from the root. The root has `check:backend`, `check:frontend`, `test:backend`, `test:frontend` and `test:e2e`. Run the ones that exist.
+- **There is no Python in the application.** `pyproject.toml` only configures the mdformat and ruff pre-commit hooks; the old `webui/run.sh` (uvicorn + requirements.txt) and the never-built `tui` group are gone. The root `CONTRIBUTING.md` is a stub pointing at `docs/CONTRIBUTING.md`, which is the one canonical copy — run the check scripts it names, they all exist at the root.
 - **The file is the truth and the index is a cache.** Every write goes to the Markdown file first. `notes.db` can be deleted and rebuilt from the folder, so an index update is never the only copy of anything. `indexAllFiles` skips a note the index already holds, comparing text, modification time and place, which means a file changed outside the app is picked up by the watcher rather than by the index.
 - **The FTS index uses a trigram tokenizer, and the ranking lives in `search.js`.** The first version used `unicode61`, which indexes whole words and silently dropped `сеть` for «подсеть» and `rag` for «fragment». The tokenizer is the reason a search matches inside a word, and the score and the excerpts are still computed in `search.js` over the rows the index returns.
 - **The port is not a constant in the packaged app.** `electron/main.cjs` starts the backend with `{ port: 0 }` and reads the port back, then sets `ALLOWED_ORIGINS` afterwards, because the port is known only once the server binds. `appOrigins` reaches the clipper routes as a function for the same reason: a list captured at registration time left the development defaults in place and made a packaged app refuse its own origin.

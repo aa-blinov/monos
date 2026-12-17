@@ -24,7 +24,9 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'release-smoke',
+      // The dev server, honestly named: the production shape (built page served by the backend)
+      // is playwright.release.config.js, run at release time.
+      name: 'smoke',
       use: { ...devices['Desktop Chrome'] },
     },
   ],

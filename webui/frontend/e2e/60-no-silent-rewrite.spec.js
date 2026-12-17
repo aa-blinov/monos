@@ -33,13 +33,17 @@ test('одна правка в первом абзаце не переписыв
   const editor = page.getByTestId('rich-editor-input');
   await expect(editor.locator('p').first()).toContainText('First paragraph.');
 
-  // A letter typed and taken back: the file is the same bytes.
+  // A letter typed and taken back: the file is the same bytes. Proven by a save cycle in between:
+  // the typed letter lands on disk first, then its removal lands and the rest is byte-identical —
+  // a fixed wait could pass before any save ran at all and prove nothing.
   await editor.locator('p').first().click();
   await page.keyboard.press('End');
   await page.keyboard.type('x');
+  await expect.poll(async () => bodyOf((await (await page.request.get(`/api/file?${query}`)).json()).content), { timeout: 10_000 })
+    .toBe(BODY.replace('First paragraph.', 'First paragraph.x'));
   await page.keyboard.press('Backspace');
-  await page.waitForTimeout(2500);
-  expect(String((await (await page.request.get(`/api/file?${query}`)).json()).content)).toBe(original);
+  await expect.poll(async () => String((await (await page.request.get(`/api/file?${query}`)).json()).content), { timeout: 10_000 })
+    .toBe(original);
 
   // A letter that stays: only the first paragraph differs.
   await page.keyboard.type('!');

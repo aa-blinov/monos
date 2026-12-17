@@ -55,7 +55,8 @@
       "!webui/frontend/node_modules/**",
       "!webui/frontend/e2e/**",
       "!webui/backend/**/*.test.js",
-      "!webui/backend/support/**"
+      "!webui/backend/support/**",
+      "!electron/**/*.test.cjs"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**",
@@ -113,9 +114,8 @@
     "better-sqlite3": "^13.0.3",
     "cors": "^2.8.6",
     "express": "^5.3.0",
-    "isomorphic-git": "^1.44.3",
     "lowlight": "^3.3.0",
-    "marked": "^18.1.1",
+    "marked": "^18.4.2",
     "multer": "^2.1.1",
     "node-pty": "^1.1.0",
     "zod": "^4.6.7"

@@ -1,24 +1,8 @@
-[project]
-name = "monos"
-version = "0.1.0"
-description = "Personal note management system with automated formatting and organization"
-readme = "README.md"
-requires-python = ">=3.12"
-authors = [{name = "Zed Notes"}]
-
-[dependency-groups]
-dev = [
-    "mdformat>=0.7.16",
-    "mdformat-gfm>=0.6.0",
-    "mdformat-frontmatter>=0.4.0",
-    "pre-commit>=3.0.0",
-    "ruff>=0.1.0",
-]
-
-tui = [
-    "textual>=0.40.0",
-    "pyyaml>=6.0",
-]
+# Tool configuration only. There is no Python in the application: this file
+# configures the mdformat and ruff pre-commit hooks and nothing else. (The
+# `tui` dependency group and the project metadata that used to stand here
+# belonged to a text interface that was never built and a Python backend
+# that was replaced long ago; both were removed with webui/run.sh.)
 
 [tool.ruff]
 line-length = 120

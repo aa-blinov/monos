@@ -124,10 +124,16 @@ test('закрепление: открепили в боковой панели,
   await item.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Unpin Note' }).click();
   await expect(pin).toHaveAttribute('aria-pressed', 'false');
-  // The open note does not write the old flag back over the sidebar's change.
-  await page.waitForTimeout(1800);
+  // The open note does not write the old flag back over the sidebar's change: prove it with a save
+  // cycle of its own — a letter typed now lands on disk with the sidebar's flag, not the editor's old one.
   const onDisk = async () => String((await (await page.request.get(`/api/file?path=${encodeURIComponent(created.path)}`)).json()).content);
-  expect(await onDisk()).not.toMatch(/pinned: true/);
+  await page.getByTestId('rich-editor-input').locator('p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('x');
+  await expect.poll(async () => {
+    const content = await onDisk();
+    return content.includes('textx') && !/pinned: true/.test(content);
+  }, { timeout: 10_000 }).toBe(true);
   // And back: pinning from the note reaches the sidebar.
   await pin.click();
   await expect(page.getByTestId('pinned-list').getByRole('button', { name: new RegExp(title) })).toBeVisible();

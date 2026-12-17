@@ -1,15 +1,27 @@
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const files = [
-  'webui/backend/index.js',
-  'webui/backend/search.js',
-  'webui/backend/database.js',
-  'webui/backend/indexing.js',
-  'webui/backend/routes/git.js',
-  'webui/backend/routes/files.js',
-];
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const backendDir = path.join(root, 'webui', 'backend');
 
-for (const file of files) {
+// Every backend source file, tests and their support helpers excluded: the check promises the whole
+// backend parses, so it walks the tree instead of naming a few files that silently fall behind.
+function sourceFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'support' && entry.name !== 'node_modules') out.push(...sourceFiles(full));
+    } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.test.js')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+for (const file of sourceFiles(backendDir).sort()) {
   const result = spawnSync(process.execPath, ['--check', file], {
     stdio: 'inherit',
     shell: false,

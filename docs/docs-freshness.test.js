@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, basename, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,21 +48,60 @@ test('docs/LIB.md существует и не пустой', () => {
 test('docs/LIB.md упоминает каждый модуль из lib/ (без учёта .test.js)', () => {
   const modules = listLibModules();
   assert.ok(modules.length > 20, `ожидалось много модулей, нашлось ${modules.length}`);
-  const missing = modules.filter((m) => {
-    // ищем упоминание как `\`${m}\`` или как ссылку в таблице.
-    // для вложенных (api/client.js) ищем по basename "client"
-    const patterns = [
-      new RegExp('`' + m.replace(/[/.]/g, '[/.]') + '`'),
-      new RegExp('\\b' + basename(m).replace(/[/.]/g, '[/.]') + '\\b'),
-    ];
-    return !patterns.some((p) => p.test(libDoc));
-  });
+  // The exact `` `<module>.js` `` entry is required: a bare basename word anywhere in the file
+  // (which is how this test used to pass on rows describing modules that do not exist, and on
+  // descriptions of modules that do something else entirely) no longer counts as a mention.
+  const missing = modules.filter((m) => !libDoc.includes(`\`${m}.js\``));
   assert.equal(
     missing.length,
     0,
     `LIB.md не упоминает модули: ${missing.join(', ')}\n` +
       `Добавь строку в таблицу — иначе новый контрибьютор не найдёт helper.`,
   );
+});
+
+test('каждая запись таблицы LIB.md указывает на существующий файл', () => {
+  const missing = [];
+  for (const line of libDoc.split('\n')) {
+    const entry = line.match(/^\| `([^`]+)` \|/)?.[1];
+    if (!entry || !entry.endsWith('.js')) continue;
+    if (!existsSync(join(libDir, entry))) missing.push(entry);
+  }
+  assert.deepEqual(missing, [], `LIB.md описывает отсутствующие файлы: ${missing.join(', ')}`);
+});
+
+test('docs/API.md совпадает с регистрациями роутов бэкенда', () => {
+  const backendDir = join(repoRoot, 'webui', 'backend');
+  const registered = new Set();
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules') walk(join(dir, entry.name));
+      } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.test.js')) {
+        const text = readFileSync(join(dir, entry.name), 'utf8');
+        for (const m of text.matchAll(/\bapp\.(get|post|put|patch|delete|all)\(\s*'([^']+)'/g)) {
+          registered.add(`${m[1].toUpperCase()} ${m[2]}`);
+        }
+      }
+    }
+  };
+  walk(backendDir);
+  const apiDoc = readFileSync(join(repoRoot, 'docs/API.md'), 'utf8');
+  const listed = new Set([...apiDoc.matchAll(/\| (GET|POST|PUT|PATCH|DELETE|ALL) \| `([^`]+)` \|/g)].map((m) => `${m[1]} ${m[2]}`));
+  const unlisted = [...registered].filter((route) => !listed.has(route)).sort();
+  const phantom = [...listed].filter((route) => !registered.has(route)).sort();
+  assert.deepEqual({ unlisted, phantom }, { unlisted: [], phantom: [] }, 'docs/API.md расходится с регистрациями в webui/backend');
+});
+
+test('docs/STATE.md называет каждый persisted-стор и верный дефолт contentWidth', () => {
+  const state = readFileSync(join(repoRoot, 'docs/STATE.md'), 'utf8');
+  const stores = readFileSync(join(libDir, '..', 'stores.js'), 'utf8');
+  const keys = [...stores.matchAll(/export const ([A-Za-z]+) = persisted\(/g)].map((m) => m[1]);
+  const missing = keys.filter((key) => !state.includes(`\`${key}\``));
+  assert.deepEqual(missing, [], `STATE.md не называет persisted-сторы: ${missing.join(', ')}`);
+  const widthDefault = stores.match(/persisted\('contentWidth',\s*'([^']+)'/)?.[1];
+  assert.ok(widthDefault && state.includes(`| \`contentWidth\` | \`'${widthDefault}'\` |`), 'дефолт contentWidth в STATE.md — из stores.js');
+  assert.ok(!state.includes('svelte-spa-router'), 'роутер в STATE.md — svelte-routing, как в зависимостях');
 });
 
 test('docs/architecture.md упоминает ключевые системы', () => {
@@ -89,7 +128,7 @@ test('docs/STATE.md описывает 3 уровня state', () => {
 
 test('README ссылается на все docs/ файлы', () => {
   const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
-  for (const doc of ['architecture.md', 'STATE.md', 'LIB.md', 'FRONTMATTER.md', 'CONTRIBUTING.md', 'PUBLISHING.md', 'MCP.md']) {
+  for (const doc of ['architecture.md', 'STATE.md', 'LIB.md', 'FRONTMATTER.md', 'CONTRIBUTING.md', 'PUBLISHING.md', 'MCP.md', 'API.md']) {
     assert.ok(
       readme.includes(doc),
       `README.md должен ссылаться на ${doc}`,

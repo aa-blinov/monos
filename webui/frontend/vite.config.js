@@ -1,12 +1,47 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // fileURLToPath, not URL.pathname: on Windows the pathname keeps a leading slash
 // ("/E:/…"), the cache looks absent, and vitest falls back to compiling the whole
 // kit from source in every worker.
 const kitCacheIndex = fileURLToPath(new URL("./node_modules/.cache/monos-test-kit/index.js", import.meta.url));
+
+// The cache is used only while it matches the kit on disk (version and a content hash over the kit
+// sources, recomputed the same way scripts/precompile-test-kit.mjs stamps it). A bare `vitest run`
+// after a kit update would otherwise test the old kit and report green; a stale cache now falls back
+// to compiling the kit from source until the next `npm test` rebuilds it.
+function kitCacheFresh() {
+  try {
+    const stamp = JSON.parse(readFileSync(new URL("./node_modules/.cache/monos-test-kit/stamp.json", import.meta.url), "utf8"));
+    const kitDir = fileURLToPath(new URL("./node_modules/@monos/ui", import.meta.url));
+    const kitVersion = JSON.parse(readFileSync(path.join(kitDir, "package.json"), "utf8")).version;
+    const svelteVersion = JSON.parse(readFileSync(fileURLToPath(new URL("./node_modules/svelte/package.json", import.meta.url)), "utf8")).version;
+    if (stamp.kitVersion !== kitVersion || stamp.svelteVersion !== svelteVersion) return false;
+    const hash = createHash("sha256");
+    const files = [];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else files.push(path.relative(path.join(kitDir, "src"), full).split(path.sep).join("/"));
+      }
+    };
+    walk(path.join(kitDir, "src"));
+    for (const rel of files.sort()) {
+      hash.update(rel);
+      hash.update("\0");
+      hash.update(readFileSync(path.join(kitDir, "src", rel)));
+      hash.update("\0");
+    }
+    return stamp.kitHash === hash.digest("hex");
+  } catch {
+    return false;
+  }
+}
 
 // The Content-Security-Policy belongs to the production build: the app loads nothing
 // from third parties and runs no inline script, so the policy only blocks what it
@@ -34,7 +69,7 @@ export default defineConfig({
         // Precompiled kit (scripts/precompile-test-kit.mjs, run by the test script): aliased only
         // when the cache exists, so a bare `vitest run` without it falls back to compiling the
         // kit from source — slower, but never broken.
-        alias: existsSync(kitCacheIndex)
+        alias: existsSync(kitCacheIndex) && kitCacheFresh()
           ? [{ find: /^@monos\/ui$/, replacement: kitCacheIndex }]
           : undefined,
       }

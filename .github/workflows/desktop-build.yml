@@ -12,9 +12,10 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -30,12 +31,16 @@ jobs:
       - run: npm run check:deps
       - run: npm run check:backend
       - run: npm run test:backend
+      - run: npm run test:electron
       - run: npm run test:frontend
       - run: npm run check:frontend
       - run: npm run test:release
       - run: node --test docs/docs-freshness.test.js
       - run: npm --prefix webui/frontend exec playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npm --prefix webui/frontend run test:e2e:prod
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm --prefix webui/frontend audit --omit=dev --audit-level=high
 
   build:
     needs: test
@@ -65,12 +70,13 @@ jobs:
               release/*.AppImage
               release/*.deb
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
       # Vite's production graph exceeds Node's default 2 GB heap on the macOS runners.
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -82,7 +88,7 @@ jobs:
       - run: npm ci
         working-directory: webui/frontend
       - run: npm run ${{ matrix.script }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.paths }}
@@ -92,9 +98,10 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release-artifacts
           merge-multiple: true
@@ -113,7 +120,7 @@ jobs:
           Notes are kept when you install over an older version.
           EOF
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           name: Monos ${{ github.ref_name }}
           body_path: release-notes.md
