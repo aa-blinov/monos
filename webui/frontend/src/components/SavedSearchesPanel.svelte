@@ -28,6 +28,7 @@
   $: alreadySaved = $savedSearches.some((entry) => entry.query === trimmedQuery);
 
   async function save() {
+    if (busy) return;
     if (!trimmedQuery) {
       error = $localizedText.savedSearches.nothingToSave;
       return;
@@ -52,7 +53,7 @@
   }
 
   async function confirmRename() {
-    if (!editing) return;
+    if (busy || !editing) return;
     const id = editing;
     editing = null;
     busy = true;

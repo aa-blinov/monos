@@ -98,6 +98,9 @@
   let isLoading = true;
   /** @type {string} */
   let error = '';
+  // The create-folder dialog's own failure: the shared `error` also feeds the banner behind the dialog,
+  // and showing one text in two alerts (or a stale banner text inside a fresh dialog) read as two errors.
+  let folderError = '';
 
   /** @type {boolean} */
   let showCreateFolderModal = false;
@@ -560,6 +563,7 @@
   export function openNewFolder() {
     newFolderName = '';
     newFolderNameInput = '';
+    folderError = '';
     showCreateFolderModal = true;
   }
 
@@ -688,17 +692,18 @@
   $: folderNameProblem = fileNameProblem(newFolderNameInput);
 
   async function createFolder() {
-    if (!newFolderNameInput.trim() || folderNameProblem) return;
+    if (isCreating || !newFolderNameInput.trim() || folderNameProblem) return;
     const fullPath = newFolderName ? `${newFolderName}/${newFolderNameInput}` : newFolderNameInput;
     try {
       isCreating = true;
+      folderError = '';
       await createFolderRequest(fullPath);
       showCreateFolderModal = false;
       newFolderNameInput = '';
       await loadTree();
       await loadDirectories();
     } catch (err) {
-      error = $localizedText.sidebar.errors.createFolder(err.message);
+      folderError = $localizedText.sidebar.errors.createFolder(err.message);
     } finally {
       isCreating = false;
     }
@@ -937,6 +942,7 @@
       dispatch('openCreateNote', { category: categoryPath });
     } else if (action === 'newFolder') {
       newFolderName = categoryPath;
+      folderError = '';
       showCreateFolderModal = true;
     } else if (action === 'setIcon') {
       iconPickerIsDir = contextMenu.isDir;
@@ -1073,10 +1079,11 @@
       }
       return true;
     } catch (err) {
-      error = $localizedText.sidebar.errors.delete(err.message);
       // A delete that failed part-way may already have moved some items: the tree must say so, not keep
-      // showing them until the next manual reload.
+      // showing them until the next manual reload. The message is set after the reload — loadTree clears
+      // `error` as it starts, so setting it first (as before) erased the very reason shown to the person.
       await loadTree();
+      error = $localizedText.sidebar.errors.delete(err.message);
       return false;
     }
   }
@@ -1101,8 +1108,10 @@
       if (activeMoveIndex >= 0) navigateToPath(movedPaths[activeMoveIndex], false);
       else if (movedPaths.length === 1) navigateToPath(movedPaths[0], false);
     } catch (err) {
-      error = isTrashedNameClash(err) ? $localizedText.sidebar.errors.trashedName : $localizedText.sidebar.errors.move(err.message);
+      const message = isTrashedNameClash(err) ? $localizedText.sidebar.errors.trashedName : $localizedText.sidebar.errors.move(err.message);
+      // After the reload, for the same reason as in deleteItems: loadTree clears `error` on entry.
       await loadTree();
+      error = message;
     }
   }
 
@@ -1191,7 +1200,7 @@
 
   async function applyBulkTag() {
     const tag = bulkTagValue.trim();
-    if (!tag || bulkTagPaths.length === 0) return;
+    if (bulkBusy || !tag || bulkTagPaths.length === 0) return;
     bulkBusy = true;
     bulkError = '';
     try {
@@ -1698,8 +1707,8 @@
         <FieldControl id="folder-name" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { if (e.key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showCreateFolderModal = false; } }} />
         {#if folderNameProblem && folderNameProblem !== 'empty'}
           <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(folderNameProblem)}</p>
-        {:else if error}
-          <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{error}</p>
+        {:else if folderError}
+          <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{folderError}</p>
         {/if}
       </div>
       <div class="flex gap-6 mt-8">

@@ -52,6 +52,7 @@
   }
 
   async function act(kind, paths) {
+    if (busy || !paths?.length) return;
     busy = true;
     error = '';
     try {
@@ -113,14 +114,16 @@
         {:else}
           <pre class="rounded-ui max-h-[52vh] flex-1 overflow-auto border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)] p-3 font-mono text-xs leading-relaxed" data-testid="agent-review-diff">{#each diff.split('\n') as line}<span class="block {lineClass(line)}">{line.startsWith('@@') ? '⋯' : line || ' '}</span>{/each}</pre>
         {/if}
-      {/if}
+        {:else if !error && !$agentReview.error}
+          <p class="text-sm text-[var(--text-tertiary)]" data-testid="agent-review-empty">{$localizedText.agentReview.empty}</p>
+        {/if}
       {#if error || $agentReview.error}<p class="mt-2 text-xs text-[var(--red-text)]">{error || $agentReview.error}</p>{/if}
     </div>
   </div>
   <div class="mt-6 flex flex-wrap items-center justify-end gap-x-6 gap-y-2 border-t border-[var(--border-subtle)] pt-4">
     <p class="mr-auto text-xs text-[var(--text-tertiary)]">{$localizedText.agentReview.footnote}</p>
     <!-- One filled button: keeping the agent's work is the view's main action, reverting it is the framed other way. -->
-    <Button variant="secondary" size="sm" data-testid="agent-review-revert-all" disabled={busy} on:click={() => act('revert', changes.map((c) => c.path))}>{$localizedText.agentReview.revertAll}</Button>
-    <Button variant="primary" size="sm" data-testid="agent-review-keep-all" disabled={busy} on:click={() => act('keep', changes.map((c) => c.path))}>{$localizedText.agentReview.keepAll}</Button>
+    <Button variant="secondary" size="sm" data-testid="agent-review-revert-all" disabled={busy || !changes.length} on:click={() => act('revert', changes.map((c) => c.path))}>{$localizedText.agentReview.revertAll}</Button>
+    <Button variant="primary" size="sm" data-testid="agent-review-keep-all" disabled={busy || !changes.length} on:click={() => act('keep', changes.map((c) => c.path))}>{$localizedText.agentReview.keepAll}</Button>
   </div>
 </Modal></Portal>

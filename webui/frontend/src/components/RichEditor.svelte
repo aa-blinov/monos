@@ -73,16 +73,19 @@
   function syncSlashAria(slashOpen, slashIndex, wikiOpen, wikiIndex) {
     const dom = editor?.view?.dom;
     if (!dom) return;
-    if (slashOpen) {
-      dom.setAttribute('aria-haspopup', 'listbox');
-      dom.setAttribute('aria-expanded', 'true');
-      dom.setAttribute('aria-controls', 'slash-menu');
-      dom.setAttribute('aria-activedescendant', `slash-option-${slashIndex}`);
-    } else if (wikiOpen) {
+    // Wiki first, like the keys (rich-editor-keys.js): if both menus are somehow open, the arrows and
+    // Enter drive the wiki list, so the announced descendant must name that list's item, not the
+    // slash menu's — otherwise a screen reader names a different action than Enter would run.
+    if (wikiOpen) {
       dom.setAttribute('aria-haspopup', 'listbox');
       dom.setAttribute('aria-expanded', 'true');
       dom.setAttribute('aria-controls', 'wiki-suggestions-menu');
       dom.setAttribute('aria-activedescendant', `wiki-option-${wikiIndex}`);
+    } else if (slashOpen) {
+      dom.setAttribute('aria-haspopup', 'listbox');
+      dom.setAttribute('aria-expanded', 'true');
+      dom.setAttribute('aria-controls', 'slash-menu');
+      dom.setAttribute('aria-activedescendant', `slash-option-${slashIndex}`);
     } else {
       for (const name of ['aria-haspopup', 'aria-expanded', 'aria-controls', 'aria-activedescendant']) dom.removeAttribute(name);
     }

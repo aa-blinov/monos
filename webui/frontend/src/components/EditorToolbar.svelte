@@ -90,7 +90,13 @@
   // and the next Tab starts from the top of the page instead of the toolbar. Hand it back to the
   // trigger that opened the menu, as the kit Menu does.
   function focusToolbarTrigger(selector) {
-    tick().then(() => document.querySelector(selector)?.focus());
+    tick().then(() => {
+      // A menu item may have opened a modal (Link opens the URL prompt): focus must stay with it, not
+      // return to the trigger behind the dialog — the kit traps Tab only from inside the panel, so focus
+      // outside it would walk the page straight through the open modal.
+      if (document.querySelector('[aria-modal="true"]')) return;
+      document.querySelector(selector)?.focus();
+    });
   }
   function runMore(action) {
     action();

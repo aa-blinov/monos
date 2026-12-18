@@ -140,14 +140,18 @@
       bind:inputEl={searchInputEl}
       placeholder={$localizedText.header.search}
       label={$localizedText.header.search}
-      aria-expanded={showTagSuggestions}
-      aria-controls="header-tag-suggestions"
       title={$localizedText.header.searchHint}
       class="flex-1 monos-search-field"
       clearLabel={$localizedText.header.closeSearch}
       on:input={handleSearchInput}
       on:clear={clearSearch}
-      on:keydown={(e) => { if (e.detail?.key === 'Escape' && !$searchQuery) clearSearch(); }}
+      on:keydown={(e) => {
+        if (e.detail?.key !== 'Escape') return;
+        // Escape first closes the tag suggestions (the derived flag reopens them on the next edit);
+        // with nothing open, on an empty query it closes the search itself, as before.
+        if (showTagSuggestions) showTagSuggestions = false;
+        else if (!$searchQuery) clearSearch();
+      }}
       on:focus={loadTags}
     >
       <svelte:fragment slot="trailing">
@@ -166,10 +170,13 @@
       </svelte:fragment>
     </SearchField>
     {#if showTagSuggestions}
-      <div id="header-tag-suggestions" role="listbox" aria-label={$localizedText.tags.title} class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
+      <!-- A labelled group of buttons, not a listbox: there is no activedescendant here (focus stays
+           in the field and the tags are tabbed to), so option roles would promise a pattern the
+           interaction does not implement. -->
+      <div id="header-tag-suggestions" role="group" aria-label={$localizedText.tags.title} class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
         <div class="px-3 pb-1 pt-2.5 text-[length:var(--text-whisper-lg)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.tags.title}</div>
         {#each filteredTags as tag}
-          <Button variant="text" size="sm" role="option" aria-selected="false"
+          <Button variant="text" size="sm"
             on:click={() => { clearTimeout(searchTimer); $searchQuery = `#${tag} `; doSearch(); }}
             class="flex w-full items-center text-left px-3 py-2.5 text-sm hover:bg-[var(--bg-secondary)] transition"
           >#{tag}</Button>

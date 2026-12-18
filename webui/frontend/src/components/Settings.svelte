@@ -5,7 +5,7 @@
   import { get } from 'svelte/store';
   import { preferenceSnapshot } from '../lib/stores/persisted.js';
   import { detectPlatform } from '../lib/shortcut-label.js';
-  import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+  import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, Card, Checkbox, FieldControl, SegmentedControl } from '@monos/ui';
   import ConflictResolver from './ConflictResolver.svelte';
   import ConflictCopyMergeModal from './ConflictCopyMergeModal.svelte';
@@ -147,6 +147,7 @@
   let gitConflicts = [];
   let conflictDetails = [];
   let showConflictResolver = false;
+  let conflictBusy = false;
   $: fileConflictDetails = conflictDetails.filter((item) => !String(item.path).endsWith('.md'));
   let conflictIndex = 0;
   let isLoadingRepos = false;
@@ -209,6 +210,17 @@
   // state the server refused. Bumping the nonce after a failure remounts it from the true value.
   let lanCheckboxNonce = 0;
   let mcpCheckboxNonce = 0;
+  // The nonce remount destroys the focused toggle input: after a failed save the focus would land on
+  // the page body. Put it back on the remounted toggle — but only when focus was actually lost, so a
+  // failed token renewal (focus on its button) does not have its focus stolen by the toggle.
+  function restoreToggleFocus(id) {
+    tick().then(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !document.contains(active)) {
+        document.getElementById(id)?.focus();
+      }
+    });
+  }
   let lanStatus = 'loading';
   let lanBusy = false;
   let lanError = '';
@@ -313,6 +325,7 @@
       lanError = $localizedText.settings.lanFailed;
       lan = { ...lan };
       lanCheckboxNonce += 1;
+      restoreToggleFocus('lan-enabled');
     } finally {
       lanBusy = false;
     }
@@ -374,6 +387,7 @@
       mcpError = $localizedText.settings.mcpFailed;
       mcp = { ...mcp };
       mcpCheckboxNonce += 1;
+      restoreToggleFocus('mcp-enabled');
     } finally {
       mcpBusy = false;
     }
@@ -1017,6 +1031,7 @@
 
   async function handleConflictResolve(event) {
     const { path: filePath, choice } = event.detail;
+    conflictBusy = true;
     try {
       await fetch('/api/git/conflicts/resolve', {
         method: 'POST',
@@ -1034,7 +1049,9 @@
         // Resolved is half done until the other devices have it: send it now when sync uploads on its own.
         if (uploadsChanges() && gitStatus?.status !== 'conflict') await handleSync();
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); } finally {
+      conflictBusy = false;
+    }
   }
 
   // Opened from the first-run screen at a section: it is scrolled into view and marked for a moment.
@@ -2093,6 +2110,7 @@
   <ConflictResolver
     conflicts={fileConflictDetails}
     currentIndex={conflictIndex}
+    busy={conflictBusy}
     on:resolve={handleConflictResolve}
     on:done={() => { showConflictResolver = false; }}
   />

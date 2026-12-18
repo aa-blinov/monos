@@ -6,6 +6,9 @@
 
   export let conflicts = [];
   export let currentIndex = 0;
+  // The parent owns the request and says when it lands: until then both choices are off, so a second
+  // click cannot send the opposite choice for the same path and race the first to the server.
+  export let busy = false;
 
   const dispatch = createEventDispatcher();
 
@@ -21,13 +24,13 @@
   // The parent removes the resolved conflict from the list when its request lands, and the next one
   // shifts into this same index. Advancing the index here as well (before that removal) skipped one.
   function chooseOurs() {
-    if (!current) return;
+    if (!current || busy) return;
     dispatch('resolve', { path: current.path, choice: 'ours' });
     if (!hasMore) dispatch('done');
   }
 
   function chooseTheirs() {
-    if (!current) return;
+    if (!current || busy) return;
     dispatch('resolve', { path: current.path, choice: 'theirs' });
     if (!hasMore) dispatch('done');
   }
@@ -54,7 +57,7 @@
       <div class="rounded-ui border border-[var(--border-subtle)] overflow-hidden">
         <div class="flex items-center justify-between px-4 py-2.5 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border-b border-[var(--border-subtle)]">
           <span class="text-xs font-bold uppercase text-[var(--green-text)] tracking-[0.12em]">{oursLabel}</span>
-          <Button variant="text" size="sm"
+          <Button variant="text" size="sm" disabled={busy}
             on:click={chooseOurs}
             class="flex items-center gap-1.5 px-3 py-1.5 rounded-ui text-xs font-medium bg-[color-mix(in_srgb,var(--green)_10%,transparent)] text-[var(--green-text)] hover:bg-[color-mix(in_srgb,var(--green)_20%,transparent)] transition"
           >
@@ -72,7 +75,7 @@
       <div class="rounded-ui border border-[var(--border-subtle)] overflow-hidden">
         <div class="flex items-center justify-between px-4 py-2.5 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border-b border-[var(--border-subtle)]">
           <span class="text-xs font-bold uppercase text-[var(--blue)] tracking-[0.12em]">{theirsLabel}</span>
-          <Button variant="text" size="sm"
+          <Button variant="text" size="sm" disabled={busy}
             on:click={chooseTheirs}
             class="flex items-center gap-1.5 px-3 py-1.5 rounded-ui text-xs font-medium bg-[color-mix(in_srgb,var(--blue)_10%,transparent)] text-[var(--blue)] hover:bg-[color-mix(in_srgb,var(--blue)_20%,transparent)] transition"
           >

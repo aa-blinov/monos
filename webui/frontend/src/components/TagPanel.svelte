@@ -45,6 +45,7 @@
   }
 
   async function confirmRename() {
+    if (busy) return;
     const from = editing;
     const to = editValue.trim();
     if (!from || !to || to === from) {
@@ -66,6 +67,7 @@
   }
 
   async function remove(tag) {
+    if (busy) return;
     busy = true;
     error = '';
     try {

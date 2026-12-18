@@ -467,6 +467,13 @@ let embedText = EMBED_TEXT_DEFAULTS;
 
 export function setEmbedText(texts) {
   embedText = { ...EMBED_TEXT_DEFAULTS, ...(texts || {}) };
+  // Already-open embeds redraw on NOTE_CONTENT_CHANGED_EVENT, and a language switch is exactly the
+  // moment their error words change language: dispatch it so open embeds do not stay in the old
+  // language until the next content change. The event's other listener here only clears the embed
+  // cache, which a language switch may safely do.
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(NOTE_CONTENT_CHANGED_EVENT));
+  }
 }
 
 function embedErrorMessage(reason, matches = []) {

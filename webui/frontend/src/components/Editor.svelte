@@ -346,6 +346,7 @@
   let formatToast = '';
   let formatToastTimer;
   let imageRename = null;
+  let imageRenameBusy = false;
   let attachmentNewName = '';
   // Имя картинки — имя файла во вложениях: то же правило, что и для заметок.
   $: attachmentProblem = fileNameProblem(attachmentNewName);
@@ -967,12 +968,20 @@
   }
 
   async function saveImageRename() {
-    return saveWriter.saveImageRename({
-      filePath: visibleFile?.path || loadedFilePath || currentFile?.path,
-      imagePath: imageRename?.path,
-      newName: attachmentNewName.trim(),
-      hasProblem: Boolean(attachmentProblem),
-    });
+    // Enter in the field and the save button share this path: a second Enter while the rename is in
+    // flight would rename the same path again and fail against the result of the first.
+    if (imageRenameBusy) return;
+    imageRenameBusy = true;
+    try {
+      return await saveWriter.saveImageRename({
+        filePath: visibleFile?.path || loadedFilePath || currentFile?.path,
+        imagePath: imageRename?.path,
+        newName: attachmentNewName.trim(),
+        hasProblem: Boolean(attachmentProblem),
+      });
+    } finally {
+      imageRenameBusy = false;
+    }
   }
 
   async function loadFile() {
@@ -1724,7 +1733,7 @@
       <Button variant="secondary" size="sm" on:click={() => imageRename = null} class="flex-1 py-2">
         {$localizedText.editor.cancel}
       </Button>
-      <Button variant="primary" size="sm" on:click={saveImageRename} disabled={!attachmentNewName.trim() || Boolean(attachmentProblem)} class="flex-1 py-2">
+      <Button variant="primary" size="sm" on:click={saveImageRename} disabled={imageRenameBusy || !attachmentNewName.trim() || Boolean(attachmentProblem)} class="flex-1 py-2">
         {$localizedText.editor.renameImage}
       </Button>
     </div>

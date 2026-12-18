@@ -30,7 +30,7 @@
   const dispatch = createEventDispatcher();
 
   function submit() {
-    if (!newName.trim() || newName === currentName || nameProblem) return;
+    if (busy || !newName.trim() || newName === currentName || nameProblem) return;
     submittedName = newName;
     dispatch('submit', { newName });
   }

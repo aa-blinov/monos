@@ -1,5 +1,5 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, tick } from 'svelte';
   import { localizedText } from '../lib/strings.js';
   import { flushOpenNote } from '../lib/note-refresh.js';
   import { Button, Checkbox, FieldControl, IconButton } from '@monos/ui';
@@ -25,6 +25,9 @@
   // save that leaves the properties unchanged never writes the prop back — the box would keep showing
   // the state the server refused. Bumping it after a failure remounts them from the true values.
   let checkboxNonce = 0;
+  // The box the person toggled, by its testid: the remount above destroys the focused input, so a
+  // keyboard toggle would drop focus to the page body. Restored after the remount lands.
+  let toggledCheckboxTestId = '';
   let newName = '';
   let newType = 'text';
   let newText = '';
@@ -48,18 +51,28 @@
       console.error('Failed to save the property:', failure);
       error = $localizedText.properties.saveFailed;
       checkboxNonce += 1;
+      if (toggledCheckboxTestId) {
+        const testId = toggledCheckboxTestId;
+        tick().then(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body || !document.contains(active)) {
+            document.querySelector(`[data-testid="${testId}"]`)?.focus();
+          }
+        });
+      }
       return false;
     } finally {
       busy = false;
     }
   }
 
-  function saveValue(property, raw) {
+  function saveValue(property, raw, index) {
     const value = propertyValueFrom(property.type, raw);
     if (value === null) {
       error = invalidValue(property.type);
       return;
     }
+    toggledCheckboxTestId = property.type === 'checkbox' ? `note-property-checkbox-${index}` : '';
     write({ key: property.key, type: property.type, value });
   }
 
@@ -100,16 +113,17 @@
     <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.properties.empty}</p>
   {:else}
     <ul class="space-y-2">
-      {#each properties as property (property.key)}
+      {#each properties as property, index (property.key)}
         <li class="flex min-w-0 items-center gap-2" data-testid="note-property">
           <span class="w-24 shrink-0 truncate text-xs text-[var(--text-secondary)]" title={property.key}>{property.key}</span>
           {#if property.type === 'checkbox'}
             <div class="flex flex-1 items-center">
               {#key checkboxNonce}
               <Checkbox
+                data-testid={`note-property-checkbox-${index}`}
                 checked={property.value === true}
                 disabled={busy}
-                on:change={(event) => saveValue(property, event.target.checked)}
+                on:change={(event) => saveValue(property, event.target.checked, index)}
               />
               {/key}
             </div>
