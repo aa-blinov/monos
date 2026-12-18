@@ -4,7 +4,7 @@ import { NOTES_DIR } from './config.js';
 import { removeNoteFromFts } from './fts.js';
 import { removeFolderConfig } from './folder-config.js';
 import { relocateIndexRows } from './index-rows.js';
-import { indexDirectoryTree, indexFileSafely } from './indexing.js';
+import { indexDirectoryTree, indexFileFromDiskSafely } from './indexing.js';
 import { isLockedNote, moveSession } from './note-lock.js';
 import { namedReferences, referencedPaths } from './attachment-scan.js';
 import {
@@ -69,7 +69,15 @@ function displaceOlderTwin(db, occupied) {
   const hadRow = db.prepare('SELECT 1 FROM notes_index WHERE path = ?').get(from);
   if (hadRow) relocateIndexRows(db, from, to, path.basename(aside), parentOf(to));
   moveSession(from, to);
-  indexFileSafely(aside, readTextFile(aside));
+  if (!indexFileFromDiskSafely(aside) && hadRow) {
+    // The row moved but its indexing failed: mark it trashed from the sidecar by hand, or the twin
+    // sits in the trash folder unmarked and no list can tell it from a live note.
+    const infoNow = trashInfo(aside);
+    if (infoNow) {
+      db.prepare('UPDATE notes_index SET trashed_at = ?, original_path = ? WHERE path = ?')
+        .run(infoNow.trashedAt, infoNow.originalApp, to);
+    }
+  }
 }
 
 /**
@@ -94,7 +102,12 @@ export function moveNoteToTrash(db, fullPath, { trashedAt = nowISO() } = {}) {
   const trashApp = relPath(destination);
   if (rowBefore) relocateIndexRows(db, originalApp, trashApp, path.basename(destination), parentOf(trashApp));
   moveSession(originalApp, trashApp);
-  indexFileSafely(destination, readTextFile(destination));
+  if (!indexFileFromDiskSafely(destination) && rowBefore) {
+    // As in displaceOlderTwin: the relocated row without its trash marks is a live-looking note in the
+    // trash folder, lost from the trash list until the next full pass.
+    db.prepare('UPDATE notes_index SET trashed_at = ?, original_path = ? WHERE path = ?')
+      .run(trashedAt, originalApp, trashApp);
+  }
   db.prepare('UPDATE notes_index SET board_order = NULL WHERE path = ?').run(trashApp);
   return { trashPath: trashApp, originalPath: originalApp, trashedAt };
 }
@@ -212,7 +225,11 @@ export function restoreFromTrash(db, row) {
   moveSession(row.path, targetApp);
   const text = readTextFile(target);
   if (!isLockedNote(text)) bringBackFiles(text, folder);
-  indexFileSafely(target, text);
+  if (!indexFileFromDiskSafely(target)) {
+    // The row was already cleared of its trash marks above, so it stays findable; only its content is
+    // stale until the next pass. Say so in the log (the helper already did) and keep the restore.
+    console.warn(`Restored note was not re-indexed: ${targetApp}`);
+  }
   return { path: targetApp, renamed };
 }
 

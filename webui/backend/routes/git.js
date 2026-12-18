@@ -652,7 +652,21 @@ function hasStagedChanges() {
 // index together. A task that arrives while another one runs waits for it.
 let gitQueue = Promise.resolve();
 let activeGitTask = null;
+// Shutdown refuses new git work: `awaitGitIdle` answers for the chain as it stood when it was called,
+// so a task queued during the wait would start after that snapshot — into a closing HTTP server and a
+// closing database. Tasks already running are untouched and finish within the shutdown budget.
+let gitShuttingDown = false;
+export function beginGitShutdown() {
+  gitShuttingDown = true;
+}
+export function resetGitShutdown() {
+  gitShuttingDown = false;
+}
+export function hasActiveGitTask() {
+  return activeGitTask !== null;
+}
 function runGitTask(task) {
+  if (gitShuttingDown) return Promise.reject(httpError(503, 'The app is shutting down', 'shutting_down'));
   const run = gitQueue.then(task);
   gitQueue = run.catch(() => {});
   activeGitTask = run;
@@ -1663,7 +1677,15 @@ export function registerGitRoutes(app) {
     try {
       if (!isGitRepo()) return res.json({ revisions: [], tracked: false });
       const safePath = assertSafeGitPath(req.query.path || '');
-      if (!fs.existsSync(path.join(NOTES_DIR, safePath))) {
+      // Resolved like every other route's path: a direct join follows a symlink folder inside the vault
+      // out of it (or into a hidden one) and would call whatever it finds there this note's history.
+      let notePath;
+      try {
+        notePath = resolveNotesPath(`notes/${safePath}`);
+      } catch {
+        return res.status(404).json({ detail: 'Note not found' });
+      }
+      if (!fs.existsSync(notePath)) {
         return res.status(404).json({ detail: 'Note not found' });
       }
       const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 200);

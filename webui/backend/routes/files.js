@@ -239,16 +239,19 @@ export function registerFileRoutes(app) {
         return;
       }
       // rewriteNoteFile keeps the encoding and the modification time, and refuses a file that is not UTF-8.
+      // The rewritten text is captured from the transform instead of re-read after the write: a read that
+      // failed after a successful rewrite must not answer 500 on a change that already landed.
+      let text = editable.text;
       try {
-        rewriteNoteFile(fullPath, (text) => {
-          const content = setFrontmatterProperty(text, key, property);
-          return { content, count: content === text ? 0 : 1 };
+        rewriteNoteFile(fullPath, (current) => {
+          const content = setFrontmatterProperty(current, key, property);
+          text = content;
+          return { content, count: content === current ? 0 : 1 };
         });
       } catch (error) {
         if (error.message === 'not UTF-8') throw httpError(409, 'The note is not UTF-8 text, so it was left unchanged', 'not_utf8');
         throw error;
       }
-      const text = readTextFile(fullPath);
       indexFileSafely(fullPath, text);
       res.json({ path: filePath, properties: readProperties(text) });
     } catch (error) {

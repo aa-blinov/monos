@@ -73,9 +73,23 @@ function flush() {
   }
 }
 
+/** One stream write that cannot take the caller down: a dead client is dropped, never thrown through.
+ *  `broadcast` runs inside the watcher's flush, where a throw re-queued the paths — but by then they were
+ *  already indexed, so the retry saw no outside change and the `files` event was lost for good. */
+function safeWrite(res, line) {
+  try {
+    res.write(line);
+    return true;
+  } catch {
+    clients.delete(res);
+    try { res.end(); } catch { /* already gone */ }
+    return false;
+  }
+}
+
 export function broadcast(event) {
   const line = `data: ${JSON.stringify(event)}\n\n`;
-  for (const res of clients) res.write(line);
+  for (const res of [...clients]) safeWrite(res, line);
 }
 
 export function startNotesWatcher() {
@@ -117,7 +131,9 @@ export function registerEventRoutes(app) {
     res.write(': connected\n\n');
     clients.add(res);
     // A comment now and then keeps proxies and sleeping laptops from dropping a quiet stream.
-    const heartbeat = setInterval(() => res.write(': ping\n\n'), 25_000);
+    const heartbeat = setInterval(() => {
+      if (!safeWrite(res, ': ping\n\n')) clearInterval(heartbeat);
+    }, 25_000);
     req.on('close', () => {
       clearInterval(heartbeat);
       clients.delete(res);

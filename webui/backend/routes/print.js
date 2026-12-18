@@ -242,8 +242,10 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-/** Resolve attachment src to a data URI so the printed sheet is self-contained. */
-function inlineAttachments(html, absoluteDir) {
+/** Resolve attachment src to a data URI so the printed sheet is self-contained. `budget` counts the
+ *  bytes inlined across a whole document (or book): the character cap on the Markdown says nothing about
+ *  pictures, and short notes pointing at large PNGs assembled a multi-gigabyte page in memory. */
+function inlineAttachments(html, absoluteDir, budget) {
   return html.replace(/<img[^>]+src="([^"]+)"[^>]*>/g, (tag, src) => {
     if (/^(https?:|data:)/.test(src)) return tag;
     let decoded = src;
@@ -260,7 +262,19 @@ function inlineAttachments(html, absoluteDir) {
       '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
     }[path.extname(filePath).toLowerCase()];
     if (!mime) return tag;
-    return tag.replace(/src="[^"]*"/, `src="data:${mime};base64,${fs.readFileSync(filePath).toString('base64')}"`);
+    let bytes;
+    try {
+      bytes = fs.readFileSync(filePath);
+    } catch {
+      return tag;
+    }
+    if (budget) {
+      budget.used += bytes.length;
+      if (budget.used > budget.limit) {
+        throw httpError(413, 'The pictures are too large to print at once', 'pictures_too_large');
+      }
+    }
+    return tag.replace(/src="[^"]*"/, `src="data:${mime};base64,${bytes.toString('base64')}"`);
   });
 }
 
@@ -282,8 +296,12 @@ export function stripFrontmatter(markdown) {
 // a failure that says nothing, so the note is refused with a reason instead.
 const MAX_PRINT_CHARS = 4_000_000;
 const MAX_PRINT_TOTAL_CHARS = 16_000_000;
+// Pictures inlined as base64 count against their own byte budget, on top of the character caps above:
+// a single note may inline 32MB of pictures, a whole book 64MB across its chapters.
+const MAX_PRINT_INLINE_BYTES = 32 * 1024 * 1024;
+const MAX_PRINT_BOOK_INLINE_BYTES = 64 * 1024 * 1024;
 
-function renderMarkdownToHtml(markdown, absoluteDir) {
+function renderMarkdownToHtml(markdown, absoluteDir, inlineBudget = null) {
   if (String(markdown).length > MAX_PRINT_CHARS) throw httpError(413, 'The note is too large to print', 'note_too_large');
   let html;
   try {
@@ -293,7 +311,8 @@ function renderMarkdownToHtml(markdown, absoluteDir) {
   }
   // The text of a note is not trusted: raw HTML in it, and the target of every link, are filtered (html-safety.js)
   // before the sheet is coloured and its pictures are inlined.
-  return inlineAttachments(highlightCodeBlocks(sanitizeHtml(html)), absoluteDir);
+  const budget = inlineBudget || { used: 0, limit: MAX_PRINT_INLINE_BYTES };
+  return inlineAttachments(highlightCodeBlocks(sanitizeHtml(html)), absoluteDir, budget);
 }
 
 function wrapDocument(title, metaLine, bodyHtml, appearance) {
@@ -374,9 +393,10 @@ export function buildTreeDocument(requestPath = '', appearanceInput) {
   }
   if (readable.length === 0) throw httpError(404, 'No notes found in this folder');
 
+  const inlineBudget = { used: 0, limit: MAX_PRINT_BOOK_INLINE_BYTES };
   const chapters = readable.map(({ filePath, text }) => {
     const rel = path.relative(path.resolve(NOTES_DIR), filePath);
-    const html = renderMarkdownToHtml(text, path.dirname(filePath));
+    const html = renderMarkdownToHtml(text, path.dirname(filePath), inlineBudget);
     return `<section class="chapter">
   <div class="chapter-path">${escapeHtml(rel.replace(/\.[^.]+$/, ''))}</div>
   ${html}

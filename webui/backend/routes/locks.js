@@ -41,13 +41,17 @@ export function registerLockRoutes(app) {
       const passphrase = passphraseOf(req);
       if (isLockedNote(readTextFile(fullPath))) throw httpError(400, 'The note is already locked');
       let session = null;
+      let sealedText = null;
       rewriteNoteFile(fullPath, (text) => {
         const locked = lockContent(text, passphrase);
         session = locked.session;
+        sealedText = locked.text;
         return { content: locked.text, count: 1 };
       });
       rememberSession(filePath, session);
-      indexFileSafely(fullPath, readTextFile(fullPath));
+      // The sealed text is already in hand from the transform; re-reading it here would throw after the
+      // note was sealed and answer 500 on a lock that landed.
+      indexFileSafely(fullPath, sealedText ?? readTextFile(fullPath));
       res.json({ locked: true, unlocked: true });
     } catch (error) {
       sendError(res, error);

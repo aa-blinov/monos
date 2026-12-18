@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { NOTES_DIR } from './config.js';
 import { isLockedNote } from './note-lock.js';
-import { hasHiddenRealSegment, isPathInside, isRealPathInsideNotes, readTextFile, replaceOutsideCode, writeFileAtomic } from './utils.js';
+import { assertRealPathInsideNotes, hasHiddenRealSegment, isPathInside, isRealPathInsideNotes, readTextFile, replaceOutsideCode, writeFileAtomic } from './utils.js';
 
 // A note's pictures live in the `_attachments` folder next to it, and the note points at them with relative links.
 // Moving the note to another folder leaves them behind, so every picture would break. After a move the files the
@@ -97,6 +97,17 @@ export function carryNoteAttachments({ oldNoteFull, newNoteFull, moved = null, k
       placed.set(source, destination);
       return source;
     }
+    // The destination `_attachments` may itself be a link out of the vault (or into a hidden folder);
+    // copying through it would write the file outside and then delete the original here. Not carried.
+    try {
+      const dirStat = fs.lstatSync(dir);
+      if (dirStat.isSymbolicLink()) return null;
+    } catch { /* created below */ }
+    try {
+      assertRealPathInsideNotes(dir, { allowRoot: false });
+    } catch {
+      return null;
+    }
     const ext = path.extname(destination);
     const base = path.basename(destination, ext);
     let index = 2;
@@ -106,6 +117,11 @@ export function carryNoteAttachments({ oldNoteFull, newNoteFull, moved = null, k
     }
     if (!fs.existsSync(destination)) {
       fs.mkdirSync(dir, { recursive: true });
+      try {
+        assertRealPathInsideNotes(dir, { allowRoot: false });
+      } catch {
+        return null;
+      }
       fs.copyFileSync(source, destination);
       carried += 1;
     }
@@ -150,6 +166,7 @@ export function carryNoteAttachments({ oldNoteFull, newNoteFull, moved = null, k
     const reachable = path.join(newDir, ATTACHMENTS_DIR, trimmed);
     if (isFile(reachable) && sameBytes(reachable, source)) return null;
     const destination = place(source);
+    if (!destination) return null;
     return `${bang}[[${path.basename(destination)}${alias}]]`;
   }).content;
 

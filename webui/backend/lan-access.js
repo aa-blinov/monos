@@ -36,6 +36,11 @@ export function readLanConfig() {
   return cached;
 }
 
+/** Drops the read-once cache so the next read comes from disk again (the e2e fixture's vault reset). */
+export function clearLanConfigCache() {
+  cached = null;
+}
+
 function writeLanConfig(config) {
   fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
   fs.writeFileSync(CONFIG_FILE, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf-8', mode: 0o600 });

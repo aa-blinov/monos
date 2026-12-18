@@ -174,7 +174,15 @@ export function registerNoteRoutes(app) {
           missing.push(requestPath);
           continue;
         }
-        const content = session ? readWithSession(stored, session) : stored;
+        let content;
+        try {
+          content = session ? readWithSession(stored, session) : stored;
+        } catch {
+          // A stale session (a sync replaced the file under another passphrase) fails this note, not
+          // the batch: notes already changed stay changed either way, and the rest still go through.
+          missing.push(requestPath);
+          continue;
+        }
         const metadata = parseFrontmatterMetadata(content);
         const has = metadata.tags.includes(cleanTag);
         if (remove && !has) continue;

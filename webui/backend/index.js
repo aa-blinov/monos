@@ -15,7 +15,7 @@ import { registerNoteRoutes } from './routes/notes.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerDirectoryRoutes } from './routes/directories.js';
 import { registerAttachmentRoutes, registerOrphanRoutes } from './routes/attachments.js';
-import { awaitGitIdle, registerGitRoutes } from './routes/git.js';
+import { awaitGitIdle, beginGitShutdown, hasActiveGitTask, registerGitRoutes, resetGitShutdown } from './routes/git.js';
 import { registerSavedSearchRoutes } from './routes/saved-searches.js';
 import { registerTemplateRoutes } from './routes/templates.js';
 import { registerBackupRoutes } from './routes/backup.js';
@@ -46,9 +46,11 @@ const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173
 // 100 kB limit answered 413 to saves of longer notes, so they never reached disk.
 const JSON_BODY_LIMIT = '20mb';
 const SHUTDOWN_GRACE_MS = 5000;
-// How long shutdown waits for git work already running (a sync is fetch+pull+push, each with its own
-// timeout) before closing the database under it anyway. Bounded, so a hung network cannot hold the quit.
-const GIT_SHUTDOWN_GRACE_MS = 40000;
+// How long shutdown waits for git work already running before closing the database under it anyway.
+// Bounded, so a hung network cannot hold the quit, and sized to the shell's stop budget
+// (QUIT_STOP_TIMEOUT_MS in electron/main.cjs): a wait longer than that budget was never honoured,
+// because the shell forced the exit first.
+const GIT_SHUTDOWN_GRACE_MS = 8000;
 
 function getAllowedOrigins() {
   return new Set((process.env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS.join(','))
@@ -285,6 +287,8 @@ export function startServer({ port = 8000, host } = {}) {
     return Promise.resolve({ app, server, port: server.address().port });
   }
 
+  // A restart in this process (the e2e fixture) must not inherit a previous shutdown's refusal.
+  resetGitShutdown();
   registerFrontendStatic();
   registerSignalHandlers();
 
@@ -313,19 +317,34 @@ export function startServer({ port = 8000, host } = {}) {
   });
 }
 
+// Git in flight finishes before the database closes under it, within GIT_SHUTDOWN_GRACE_MS: quitting
+// mid-sync used to leave the HTTP caller aborted while the queued task ran on into a closed database.
+// New tasks were refused by beginGitShutdown, so the queue cannot grow while waiting; the loop is a
+// belt over that braces, re-reading the chain each round.
+async function waitForGitIdleBounded() {
+  const deadline = Date.now() + GIT_SHUTDOWN_GRACE_MS;
+  for (;;) {
+    if (!hasActiveGitTask()) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return;
+    await Promise.race([
+      awaitGitIdle().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, remaining)),
+    ]);
+  }
+}
+
 // The HTTP side closes first, so a save still in flight finishes writing before
 // the database goes away. A connection that never ends cannot hold shutdown
 // open for longer than SHUTDOWN_GRACE_MS.
 export async function stopServer() {
   stopIndexWorker();
   await waitForIndexing().catch(() => {});
-  // Git in flight finishes before the database closes under it: quitting mid-sync used to leave the
-  // HTTP caller aborted while the queued task ran on into a closed database.
-  await Promise.race([
-    awaitGitIdle().catch(() => {}),
-    new Promise((resolve) => setTimeout(resolve, GIT_SHUTDOWN_GRACE_MS)),
-  ]);
+  // Refuse new git work from here on, and close the HTTP side before waiting: waiting first, while the
+  // server still accepted requests, let a fresh sync queue behind the snapshot and start after it.
+  beginGitShutdown();
   if (!server) {
+    await waitForGitIdleBounded();
     await closeMcpRuntime().catch(() => {});
     closeDb();
     return;
@@ -347,6 +366,7 @@ export async function stopServer() {
     });
     activeServer.closeIdleConnections?.();
   });
+  await waitForGitIdleBounded();
   closeDb();
 }
 

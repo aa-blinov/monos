@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { NOTES_DIR } from './config.js';
-import { httpError, relPath, resolveNotesPath, safePathName } from './utils.js';
+import { assertRealPathInsideNotes, httpError, relPath, resolveNotesPath, safePathName } from './utils.js';
 import { isLockedNote, readWithSession, sessionFor } from './note-lock.js';
 import { namedReferences, referencedPaths } from './attachment-scan.js';
 import { trashedNoteFiles } from './trash-store.js';
@@ -155,7 +155,15 @@ export function uploadAttachment({ notePath, name, mime, data, tempPath, agent =
   const fileName = cleanAttachmentName(name, FALLBACK_EXTENSION.get(mime) || '');
   const fullPath = uniquePath(dir, fileName);
   prepareAgentWrite(agent);
+  // The `_attachments` folder itself may be a link: created by hand or by a sync from another device, it
+  // can point out of the vault or into a hidden folder, and mkdir/write would follow it there. A symlinked
+  // attachments folder is not a place to put a person's files, and a real one must really land inside.
+  let dirStat = null;
+  try { dirStat = fs.lstatSync(dir); } catch { /* created below */ }
+  if (dirStat?.isSymbolicLink()) throw httpError(403, 'Attachments folder is not available', 'hidden_path');
+  assertRealPathInsideNotes(dir, { allowRoot: false });
   fs.mkdirSync(dir, { recursive: true });
+  assertRealPathInsideNotes(dir, { allowRoot: false });
   if (Buffer.isBuffer(data)) fs.writeFileSync(fullPath, data);
   else moveIntoPlace(tempPath, fullPath);
   const relative = relPath(fullPath);
@@ -231,7 +239,7 @@ function collectFiles(dir, out = []) {
   return out;
 }
 
-// Raw note texts by path, keyed by size+mtime: listing attachments scans every note, and re-reading
+// Raw note texts by path, keyed by size+mtime+ctime: listing attachments scans every note, and re-reading
 // the whole vault from disk on each call froze the main process for seconds on a large vault. Only the
 // raw bytes are cached — a locked note is still decrypted per call through its session, never stored.
 const referenceCache = new Map();
@@ -239,7 +247,9 @@ function referenceTextOf(notePath, allowUnlockedSession) {
   let text;
   try {
     const stats = fs.statSync(notePath);
-    const key = `${stats.size}:${stats.mtimeMs}`;
+    // ctimeMs joins the key: an in-app rewrite keeps the modification time on purpose (link-rename.js),
+    // so size+mtime alone can serve a stale text after a same-length edit and call a used file unused.
+    const key = `${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
     const cached = referenceCache.get(notePath);
     if (cached && cached.key === key) {
       text = cached.raw;

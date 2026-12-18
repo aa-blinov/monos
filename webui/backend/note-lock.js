@@ -139,6 +139,11 @@ export function forgetSession(notePath) {
   sessions.delete(notePath);
 }
 
+/** Every unlock session forgotten: a sealed note is sealed again for everyone (the e2e vault reset). */
+export function clearNoteSessions() {
+  sessions.clear();
+}
+
 // A note that moved keeps its key, and so does every note inside a folder that moved.
 export function moveSession(oldPath, newPath) {
   for (const key of [...sessions.keys()]) {

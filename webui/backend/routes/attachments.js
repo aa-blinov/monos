@@ -171,7 +171,9 @@ function noteReferences(notePath, baseDir = '') {
   let signature = '';
   try {
     const stats = fs.statSync(notePath);
-    signature = `${stats.size}:${stats.mtimeMs}`;
+    // ctimeMs joins the signature for the same reason as in attachment-service.js: in-app rewrites keep
+    // the modification time, so size+mtime can be unchanged while the text is not.
+    signature = `${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
   } catch {
     return { locked: false, paths: new Set(), names: new Set() };
   }

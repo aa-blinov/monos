@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { indexFileSafely } from './indexing.js';
+import { indexFileFromDiskSafely } from './indexing.js';
 import { NOTES_DIR } from './config.js';
 import { readTextFile, relPath, resolveNotesPath, rewriteWikiTargets, writeFileAtomic } from './utils.js';
 import { isLockedNote } from './note-lock.js';
@@ -104,11 +104,10 @@ export function updateNotes(notePaths, transform) {
     } catch {
       failedPaths.push(notePath);
     }
-    try {
-      indexFileSafely(fullPath, readTextFile(fullPath));
-    } catch {
-      if (!failedPaths.includes(notePath)) failedPaths.push(notePath);
-    }
+    // indexFileFromDiskSafely reads inside its own guard and answers false instead of throwing: an
+    // indexing failure used to vanish here, so the rename reported success while the index kept the
+    // old name forever (the rewrite keeps the file's modification time, so nothing re-indexes it).
+    if (!indexFileFromDiskSafely(fullPath) && !failedPaths.includes(notePath)) failedPaths.push(notePath);
   }
 
   return { updatedLinks, updatedPaths, failedPaths };

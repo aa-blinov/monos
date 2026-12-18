@@ -42,6 +42,11 @@ export function readMcpConfig() {
   return cached;
 }
 
+/** Drops the read-once cache so the next read comes from disk again (the e2e fixture's vault reset). */
+export function clearMcpConfigCache() {
+  cached = null;
+}
+
 function writeMcpConfig(config) {
   privateWrite(CONFIG_FILE, config);
   cached = { ...config };

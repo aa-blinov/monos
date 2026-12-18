@@ -163,6 +163,20 @@ export function indexFileSafely(filePath, storedContent) {
   }
 }
 
+/**
+ * Reads the file and indexes it, with the read inside the guard: evaluating `readTextFile(...)` as an
+ * argument of `indexFileSafely` throws before the call, so a file that became unreadable after its write
+ * answered 500 on a note that is safely on disk. Returns whether the index now holds the file.
+ */
+export function indexFileFromDiskSafely(filePath) {
+  try {
+    return indexFileSafely(filePath, readTextFile(filePath));
+  } catch (error) {
+    console.error(`Indexing failed for ${path.basename(filePath)}: ${error.message}`);
+    return false;
+  }
+}
+
 export function indexDirectoryTree(dirPath) {
   const notesRoot = path.resolve(NOTES_DIR);
   const currentPath = path.resolve(dirPath);

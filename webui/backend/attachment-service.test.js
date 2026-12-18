@@ -90,4 +90,21 @@ test('attachment service keeps paths, types, locked notes and recoverable trash 
   assert.equal(page.items.length, 1);
   assert.equal(page.total >= 3, true);
   assert.equal(page.hasMore, true);
+
+  // A symlinked `_attachments` folder is refused: the write would follow the link out of the note's
+  // own folder (a synced or hand-made link can point anywhere, hidden folders included).
+  vault.write('Solo/Note.md', '# Solo\n');
+  fs.mkdirSync(path.join(vault.root, 'Elsewhere'), { recursive: true });
+  let symlinked = true;
+  try {
+    fs.symlinkSync(path.join(vault.root, 'Elsewhere'), vault.file('Solo/_attachments'), 'dir');
+  } catch {
+    symlinked = false; // no symlink privilege on this machine (plain Windows): nothing to prove here
+  }
+  if (symlinked) {
+    assert.throws(() => service.uploadAttachment({
+      notePath: 'notes/Solo/Note.md', name: 'pic.png', mime: 'image/png', data: Buffer.from('x'),
+    }), (error) => error.statusCode === 403 && error.apiCode === 'hidden_path');
+    assert.equal(fs.existsSync(path.join(vault.root, 'Elsewhere', 'pic.png')), false, 'nothing was written through the link');
+  }
 });
