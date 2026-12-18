@@ -94,8 +94,11 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.js"],
     deps: { inline: [/monos-test-kit/] },
     // Report-only until now had no floor: these thresholds sit a few points under the measured
-    // component-suite coverage (lines 68.5, branches 60.7, functions 44.7) so a drop fails CI
-    // without demanding heroics from ordinary changes. Raise them as coverage grows.
+    // component-suite coverage (lines and statements 68.5, branches 60.7, functions 44.7) so a drop
+    // fails CI without demanding heroics from ordinary changes. Raise them as coverage grows.
+    // App.test.js is not in this run: the thresholds were measured on the components suite alone,
+    // and App.svelte's shell is exercised behaviourally by e2e. CI still runs App.test.js, without
+    // coverage instrumentation (see .github/workflows/ci.yml).
     coverage: {
       provider: "v8",
       thresholds: { lines: 60, branches: 50, functions: 38, statements: 60 },

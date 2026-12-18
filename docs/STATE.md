@@ -50,13 +50,16 @@ Adding a new persisted store: define it in `stores.js` next to the others, docum
 
 ## Global Ephemeral Stores
 
-A few writable stores are intentionally **not** persisted:
+Plain `writable()` stores in `stores.js`, never read from `localStorage` (the freshness test requires every one of them to be named here):
 
 - `editorState` — the currently open file path and dirty status
-- `isMobile` — derived from `window.matchMedia`, reset on reload
-- `route` — current page (managed by `svelte-routing`)
+- `editorAction` and `editorViewCommand` — one-shot commands to the editor (save; the native menu's view toggles)
+- Search: `searchQuery`, `searchResults`, `searchHasMore`, `searchTotal`, `searchLoadingMore`, `isSearching`
+- `menuState` — what the native menu mirrors about the window; `templateRequest` asks the sidebar to open the template library; `settingsSection` names the settings section to reveal
+- `noteSaveSignal` and `propertiesChanged` — pulses after a save so other surfaces refresh; `focusNoteBody` asks the editor to take focus
+- `themeMode` — a writable seeded from its persisted value (see the table above)
 
-These are constructed in `stores.js` as plain `writable(initial)` and never read from `localStorage`.
+Two look-alikes are **not** stores: `isMobile` is a plain `let` in `App.svelte`, rebuilt from the window width on resize, and there is no `route` store — the current page arrives from `svelte-routing` into App.svelte's `routePath`.
 
 ## Per-Feature State
 

@@ -10,7 +10,12 @@ export async function prepareMonos(page, {
   // restarts around the wipe), so notes, settings and modes a previous spec left behind cannot
   // leak into this one and make the result depend on run order.
   const resetPort = Number(process.env.E2E_BACKEND_PORT || 8120) + 1;
-  await page.request.post(`http://127.0.0.1:${resetPort}/reset`, { timeout: 30_000 });
+  const resetResponse = await page.request.post(`http://127.0.0.1:${resetPort}/reset`, { timeout: 30_000 });
+  if (!resetResponse.ok()) {
+    // The fixture's own message (a locked vault folder, a busy port) is the diagnosis; without this
+    // check it surfaced later as a connection error against some unrelated settings call.
+    throw new Error(`Vault reset failed (${resetResponse.status()}): ${await resetResponse.text()}`);
+  }
 
   await page.addInitScript(({ clipboardText, clipboardImageBase64 }) => {
     localStorage.setItem('locale', 'en');

@@ -73,21 +73,31 @@ test('каждая запись таблицы LIB.md указывает на с
 test('docs/API.md совпадает с регистрациями роутов бэкенда', () => {
   const backendDir = join(repoRoot, 'webui', 'backend');
   const registered = new Set();
+  const interpolated = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
         if (entry.name !== 'node_modules') walk(join(dir, entry.name));
       } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.test.js')) {
         const text = readFileSync(join(dir, entry.name), 'utf8');
-        for (const m of text.matchAll(/\bapp\.(get|post|put|patch|delete|all)\(\s*'([^']+)'/g)) {
-          registered.add(`${m[1].toUpperCase()} ${m[2]}`);
+        const file = relative(backendDir, join(dir, entry.name)).split(sep).join('/');
+        // Every quote style: a route registered with double quotes or a plain template literal must
+        // not slip past both this extraction and the comparison (they would agree on the omission).
+        for (const m of text.matchAll(/\bapp\.(get|post|put|patch|delete|all)\(\s*(['"`])([^'"`$]+)\2/g)) {
+          registered.add(`${m[1].toUpperCase()} ${m[3]}|${file}`);
+        }
+        // An interpolated path cannot be extracted at all: refuse it loudly instead of skipping it.
+        for (const m of text.matchAll(/\bapp\.(get|post|put|patch|delete|all)\(\s*`[^`]*\$\{/g)) {
+          interpolated.push(`${file}: ${m[0]}`);
         }
       }
     }
   };
   walk(backendDir);
+  assert.deepEqual(interpolated, [], 'роут с интерполированным путём в API.md не извлечь: запиши путь литералом');
   const apiDoc = readFileSync(join(repoRoot, 'docs/API.md'), 'utf8');
-  const listed = new Set([...apiDoc.matchAll(/\| (GET|POST|PUT|PATCH|DELETE|ALL) \| `([^`]+)` \|/g)].map((m) => `${m[1]} ${m[2]}`));
+  // The registering file is compared too: a route that moved files must move its row, or the map lies.
+  const listed = new Set([...apiDoc.matchAll(/\| (GET|POST|PUT|PATCH|DELETE|ALL) \| `([^`]+)` \| `([^`]+)` \|/g)].map((m) => `${m[1]} ${m[2]}|${m[3]}`));
   const unlisted = [...registered].filter((route) => !listed.has(route)).sort();
   const phantom = [...listed].filter((route) => !registered.has(route)).sort();
   assert.deepEqual({ unlisted, phantom }, { unlisted: [], phantom: [] }, 'docs/API.md расходится с регистрациями в webui/backend');
@@ -102,6 +112,18 @@ test('docs/STATE.md называет каждый persisted-стор и верн
   const widthDefault = stores.match(/persisted\('contentWidth',\s*'([^']+)'/)?.[1];
   assert.ok(widthDefault && state.includes(`| \`contentWidth\` | \`'${widthDefault}'\` |`), 'дефолт contentWidth в STATE.md — из stores.js');
   assert.ok(!state.includes('svelte-spa-router'), 'роутер в STATE.md — svelte-routing, как в зависимостях');
+  // The ephemeral section is checked the same way: every plain writable() store must be named there,
+  // so the section cannot keep describing stores that do not exist (it once listed `isMobile` and
+  // `route`, which are App.svelte locals) while real ones go unmentioned.
+  const ephemeral = [...stores.matchAll(/export const ([A-Za-z]+) = writable\(/g)].map((m) => m[1]);
+  const unnamed = ephemeral.filter((key) => !state.includes(`\`${key}\``));
+  assert.deepEqual(unnamed, [], `STATE.md не называет ephemeral-сторы: ${unnamed.join(', ')}`);
+});
+
+test('версия корневого package-lock.json совпадает с package.json', () => {
+  const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(join(repoRoot, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.packages?.['']?.version, pkg.version, 'подгони packages[""].version в package-lock.json под package.json');
 });
 
 test('docs/architecture.md упоминает ключевые системы', () => {
