@@ -81,7 +81,7 @@ test('меню слева на телефоне: снаружи Прочее и 
   await expect(menu.getByTestId('open-map')).toBeVisible();
   await expect(menu.getByTestId('open-templates')).toBeVisible();
   await expect(menu.getByTestId('open-trash')).toBeVisible();
-  await expect(menu.getByRole('menuitem').last()).toContainText('Trash');
+  await expect(menu.getByTestId('open-trash')).toContainText('Trash');
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 });

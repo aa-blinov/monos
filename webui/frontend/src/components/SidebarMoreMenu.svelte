@@ -4,20 +4,28 @@
    * searches, templates, and the trash at the very end. It sits first in the sidebar's foot, so the foot
    * itself keeps three rows (Library, Terminal, Settings) on a phone as well as on a desktop. It was "Other":
    * a word that promised nothing, so the map and the templates behind it were never looked for.
+   *
+   * The Library row expands its places in place, under itself, instead of opening a popover menu over the
+   * foot: the places stay visible while the reader scans them, the open one is already marked where it
+   * stands, and picking one folds the list back. The row carries the active surface only while the reader
+   * actually stands in one of these places — expanded alone is not a place, and Settings never shares the
+   * mark with it: App clears currentPlace on the settings route, so at most one foot row is filled at a time
+   * (the terminal's pressed fill is a panel state, not a place, and may stand beside it).
    */
   import { createEventDispatcher } from 'svelte';
   import { Icon } from '../lib/tree-icons.js';
   import { localizedText } from '../lib/strings.js';
-  import { Menu, SidebarItem } from '@monos/ui';
+  import { SidebarItem } from '@monos/ui';
 
   export let mobile = false;
   export let showTagsLink = false;
   export let showPropertiesLink = false;
   export let showSavedSearchesLink = false;
-  /** The place the open screen is, so the row and the menu say where the reader stands; empty on a note. */
+  /** The place the open screen is, so the row and the list say where the reader stands; empty on a note. */
   export let currentPlace = '';
 
   const dispatch = createEventDispatcher();
+  let expanded = false;
 
   $: places = [
     { value: 'openMap', label: $localizedText.map.sidebar, icon: Icon.Waypoints, testid: 'open-map' },
@@ -42,50 +50,77 @@
     { value: 'openTrash', label: $localizedText.sidebar.trash, icon: Icon.Trash2, testid: 'open-trash', danger: true },
   ].filter(Boolean);
 
-  // The open place carries a check instead of its own icon, and its name goes bold: the kit's own `checked` would
-  // turn the item into `menuitemradio`, and the kit's keyboard walk looks for `menuitem` alone — the menu then stops
-  // taking arrow keys and Escape. The row that opens the menu also takes the surface while the reader stands inside.
-  $: items = places.map((item) => (item.separator || item.value !== currentPlace
-    ? item
-    : { ...item, icon: Icon.Check, class: 'ui-selected font-bold' }));
-
   function pick(action) {
     dispatch(action);
+    expanded = false;
     // The phone opens the chosen place over the sidebar, so the sidebar steps aside after the action is on
-    // its way; closing first could take the menu, and the action with it, out of the page.
+    // its way; closing first could take the list, and the action with it, out of the page.
     if (mobile) dispatch('picked');
+  }
+
+  let rootEl;
+  function collapseOnEscape(event) {
+    if (event.key !== 'Escape' || !expanded) return;
+    // Only while focus is inside this block: an Escape belonging to the editor or a dialog is theirs.
+    if (!rootEl?.contains(event.target)) return;
+    expanded = false;
+    rootEl.querySelector('[data-testid="open-more"]')?.focus();
   }
 </script>
 
-<Menu
-  {items}
-  label={$localizedText.sidebar.more}
-  placement="top"
-  width="trigger"
-  menuTestid="more-menu"
-  class="w-full"
-  on:select={(event) => pick(event.detail.value)}
->
-  <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
-    <SidebarItem
-      {...triggerProps}
-      data-testid="open-more"
-      active={open || Boolean(currentPlace)}
-      on:click={toggle}
-      class={mobile ? 'min-h-11 gap-4' : ''}
+<svelte:window on:keydown={collapseOnEscape} />
+
+<div bind:this={rootEl}>
+  <SidebarItem
+    data-testid="open-more"
+    active={Boolean(currentPlace)}
+    aria-expanded={expanded}
+    aria-controls="library-places"
+    on:click={() => { expanded = !expanded; }}
+    class={mobile ? 'min-h-11 gap-4' : ''}
+  >
+    <svelte:fragment slot="icon">
+      <Icon.LayoutGrid size={mobile ? 20 : 16} strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+    </svelte:fragment>
+    <span class="truncate">{$localizedText.sidebar.more}</span>
+    <svelte:fragment slot="trailing">
+      <Icon.ChevronRight
+        size={mobile ? 16 : 14}
+        strokeWidth="1.7"
+        class="shrink-0 transition-transform {expanded ? 'rotate-90' : ''}"
+        aria-hidden="true"
+      />
+    </svelte:fragment>
+  </SidebarItem>
+  {#if expanded}
+    <div
+      id="library-places"
+      data-testid="more-menu"
+      role="group"
+      aria-label={$localizedText.sidebar.more}
+      class="flex max-h-[36vh] flex-col gap-0.5 overflow-y-auto py-0.5"
     >
-      <svelte:fragment slot="icon">
-        <Icon.LayoutGrid size={mobile ? 20 : 16} strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-      </svelte:fragment>
-      <span class="truncate">{$localizedText.sidebar.more}</span>
-      <svelte:fragment slot="trailing">
-        <Icon.ChevronRight
-          size={mobile ? 16 : 14}
-          strokeWidth="1.7"
-          class="shrink-0 transition-transform {open ? '-rotate-90' : ''}"
-          aria-hidden="true"
-        />
-      </svelte:fragment>
-    </SidebarItem>
-  </svelte:fragment>
-</Menu>
+      {#each places as item (item.testid || 'separator')}
+        {#if item.separator}
+          <div role="separator" class="mx-2 my-1 border-t border-[var(--border-subtle)]"></div>
+        {:else}
+          <SidebarItem
+            data-testid={item.testid}
+            active={item.value === currentPlace}
+            on:click={() => pick(item.value)}
+            class={mobile ? 'min-h-11 gap-4' : ''}
+          >
+            <svelte:fragment slot="icon">
+              {#if item.value === currentPlace}
+                <Icon.Check size={mobile ? 20 : 16} strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+              {:else}
+                <svelte:component this={item.icon} size={mobile ? 20 : 16} strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+              {/if}
+            </svelte:fragment>
+            <span class="truncate {item.danger ? 'text-[var(--red-text)]' : ''}">{item.label}</span>
+          </SidebarItem>
+        {/if}
+      {/each}
+    </div>
+  {/if}
+</div>

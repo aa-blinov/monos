@@ -82,7 +82,7 @@ test('инструменты: таблица свойств появляется
 });
 
 // The Other menu has many items now: on a short window it scrolls inside itself instead of leaving the screen.
-test('меню «Прочее» на низком окне не выходит за экран', async ({ page }) => {
+test('раздел «Библиотека» на низком окне не выходит за экран', async ({ page }) => {
   await prepareMonos(page);
   await page.setViewportSize({ width: 1300, height: 520 });
   await page.goto('/');

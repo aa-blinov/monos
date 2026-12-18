@@ -70,7 +70,7 @@ test('повторное создание шаблона: ошибка видн�
 
 test('менеджер шаблонов: «Create from template» открывает модалку на этом шаблоне', async ({ page }) => {
   await openSidebarMore(page);
-  await page.getByRole('menuitem', { name: 'Templates', exact: true }).first().click();
+  await page.getByTestId('open-templates').click();
   await expect(page.getByRole('heading', { name: 'Templates', level: 1 })).toBeVisible();
 
   const card = page.getByRole('article').filter({ hasText: 'Weekly Review' }).first();

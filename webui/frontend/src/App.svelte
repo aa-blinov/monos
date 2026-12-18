@@ -92,8 +92,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/templates': 'openTemplatesManager',
     '/trash': 'openTrash',
   };
-  $: currentPlace = placeByRoute[routePath]
-    || (tagPanelOpen ? 'openTags' : savedSearchPanelOpen ? 'openSavedSearches' : '');
+  // Cleared on the settings route: the foot marks one place at a time, and a tags/saved-searches panel
+  // left open while Settings opens must not leave the Library row filled beside the Settings row.
+  $: currentPlace = routePath === '/settings' ? ''
+    : placeByRoute[routePath]
+      || (tagPanelOpen ? 'openTags' : savedSearchPanelOpen ? 'openSavedSearches' : '');
   $: settingsOpen = routePath === '/settings';
 
   let boardScrollContainer = null;
