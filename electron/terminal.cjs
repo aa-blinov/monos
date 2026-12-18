@@ -70,10 +70,19 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd, ptyImpl = nul
     try { proc.kill(); } catch { /* already gone */ }
     const pid = proc.pid;
     setTimeout(() => {
-      let alive = false;
-      try { alive = Boolean(pid) && process.kill(pid, 0); } catch { alive = false; }
-      if (alive) {
-        try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+      // The session's own exit is the word: if it exited, signalling its old pid a second later could
+      // hit an unrelated process that reused the number. Only a session that has not exited is escalated.
+      if (!session.exited) {
+        let escalated = false;
+        // On POSIX a shell that ignores SIGHUP leaves its foreground program behind outside the pty
+        // master; the process group (−pid) takes the lot. Never our own group (the fake-pty tests run
+        // with pid === process.pid), and never on Windows, where negative pids are not groups.
+        if (process.platform !== 'win32' && pid && pid !== process.pid) {
+          try { process.kill(-pid, 'SIGKILL'); escalated = true; } catch { /* not a group leader: fall through */ }
+        }
+        if (!escalated) {
+          try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+        }
       }
       try { proc.destroy?.(); } catch { /* already gone */ }
     }, killEscalationMs).unref?.();
@@ -102,7 +111,7 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd, ptyImpl = nul
       cwd,
       env: shellEnv(),
     });
-    const session = { proc, buffer: '', timer: null, shell: file };
+    const session = { proc, buffer: '', timer: null, shell: file, exited: false };
     proc.onData((data) => {
       session.buffer += data;
       if (session.timer) return;
@@ -114,6 +123,7 @@ function registerTerminal({ ipcMain, getWindow, getOrigin, getCwd, ptyImpl = nul
       }, FLUSH_MS);
     });
     proc.onExit(({ exitCode }) => {
+      session.exited = true;
       if (session.timer) clearTimeout(session.timer);
       if (session.buffer) send('terminal:data', id, session.buffer);
       sessions.delete(id);

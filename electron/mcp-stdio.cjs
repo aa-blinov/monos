@@ -56,6 +56,7 @@ async function runMcpStdio() {
   // The endpoint is re-read for every message: rotating the token rewrites the discovery file, and a
   // bridge that cached the first read would keep sending the revoked token until the client restarts it.
   // A changed instance id means the app restarted — the client must reconnect to the new instance.
+  let readFailures = 0;
   const freshEndpoint = () => {
     try {
       const next = readEndpoint();
@@ -65,9 +66,19 @@ async function runMcpStdio() {
         throw error;
       }
       endpoint = next;
+      readFailures = 0;
     } catch (error) {
       if (error.instanceChanged) throw error;
-      // A momentarily unreadable discovery file keeps the last known endpoint.
+      readFailures += 1;
+      // A momentarily unreadable discovery file keeps the last known endpoint — but only briefly.
+      // The file is deleted when MCP is turned off or the app stops: forwarding into the dead endpoint
+      // with a revoked token until process exit is a half-alive bridge, so a missing file ends it at
+      // once and any other unreadable stretch ends it after a few messages.
+      if (error.code === 'ENOENT' || readFailures >= 3) {
+        const gone = new Error('Monos MCP is no longer available; reconnect the MCP client');
+        gone.instanceChanged = true;
+        throw gone;
+      }
     }
     return endpoint;
   };

@@ -71,6 +71,7 @@ function applyMenuState() {
 // Commands that came while there was no window, or while its page was still loading: they wait for
 // the page of the new one instead of being sent into a webContents nobody is listening on yet.
 const pendingMenuCommands = [];
+const MAX_PENDING_MENU_COMMANDS = 16;
 // What the window shows right now: the menu draws its checkmarks from this.
 let menuState = { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [], printAppearance: null };
 
@@ -176,6 +177,9 @@ function sendMenuCommand(command, payload) {
     // Окна нет или страница ещё грузится: команда ждёт загрузки, иначе она упала бы в закрытый
     // webContents или прошла мимо ещё не зарегистрированного слушателя страницы.
     pendingMenuCommands.push({ command, payload });
+    // Bounded: while there is no window (a long first indexing, a dead backend) menu clicks would
+    // otherwise queue without limit and replay as a burst of stale actions on the next load.
+    while (pendingMenuCommands.length > MAX_PENDING_MENU_COMMANDS) pendingMenuCommands.shift();
     if ((!win || win.isDestroyed()) && backendServer?.address?.()) createWindow(backendServer.address().port);
     return;
   }
@@ -273,17 +277,20 @@ async function printCurrentNote() {
     ? `&appearance=${encodeURIComponent(JSON.stringify(menuState.printAppearance))}`
     : '';
   const url = `http://${APP_HOST}:${address.port}/api/print/note?path=${encodeURIComponent(notePath)}${appearance}`;
+  // Single-flight from the first await, not from after the precheck: two fast ⌘P presses both passed
+  // the flag check while it was only set below, and both opened a print dialog.
+  printing = true;
   // A sealed note answers with an error: the print dialog must not open on that page.
   const response = await fetch(url).catch(() => null);
   if (!response?.ok) {
     const detail = response ? (await response.json().catch(() => ({}))).detail : null;
+    printing = false;
     reportPrintFailure(detail || response?.status || 'no answer');
     return;
   }
   // The precheck body is not consumed here — loadURL fetches the page again — so cancel it instead
-  // of leaving the connection hanging, and mark the print single-flight from here on.
+  // of leaving the connection hanging.
   try { response.body?.cancel?.()?.catch?.(() => {}); } catch { /* already closed */ }
-  printing = true;
   const printer = new BrowserWindow({
     show: false,
     webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -335,8 +342,20 @@ function guardContents(contents) {
     if (decision.allow) {
       // This app's own page (the print view): opened by hand, in a window created without a preload,
       // so no bridge ever reaches it. The new window's contents are guarded on creation like any other.
-      const win = new BrowserWindow({ webPreferences: { ...SECURE_WEB_PREFERENCES } });
-      void win.loadURL(url);
+      // It is a child of the window that asked for it — closing that window closes this one instead of
+      // leaving an orphan that keeps the app (and macOS `activate`) believing a window is open — and it
+      // wears the parent's title-bar style and background instead of a white system-framed flash.
+      // `window.open` still answers null for it (the handler denies): the page's print helper knows
+      // the shell opened the window itself and does not read null as "popup blocked" there.
+      const parent = BrowserWindow.fromWebContents(contents);
+      const parentOptions = parent && !parent.isDestroyed() ? (parent.getOptions?.() || {}) : {};
+      const win = new BrowserWindow({
+        ...(parent && !parent.isDestroyed() ? { parent } : {}),
+        ...(parentOptions.backgroundColor ? { backgroundColor: parentOptions.backgroundColor } : {}),
+        ...titleBarOptions(process.platform),
+        webPreferences: { ...SECURE_WEB_PREFERENCES },
+      });
+      win.loadURL(url).catch(() => { if (!win.isDestroyed()) win.close(); });
       return { action: 'deny' };
     }
     if (decision.external) void shell.openExternal(decision.external);
@@ -350,10 +369,15 @@ app.on('web-contents-created', (_event, contents) => guardContents(contents));
 function trustedSender(event) {
   const sender = event?.sender;
   if (!sender || sender.isDestroyed()) return false;
-  const win = BrowserWindow.fromWebContents(sender);
-  if (!win || win.isDestroyed()) return false;
+  // Bound to the main window itself, as the terminal's check is: any other window on our origin (a
+  // future preload-bearing child, a navigated subframe's sender) must not reach these bridges. The
+  // print view has no preload, so nothing legitimate speaks from anywhere else.
+  if (!mainWindow || mainWindow.isDestroyed() || sender !== mainWindow.webContents) return false;
   try {
-    return new URL(event.senderFrame?.url || sender.getURL() || '').origin === appOrigin;
+    // No frame object at all is the sender's own page; an existing frame with an empty url is a
+    // dying cross-origin frame and must not fall back to the main frame's url and pass as ours.
+    const frameUrl = event.senderFrame ? event.senderFrame.url : sender.getURL();
+    return new URL(frameUrl || '').origin === appOrigin;
   } catch {
     return false;
   }
@@ -502,6 +526,11 @@ function createWindow(port) {
     if (mainWindow && !mainWindow.isDestroyed()) {
       for (const { command, payload } of queued) mainWindow.webContents.send('menu:command', command, payload);
     }
+  });
+  // A failed load will not finish: drop the queued commands instead of replaying them, stale and
+  // repeated, at the next successful load.
+  mainWindow.webContents.on('did-fail-load', () => {
+    pendingMenuCommands.length = 0;
   });
   mainWindow.loadURL(`${appOrigin}/`);
 }
@@ -669,7 +698,9 @@ app.on('before-quit', (event) => {
 // The last step exits directly. A quit that starts from a terminal signal (SIGTERM, SIGINT, Ctrl+C where the app was
 // started) does not end the process when this step calls app.quit() again: the window has closed and the backend
 // has stopped, so there is nothing left to wait for. app.exit ends the process at once.
-const QUIT_STOP_TIMEOUT_MS = 10_000;
+// Sized over the backend's own shutdown waits (HTTP grace plus its git grace in stopServer): a budget
+// shorter than the stop it bounds forced `app.exit` while the backend was still stopping cleanly.
+const QUIT_STOP_TIMEOUT_MS = 15_000;
 
 app.on('will-quit', (event) => {
   if (backendStopped || !backendModule?.stopServer) return;

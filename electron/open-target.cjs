@@ -15,7 +15,7 @@ const RUNNABLE_EXTENSIONS = new Set([
   '.command', '.sh', '.bash', '.zsh', '.fish', '.csh', '.ksh', '.tool', '.terminal', '.workflow', '.scpt',
   '.app', '.exe', '.bat', '.cmd', '.com', '.ps1', '.jar', '.appimage', '.desktop', '.lnk', '.vbs', '.scr',
   '.pkg', '.mpkg', '.dmg', '.msi', '.msp', '.hta', '.jse', '.jsf', '.wsf', '.wsh', '.cpl', '.inf', '.reg',
-  '.url', '.gadget',
+  '.url', '.gadget', '.deb', '.rpm', '.apk', '.bin', '.run', '.out', '.elf',
 ]);
 
 function isInside(parent, candidate) {
@@ -102,6 +102,23 @@ function resolveOpenTarget(notesDir, raw) {
     return { ok: true, kind: 'script', path: full };
   }
   if (stats.isDirectory()) return { ok: true, kind: 'folder', path: full };
+  // No extension to judge: on POSIX an executable bit (or a shebang) is what the shell would run, and
+  // `xdg-open` runs extensionless binaries — a click in a note must not be the click that starts one.
+  if (process.platform !== 'win32' && !extensionOf(realFull) && !extensionOf(full)) {
+    let runnable = Boolean(stats.mode & 0o111);
+    if (!runnable) {
+      try {
+        const fd = fs.openSync(realFull, 'r');
+        try {
+          const head = Buffer.alloc(2);
+          runnable = fs.readSync(fd, head, 0, 2, 0) === 2 && head[0] === 0x23 && head[1] === 0x21; // '#!'
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch { /* unreadable: judged a plain file below */ }
+    }
+    if (runnable) return { ok: true, kind: 'script', path: full };
+  }
   return { ok: true, kind: 'file', path: full };
 }
 

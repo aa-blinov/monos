@@ -96,3 +96,24 @@ test('завершающая точка имени не прячет расши�
 test('нулевой байт в пути — не путь', () => {
   assert.deepEqual(resolveOpenTarget(notesDir, `${notesDir}\0/Trip.mp4`), { ok: false, code: 'invalid' });
 });
+
+test('инсталлеры Linux и Android — script, а не запускаемый файл', () => {
+  for (const name of ['app.deb', 'app.rpm', 'app.apk', 'tool.bin', 'run.run']) {
+    const file = path.join(notesDir, name);
+    fs.writeFileSync(file, 'x');
+    assert.deepEqual(resolveOpenTarget(notesDir, file), { ok: true, kind: 'script', path: file }, name);
+  }
+});
+
+test('исполняемый файл без расширения на POSIX показывается, а не запускается', { skip: process.platform === 'win32' }, () => {
+  const binary = path.join(notesDir, 'payload');
+  fs.writeFileSync(binary, '\x7fELF fake');
+  fs.chmodSync(binary, 0o755);
+  assert.deepEqual(resolveOpenTarget(notesDir, binary), { ok: true, kind: 'script', path: binary });
+  const scriptNoExt = path.join(notesDir, 'helper');
+  fs.writeFileSync(scriptNoExt, '#!/bin/sh\necho hi\n');
+  assert.deepEqual(resolveOpenTarget(notesDir, scriptNoExt), { ok: true, kind: 'script', path: scriptNoExt });
+  const plain = path.join(notesDir, 'LICENSE');
+  fs.writeFileSync(plain, 'text');
+  assert.deepEqual(resolveOpenTarget(notesDir, plain), { ok: true, kind: 'file', path: plain });
+});
