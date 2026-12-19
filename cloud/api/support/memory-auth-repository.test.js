@@ -84,6 +84,79 @@ test('countOwners counts only users with the owner role', async () => {
   assert.equal(await repo.countOwners(), 2);
 });
 
+test('createFirstOwner inserts the first owner and returns null once any owner exists', async () => {
+  const repo = createMemoryAuthRepository();
+
+  const owner = await repo.createFirstOwner({
+    email: '  Owner@Example.COM ',
+    passwordHash: 'owner-hash',
+    verifiedAt: NOW,
+  });
+
+  assert.match(owner.id, UUID_PATTERN);
+  assert.deepEqual(owner, {
+    id: owner.id,
+    email: 'owner@example.com',
+    passwordHash: 'owner-hash',
+    role: 'owner',
+    verifiedAt: NOW,
+  });
+  assert.equal(await repo.countOwners(), 1);
+
+  assert.equal(
+    await repo.createFirstOwner({ email: 'other@example.com', passwordHash: 'other-hash', verifiedAt: NOW }),
+    null,
+  );
+  assert.equal(await repo.countOwners(), 1);
+  assert.equal(await repo.findUserByEmail('other@example.com'), null);
+});
+
+test('createFirstOwner allows exactly one of two concurrent calls', async () => {
+  const repo = createMemoryAuthRepository();
+
+  const results = await Promise.all([
+    Promise.resolve().then(() =>
+      repo.createFirstOwner({ email: 'first@example.com', passwordHash: 'first-hash', verifiedAt: NOW }),
+    ),
+    Promise.resolve().then(() =>
+      repo.createFirstOwner({ email: 'second@example.com', passwordHash: 'second-hash', verifiedAt: NOW }),
+    ),
+  ]);
+
+  assert.equal(results.filter((record) => record !== null).length, 1);
+  assert.equal(results.filter((record) => record === null).length, 1);
+  assert.equal(await repo.countOwners(), 1);
+});
+
+test('createFirstOwner preserves 409 email_already_exists for a member email when no owner exists', async () => {
+  const repo = createMemoryAuthRepository();
+  await createMember(repo, 'member@example.com');
+
+  await assert.rejects(
+    async () =>
+      repo.createFirstOwner({
+        email: '  MEMBER@EXAMPLE.COM ',
+        passwordHash: 'owner-hash',
+        verifiedAt: NOW,
+      }),
+    (err) =>
+      err instanceof CloudError && err.status === 409 && err.code === 'email_already_exists',
+  );
+  assert.equal(await repo.countOwners(), 0);
+});
+
+test('createFirstOwner checks owner-closed before duplicate email so a racing loser gets null', async () => {
+  const repo = createMemoryAuthRepository();
+  await repo.createFirstOwner({ email: 'owner@example.com', passwordHash: 'owner-hash', verifiedAt: NOW });
+
+  // Even an email duplicating the existing owner yields null, not 409.
+  assert.equal(
+    await repo.createFirstOwner({ email: 'owner@example.com', passwordHash: 'other-hash', verifiedAt: NOW }),
+    null,
+  );
+  assert.equal(await repo.countOwners(), 1);
+});
+
 test('markVerified updates only the addressed user', async () => {
   const repo = createMemoryAuthRepository();
   const user = await createMember(repo);

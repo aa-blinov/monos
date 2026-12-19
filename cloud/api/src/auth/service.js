@@ -66,6 +66,9 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
 
   return {
     async bootstrap({ bootstrapToken, email, password } = {}) {
+      // The precheck preserves the established bootstrap_closed-before-token
+      // error precedence; createFirstOwner below is the authoritative atomic
+      // check-and-insert across concurrent calls.
       if ((await repo.countOwners()) !== 0) {
         throw new CloudError(403, 'bootstrap_closed', 'Bootstrap is closed');
       }
@@ -75,12 +78,15 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       const normalizedEmail = validateEmail(email);
       validatePassword(password);
       const passwordHash = await hashPassword(password);
-      const user = await repo.createUser({
+      const user = await repo.createFirstOwner({
         email: normalizedEmail,
         passwordHash,
-        role: 'owner',
         verifiedAt: clock(),
       });
+      if (!user) {
+        // A concurrent bootstrap won the atomic insert after our precheck.
+        throw new CloudError(403, 'bootstrap_closed', 'Bootstrap is closed');
+      }
       return user;
     },
 

@@ -14,33 +14,52 @@ export function createMemoryAuthRepository() {
   const codesById = new Map();
   const sessionsByTokenHash = new Map();
 
+  function countOwners() {
+    let count = 0;
+    for (const user of usersById.values()) {
+      if (user.role === 'owner') count += 1;
+    }
+    return count;
+  }
+
+  // Synchronous check-and-insert shared by createUser and createFirstOwner:
+  // no await occurs between the uniqueness check and the insertion, so the
+  // pair is atomic within this memory instance.
+  function insertUser({ email, passwordHash, role, verifiedAt }) {
+    const normalizedEmail = normalizeEmail(email);
+    if (userIdsByEmail.has(normalizedEmail)) {
+      throw new CloudError(409, 'email_already_exists', 'Email already exists');
+    }
+    const user = {
+      id: randomUUID(),
+      email: normalizedEmail,
+      passwordHash,
+      role,
+      verifiedAt,
+    };
+    usersById.set(user.id, user);
+    userIdsByEmail.set(normalizedEmail, user.id);
+    return { ...user };
+  }
+
   return {
     isMemoryAdapter: true,
 
-    countOwners() {
-      let count = 0;
-      for (const user of usersById.values()) {
-        if (user.role === 'owner') count += 1;
-      }
-      return count;
-    },
+    countOwners,
 
     createUser({ email, passwordHash, role, verifiedAt }) {
-      const normalizedEmail = normalizeEmail(email);
-      // This synchronous check-and-insert is atomic within this memory instance.
-      if (userIdsByEmail.has(normalizedEmail)) {
-        throw new CloudError(409, 'email_already_exists', 'Email already exists');
+      return insertUser({ email, passwordHash, role, verifiedAt });
+    },
+
+    createFirstOwner({ email, passwordHash, verifiedAt }) {
+      // The owner-closed condition is checked before duplicate-email handling
+      // so a racing loser receives null (mapped to 403 bootstrap_closed by the
+      // service) rather than 409. No await occurs between this check and the
+      // insertion, so two calls cannot both succeed within this instance.
+      if (countOwners() !== 0) {
+        return null;
       }
-      const user = {
-        id: randomUUID(),
-        email: normalizedEmail,
-        passwordHash,
-        role,
-        verifiedAt,
-      };
-      usersById.set(user.id, user);
-      userIdsByEmail.set(normalizedEmail, user.id);
-      return { ...user };
+      return insertUser({ email, passwordHash, role: 'owner', verifiedAt });
     },
 
     findUserByEmail(email) {

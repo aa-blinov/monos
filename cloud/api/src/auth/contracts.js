@@ -34,6 +34,13 @@
  */
 
 /**
+ * @typedef {Object} CreateFirstOwnerInput
+ * @property {string} email
+ * @property {string} passwordHash
+ * @property {number} verifiedAt Integer epoch milliseconds; the first owner is always verified.
+ */
+
+/**
  * @typedef {Object} CreateCodeInput
  * @property {string} purpose
  * @property {string} email
@@ -82,6 +89,7 @@
  * @property {boolean} isMemoryAdapter Explicit adapter classification; support memory adapters use true.
  * @property {() => (number|Promise<number>)} countOwners Return the number of owner-role users.
  * @property {(input: CreateUserInput) => (UserRecord|Promise<UserRecord>)} createUser Normalize email, enforce normalized uniqueness, generate a UUID, and return the minimal user record. Duplicate emails throw CloudError 409 email_already_exists.
+ * @property {(input: CreateFirstOwnerInput) => (UserRecord|null|Promise<UserRecord|null>)} createFirstOwner Atomic check-and-insert for the first owner; the role is implicitly owner. Returns null when any owner already exists — the owner-closed condition is checked before duplicate-email handling so a racing loser receives null rather than 409. Otherwise normalize and insert the owner with normalized-email uniqueness intact; when no owner exists but the email belongs to an existing user, throw CloudError 409 email_already_exists. Every production adapter must enforce this atomically across processes — for example a database transaction plus an enforceable unique owner invariant such as a Postgres unique partial index on the owner role — and must translate an owner-conflict to the same null result. Documentation alone is not a substitute for atomic behavior; no production adapter is invented in this slice.
  * @property {(email: string) => (UserRecord|null|Promise<UserRecord|null>)} findUserByEmail Find by trimmed, lowercase email.
  * @property {(id: string) => (UserRecord|null|Promise<UserRecord|null>)} findUserById Find by UUID.
  * @property {(id: string, verifiedAt: number) => (UserRecord|null|Promise<UserRecord|null>)} markVerified Set verifiedAt on the addressed user and return the updated record.

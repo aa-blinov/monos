@@ -175,6 +175,39 @@ test('bootstrap defaults the clock to Date.now()', async (t) => {
   assert.equal(user.verifiedAt, NOW);
 });
 
+test('bootstrap creates exactly one owner across concurrent valid calls', async () => {
+  for (let trial = 0; trial < 5; trial += 1) {
+    const context = createContext();
+    const results = await Promise.allSettled([
+      context.service.bootstrap({
+        bootstrapToken: BOOTSTRAP_TOKEN,
+        email: 'first@example.com',
+        password: VALID_PASSWORD,
+      }),
+      context.service.bootstrap({
+        bootstrapToken: BOOTSTRAP_TOKEN,
+        email: 'second@example.com',
+        password: VALID_PASSWORD,
+      }),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter((result) => result.status === 'rejected');
+    assert.equal(fulfilled.length, 1, `trial ${trial}: expected exactly one fulfillment`);
+    assert.equal(rejected.length, 1, `trial ${trial}: expected exactly one rejection`);
+    assert.ok(
+      isCloudError(403, 'bootstrap_closed')(rejected[0].reason),
+      `trial ${trial}: the racing loser must receive 403 bootstrap_closed`,
+    );
+    assert.equal(await context.repo.countOwners(), 1, `trial ${trial}: expected exactly one owner`);
+    const created = await Promise.all([
+      context.repo.findUserByEmail('first@example.com'),
+      context.repo.findUserByEmail('second@example.com'),
+    ]);
+    assert.equal(created.filter(Boolean).length, 1, `trial ${trial}: expected exactly one user created`);
+  }
+});
+
 test('invite requires an owner actor and sends nothing for public or unknown actors', async () => {
   const context = createContext();
   const owner = await bootstrapOwner(context);
