@@ -84,6 +84,7 @@ Stage only the Task 1 files and commit with `feat(cloud): scaffold identity serv
 **Files:**
 - Modify: `cloud/api/package.json`
 - Modify: `cloud/api/package-lock.json`
+- Create: `cloud/api/README.md`
 - Create: `cloud/api/src/auth/password.js`
 - Create: `cloud/api/src/auth/codes.js`
 - Test: `cloud/api/src/auth/password.test.js`
@@ -91,7 +92,7 @@ Stage only the Task 1 files and commit with `feat(cloud): scaffold identity serv
 
 **Interfaces:**
 - Consumes: `CloudError` from Task 1.
-- Produces: `hashPassword(password) -> Promise<string>`; `verifyPassword(hash, password) -> Promise<boolean>`; `createCode({ purpose, now }) -> { code, codeHash, expiresAt }`; `hashCode(code) -> string`; `validatePassword(password) -> void`.
+- Produces: `hashPassword(password) -> Promise<string>`; `verifyPassword(hash, password) -> Promise<boolean>`; `createCode({ purpose, now = Date.now() }) -> { code, codeHash, expiresAt }`, where `now` and `expiresAt` are integer milliseconds since epoch; `hashCode(code) -> string`; `validatePassword(password) -> void`.
 
 - [ ] **Step 1: Write failing primitive tests**
 
@@ -104,7 +105,7 @@ Expected: FAIL because the modules do not exist.
 
 - [ ] **Step 3: Implement the primitives**
 
-Add argon2 only to `cloud/api/package.json` and refresh its lockfile. Use `argon2.hash`/`argon2.verify` with the library's Argon2id default and explicit memory/time parameters recorded in README. Generate 32 random bytes with `crypto.randomBytes`, encode base64url, and hash with `crypto.createHash('sha256')`. `createCode` accepts exactly `purpose: 'invite' | 'verification' | 'recovery'` and applies the corresponding expiry. Never log raw passwords or codes.
+Add argon2 only to `cloud/api/package.json` and refresh its lockfile. Use `argon2.hash`/`argon2.verify` with the library's Argon2id default and explicit memory/time parameters recorded in the new `cloud/api/README.md`. Generate 32 random bytes with `crypto.randomBytes`, encode base64url, and hash with `crypto.createHash('sha256')`. `createCode` accepts exactly `purpose: 'invite' | 'verification' | 'recovery'` and applies the corresponding expiry; `now` defaults to `Date.now()` and both time values are integer milliseconds since epoch. Never log raw passwords or codes.
 
 - [ ] **Step 4: Run the tests and verify they pass**
 
@@ -335,7 +336,7 @@ Stage only Task 7 files and commit with `feat(cloud): expose identity API` using
 
 **Files:**
 - Create: `cloud/api/src/server.js`
-- Create: `cloud/api/README.md`
+- Modify: `cloud/api/README.md`
 - Create: `docs/CLOUD-API.md`
 - Modify: `cloud/api/src/app.js`
 - Modify: `cloud/api/src/app.test.js`
