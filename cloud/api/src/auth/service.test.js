@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import argon2 from 'argon2';
 import { loadConfig, SESSION_TTL_MS } from '../config.js';
 import { CloudError } from '../errors.js';
 import { createMemoryAuthRepository } from '../../support/memory-auth-repository.js';
@@ -7,6 +8,9 @@ import { createOutboxMailer } from '../../support/outbox-mailer.js';
 import { hashCode } from './codes.js';
 import { verifyPassword } from './password.js';
 import { createAuthService } from './service.js';
+// Namespace access keeps the module link valid before DUMMY_PASSWORD_HASH
+// exists, so the new tests fail on assertions rather than on import errors.
+import * as serviceExports from './service.js';
 
 const NOW = 1_800_000_000_000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -938,27 +942,91 @@ test('confirmRecovery handles a consumed code whose user is missing with the gen
     isCloudError(400, 'invalid_code'),
     'a missing user must not leak through a distinct error',
   );
+  assert.equal(
+    await context.repo.consumeCode({ purpose: 'recovery', codeHash: hashCode(code), now: NOW }),
+    null,
+    'the presented code stays consumed on the generic missing-user path',
+  );
 });
 
-test('confirmRecovery leaves other outstanding recovery codes valid under current repository semantics', async () => {
-  // Deferred security decision (documented in task-5-report.md): consuming one
-  // recovery code does not revoke the user's other outstanding recovery codes,
-  // because the repository contract adds no revokeUserCodes method in this task.
+test('confirmRecovery revokes every other recovery code and session of the user, but not verification codes or other users', async () => {
+  const context = createContext();
+  const { owner, member } = await acceptAndVerifyMember(context);
+
+  // An unverified third user with a pending verification code.
+  await context.service.invite({ actor: owner, email: 'third@example.com' });
+  const inviteCode = context.mailer.messages.at(-1).code;
+  await context.service.acceptInvite({ code: inviteCode, password: VALID_PASSWORD });
+  const thirdVerificationCode = context.mailer.messages.at(-1).code;
+
+  // Two outstanding recovery codes for the member and one for the owner.
+  await context.service.requestRecovery({ email: member.email });
+  const firstCode = context.mailer.messages.at(-1).code;
+  await context.service.requestRecovery({ email: member.email });
+  const secondCode = context.mailer.messages.at(-1).code;
+  await context.service.requestRecovery({ email: owner.email });
+  const ownerCode = context.mailer.messages.at(-1).code;
+  assert.notEqual(firstCode, secondCode);
+
+  const memberSession = await context.service.login({ email: member.email, password: VALID_PASSWORD });
+  const ownerSession = await context.service.login({ email: owner.email, password: VALID_PASSWORD });
+
+  assert.equal(await context.service.confirmRecovery({ code: firstCode, password: NEW_PASSWORD }), undefined);
+
+  // F3: the member's other outstanding recovery code is revoked by the reset.
+  await assert.rejects(
+    () => context.service.confirmRecovery({ code: secondCode, password: 'another-new-password-123' }),
+    isCloudError(400, 'invalid_code'),
+    'a successful reset must revoke every other recovery code for that user',
+  );
+  // The member's sessions are revoked; the owner's session survives.
+  await assert.rejects(() => context.service.me(memberSession.sessionToken), isCloudError(401, 'unauthorized'));
+  assert.deepEqual(await context.service.me(ownerSession.sessionToken), owner);
+  // Verification codes are not revoked.
+  const third = await context.service.verifyEmail({ code: thirdVerificationCode });
+  assert.equal(third.email, 'third@example.com');
+  assert.equal(third.verifiedAt, NOW);
+  // Another user's recovery code still works.
+  assert.equal(await context.service.confirmRecovery({ code: ownerCode, password: 'owner-new-password-123' }), undefined);
+  const ownerRelogged = await context.service.login({ email: owner.email, password: 'owner-new-password-123' });
+  assert.equal(ownerRelogged.user.id, owner.id);
+});
+
+test('confirmRecovery allows exactly one of two different valid codes used concurrently', async () => {
   const context = createContext();
   const { member } = await acceptAndVerifyMember(context);
   await context.service.requestRecovery({ email: member.email });
   const firstCode = context.mailer.messages.at(-1).code;
   await context.service.requestRecovery({ email: member.email });
   const secondCode = context.mailer.messages.at(-1).code;
-  assert.notEqual(firstCode, secondCode);
 
-  assert.equal(await context.service.confirmRecovery({ code: firstCode, password: NEW_PASSWORD }), undefined);
-  assert.equal(
-    await context.service.confirmRecovery({ code: secondCode, password: 'another-new-password-123' }),
-    undefined,
-  );
+  const results = await Promise.allSettled([
+    context.service.confirmRecovery({ code: firstCode, password: NEW_PASSWORD }),
+    context.service.confirmRecovery({ code: secondCode, password: 'another-new-password-123' }),
+  ]);
+
+  const fulfilled = results.filter((result) => result.status === 'fulfilled');
+  const rejected = results.filter((result) => result.status === 'rejected');
+  assert.equal(fulfilled.length, 1, 'exactly one concurrent reset succeeds');
+  assert.equal(rejected.length, 1, 'the loser gets a generic invalid_code');
+  assert.ok(isCloudError(400, 'invalid_code')(rejected[0].reason));
+
+  // Exactly one of the two passwords was applied, and the loser cannot change
+  // the password afterward.
   const updated = await context.repo.findUserById(member.id);
-  assert.equal(await verifyPassword(updated.passwordHash, 'another-new-password-123'), true);
+  const firstWorks = await verifyPassword(updated.passwordHash, NEW_PASSWORD);
+  const secondWorks = await verifyPassword(updated.passwordHash, 'another-new-password-123');
+  assert.notEqual(firstWorks, secondWorks, 'exactly one of the two passwords was applied');
+
+  await assert.rejects(
+    () => context.service.confirmRecovery({ code: firstCode, password: 'third-password-123' }),
+    isCloudError(400, 'invalid_code'),
+  );
+  await assert.rejects(
+    () => context.service.confirmRecovery({ code: secondCode, password: 'third-password-123' }),
+    isCloudError(400, 'invalid_code'),
+  );
+  assert.equal((await context.repo.findUserById(member.id)).passwordHash, updated.passwordHash);
 });
 
 test('the service awaits asynchronous repository and mailer adapters for session and recovery flows', async () => {
@@ -1000,4 +1068,58 @@ test('the service awaits asynchronous repository and mailer adapters for session
   assert.equal(relogged.user.id, owner.id);
 
   assert.equal(await service.requestRecovery({ email: 'unknown@example.com' }), undefined);
+
+  // The unknown-email path performs the awaited dummy verify and fails generically.
+  await assert.rejects(
+    () => service.login({ email: 'unknown@example.com', password: VALID_PASSWORD }),
+    isCloudError(401, 'invalid_credentials'),
+  );
+});
+
+test('login performs a fixed dummy Argon2id verify for unknown emails and returns byte-identical 401 invalid_credentials', async () => {
+  const context = createContext();
+  const { member } = await acceptAndVerifyMember(context);
+
+  // Deterministic spy at the Argon2 boundary: password.js calls argon2.verify
+  // through the shared CJS exports object, so wrapping it here observes every
+  // verification the service performs without relying on timing assertions.
+  const verifyCalls = [];
+  const originalVerify = argon2.verify;
+  argon2.verify = async (...args) => {
+    verifyCalls.push(args);
+    return originalVerify(...args);
+  };
+  try {
+    const unknownEmail = await captureRejection(() =>
+      context.service.login({ email: 'unknown@example.com', password: VALID_PASSWORD }),
+    );
+    assert.ok(isCloudError(401, 'invalid_credentials')(unknownEmail));
+    assert.equal(verifyCalls.length, 1, 'unknown-email login must perform exactly one dummy verify');
+    assert.equal(
+      verifyCalls[0][0],
+      serviceExports.DUMMY_PASSWORD_HASH,
+      'the dummy verify must use the fixed module-level dummy hash, not a per-request hash',
+    );
+    assert.equal(verifyCalls[0][1], VALID_PASSWORD);
+
+    verifyCalls.length = 0;
+    const wrongPassword = await captureRejection(() =>
+      context.service.login({ email: member.email, password: 'wrong-password-123' }),
+    );
+    assert.ok(isCloudError(401, 'invalid_credentials')(wrongPassword));
+    assert.equal(verifyCalls.length, 1, 'known-email wrong-password login performs one real verify');
+    assert.equal(verifyCalls[0][0], member.passwordHash, 'the real verify uses the stored hash');
+
+    // Byte-identical failures: timing is now equalized and bodies already were.
+    assert.equal(unknownEmail.status, wrongPassword.status);
+    assert.equal(unknownEmail.code, wrongPassword.code);
+    assert.equal(unknownEmail.detail, wrongPassword.detail);
+  } finally {
+    argon2.verify = originalVerify;
+  }
+
+  // The dummy constant is a valid Argon2id hash with the same cost parameters
+  // as real hashes, and it never accepts a credential.
+  assert.match(serviceExports.DUMMY_PASSWORD_HASH, /^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
+  assert.equal(await verifyPassword(serviceExports.DUMMY_PASSWORD_HASH, VALID_PASSWORD), false);
 });

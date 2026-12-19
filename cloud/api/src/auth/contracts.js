@@ -70,6 +70,13 @@
  */
 
 /**
+ * @typedef {Object} ResetPasswordAndRevokeAccessInput
+ * @property {string} codeHash SHA-256 hex hash of the presented raw recovery code.
+ * @property {string} passwordHash New Argon2id password hash; never a raw password.
+ * @property {number} now Integer epoch milliseconds.
+ */
+
+/**
  * @typedef {Object} SendCodeInput
  * @property {string} email Recipient email address.
  * @property {string} code Raw one-time code for delivery only; never log or persist it in a repository.
@@ -100,6 +107,7 @@
  * @property {(input: FindSessionInput) => (SessionRecord|null|Promise<SessionRecord|null>)} findSession Return an unexpired session, or null for unknown and expired (expiresAt <= now) tokens.
  * @property {(tokenHash: string) => (void|Promise<void>)} revokeSession Revoke only the exact token hash.
  * @property {(userId: string) => (void|Promise<void>)} revokeUserSessions Revoke every session belonging only to that user.
+ * @property {(input: ResetPasswordAndRevokeAccessInput) => (UserRecord|null|Promise<UserRecord|null>)} resetPasswordAndRevokeAccess Atomically reset a password from a presented recovery code in one indivisible operation: (1) find the matching purpose 'recovery' code by hash — missing, wrong-purpose, expired (expiresAt <= now), and already used/replayed codes return null with no writes; (2) resolve the code's user — a valid unexpired code whose user is missing or whose userId is null marks only the presented code consumed (usedAt = now) and returns null, changing no password, session, or other code; (3) on success, mark the presented code used at now, update only that user's password hash, revoke every session belonging to that user, and make every other outstanding recovery code for that user unusable (mark them used/revoked at now or delete them; preserve the presented code's consumed record), never touching verification codes or another user's records; (4) return a copy of the updated UserRecord. Memory adapters perform the entire sequence synchronously with no await so concurrent calls cannot interleave; production adapters must enforce the whole operation in one cross-process database transaction, returning null on an invalid or conflicting code rather than partially applying a reset. No raw code or raw password enters repository state or logs. Existing generic consumeCode, updatePassword, and revokeUserSessions remain unchanged for other callers.
  */
 
 /**

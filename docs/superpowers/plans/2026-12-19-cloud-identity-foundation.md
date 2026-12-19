@@ -20,6 +20,8 @@
 - Every API error is `{ "detail": string, "code": string }`; unexpected errors never expose stacks, secrets, or local paths.
 - Cookie-authenticated mutations require an allowed `Origin`. `CLOUD_ALLOWED_ORIGINS` is a comma-separated exact-origin allow-list; no wildcard origins.
 - Passwords are 12–128 characters. Invite codes expire after 7 days; verification/recovery codes after 15 minutes; sessions after 30 days. Codes and sessions are single-use/revocable as described below.
+- Login performs an Argon2id verification against a fixed, precomputed dummy hash (same encoded cost parameters as real hashes) when the email is unknown, so response timing does not reveal account existence; the dummy result is always discarded and the error stays the generic `401 invalid_credentials`. The raw dummy password is never stored. `requestRecovery` mail timing cannot be fully equalized; rate limiting is the mitigation.
+- Password recovery confirmation is one atomic repository operation, `resetPasswordAndRevokeAccess({ codeHash, passwordHash, now }) -> UserRecord | null`: it consumes the presented recovery code, updates the password, revokes every session of the user, and revokes every other outstanding recovery code for that user in a single indivisible step (one cross-process transaction in production; synchronous end-to-end in memory). Missing, wrong-purpose, expired, replayed, and missing-user codes return null with no partial writes; verification codes and other users' records are never touched.
 - Bootstrap, invitation, code acceptance/verification, login, and recovery endpoints are rate-limited to 5 attempts per 15 minutes per IP + route. The limiter clock/store are injectable for tests.
 - First-owner bootstrap is an atomic repository check-and-insert: `createFirstOwner({ email, passwordHash, verifiedAt }) -> UserRecord | null`, with null mapped to `403 bootstrap_closed`. Production adapters must enforce the single-owner invariant across processes (transaction plus an enforceable unique owner invariant); a process-local mutex is not sufficient.
 - HTTP auth responses expose only the public user DTO `{ id, email, role, verifiedAt }`. Never serialize `passwordHash` or raw invite/verification/recovery/session codes; route contract tests must prove their absence.
@@ -145,6 +147,7 @@ createSession({ userId, tokenHash, expiresAt })
 findSession({ tokenHash, now })
 revokeSession(tokenHash)
 revokeUserSessions(userId)
+resetPasswordAndRevokeAccess({ codeHash, passwordHash, now }) // atomic recovery reset (added by the Task 5 security fix); returns the updated user or null
 
 // Mailer
 sendInvite({ email, code })
@@ -224,14 +227,17 @@ Stage only Task 4 files and commit with `feat(cloud): add invite and verificatio
 **Files:**
 - Modify: `cloud/api/src/auth/service.js`
 - Modify: `cloud/api/src/auth/service.test.js`
+- Modify: `cloud/api/src/auth/contracts.js` (atomic `resetPasswordAndRevokeAccess` contract, added by the Task 5 security fix)
+- Modify: `cloud/api/support/memory-auth-repository.js` (synchronous atomic implementation)
+- Test: `cloud/api/support/memory-auth-repository.test.js`
 
 **Interfaces:**
 - Consumes: Tasks 1–4.
-- Produces: `createSession(userId) -> { sessionToken, expiresAt }`; `login({ email, password }) -> { user, sessionToken, expiresAt }`; `logout(sessionToken) -> void`; `me(sessionToken) -> user`; `requestRecovery({ email }) -> void`; `confirmRecovery({ code, password }) -> void`.
+- Produces: `createSession(userId) -> { sessionToken, expiresAt }`; `login({ email, password }) -> { user, sessionToken, expiresAt }`; `logout(sessionToken) -> void`; `me(sessionToken) -> user`; `requestRecovery({ email }) -> void`; `confirmRecovery({ code, password }) -> void`; plus the repository method `resetPasswordAndRevokeAccess({ codeHash, passwordHash, now }) -> UserRecord | null` used by `confirmRecovery`.
 
 - [ ] **Step 1: Write failing session/recovery tests**
 
-Assert `createSession(userId)` returns a fresh random token and 30-day expiry, and correct login returns the user plus that session; two logins receive different tokens. Wrong password and unknown email return the same `401 invalid_credentials`; unverified login returns `403 email_not_verified`; `me` rejects unknown/expired/revoked tokens with `401 unauthorized`; logout revokes the exact session. Recovery request returns the same result for known/unknown email; confirm consumes a valid code, updates the Argon2id hash, revokes every user session, and rejects replay.
+Assert `createSession(userId)` returns a fresh random token and 30-day expiry, and correct login returns the user plus that session; two logins receive different tokens. Wrong password and unknown email return the same `401 invalid_credentials`, and the unknown-email path performs a dummy Argon2id verify against a fixed precomputed hash (deterministic spy at the Argon2 boundary, not a timing-only assertion); unverified login returns `403 email_not_verified`; `me` rejects unknown/expired/revoked tokens with `401 unauthorized`; logout revokes the exact session. Recovery request returns the same result for known/unknown email; confirm consumes a valid code, updates the Argon2id hash, revokes every user session **and every other outstanding recovery code for that user** (verification codes and other users' records survive), rejects replay, and allows exactly one of two different valid codes used concurrently.
 
 - [ ] **Step 2: Run the tests and verify they fail**
 
@@ -240,7 +246,7 @@ Expected: FAIL because the new methods are missing.
 
 - [ ] **Step 3: Implement the session and recovery methods**
 
-Implement `createSession` with 32 random bytes and store only its SHA-256 hash; `login` calls it only after password and verification checks. `me` joins the session to the user and rejects expired sessions. Recovery responses do not reveal account existence; successful confirmation revokes all sessions before returning.
+Implement `createSession` with 32 random bytes and store only its SHA-256 hash; `login` calls it only after password and verification checks, and performs an awaited `verifyPassword` against the fixed module-level `DUMMY_PASSWORD_HASH` (valid Argon2id, same cost parameters as `password.js`, raw dummy password never recorded) on the unknown-email path before throwing the unchanged `401 invalid_credentials`. `me` joins the session to the user and rejects expired sessions. Recovery responses do not reveal account existence. `confirmRecovery` validates inputs, hashes the new password, then calls `repo.resetPasswordAndRevokeAccess({ codeHash, passwordHash, now: clock() })` once — the repository atomically consumes the presented recovery code, updates the password, revokes all of the user's sessions, and revokes all other outstanding recovery codes for that user; null maps to the generic `400 invalid_code`. Hashing before code validation means invalid attempts incur Argon2 cost; Task 6 rate limiting is the mandatory mitigation.
 
 - [ ] **Step 4: Run the tests and verify they pass**
 

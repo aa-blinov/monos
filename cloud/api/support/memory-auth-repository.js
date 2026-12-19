@@ -138,5 +138,45 @@ export function createMemoryAuthRepository() {
         if (session.userId === userId) sessionsByTokenHash.delete(tokenHash);
       }
     },
+
+    resetPasswordAndRevokeAccess({ codeHash, passwordHash, now }) {
+      // The entire validate-and-write sequence is synchronous with no await,
+      // so concurrent calls cannot interleave inside this memory instance.
+      let presented = null;
+      for (const record of codesById.values()) {
+        if (record.purpose === 'recovery' && record.codeHash === codeHash) {
+          presented = record;
+          break;
+        }
+      }
+      if (!presented || presented.usedAt !== null || presented.expiresAt <= now) {
+        return null;
+      }
+      const user = presented.userId ? usersById.get(presented.userId) : null;
+      if (!user) {
+        // Documented choice: a valid recovery code whose user is missing (or
+        // whose userId is null) marks only the presented code consumed and
+        // returns null; no password, session, or other code changes.
+        presented.usedAt = now;
+        return null;
+      }
+      // One indivisible write sequence: consume the presented code, update the
+      // password, revoke every session of the user, and revoke every other
+      // outstanding recovery code for that user. Verification codes and other
+      // users' records are never touched.
+      presented.usedAt = now;
+      user.passwordHash = passwordHash;
+      for (const [tokenHash, session] of sessionsByTokenHash) {
+        if (session.userId === user.id) sessionsByTokenHash.delete(tokenHash);
+      }
+      for (const record of codesById.values()) {
+        if (record.purpose === 'recovery' && record.userId === user.id && record.usedAt === null) {
+          // The presented code is already marked used above and keeps its
+          // consumed record; every other outstanding recovery code is revoked.
+          record.usedAt = now;
+        }
+      }
+      return { ...user };
+    },
   };
 }

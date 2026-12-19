@@ -8,6 +8,15 @@ import { hashPassword, validatePassword, verifyPassword } from './password.js';
 // domain. The repository remains the authority on normalized uniqueness.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Fixed, valid Argon2id hash precomputed once with the same cost parameters as
+// password.js (m=65536, t=3, p=4). The raw dummy password was generated in
+// memory at creation time and is deliberately never recorded; this constant
+// only equalizes the Argon2id work factor of unknown-email logins so response
+// timing does not reveal account existence. Its verification result is always
+// discarded — it never accepts a credential.
+export const DUMMY_PASSWORD_HASH =
+  '$argon2id$v=19$m=65536,t=3,p=4$kZovxMAlZMyPC8ANEjyEuw$bQVUIO3Fy9M0YZwSDlpA8RXm5lG2k7LqC4bgc8c1T7M';
+
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
 }
@@ -225,6 +234,15 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       }
       const user = await repo.findUserByEmail(normalizedEmail);
       if (!user) {
+        // Timing equalizer: perform the same Argon2id work as a real credential
+        // check before failing, so response timing does not reveal whether the
+        // account exists. The dummy hash is fixed and valid; its verification
+        // result is always discarded.
+        try {
+          await verifyPassword(DUMMY_PASSWORD_HASH, password);
+        } catch {
+          // A corrupted dummy constant must not surface as a server error.
+        }
         throw invalidCredentialsError();
       }
       let passwordMatches = false;
@@ -293,33 +311,27 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
     },
 
     async confirmRecovery({ code, password } = {}) {
-      // Validate every input before consuming so a weak password or malformed
-      // code never burns a valid recovery code.
+      // Validate every input before any repository write so a weak password or
+      // malformed code never burns a valid recovery code.
       requireCodeString(code);
       validatePassword(password);
-      const now = clock();
-      const record = await repo.consumeCode({
-        purpose: 'recovery',
+      // Hashing now happens before code validation, so invalid attempts incur
+      // Argon2 cost; Task 6 rate limiting is the mandatory mitigation. The
+      // clock is read at the repository operation itself, not before hashing.
+      const passwordHash = await hashPassword(password);
+      // One atomic repository operation consumes the presented recovery code,
+      // updates the password, revokes every session of the user, and revokes
+      // every other outstanding recovery code for that user. Null maps to the
+      // same generic error for missing, wrong-purpose, expired, replayed, and
+      // missing-user codes.
+      const user = await repo.resetPasswordAndRevokeAccess({
         codeHash: hashCode(code),
-        now,
+        passwordHash,
+        now: clock(),
       });
-      if (!record?.userId) {
-        throw invalidCodeError();
-      }
-      // The code is consumed from here on. A missing user is answered with the
-      // same generic error so the failure never leaks account state.
-      const user = await repo.findUserById(record.userId);
       if (!user) {
         throw invalidCodeError();
       }
-      const passwordHash = await hashPassword(password);
-      const updated = await repo.updatePassword(user.id, passwordHash);
-      if (!updated) {
-        throw invalidCodeError();
-      }
-      // Revoke every session belonging to the user so no existing session
-      // survives the password reset.
-      await repo.revokeUserSessions(user.id);
     },
   };
 }

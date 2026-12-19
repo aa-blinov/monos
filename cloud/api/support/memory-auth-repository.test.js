@@ -455,3 +455,170 @@ test('production composition refuses the real outbox mailer with development_ada
       err.code === 'development_adapters_forbidden',
   );
 });
+
+test('resetPasswordAndRevokeAccess atomically consumes the code, updates the password, and revokes sessions and other recovery codes', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo);
+  const other = await createMember(repo, 'other@example.com');
+
+  const presentedHash = hashCode('presented-recovery-code');
+  const otherRecoveryHash = hashCode('other-recovery-code');
+  const verificationHash = hashCode('verification-code');
+  const otherUserRecoveryHash = hashCode('other-user-recovery-code');
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: presentedHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: otherRecoveryHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash: verificationHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'recovery', email: other.email, userId: other.id, codeHash: otherUserRecoveryHash, expiresAt: NOW + 1000 });
+
+  const userSessionHash = hashCode('user-session');
+  const otherSessionHash = hashCode('other-session');
+  await repo.createSession({ userId: user.id, tokenHash: userSessionHash, expiresAt: NOW + 1000 });
+  const otherSession = await repo.createSession({ userId: other.id, tokenHash: otherSessionHash, expiresAt: NOW + 1000 });
+
+  const updated = await repo.resetPasswordAndRevokeAccess({
+    codeHash: presentedHash,
+    passwordHash: 'new-argon2id-hash',
+    now: NOW + 500,
+  });
+
+  assert.deepEqual(updated, { ...user, passwordHash: 'new-argon2id-hash' });
+  assert.deepEqual(await repo.findUserById(user.id), updated);
+  assert.deepEqual(await repo.findUserById(other.id), other, 'another user is untouched');
+
+  // The presented code is consumed and cannot be replayed.
+  assert.equal(await repo.consumeCode({ purpose: 'recovery', codeHash: presentedHash, now: NOW + 501 }), null);
+  // Every other outstanding recovery code for the same user is revoked.
+  assert.equal(await repo.consumeCode({ purpose: 'recovery', codeHash: otherRecoveryHash, now: NOW + 501 }), null);
+  // Verification codes are not revoked.
+  const verification = await repo.consumeCode({ purpose: 'verification', codeHash: verificationHash, now: NOW + 501 });
+  assert.equal(verification.usedAt, NOW + 501);
+  // Another user's recovery code is not revoked.
+  const otherRecovery = await repo.consumeCode({ purpose: 'recovery', codeHash: otherUserRecoveryHash, now: NOW + 501 });
+  assert.equal(otherRecovery.userId, other.id);
+
+  // Every session of the user is revoked; another user's session survives.
+  assert.equal(await repo.findSession({ tokenHash: userSessionHash, now: NOW + 501 }), null);
+  assert.deepEqual(await repo.findSession({ tokenHash: otherSessionHash, now: NOW + 501 }), otherSession);
+});
+
+test('resetPasswordAndRevokeAccess returns null with no writes for missing, wrong-purpose, and expired codes', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo);
+  const validHash = hashCode('valid-recovery-code');
+  const verificationHash = hashCode('verification-code');
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: validHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash: verificationHash, expiresAt: NOW + 1000 });
+  const sessionHash = hashCode('user-session');
+  const session = await repo.createSession({ userId: user.id, tokenHash: sessionHash, expiresAt: NOW + 1000 });
+
+  assert.equal(
+    await repo.resetPasswordAndRevokeAccess({ codeHash: hashCode('missing'), passwordHash: 'new-hash', now: NOW }),
+    null,
+    'missing code',
+  );
+  assert.equal(
+    await repo.resetPasswordAndRevokeAccess({ codeHash: verificationHash, passwordHash: 'new-hash', now: NOW }),
+    null,
+    'wrong-purpose code',
+  );
+  assert.equal(
+    await repo.resetPasswordAndRevokeAccess({ codeHash: validHash, passwordHash: 'new-hash', now: NOW + 1000 }),
+    null,
+    'code at the exact expiry boundary',
+  );
+
+  // No writes occurred: password, session, and both codes are untouched.
+  assert.deepEqual(await repo.findUserById(user.id), user);
+  assert.deepEqual(await repo.findSession({ tokenHash: sessionHash, now: NOW }), session);
+  assert.equal((await repo.consumeCode({ purpose: 'verification', codeHash: verificationHash, now: NOW })).usedAt, NOW);
+  assert.equal((await repo.consumeCode({ purpose: 'recovery', codeHash: validHash, now: NOW })).usedAt, NOW);
+});
+
+test('resetPasswordAndRevokeAccess rejects a replayed code after a successful reset', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo);
+  const codeHash = hashCode('recovery-code');
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash, expiresAt: NOW + 1000 });
+
+  const first = await repo.resetPasswordAndRevokeAccess({ codeHash, passwordHash: 'first-new-hash', now: NOW });
+  assert.equal(first.passwordHash, 'first-new-hash');
+
+  assert.equal(
+    await repo.resetPasswordAndRevokeAccess({ codeHash, passwordHash: 'second-new-hash', now: NOW + 1 }),
+    null,
+    'replayed code returns null',
+  );
+  assert.equal(
+    (await repo.findUserById(user.id)).passwordHash,
+    'first-new-hash',
+    'a replay must not change the password',
+  );
+});
+
+test('resetPasswordAndRevokeAccess consumes only the presented code and returns null when its user is missing or null', async () => {
+  const repo = createMemoryAuthRepository();
+  const orphanHash = hashCode('orphan-recovery-code');
+  const siblingHash = hashCode('sibling-recovery-code');
+  const nullUserHash = hashCode('null-user-recovery-code');
+  await repo.createCode({ purpose: 'recovery', email: 'ghost@example.com', userId: UNKNOWN_ID, codeHash: orphanHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'recovery', email: 'ghost@example.com', userId: UNKNOWN_ID, codeHash: siblingHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'recovery', email: 'ghost@example.com', userId: null, codeHash: nullUserHash, expiresAt: NOW + 1000 });
+
+  // Documented choice: a valid code whose user is missing marks only the
+  // presented code consumed and returns null; a null userId follows the same
+  // generic path. No password, session, or other code changes.
+  assert.equal(
+    await repo.resetPasswordAndRevokeAccess({ codeHash: orphanHash, passwordHash: 'new-hash', now: NOW }),
+    null,
+  );
+  assert.equal(
+    await repo.consumeCode({ purpose: 'recovery', codeHash: orphanHash, now: NOW + 1 }),
+    null,
+    'the presented code stays consumed',
+  );
+  assert.equal(
+    (await repo.consumeCode({ purpose: 'recovery', codeHash: siblingHash, now: NOW + 1 })).usedAt,
+    NOW + 1,
+    'other codes are not revoked on the missing-user path',
+  );
+
+  assert.equal(
+    await repo.resetPasswordAndRevokeAccess({ codeHash: nullUserHash, passwordHash: 'new-hash', now: NOW }),
+    null,
+    'null userId follows the same generic null path',
+  );
+  assert.equal(
+    await repo.consumeCode({ purpose: 'recovery', codeHash: nullUserHash, now: NOW + 1 }),
+    null,
+    'the null-userId code is consumed on the same path',
+  );
+});
+
+test('resetPasswordAndRevokeAccess allows exactly one of two different valid codes', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo);
+  const firstHash = hashCode('first-recovery-code');
+  const secondHash = hashCode('second-recovery-code');
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: firstHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: secondHash, expiresAt: NOW + 1000 });
+
+  const results = await Promise.all([
+    Promise.resolve().then(() =>
+      repo.resetPasswordAndRevokeAccess({ codeHash: firstHash, passwordHash: 'first-new-hash', now: NOW }),
+    ),
+    Promise.resolve().then(() =>
+      repo.resetPasswordAndRevokeAccess({ codeHash: secondHash, passwordHash: 'second-new-hash', now: NOW }),
+    ),
+  ]);
+
+  assert.equal(results.filter((record) => record !== null).length, 1, 'exactly one reset succeeds');
+  assert.equal(results.filter((record) => record === null).length, 1, 'the loser gets null');
+  const winner = results.find((record) => record !== null);
+  assert.equal((await repo.findUserById(user.id)).passwordHash, winner.passwordHash);
+
+  // The winning reset consumed its code and revoked the other, so neither can
+  // reset the password afterward.
+  assert.equal(await repo.resetPasswordAndRevokeAccess({ codeHash: firstHash, passwordHash: 'third-hash', now: NOW + 1 }), null);
+  assert.equal(await repo.resetPasswordAndRevokeAccess({ codeHash: secondHash, passwordHash: 'third-hash', now: NOW + 1 }), null);
+  assert.equal((await repo.findUserById(user.id)).passwordHash, winner.passwordHash);
+});
