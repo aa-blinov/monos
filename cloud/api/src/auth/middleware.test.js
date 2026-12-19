@@ -689,6 +689,50 @@ test('rateLimit derives the bucket key from IP, method, and pathname without the
   }
 });
 
+test('rateLimit canonicalizes case and trailing slashes only in the key pathname', async () => {
+  const hits = [];
+  const store = {
+    isMemoryAdapter: false,
+    hit(...args) {
+      hits.push(args);
+      return { count: 1, resetAt: args[1] + 1000 };
+    },
+  };
+  const middleware = rateLimit({ windowMs: 60000, max: 5, clock: () => NOW, store });
+  const requests = [
+    { method: 'POST', originalUrl: '/api/cloud/auth/login?email=a%40b.c' },
+    { method: 'POST', originalUrl: '/api/cloud/auth/LOGIN/?email=a%40b.c' },
+    { method: 'POST', originalUrl: '/api/cloud/auth/login///?email=a%40b.c' },
+    { method: 'GET', originalUrl: '/api/cloud/auth/LOGIN/' },
+    { method: 'POST', originalUrl: '/api/cloud/auth/logout/' },
+    { method: 'POST', originalUrl: '/api/cloud/auth/%6Cogin/' },
+    { method: 'POST', originalUrl: '/' },
+    { method: 'POST', originalUrl: '///?x=1' },
+  ];
+
+  for (const req of requests) {
+    const next = createNextSpy();
+    await middleware({ ip: '1.2.3.4', headers: {}, ...req }, createMockRes(), next);
+    assert.deepEqual(next.calls, [[]]);
+  }
+
+  const keys = hits.map(([key]) => JSON.parse(key));
+  const loginKey = ['1.2.3.4', 'POST', '/api/cloud/auth/login'];
+  assert.deepEqual(keys, [
+    loginKey,
+    loginKey,
+    loginKey,
+    ['1.2.3.4', 'GET', '/api/cloud/auth/login'],
+    ['1.2.3.4', 'POST', '/api/cloud/auth/logout'],
+    ['1.2.3.4', 'POST', '/api/cloud/auth/%6cogin'],
+    ['1.2.3.4', 'POST', '/'],
+    ['1.2.3.4', 'POST', '/'],
+  ]);
+  assert.notDeepEqual(keys[3], keys[0], 'methods must remain distinct');
+  assert.notDeepEqual(keys[4], keys[0], 'distinct canonical paths must remain distinct');
+  assert.notDeepEqual(keys[5], keys[0], 'percent-encoding must not be decoded into the literal route');
+});
+
 test('rateLimit always supplies windowMs as the third store argument', async () => {
   const hits = [];
   const store = {

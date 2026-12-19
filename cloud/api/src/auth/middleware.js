@@ -170,15 +170,18 @@ export function requireOwner() {
   };
 }
 
-// Derives the bucket key from IP, method, and pathname only. The query string
-// is stripped so ?a=1 and ?a=2 share one bucket and cannot bypass a route
-// limit, while different methods and paths stay in separate buckets. Forwarded
-// headers are never read directly: req.ip already reflects the socket unless
-// the app explicitly configured trust proxy.
+// Derives the bucket key from IP, method, and canonical pathname only. The
+// query is stripped, the pathname is lowercased, and trailing slashes are
+// removed (root remains /) so URL spellings that Express routes equivalently
+// share one bucket. This canonicalization belongs only to the key: Express
+// routing is unchanged and percent-encoding is never decoded. Distinct
+// canonical paths and methods stay separate. Forwarded headers are never read
+// directly: req.ip already reflects the socket unless the app configured trust
+// proxy.
 function rateLimitKey(req) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   const rawUrl = req.originalUrl ?? req.url ?? '';
-  const pathname = String(rawUrl).split('?')[0];
+  const pathname = String(rawUrl).split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
   return JSON.stringify([ip, req.method, pathname]);
 }
 

@@ -621,6 +621,51 @@ test('limited routes allow five hits and the sixth gets 429 while me and logout 
   assert.deepEqual(logoutStatuses, [204, 401, 401, 401, 401, 401]);
 });
 
+test('login exhaustion shares one canonical bucket with case and trailing-slash variants', async (t) => {
+  const fixture = await createFixture(t);
+  const body = { email: 'unknown@example.com', password: VALID_PASSWORD };
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await request(fixture, 'POST', '/login', { body });
+    assert.equal(response.status, 401, `canonical login attempt ${attempt}`);
+    assert.equal(response.body.code, 'invalid_credentials');
+  }
+
+  const uppercase = await request(fixture, 'POST', '/LOGIN', { body });
+  const trailingSlash = await request(fixture, 'POST', '/login/', { body });
+  assert.deepEqual([uppercase.status, trailingSlash.status], [429, 429]);
+  for (const response of [uppercase, trailingSlash]) {
+    assert.equal(response.body.code, 'too_many_requests');
+    assert.ok(Number(response.headers.get('retry-after')) >= 1);
+  }
+
+  // Canonicalizing only the key must not change Express route matching or the
+  // fixed-window reset: the same uppercase URL reaches login after reset.
+  fixture.setNow(NOW + RATE_LIMIT_WINDOW_MS);
+  const afterReset = await request(fixture, 'POST', '/LOGIN', { body });
+  assert.equal(afterReset.status, 401);
+  assert.equal(afterReset.body.code, 'invalid_credentials');
+});
+
+test('recovery confirmation also shares its canonical bucket across URL spellings', async (t) => {
+  const fixture = await createFixture(t);
+  const body = { code: 'unknown-recovery-code', password: NEW_PASSWORD };
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await request(fixture, 'POST', '/recovery/confirm', { body });
+    assert.equal(response.status, 400, `canonical recovery attempt ${attempt}`);
+    assert.equal(response.body.code, 'invalid_code');
+  }
+
+  const uppercase = await request(fixture, 'POST', '/RECOVERY/CONFIRM', { body });
+  const trailingSlash = await request(fixture, 'POST', '/recovery/confirm/', { body });
+  assert.deepEqual([uppercase.status, trailingSlash.status], [429, 429]);
+  for (const response of [uppercase, trailingSlash]) {
+    assert.equal(response.body.code, 'too_many_requests');
+    assert.ok(Number(response.headers.get('retry-after')) >= 1);
+  }
+});
+
 test('one injected clock drives the service, session guard, and every limiter', async (t) => {
   const fixture = await createFixture(t);
   const hits = [];
