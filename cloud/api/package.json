@@ -1,0 +1,18 @@
+{
+  "name": "monos-cloud-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Provider-neutral Monos Cloud identity service: invite-only accounts, verified email, and server-side sessions.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test 'src/**/*.test.js' 'support/**/*.test.js'",
+    "check": "for f in $(find src support -type f -name '*.js'); do node --check \"$f\" || exit 1; done",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
