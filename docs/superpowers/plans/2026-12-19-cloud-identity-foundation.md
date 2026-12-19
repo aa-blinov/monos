@@ -368,64 +368,64 @@ Stage only Task 7 files and commit with `feat(cloud): expose identity API` using
 
 ### Task 8: Add local entry point, documentation, and whole-slice verification
 
-**Files:**
+**Files (actual):**
 - Create: `cloud/api/src/server.js`
+- Create: `cloud/api/src/server.test.js` (added by the Task 8 ruling; the brief's file list omitted it)
 - Modify: `cloud/api/README.md`
 - Create: `docs/CLOUD-API.md`
-- Modify: `cloud/api/src/app.js`
-- Modify: `cloud/api/src/app.test.js`
 - Modify: `docs/architecture.md`
 - Modify: `PRODUCT.md`
-- Modify: `package.json`
+- Modify: `package.json` (root, scripts only)
+- Modify: this plan
+- Unchanged: `cloud/api/src/app.js` and `cloud/api/src/app.test.js` — the brief's Steps 1–3 were stale (ruling below), so no app.js/app.test.js churn occurred.
 
 **Interfaces:**
 - Consumes: all previous tasks.
-- Produces: `npm run test:cloud`, `npm run check:cloud`, and `npm --prefix cloud/api start` for explicit development adapters only.
+- Produces: `npm run test:cloud`, `npm run check:cloud`, and `npm --prefix cloud/api start` for explicit development adapters only; `startServer({ repo, mailer, rateLimitStore, config, clock, port }) -> { app, server, port, base, stop }` and the CLI `main(env)` in `cloud/api/src/server.js`.
 
-- [ ] **Step 1: Write a failing production-guard test**
+**Binding ruling (from the ledger):** the brief's production-guard Steps 1–3 were stale relative to Tasks 1/6 — `loadConfig` already refuses missing production origins/bootstrap secret and `createApp` already refuses unmarked/memory adapters before listen, with passing tests. Task 8 did not duplicate, move, weaken, or manufacture RED for those guards; it verifies them end-to-end through the new entry point and preserves their existing assertions. New RED targeted only the missing server/entry behavior.
 
-In `app.test.js`, assert `NODE_ENV=production` refuses every `isMemoryAdapter` dependency (repository, rate-limit store, and mailer) and refuses missing production origins/bootstrap secret before `listen`.
+**Actual Task 8 entry-point semantics:**
 
-- [ ] **Step 2: Run the test and verify it fails**
+- `startServer` requires explicit repo/mailer/rateLimitStore adapters, validates an optional integer `port` (0–65535, default 0 = ephemeral), calls `createApp` before `listen`, binds only `127.0.0.1` (no host option), and returns an idempotent `stop()` that releases the listener and keep-alive sockets.
+- CLI `main(env)`: (1) `loadConfig(env)` runs first, so the existing production config guards fire through the entry point; (2) production refuses with `production_entry_point_unavailable` even when the opt-in is present, because no real adapters or HTTPS deployment exist; (3) non-production requires exactly `CLOUD_ALLOW_DEV_ADAPTERS=1`, otherwise `dev_adapters_not_opted_in`; (4) `CLOUD_PORT` is an optional validated override (unset/empty = ephemeral; invalid = `invalid_cloud_port`); (5) the support memory/outbox adapters are dynamically imported only inside the opted-in branch and composed through `createApp` before listen. All refusal codes are stable, leak-free `CloudError`s documented in `cloud/api/README.md`.
+- Importing `server.js` never opens a listener: `main()` runs only when the file is the direct entry script (`npm start`). The CLI prints the bound loopback URL, shuts down on SIGINT/SIGTERM, and prints refusal codes without echoing unexpected error messages.
+- Tests in `server.test.js` prove: import opens no listener (child process exits cleanly); no-opt-in and wrong-opt-in refusal before listen; production-with-opt-in refusal before listen; missing production origins/bootstrap refusal through `loadConfig` before listen; the existing `createApp` guards (`development_adapters_forbidden`, `invalid_adapter_contract`, `invalid_config`) firing through `startServer` before listen; explicit non-memory adapter composition through `createApp` serving health under development and production configs; development loopback/ephemeral startup answering health and the Origin guard; `CLOUD_PORT` validation and override; cleanup with the port refusing connections afterwards; and the real CLI child process starting, answering health, and stopping on SIGTERM without leaving a process or listener behind.
 
-Run: `node --test cloud/api/src/app.test.js`
-Expected: FAIL until the production guard is implemented.
+- [ ] **Step 1: Write failing server/entry tests**
 
-- [ ] **Step 3: Implement the production guard**
+In the new `cloud/api/src/server.test.js`, cover the entry-point behaviors listed above. Do not add production-guard tests to `app.test.js`: those guards already exist and pass.
 
-Add the adapter/configuration guard to `createApp`, covering repository, rate-limit store, mailer, origins, and bootstrap secret.
+- [ ] **Step 2: Run the tests and verify they fail**
 
-- [ ] **Step 4: Implement the explicit entry point**
+Run: `node --test src/server.test.js` from `cloud/api`.
+Expected: FAIL because `src/server.js` does not exist (actual RED: exit 1, `ERR_MODULE_NOT_FOUND`).
 
-Create `server.js` so it composes only explicit adapters and never silently selects memory implementations; development startup requires an explicit opt-in and remains loopback-only.
+- [ ] **Step 3: Implement the explicit entry point**
 
-- [ ] **Step 5: Run the guard test and verify it passes**
+Create `server.js` with the actual semantics above: explicit-adapter `startServer` (createApp before listen, loopback only, ephemeral default, validated port, idempotent stop), CLI `main` with the exact opt-in and production refusal, support adapters loaded only in the opted-in branch, stable leak-free refusal codes, and a direct-run guard so importing opens no listener. No hidden default adapters, no memory selection without opt-in, no production memory fallback, no invented provider, and no Local filesystem/Git/terminal/LAN/MCP/Electron access.
 
-Run: `node --test cloud/api/src/app.test.js`
-Expected: PASS.
+- [ ] **Step 4: Run the tests and verify they pass**
 
-- [ ] **Step 6: Write the documentation**
+Run: `node --test src/server.test.js` from `cloud/api`.
+Expected: PASS (actual GREEN: 10/10 on Node 26 and Node 22), with the existing app/config/routes suites still green.
 
-README states that memory/outbox/rate-limit adapters are for tests/local development, documents code expiry and bootstrap, and lists the infrastructure still required. `docs/CLOUD-API.md` reproduces the exact Task 7 contract. `docs/architecture.md` adds the Cloud identity boundary. `PRODUCT.md` records Cloud as in-development and does not claim the full approved scope is already shipped.
+- [ ] **Step 5: Write the documentation**
 
-- [ ] **Step 7: Add the root scripts**
+`cloud/api/README.md` documents the exact development startup command with `CLOUD_ALLOW_DEV_ADAPTERS=1`, loopback/ephemeral behavior and the `CLOUD_PORT` override, adapter boundaries, startup refusal codes, bootstrap and code expiry (invite 7 days; verification/recovery 15 minutes; sessions 30 days), password rules (12–128), and the infrastructure still required; it states that memory/outbox adapters are development/test-only and no production provider is selected. `docs/CLOUD-API.md` reproduces the exact Task 7 contract (all ten routes, strict structural zod/error mappings, generic 204 behavior, the public DTO, cookie attributes, guards, the eight 15-minute/max-5 limiters with canonical key sharing, unlimited logout/me, logout revocation/cookie clearing, and body-parser errors) and documents no note/vault/PWA/export/import APIs as existing. `docs/architecture.md` adds the independent Cloud identity boundary, explicit adapters/composition, production guards, and the explicit no-Local-bridge statement. `PRODUCT.md` records the Cloud identity foundation as in development, qualifies older local-only/no-account/no-server statements, and states that Cloud vault notes, PWA clients, the offline replica, parity operations, and export/import are not shipped by this foundation.
 
-Add `test:cloud` and `check:cloud` to the root `package.json` without changing Electron dependencies or the root lockfile.
+- [ ] **Step 6: Add the root scripts**
 
-- [ ] **Step 8: Run all affected checks**
+Add only `test:cloud` = `npm --prefix cloud/api test` and `check:cloud` = `npm --prefix cloud/api run check` to the root `package.json`. Actual: no root lockfile, Electron/frontend manifest, or Cloud dependency change.
 
-Run:
-```bash
-npm run check:cloud
-npm run test:cloud
-npm run test:docs
-node --check cloud/api/src/server.js
-```
+- [ ] **Step 7: Run all affected checks**
+
+Run from `cloud/api`: focused server/app/config/routes tests, `npm test`, `npm run check`, and `/opt/homebrew/opt/node@22/bin/node --test 'src/**/*.test.js' 'support/**/*.test.js'`. Run from the root: `npm run check:cloud`, `npm run test:cloud`, `npm run test:docs`, `node --check cloud/api/src/server.js`, and `git diff --check`. Repeat the Cloud suite and checks on Node 22 where available.
 Expected: all PASS; any failure is fixed before commit.
 
-- [ ] **Step 9: Commit the verified foundation**
+- [ ] **Step 8: Commit the verified foundation**
 
-Stage only Task 8 files and commit with `docs(cloud): document identity foundation` using the required heredoc.
+Stage only Task 8 files (including `server.test.js` and this plan correction) and commit with `docs(cloud): document identity foundation` using the required heredoc.
 
 ## Self-Review Checklist
 

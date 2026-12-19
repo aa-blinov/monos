@@ -32,6 +32,7 @@ Monos is a local-first desktop application built from a web frontend, a local HT
 | `webui/frontend/src/lib/` | The pure helpers, the API client, the strings and the themes. |
 | `clipper/` | The browser extension that posts a page into the notes folder. |
 | `scripts/` | The checks, the icon generator, the acceptance run and the screenshot capture. |
+| `cloud/api/` | The independent Cloud identity service: invite-only accounts, verified email, sessions and recovery, with its own entry point and tests. No Local bridge. |
 
 ## System overview
 
@@ -109,6 +110,28 @@ During development, the backend and frontend run as separate processes:
 - frontend: Vite dev server in `webui/frontend`
 
 The Vite dev server proxies `/api/*` requests to the backend.
+
+## Cloud identity boundary
+
+`cloud/api/` is an independent Node.js service (its own package, entry point, and tests) for the approved
+account-based Cloud direction. It does not import the local backend (`webui/backend/`) or the Electron
+shell, and **Cloud has no Local filesystem, Git, terminal, LAN, MCP, or Electron bridge access**. Local and
+Cloud are independent data worlds with independent identities and storage; nothing synchronizes them.
+
+- **Explicit adapters and composition.** `createApp({ repo, mailer, rateLimitStore, config, clock })`
+  composes only explicit adapters and only a config produced by `loadConfig`. Every repository, mailer, and
+  rate-limit store declares a boolean `isMemoryAdapter`; the memory repository, outbox mailer, and memory
+  rate-limit store under `cloud/api/support/` are development/test-only. `cloud/api/src/server.js` is the
+  explicit entry point: development startup requires exactly `CLOUD_ALLOW_DEV_ADAPTERS=1`, binds
+  `127.0.0.1` only with an ephemeral port by default, and importing the module opens no listener.
+- **Production guards.** `loadConfig` refuses missing production origins or bootstrap secret and
+  non-HTTPS production origins; `createApp` refuses unmarked adapters in every environment and memory
+  adapters in production, all before any listener opens; the production CLI refuses startup entirely until
+  real adapters and an HTTPS deployment exist. No provider is selected and no silent fallback exists.
+- **Status.** The identity foundation — invite-only accounts, verified email, server-side sessions,
+  recovery, and the HTTP API contracted in [CLOUD-API.md](CLOUD-API.md) — is in development. Cloud vault
+  notes, PWA clients, the offline replica, parity operations, and export/import are not shipped by this
+  foundation.
 
 ## Data model
 
