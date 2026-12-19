@@ -21,6 +21,8 @@
 - Cookie-authenticated mutations require an allowed `Origin`. `CLOUD_ALLOWED_ORIGINS` is a comma-separated exact-origin allow-list; no wildcard origins.
 - Passwords are 12–128 characters. Invite codes expire after 7 days; verification/recovery codes after 15 minutes; sessions after 30 days. Codes and sessions are single-use/revocable as described below.
 - Bootstrap, invitation, code acceptance/verification, login, and recovery endpoints are rate-limited to 5 attempts per 15 minutes per IP + route. The limiter clock/store are injectable for tests.
+- First-owner bootstrap is an atomic repository check-and-insert: `createFirstOwner({ email, passwordHash, verifiedAt }) -> UserRecord | null`, with null mapped to `403 bootstrap_closed`. Production adapters must enforce the single-owner invariant across processes (transaction plus an enforceable unique owner invariant); a process-local mutex is not sufficient.
+- HTTP auth responses expose only the public user DTO `{ id, email, role, verifiedAt }`. Never serialize `passwordHash` or raw invite/verification/recovery/session codes; route contract tests must prove their absence.
 - `createApp` accepts only configs produced by `loadConfig`; omitted, forged, or tampered configs fail `invalid_config`.
 - Every repo, mailer, and rate-limit adapter declares boolean `isMemoryAdapter`; unmarked or non-boolean adapters fail `invalid_adapter_contract` in every environment. Production accepts only explicit `false`; memory support adapters declare `true`.
 - In-memory repositories, rate-limit stores, and the outbox mailer are test/development adapters only. `NODE_ENV=production` refuses to compose with them.
@@ -132,6 +134,7 @@ Stage only Task 2 files and commit with `feat(cloud): add password and code prim
 // AuthRepository
 countOwners()
 createUser({ email, passwordHash, role, verifiedAt })
+createFirstOwner({ email, passwordHash, verifiedAt }) // atomic; null when already closed
 findUserByEmail(email)
 findUserById(id)
 markVerified(id, verifiedAt)
@@ -192,7 +195,7 @@ Expected: FAIL because `createAuthService` does not exist.
 
 - [ ] **Step 3: Implement bootstrap and invitations**
 
-`bootstrap` checks `countOwners() === 0` before comparing the configured bootstrap token with a timing-safe equal, validates email/password, hashes the password, and creates the owner. `invite` creates only a code record and sends email; it does not create a user or return the raw code in its result.
+`bootstrap` checks `countOwners() === 0` before comparing the configured bootstrap token with a timing-safe equal, validates email/password, hashes the password, and creates the owner through atomic `createFirstOwner`; a concurrent loser receives null and fails `403 bootstrap_closed`. `invite` creates only a code record and sends email; it does not create a user or return the raw code in its result.
 
 - [ ] **Step 4: Write failing acceptance/verification tests**
 
@@ -312,7 +315,7 @@ Stage only Task 6 files and commit with `feat(cloud): guard identity HTTP routes
 
 - [ ] **Step 1: Write failing HTTP contract tests**
 
-Cover every route's success status, JSON error shape, cookie attributes, required Origin, owner-only invitations, generic recovery/verification responses, and rate limiting. Add a test-only verified route guarded by `requireVerified` to prove unverified users cannot reach vault-like handlers; do not ship that test route in the app.
+Cover every route's success status, JSON error shape, cookie attributes, required Origin, owner-only invitations, generic recovery/verification responses, and rate limiting. Serialize only the public user DTO `{ id, email, role, verifiedAt }`; assert that no response body contains `passwordHash` or any raw invite/verification/recovery/session code. Add a test-only verified route guarded by `requireVerified` to prove unverified users cannot reach vault-like handlers; do not ship that test route in the app.
 
 - [ ] **Step 2: Run the tests and verify they fail**
 
