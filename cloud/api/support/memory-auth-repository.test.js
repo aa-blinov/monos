@@ -6,6 +6,7 @@ import { loadConfig } from '../src/config.js';
 import { CloudError } from '../src/errors.js';
 import { createMemoryAuthRepository } from './memory-auth-repository.js';
 import { createOutboxMailer } from './outbox-mailer.js';
+import { createMemoryRateLimitStore } from './memory-rate-limit-store.js';
 
 const NOW = 1_800_000_000_000;
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -402,7 +403,9 @@ test('development composition accepts the real memory repo and outbox mailer', (
   });
   const repo = createMemoryAuthRepository();
   const mailer = createOutboxMailer();
-  const rateLimitStore = { isMemoryAdapter: true };
+  // Eager Task 7 router construction requires the real hit contract in
+  // addition to the production-guard marker.
+  const rateLimitStore = createMemoryRateLimitStore();
 
   const app = createApp({ repo, mailer, rateLimitStore, config });
 
@@ -424,7 +427,7 @@ test('production composition refuses the real memory repo with development_adapt
       createApp({
         repo: createMemoryAuthRepository(),
         mailer: createOutboxMailer(),
-        rateLimitStore: { isMemoryAdapter: false },
+        rateLimitStore: { ...createMemoryRateLimitStore(), isMemoryAdapter: false },
         config,
       }),
     (err) =>
@@ -446,7 +449,7 @@ test('production composition refuses the real outbox mailer with development_ada
       createApp({
         repo: { isMemoryAdapter: false },
         mailer: createOutboxMailer(),
-        rateLimitStore: { isMemoryAdapter: false },
+        rateLimitStore: { ...createMemoryRateLimitStore(), isMemoryAdapter: false },
         config,
       }),
     (err) =>

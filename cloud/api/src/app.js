@@ -1,6 +1,8 @@
 import express from 'express';
 import { CloudError, errorHandler } from './errors.js';
 import { isLoadedConfig } from './config.js';
+import { createAuthRouter } from './auth/routes.js';
+import { createAuthService } from './auth/service.js';
 
 // Auth request bodies are small (emails, passwords, one-time codes); note and
 // attachment payloads arrive with their own later plans and limits.
@@ -33,7 +35,7 @@ function assertAdapterContract({ repo, mailer, rateLimitStore }, config) {
 }
 
 export function createApp(args) {
-  const { repo, mailer, rateLimitStore, config } = args ?? {};
+  const { repo, mailer, rateLimitStore, config, clock = () => Date.now() } = args ?? {};
   // Fail closed: only a config produced by loadConfig establishes production
   // state. An omitted, forged, or tampered config is refused before any
   // adapter is trusted or any listener could open.
@@ -46,17 +48,29 @@ export function createApp(args) {
   app.disable('x-powered-by');
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
-  // Expose the already validated explicit store for the Task 7 router. No
+  // Expose the already validated explicit store for the auth router. No
   // default store is instantiated here: composition without an explicit store
   // already failed the adapter guard above.
   app.locals.rateLimitStore = rateLimitStore;
+
+  // Task 7 has exactly one service and one router per app. The same clock is
+  // passed to the service, requireSession (inside the router), and every
+  // limiter; no adapter or clock fallback is selected behind this boundary.
+  const service = createAuthService({ repo, mailer, config, clock });
+  const authRouter = createAuthRouter({
+    service,
+    repo,
+    config,
+    rateLimitStore: app.locals.rateLimitStore,
+    clock,
+  });
+  app.use('/api/cloud/auth', authRouter);
 
   app.get('/api/cloud/health', (req, res) => {
     res.json({ status: 'ok' });
   });
 
-  // The auth router arrives with Task 7; until then every other /api route is
-  // a JSON 404 rather than an HTML error page.
+  // Every other /api route is a JSON 404 rather than an HTML error page.
   app.use('/api', (req, res, next) => {
     next(new CloudError(404, 'not_found', 'Not found'));
   });

@@ -1034,9 +1034,10 @@ test('createApp exposes the validated explicit rate-limit store as app.locals.ra
   });
   assert.equal(app.locals.rateLimitStore, rateLimitStore);
 
-  // A marker-only fake is exposed by identity too: no default store is
-  // instantiated behind the composition root's back.
-  const markerOnly = { isMemoryAdapter: true };
+  // A marked fake with the real hit contract is exposed by identity too: no
+  // default store is instantiated behind the composition root's back, while
+  // eager Task 7 limiter construction still receives its required hit method.
+  const markerOnly = { ...createMemoryRateLimitStore(), isMemoryAdapter: true };
   const markerApp = createApp({
     repo: { isMemoryAdapter: true },
     mailer: { isMemoryAdapter: true },

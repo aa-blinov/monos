@@ -4,13 +4,21 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { CloudError, errorHandler } from './errors.js';
 import { bootTestServer } from '../support/test-server.js';
+import { createMemoryRateLimitStore } from '../support/memory-rate-limit-store.js';
 
-// Marker fakes stand in for the support memory adapters without importing them:
-// the composition guard keys on the declared isMemoryAdapter contract alone.
+// Repo/mailer marker fakes stand in for the support adapters without importing
+// them: the composition guard keys on the declared isMemoryAdapter contract
+// alone. The rate-limit fake uses the real hit implementation because Task 7
+// constructs its limiters eagerly; its marker remains explicit for guard tests.
+const markedRateLimitStore = (isMemoryAdapter) => ({
+  ...createMemoryRateLimitStore(),
+  isMemoryAdapter,
+});
+
 const memoryAdapters = () => ({
   repo: { isMemoryAdapter: true },
   mailer: { isMemoryAdapter: true },
-  rateLimitStore: { isMemoryAdapter: true },
+  rateLimitStore: markedRateLimitStore(true),
 });
 
 // Fakes standing in for real production adapters: they declare the contract
@@ -18,7 +26,7 @@ const memoryAdapters = () => ({
 const nonMemoryAdapters = () => ({
   repo: { isMemoryAdapter: false },
   mailer: { isMemoryAdapter: false },
-  rateLimitStore: { isMemoryAdapter: false },
+  rateLimitStore: markedRateLimitStore(false),
 });
 
 const developmentConfig = loadConfig({

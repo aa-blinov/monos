@@ -309,11 +309,17 @@ Stage only Task 6 files and commit with `feat(cloud): guard identity HTTP routes
 - Create: `cloud/api/src/auth/routes.js`
 - Create: `cloud/api/src/auth/routes.test.js`
 - Modify: `cloud/api/src/app.js`
+- Modify: `cloud/api/support/test-server.js`
+- Modify: `cloud/api/src/app.test.js` (only the eager-limiter fixture compatibility update)
+- Modify: `cloud/api/src/auth/middleware.test.js` (only the eager-limiter fixture compatibility update)
+- Modify: `cloud/api/support/memory-auth-repository.test.js` (only the eager-limiter fixture compatibility update)
 
 **Interfaces:**
 - Consumes: `createAuthService` and middleware from Tasks 4–6.
+- Produces `createAuthRouter({ service, repo, config, rateLimitStore, clock }) -> Express router`, mounted once at `/api/cloud/auth`.
+- `createApp({ repo, mailer, rateLimitStore, config, clock })` and `bootTestServer({ repo, mailer, rateLimitStore, config, clock })` accept an optional clock defaulting to `Date.now()`; existing callers remain valid. The composition root creates exactly one `createAuthService({ repo, mailer, config, clock })` and one `createAuthRouter({ service, repo, config, rateLimitStore: app.locals.rateLimitStore, clock })`, sharing that clock with the service, `requireSession`, and every limiter. No hidden adapter or store fallback is allowed.
 - Produces the following exact routes; successful login/bootstrap/verification set the session cookie, and no route returns a raw invite/verification/recovery/session code in JSON.
-- **Binding note from Task 6:** pass `config.isProduction` to both `sessionCookie` and `clearSessionCookie` — the flag is explicit with no default, and production refuses non-Secure cookies (`insecure_production_cookie`). Rate limiting composes `rateLimit({ windowMs, max, clock, store })` with `app.locals.rateLimitStore` (never a default store). Logout clears the session cookie with `clearSessionCookie` on success **and** on `401`/`403` responses while preserving the JSON error body unchanged.
+- **Binding note from Task 6:** pass `secure: config.isProduction` and `isProduction: config.isProduction` to both `sessionCookie` and `clearSessionCookie` — the flag is explicit with no default, and production refuses non-Secure cookies (`insecure_production_cookie`). Each limited route constructs exactly one `rateLimit({ windowMs: 15 * 60 * 1000, max: 5, clock, store: app.locals.rateLimitStore })`; logout and `GET /me` have no limiter. Logout clears the session cookie with `clearSessionCookie` on success **and** on `401`/`403` responses while preserving the JSON error body unchanged.
 
 | Method | Path | Body / auth | Success |
 | --- | --- | --- | --- |
@@ -328,9 +334,18 @@ Stage only Task 6 files and commit with `feat(cloud): guard identity HTTP routes
 | POST | `/api/cloud/auth/recovery/request` | `{ email }` + Origin + rate limit | `204` generic |
 | POST | `/api/cloud/auth/recovery/confirm` | `{ code, password }` + Origin + rate limit | `204` |
 
+**Actual Task 7 route and error semantics:**
+
+- Every body-bearing route uses a strict structural zod 4.6 object schema: wrong types, missing fields, and unknown keys fail closed, but schemas add no email-format, password-length, or code-format refinements. `service.js` remains the authority for those domain rules. On bootstrap, invitations, accept-invite, verify-email, and recovery/confirm, structural failures return exactly `400 { "detail": "Invalid request body", "code": "invalid_request" }` without zod issue details; login and the two generic request routes use their specific mappings below.
+- Login schema failures return the same generic `401 { "detail": "Invalid email or password", "code": "invalid_credentials" }` as service credential failures. Verification/request and recovery/request collapse malformed, unknown, wrong-type, missing-field, and unknown-key email input to an empty generic `204`, including schema-level failures; this prevents structural account enumeration. Malformed JSON, strict primitive-body rejection, and oversized bodies remain separate express.json/errorHandler behavior (`400 invalid_json` / `413 payload_too_large`), not zod mappings.
+- Bootstrap, verify-email, login, and `GET /me` serialize only `{ user: { id, email, role, verifiedAt } }`. Bootstrap and verify-email call `createSession(user.id)`; login uses the fresh session returned by `service.login`; accept-invite and recovery/confirm return `204` without creating a session. Internal UserRecords, password hashes, raw codes, session tokens, and token hashes never enter JSON.
+- Every listed POST requires exact Origin. Invitations chain `requireSession` → `requireVerified` → `requireOwner` → Origin → limiter and pass `req.auth.user` as actor. `GET /me` requires only `requireSession` and returns the DTO from `req.auth.user`.
+- **Logout composition ruling:** after `requireSession`, the HTTP handler awaits `repo.revokeSession(req.auth.session.tokenHash)` directly. It does not re-parse the raw cookie or call `service.logout` for a second validation; the domain method remains for other callers. Route-specific error middleware clears the cookie for Origin/session/handler `401`/`403` errors and forwards the original error so the normal JSON `{ detail, code }` body is preserved.
+- Eager router/limiter construction requires `store.hit`. Existing marker-only composition fixtures therefore use the real memory `hit` implementation (with their original explicit boolean marker and assertions retained); no guard assertion is removed or weakened, and no production fallback is introduced. The test-only verified-route coverage remains outside `createApp`.
+
 - [ ] **Step 1: Write failing HTTP contract tests**
 
-Cover every route's success status, JSON error shape, cookie attributes, required Origin, owner-only invitations, generic recovery/verification responses, and rate limiting. Serialize only the public user DTO `{ id, email, role, verifiedAt }`; assert that no response body contains `passwordHash` or any raw invite/verification/recovery/session code. Add a test-only verified route guarded by `requireVerified` to prove unverified users cannot reach vault-like handlers; do not ship that test route in the app.
+Cover every route's success status, JSON error shape, cookie attributes, required Origin, owner-only invitations, generic recovery/verification responses, recovery confirmation, rate limiting, shared-clock behavior, and logout success/error cookie clearing. Exercise wrong types, missing fields, unknown keys, and each schema-error mapping. Serialize only the public user DTO `{ id, email, role, verifiedAt }`; assert that no response body contains `passwordHash` or any raw invite/verification/recovery/session code. Retain test-only verified-route coverage outside `createApp` and prove unverified users cannot reach owner/vault-like handlers; do not ship that test route in the app.
 
 - [ ] **Step 2: Run the tests and verify they fail**
 
@@ -339,12 +354,13 @@ Expected: FAIL because the router is not registered.
 
 - [ ] **Step 3: Implement and register the router**
 
-Use zod schemas for every body, map domain errors through `CloudError`, and register the router in `createApp`. After successful bootstrap or `verifyEmail`, call `createSession(user.id)` from Task 5 and set its cookie; verification returns a session only after the account is marked verified. Login uses its own returned session. Recovery confirmation returns no session; the user must log in again. Set cookies with `sessionCookie({ token, expiresAt, secure, isProduction: config.isProduction })`, and answer logout with `clearSessionCookie({ secure, isProduction: config.isProduction })` on success and on 401/403 alike, leaving the JSON error body untouched.
+Use the strict structural zod schemas and fixed route-specific error mappings above, and register one router in `createApp` with one explicitly composed service and shared optional clock. After successful bootstrap or `verifyEmail`, call `createSession(user.id)` from Task 5 and set its cookie; verification returns a session only after the account is marked verified. Login uses its own returned session. Recovery confirmation returns no session; the user must log in again. Set cookies with `sessionCookie({ token, expiresAt, secure: config.isProduction, isProduction: config.isProduction })`, and answer logout with `clearSessionCookie({ secure: config.isProduction, isProduction: config.isProduction })` on success and on 401/403 alike, leaving the JSON error body untouched. Logout revokes `req.auth.session.tokenHash` directly through `repo.revokeSession` after `requireSession`, with route-local error middleware for cookie clearing.
 
 - [ ] **Step 4: Run the tests and verify they pass**
 
-Run: `node --test cloud/api/src/auth/routes.test.js`
-Expected: PASS.
+Run: `node --test cloud/api/src/auth/routes.test.js cloud/api/src/app.test.js cloud/api/src/auth/middleware.test.js cloud/api/support/memory-auth-repository.test.js`
+Expected: PASS, including the minimally updated eager-limiter fixtures. Then run the whole Task 7 gate from `cloud/api`: `npm test`, `npm run check`, and `/opt/homebrew/opt/node@22/bin/node --test 'src/**/*.test.js' 'support/**/*.test.js'` when that Node 22 binary is available.
+Expected: all PASS on the current Node runtime and Node 22.
 
 - [ ] **Step 5: Commit the HTTP API**
 
