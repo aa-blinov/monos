@@ -46,6 +46,11 @@ export function createApp(args) {
   app.disable('x-powered-by');
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
+  // Expose the already validated explicit store for the Task 7 router. No
+  // default store is instantiated here: composition without an explicit store
+  // already failed the adapter guard above.
+  app.locals.rateLimitStore = rateLimitStore;
+
   app.get('/api/cloud/health', (req, res) => {
     res.json({ status: 'ok' });
   });
