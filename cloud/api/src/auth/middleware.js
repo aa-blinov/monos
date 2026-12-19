@@ -95,18 +95,28 @@ function readSessionToken(cookieHeader) {
 }
 
 // Resolves the session cookie to its session and user records. The token is
-// hashed with hashCode before any repository lookup, both repository calls are
-// awaited so synchronous memory adapters and asynchronous production adapters
-// share one path, and req.auth = { session, user } is attached only after both
-// records exist. Repository errors are forwarded with next(err); next is
-// never called twice.
+// hashed with hashCode before any repository lookup, the clock result is
+// validated as a finite number before the lookup (a malformed clock fails
+// closed with 500 invalid_session_clock rather than risking an expired
+// session being accepted), both repository calls are awaited so synchronous
+// memory adapters and asynchronous production adapters share one path, and
+// req.auth = { session, user } is attached only after both records exist.
+// Repository errors are forwarded with next(err); next is never called twice.
 export function requireSession(repo, options = {}) {
   const { clock = () => Date.now() } = options ?? {};
   return async (req, res, next) => {
     try {
       const token = readSessionToken(req.headers?.cookie);
       const tokenHash = hashCode(token);
-      const session = await repo.findSession({ tokenHash, now: clock() });
+      // The clock result is validated before any repository lookup: a NaN or
+      // non-number now would make expiresAt <= now false and could accept an
+      // expired session, so a malformed clock fails closed with a server error.
+      const now = clock();
+      if (typeof now !== 'number' || !Number.isFinite(now)) {
+        next(new CloudError(500, 'invalid_session_clock', 'Session clock must return a finite number'));
+        return;
+      }
+      const session = await repo.findSession({ tokenHash, now });
       if (!session) {
         next(unauthorizedError());
         return;
@@ -212,7 +222,9 @@ export function rateLimit(args = {}) {
         !result ||
         typeof result !== 'object' ||
         !Number.isInteger(result.count) ||
-        result.count < 0 ||
+        // A hit-recording hit() returns count >= 1 after recording; count 0
+        // (or a pre-increment adapter bug) must never disable limiting.
+        result.count < 1 ||
         typeof result.resetAt !== 'number' ||
         !Number.isFinite(result.resetAt)
       ) {

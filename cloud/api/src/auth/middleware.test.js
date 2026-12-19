@@ -430,6 +430,47 @@ test('requireSession forwards repository errors to next exactly once', async () 
   assert.ok(isCloudError(401, 'unauthorized')(nextC.calls[0][0]));
 });
 
+test('requireSession fails closed on a malformed clock result against an expired session', async (t) => {
+  // An expired session plus a NaN/string clock used to make expiresAt <= now
+  // false, attaching req.auth and answering 200. No malformed clock may yield
+  // 200 or attach auth; each fails closed with a server error instead.
+  for (const clock of [() => NaN, () => 'now', () => Infinity]) {
+    const repo = createMemoryAuthRepository();
+    const user = repo.createUser({ email: 'user@example.com', passwordHash: 'x', role: 'member', verifiedAt: NOW });
+    const sessionToken = randomBytes(32).toString('base64url');
+    repo.createSession({ userId: user.id, tokenHash: hashCode(sessionToken), expiresAt: NOW - 1000 });
+    const app = express();
+    app.get('/test/session', requireSession(repo, { clock }), (req, res) =>
+      res.json({ ok: true, authAttached: Boolean(req.auth), userId: req.auth?.user?.id ?? null }),
+    );
+    app.use(errorHandler);
+    const server = await boot(app);
+    t.after(() => server.stop());
+    const response = await server.call('GET', '/test/session', { headers: sessionCookieHeader(sessionToken) });
+    assert.notEqual(response.status, 200, `clock returning ${String(clock())} must not yield 200`);
+    assert.equal(response.status, 500);
+    assert.equal(response.body.code, 'invalid_session_clock');
+  }
+});
+
+test('requireSession never attaches req.auth when the clock result is malformed', async () => {
+  for (const clock of [() => NaN, () => 'now', () => Infinity, () => undefined]) {
+    const repo = createMemoryAuthRepository();
+    const user = repo.createUser({ email: 'user@example.com', passwordHash: 'x', role: 'member', verifiedAt: NOW });
+    const sessionToken = randomBytes(32).toString('base64url');
+    // Expired session: without clock validation, expiresAt <= NaN is false and
+    // the session would be accepted and auth attached.
+    repo.createSession({ userId: user.id, tokenHash: hashCode(sessionToken), expiresAt: NOW - 1000 });
+    const middleware = requireSession(repo, { clock });
+    const req = { headers: { cookie: `monos_cloud_session=${encodeURIComponent(sessionToken)}` } };
+    const next = createNextSpy();
+    await middleware(req, createMockRes(), next);
+    assert.equal(req.auth, undefined, `clock returning ${String(clock())} must not attach req.auth`);
+    assert.equal(next.calls.length, 1);
+    assert.ok(isCloudError(500, 'invalid_session_clock')(next.calls[0][0]));
+  }
+});
+
 // --- requireVerified / requireOwner ---
 
 test('requireVerified and requireOwner fail closed with 401 when the auth context is incomplete', () => {
@@ -788,6 +829,7 @@ test('rateLimit fails closed on malformed store results', async (t) => {
     { count: 1 },
     { count: 1.5, resetAt: NOW + 1000 },
     { count: -1, resetAt: NOW + 1000 },
+    { count: 0, resetAt: NOW + 1000 },
     { count: 1, resetAt: NaN },
     { count: NaN, resetAt: NOW + 1000 },
   ];
@@ -800,6 +842,23 @@ test('rateLimit fails closed on malformed store results', async (t) => {
     });
     const response = await server.call('POST', '/test/limited');
     assert.equal(response.status, 500, `expected fail-closed for ${JSON.stringify(result)}`);
+    assert.equal(response.body.code, 'invalid_rate_limit_result');
+  }
+});
+
+test('rateLimit rejects a count:0 store result instead of failing open', async (t) => {
+  // A hit-recording hit() must return count >= 1 after recording. A store
+  // reporting count 0 (or a pre-increment adapter bug) must never silently
+  // disable brute-force protection: every request fails closed, none is allowed.
+  const server = await bootRateLimitedApp(t, {
+    store: { isMemoryAdapter: false, hit: (key, now) => ({ count: 0, resetAt: now + 60000 }) },
+    windowMs: 60000,
+    max: 5,
+    clock: () => NOW,
+  });
+  for (let i = 1; i <= 8; i++) {
+    const response = await server.call('POST', '/test/limited');
+    assert.equal(response.status, 500, `request ${i} must fail closed, never be allowed`);
     assert.equal(response.body.code, 'invalid_rate_limit_result');
   }
 });
