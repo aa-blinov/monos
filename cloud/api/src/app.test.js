@@ -6,11 +6,19 @@ import { CloudError, errorHandler } from './errors.js';
 import { bootTestServer } from '../support/test-server.js';
 
 // Marker fakes stand in for the support memory adapters without importing them:
-// the production guard keys on the isMemoryAdapter marker alone.
+// the composition guard keys on the declared isMemoryAdapter contract alone.
 const memoryAdapters = () => ({
   repo: { isMemoryAdapter: true },
   mailer: { isMemoryAdapter: true },
   rateLimitStore: { isMemoryAdapter: true },
+});
+
+// Fakes standing in for real production adapters: they declare the contract
+// with an explicit isMemoryAdapter: false.
+const nonMemoryAdapters = () => ({
+  repo: { isMemoryAdapter: false },
+  mailer: { isMemoryAdapter: false },
+  rateLimitStore: { isMemoryAdapter: false },
 });
 
 const developmentConfig = loadConfig({
@@ -110,9 +118,84 @@ test('the error handler delegates to the default handler once headers are sent',
   assert.equal(forwarded, err);
 });
 
+test('createApp refuses an omitted config with invalid_config', () => {
+  for (const args of [undefined, null, { ...memoryAdapters() }, { ...nonMemoryAdapters() }]) {
+    assert.throws(
+      () => createApp(args),
+      (err) => err instanceof CloudError && err.code === 'invalid_config',
+      `expected args ${JSON.stringify(args)} to be refused`,
+    );
+  }
+});
+
+test('createApp refuses a forged config look-alike with invalid_config', () => {
+  const forgedDevelopment = {
+    nodeEnv: 'development',
+    isProduction: false,
+    allowedOrigins: [],
+    bootstrapToken: '',
+  };
+  const forgedProduction = {
+    nodeEnv: 'production',
+    isProduction: true,
+    allowedOrigins: ['https://cloud.example.com'],
+    bootstrapToken: 'x',
+  };
+  // A forged non-production config must not let memory adapters compose.
+  assert.throws(
+    () => createApp({ ...memoryAdapters(), config: forgedDevelopment }),
+    (err) => err.code === 'invalid_config',
+  );
+  assert.throws(
+    () => createApp({ ...nonMemoryAdapters(), config: forgedProduction }),
+    (err) => err.code === 'invalid_config',
+  );
+});
+
+test('createApp refuses a tampered copy of a loaded config with invalid_config', () => {
+  const flippedToDevelopment = { ...productionConfig, isProduction: false };
+  const flippedToProduction = { ...developmentConfig, isProduction: true };
+  // Flipping the production flag on a copy must not re-open composition.
+  assert.throws(
+    () => createApp({ ...memoryAdapters(), config: flippedToDevelopment }),
+    (err) => err.code === 'invalid_config',
+  );
+  assert.throws(
+    () => createApp({ ...nonMemoryAdapters(), config: flippedToProduction }),
+    (err) => err.code === 'invalid_config',
+  );
+});
+
+test('createApp refuses unmarked adapters in every environment with invalid_adapter_contract', () => {
+  for (const config of [developmentConfig, productionConfig]) {
+    const unmarked = { repo: {}, mailer: { isMemoryAdapter: false }, rateLimitStore: { isMemoryAdapter: false } };
+    assert.throws(
+      () => createApp({ ...unmarked, config }),
+      (err) => err.code === 'invalid_adapter_contract',
+      'expected an unmarked repo to be refused',
+    );
+    const nonBoolean = {
+      repo: { isMemoryAdapter: 'yes' },
+      mailer: { isMemoryAdapter: false },
+      rateLimitStore: { isMemoryAdapter: false },
+    };
+    assert.throws(
+      () => createApp({ ...nonBoolean, config }),
+      (err) => err.code === 'invalid_adapter_contract',
+      'expected a non-boolean marker to be refused',
+    );
+    const omitted = { mailer: { isMemoryAdapter: false }, rateLimitStore: { isMemoryAdapter: false } };
+    assert.throws(
+      () => createApp({ ...omitted, config }),
+      (err) => err.code === 'invalid_adapter_contract',
+      'expected an omitted repo to be refused',
+    );
+  }
+});
+
 test('production composition refuses a memory repo, mailer, or rate-limit store', () => {
   for (const name of ['repo', 'mailer', 'rateLimitStore']) {
-    const adapters = { repo: {}, mailer: {}, rateLimitStore: {}, [name]: { isMemoryAdapter: true } };
+    const adapters = { ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true } };
     assert.throws(
       () => createApp({ ...adapters, config: productionConfig }),
       (err) => err instanceof CloudError && err.code === 'development_adapters_forbidden',
@@ -128,12 +211,28 @@ test('production composition refuses memory adapters before opening a listener',
   );
 });
 
+test('bootTestServer refuses an omitted config before opening a listener', async () => {
+  let server;
+  try {
+    server = await bootTestServer({ ...memoryAdapters() });
+  } catch (err) {
+    assert.equal(err.code, 'invalid_config');
+    return;
+  }
+  // Pre-fix behavior composes anyway; release the listener before failing so
+  // the test run cannot hang on an open server.
+  await server.stop();
+  assert.fail('bootTestServer composed without a config');
+});
+
 test('development composition accepts explicit memory adapters', () => {
   assert.doesNotThrow(() => createApp({ ...memoryAdapters(), config: developmentConfig }));
 });
 
-test('production composition accepts adapters without the memory marker', () => {
-  assert.doesNotThrow(() =>
-    createApp({ repo: {}, mailer: {}, rateLimitStore: {}, config: productionConfig }),
-  );
+test('production composition accepts adapters that explicitly declare isMemoryAdapter: false', () => {
+  assert.doesNotThrow(() => createApp({ ...nonMemoryAdapters(), config: productionConfig }));
+});
+
+test('development composition accepts adapters that explicitly declare isMemoryAdapter: false', () => {
+  assert.doesNotThrow(() => createApp({ ...nonMemoryAdapters(), config: developmentConfig }));
 });

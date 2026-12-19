@@ -1,17 +1,28 @@
 import express from 'express';
 import { CloudError, errorHandler } from './errors.js';
+import { isLoadedConfig } from './config.js';
 
 // Auth request bodies are small (emails, passwords, one-time codes); note and
 // attachment payloads arrive with their own later plans and limits.
 const JSON_BODY_LIMIT = '10kb';
 
-// Production composition refuses development adapters. Support adapters carry
-// an isMemoryAdapter marker (added by Tasks 3 and 6); the guard keys on the
-// marker only, so it never imports the support modules themselves.
-function assertProductionAdapters({ repo, mailer, rateLimitStore }, config) {
-  if (config?.isProduction !== true) return;
+// Composition contract for adapters. Every repo, mailer, and rate-limit store
+// declares a boolean isMemoryAdapter marker: support memory adapters declare
+// true (Tasks 3 and 6), production adapters declare false. Unmarked or
+// non-boolean markers are refused in every environment; production
+// additionally refuses memory adapters. The guard keys on the declared marker
+// only, so it never imports the support modules themselves. Task 8 extends
+// this same guard.
+function assertAdapterContract({ repo, mailer, rateLimitStore }, config) {
   for (const [name, adapter] of Object.entries({ repo, mailer, rateLimitStore })) {
-    if (adapter?.isMemoryAdapter === true) {
+    if (typeof adapter?.isMemoryAdapter !== 'boolean') {
+      throw new CloudError(
+        500,
+        'invalid_adapter_contract',
+        `${name} must declare a boolean isMemoryAdapter marker`,
+      );
+    }
+    if (config.isProduction && adapter.isMemoryAdapter) {
       throw new CloudError(
         500,
         'development_adapters_forbidden',
@@ -21,8 +32,15 @@ function assertProductionAdapters({ repo, mailer, rateLimitStore }, config) {
   }
 }
 
-export function createApp({ repo, mailer, rateLimitStore, config } = {}) {
-  assertProductionAdapters({ repo, mailer, rateLimitStore }, config);
+export function createApp(args) {
+  const { repo, mailer, rateLimitStore, config } = args ?? {};
+  // Fail closed: only a config produced by loadConfig establishes production
+  // state. An omitted, forged, or tampered config is refused before any
+  // adapter is trusted or any listener could open.
+  if (!isLoadedConfig(config)) {
+    throw new CloudError(500, 'invalid_config', 'createApp requires a config produced by loadConfig()');
+  }
+  assertAdapterContract({ repo, mailer, rateLimitStore }, config);
 
   const app = express();
   app.disable('x-powered-by');

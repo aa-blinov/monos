@@ -5,6 +5,16 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const NODE_ENVS = new Set(['development', 'test', 'production']);
 
+// Brand for configs that passed loadConfig validation. createApp accepts only
+// these exact objects, so an omitted, forged, or tampered config fails closed
+// with invalid_config instead of silently re-opening composition. The brand is
+// a WeakSet owned by this module; has() returns false for non-objects.
+const loadedConfigs = new WeakSet();
+
+export function isLoadedConfig(config) {
+  return loadedConfigs.has(config);
+}
+
 function invalidOrigins(detail) {
   return new CloudError(500, 'invalid_allowed_origins', detail);
 }
@@ -70,5 +80,14 @@ export function loadConfig(env = process.env) {
     }
   }
 
-  return { nodeEnv, isProduction, allowedOrigins, bootstrapToken };
+  // Freeze the validated state so a branded config cannot be mutated into an
+  // inconsistent one after the fact (ESM strict mode makes mutations throw).
+  const config = Object.freeze({
+    nodeEnv,
+    isProduction,
+    allowedOrigins: Object.freeze(allowedOrigins),
+    bootstrapToken,
+  });
+  loadedConfigs.add(config);
+  return config;
 }

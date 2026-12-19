@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadConfig, SESSION_TTL_MS } from './config.js';
+import { isLoadedConfig, loadConfig, SESSION_TTL_MS } from './config.js';
 
 test('SESSION_TTL_MS is the fixed 30-day session lifetime', () => {
   assert.equal(SESSION_TTL_MS, 30 * 24 * 60 * 60 * 1000);
@@ -104,4 +104,29 @@ test('loadConfig returns a valid production config', () => {
   assert.equal(config.isProduction, true);
   assert.deepEqual(config.allowedOrigins, ['https://cloud.example.com']);
   assert.equal(config.bootstrapToken, 'secret');
+});
+
+test('loadConfig brands its result; look-alikes and copies are not branded', () => {
+  const config = loadConfig({});
+  assert.equal(isLoadedConfig(config), true);
+  assert.equal(isLoadedConfig({ ...config }), false);
+  assert.equal(
+    isLoadedConfig({ nodeEnv: 'development', isProduction: false, allowedOrigins: [], bootstrapToken: '' }),
+    false,
+  );
+  assert.equal(isLoadedConfig({}), false);
+  assert.equal(isLoadedConfig(null), false);
+  assert.equal(isLoadedConfig(undefined), false);
+});
+
+test('loadConfig freezes its result against post-validation mutation', () => {
+  const config = loadConfig({ CLOUD_ALLOWED_ORIGINS: 'https://app.example.com' });
+  assert.throws(() => {
+    config.isProduction = true;
+  }, TypeError);
+  assert.throws(() => {
+    config.allowedOrigins.push('https://evil.example.com');
+  }, TypeError);
+  assert.equal(config.isProduction, false);
+  assert.deepEqual(config.allowedOrigins, ['https://app.example.com']);
 });
