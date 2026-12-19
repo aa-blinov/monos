@@ -75,24 +75,74 @@ function parseCloudPort(env) {
 // behind. Listening here is a composition mechanic, not a production
 // deployment claim: production startup goes through main() below, which
 // refuses until real adapters and an HTTPS deployment exist.
-export async function startServer({ repo, mailer, rateLimitStore, config, clock = () => Date.now(), port = 0 } = {}) {
+export async function startServer({
+  repo,
+  mailer,
+  rateLimitStore,
+  config,
+  clock = () => Date.now(),
+  port = 0,
+  onServerError,
+} = {}) {
   assertValidPort(port);
   const app = createApp({ repo, mailer, rateLimitStore, config, clock });
+
+  // M-4: deliberate persistent post-listen lifecycle handling. Every 'error'
+  // event is observed — through an injectable observer or a fixed, leak-free
+  // diagnostic that never prints the error message, stack, or local path — so
+  // no post-listen error is silently swallowed once and then left to crash the
+  // process as an uncaught exception. stop() removes this listener as its
+  // cleanup policy.
+  const handleServerError = (err) => {
+    if (typeof onServerError === 'function') {
+      onServerError(err);
+      return;
+    }
+    console.error('monos-cloud-api server error [post_listen_error]');
+  };
+
   const server = await new Promise((resolve, reject) => {
-    const listener = app.listen(port, LOOPBACK_HOST, () => resolve(listener));
-    listener.once('error', reject);
+    const listener = app.listen(port, LOOPBACK_HOST);
+    // Startup-only error listener, swapped for the persistent lifecycle handler
+    // atomically the moment listening succeeds, so no post-listen error ever
+    // falls into a listener-less gap.
+    const onStartupError = (err) => reject(err);
+    listener.once('error', onStartupError);
+    listener.once('listening', () => {
+      listener.removeListener('error', onStartupError);
+      listener.on('error', handleServerError);
+      resolve(listener);
+    });
   });
   const { port: boundPort } = server.address();
   const base = `http://${LOOPBACK_HOST}:${boundPort}`;
 
-  let stopped = false;
-  async function stop() {
-    if (stopped) return;
-    stopped = true;
-    await new Promise((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-      server.closeAllConnections();
-    });
+  // M-3: stop() is idempotent and retryable. The latch is held only around the
+  // actual close promise: concurrent or repeated calls share one in-flight
+  // close, a failed close clears the latch so it can be retried, and an
+  // already-closed server (for example closed externally) is idempotent success.
+  let stopPromise = null;
+  function stop() {
+    if (stopPromise) return stopPromise;
+    stopPromise = (async () => {
+      try {
+        await new Promise((resolve, reject) => {
+          server.close((err) => {
+            // ERR_SERVER_NOT_RUNNING means the server is already closed.
+            if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') reject(err);
+            else resolve();
+          });
+          server.closeAllConnections();
+        });
+        // Cleanup policy: remove the persistent lifecycle listener once closed.
+        server.removeListener('error', handleServerError);
+      } catch (err) {
+        // A failed close clears the latch so stop() can be retried.
+        stopPromise = null;
+        throw err;
+      }
+    })();
+    return stopPromise;
   }
 
   return { app, server, port: boundPort, base, stop };
@@ -162,11 +212,12 @@ if (invokedAsScript) {
       process.on('SIGTERM', shutdown);
     },
     (err) => {
-      // Leak-free refusal output: CloudError codes and details are fixed
-      // strings; anything unexpected is reported generically without
-      // err.message, which can contain local paths.
+      // M-1: leak-free refusal output. Only the stable machine-readable code is
+      // printed — never err.detail or err.message, which could echo environment
+      // values, credentials, or local paths. Anything unexpected is reported
+      // generically.
       if (err instanceof CloudError) {
-        console.error(`monos-cloud-api refused to start [${err.code}]: ${err.detail}`);
+        console.error(`monos-cloud-api refused to start [${err.code}]`);
       } else {
         console.error('monos-cloud-api refused to start [internal_error]');
       }

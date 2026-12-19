@@ -1065,6 +1065,193 @@ test('clearSessionCookie requires explicit flags and refuses non-Secure in produ
   assert.ok(clearSessionCookie({ secure: true, isProduction: true }).endsWith('; Secure'));
 });
 
+// --- I-1: request-target canonicalization (absolute-form / fragment / malformed) ---
+
+test('rateLimit keys origin-form and absolute-form targets for the same resource identically', async () => {
+  const hits = [];
+  const store = {
+    isMemoryAdapter: false,
+    hit(...args) {
+      hits.push(args);
+      return { count: 1, resetAt: args[1] + 1000 };
+    },
+  };
+  const middleware = rateLimit({ windowMs: 60000, max: 5, clock: () => NOW, store });
+  const targets = [
+    '/api/cloud/auth/login',
+    '/api/cloud/auth/login?email=a%40b.c',
+    '/api/cloud/auth/login#frag',
+    'http://attacker.invalid:1234/api/cloud/auth/login',
+    'http://evil.example.com/api/cloud/auth/login?x=1',
+    'http://attacker.invalid:1234/api/cloud/auth/login#frag',
+    'https://proxy.internal/api/cloud/auth/login',
+    'HTTP://UPPER.example.com/api/cloud/auth/login',
+  ];
+  for (const originalUrl of targets) {
+    hits.length = 0;
+    const next = createNextSpy();
+    await middleware({ ip: '1.2.3.4', method: 'POST', originalUrl, headers: {} }, createMockRes(), next);
+    assert.deepEqual(next.calls, [[]], `expected ${originalUrl} to pass the limiter`);
+    assert.equal(hits.length, 1);
+    assert.deepEqual(
+      JSON.parse(hits[0][0]),
+      ['1.2.3.4', 'POST', '/api/cloud/auth/login'],
+      `expected one shared canonical key for ${originalUrl}`,
+    );
+  }
+});
+
+test('rateLimit absolute-form preserves percent-encoding, case, and trailing-slash canonicalization', async () => {
+  const hits = [];
+  const store = {
+    isMemoryAdapter: false,
+    hit(...args) {
+      hits.push(args);
+      return { count: 1, resetAt: args[1] + 1000 };
+    },
+  };
+  const middleware = rateLimit({ windowMs: 60000, max: 5, clock: () => NOW, store });
+  const cases = [
+    { originalUrl: 'http://h/api/cloud/auth/LOGIN/', expected: '/api/cloud/auth/login' },
+    { originalUrl: 'http://h/api/cloud/auth/%6Cogin/', expected: '/api/cloud/auth/%6cogin' },
+    { originalUrl: 'http://h/', expected: '/' },
+    { originalUrl: 'http://h', expected: '/' },
+    { originalUrl: 'http://h?x=1', expected: '/' },
+    // Dot segments are NOT normalized (Express routes them literally), so the
+    // key keeps them literal too rather than collapsing onto another route.
+    { originalUrl: 'http://h/api/cloud/auth/../auth/login', expected: '/api/cloud/auth/../auth/login' },
+    { originalUrl: '/api/cloud/auth/../auth/login', expected: '/api/cloud/auth/../auth/login' },
+  ];
+  for (const { originalUrl, expected } of cases) {
+    hits.length = 0;
+    const next = createNextSpy();
+    await middleware({ ip: '1.2.3.4', method: 'POST', originalUrl, headers: {} }, createMockRes(), next);
+    assert.deepEqual(next.calls, [[]], `expected ${originalUrl} to pass`);
+    assert.deepEqual(JSON.parse(hits[0][0]), ['1.2.3.4', 'POST', expected], `key for ${originalUrl}`);
+  }
+});
+
+test('rateLimit fails closed on malformed or unsupported request targets', async () => {
+  const store = { isMemoryAdapter: false, hit: () => ({ count: 1, resetAt: NOW + 1000 }) };
+  const middleware = rateLimit({ windowMs: 60000, max: 5, clock: () => NOW, store });
+  const malformed = [
+    '',
+    '*',
+    'localhost:3000',
+    'example.com:8080',
+    'ftp://host/api/cloud/auth/login',
+    'http:///path',
+    '://bad',
+    'http://',
+  ];
+  for (const originalUrl of malformed) {
+    const next = createNextSpy();
+    await middleware({ ip: '1.2.3.4', method: 'POST', originalUrl, headers: {} }, createMockRes(), next);
+    assert.equal(next.calls.length, 1, `expected exactly one next call for ${JSON.stringify(originalUrl)}`);
+    assert.ok(
+      isCloudError(400, 'invalid_request_target')(next.calls[0][0]),
+      `expected ${JSON.stringify(originalUrl)} to fail closed with invalid_request_target`,
+    );
+    // The fixed error never echoes the submitted target (skip the empty target,
+    // which every string trivially "includes").
+    if (originalUrl.length > 0) {
+      assert.ok(!String(next.calls[0][0].detail).includes(originalUrl));
+    }
+  }
+});
+
+// --- I-4: requireSession validates the user shape before attaching auth ---
+
+test('requireSession fails closed with invalid_user_record for a malformed user record and never attaches auth', async () => {
+  const malformedUsers = [
+    (u) => ({ ...u, id: 42 }),
+    (u) => ({ ...u, email: null }),
+    (u) => ({ ...u, role: undefined }),
+    (u) => ({ ...u, verifiedAt: 'yes' }),
+    (u) => ({ ...u, verifiedAt: NaN }),
+    (u) => ({ ...u, verifiedAt: 1.5 }),
+    (u) => ({ ...u, verifiedAt: undefined }),
+  ];
+  for (const mutate of malformedUsers) {
+    const fixture = createAuthFixture();
+    const malformedRepo = {
+      isMemoryAdapter: true,
+      findSession: (input) => fixture.repo.findSession(input),
+      findUserById: async (id) => {
+        const found = await fixture.repo.findUserById(id);
+        return found ? mutate(found) : null;
+      },
+    };
+    const middleware = requireSession(malformedRepo, { clock: () => NOW });
+    const req = { headers: { cookie: `monos_cloud_session=${encodeURIComponent(fixture.sessionToken)}` } };
+    const next = createNextSpy();
+    await middleware(req, createMockRes(), next);
+    assert.equal(req.auth, undefined, 'a malformed user record must never attach req.auth');
+    assert.equal(next.calls.length, 1);
+    assert.ok(
+      isCloudError(500, 'invalid_user_record')(next.calls[0][0]),
+      `expected invalid_user_record, got ${next.calls[0][0]}`,
+    );
+    // The fixed error never echoes the record or any secret field.
+    assert.ok(!JSON.stringify(next.calls[0][0]).includes('passwordHash'));
+  }
+});
+
+test('requireSession fails closed over HTTP with invalid_user_record for a malformed adapter user', async (t) => {
+  const fixture = createAuthFixture();
+  const malformedRepo = {
+    isMemoryAdapter: true,
+    findSession: (input) => fixture.repo.findSession(input),
+    findUserById: async (id) => {
+      const found = await fixture.repo.findUserById(id);
+      return found ? { ...found, verifiedAt: NaN } : null;
+    },
+  };
+  const app = express();
+  app.get('/test/session', requireSession(malformedRepo, { clock: () => NOW }), (req, res) => res.json({ ok: true }));
+  app.use(errorHandler);
+  const server = await boot(app);
+  t.after(() => server.stop());
+  const response = await server.call('GET', '/test/session', { headers: sessionCookieHeader(fixture.sessionToken) });
+  assert.equal(response.status, 500);
+  assert.equal(response.body.code, 'invalid_user_record');
+  assert.ok(!JSON.stringify(response.body).includes('NaN'));
+});
+
+// --- I-5: tightened safe-integer clock contract in the middleware ---
+
+test('requireSession and rateLimit reject fractional and negative clocks (safe-integer contract)', async () => {
+  for (const clock of [() => 1.5, () => -1, () => Number.MAX_SAFE_INTEGER + 1]) {
+    // requireSession
+    const fixture = createAuthFixture();
+    const sessionMiddleware = requireSession(fixture.repo, { clock });
+    const req = { headers: { cookie: `monos_cloud_session=${encodeURIComponent(fixture.sessionToken)}` } };
+    const nextSession = createNextSpy();
+    await sessionMiddleware(req, createMockRes(), nextSession);
+    assert.equal(req.auth, undefined);
+    assert.ok(isCloudError(500, 'invalid_session_clock')(nextSession.calls[0][0]), `session clock ${clock()}`);
+
+    // rateLimit
+    const limitMiddleware = rateLimit({ windowMs: 60000, max: 5, clock, store: createMemoryRateLimitStore() });
+    const nextLimit = createNextSpy();
+    await limitMiddleware({ ip: '1.2.3.4', method: 'GET', originalUrl: '/x', headers: {} }, createMockRes(), nextLimit);
+    assert.ok(isCloudError(500, 'invalid_rate_limit_clock')(nextLimit.calls[0][0]), `rate-limit clock ${clock()}`);
+  }
+});
+
+test('sessionCookie refuses a non-safe-integer or invalid-date expiry', () => {
+  const base = { token: 'abc123', secure: false, isProduction: false };
+  for (const expiresAt of [1.5, -1, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, 'soon']) {
+    assert.throws(
+      () => sessionCookie({ ...base, expiresAt }),
+      isCloudError(500, 'invalid_session_cookie'),
+      `expected expiresAt ${String(expiresAt)} to be refused`,
+    );
+  }
+  assert.doesNotThrow(() => sessionCookie({ ...base, expiresAt: 0 }));
+  assert.doesNotThrow(() => sessionCookie({ ...base, expiresAt: NOW }));
+});
+
 // --- createApp wiring ---
 
 test('createApp exposes the validated explicit rate-limit store as app.locals.rateLimitStore', () => {

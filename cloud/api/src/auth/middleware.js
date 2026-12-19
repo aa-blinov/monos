@@ -1,5 +1,7 @@
 import { CloudError } from '../errors.js';
 import { hashCode } from './codes.js';
+import { isValidEpochMs, readValidClock } from './time.js';
+import { assertPublicUserShape } from './user-record.js';
 
 // The only cookie this module reads or writes. The raw session token exists
 // only transiently between the Cookie header and its SHA-256 hash: it is never
@@ -108,16 +110,17 @@ export function requireSession(repo, options = {}) {
     try {
       const token = readSessionToken(req.headers?.cookie);
       const tokenHash = hashCode(token);
-      // The clock result is validated before any repository lookup: a NaN or
-      // non-number now would make expiresAt <= now false and could accept an
-      // expired session, so a malformed clock fails closed with a server error.
-      const now = clock();
-      if (typeof now !== 'number' || !Number.isFinite(now)) {
-        next(new CloudError(500, 'invalid_session_clock', 'Session clock must return a finite number'));
-        return;
-      }
+      // I-5: the clock result is validated against the shared safe-integer
+      // nonnegative contract before any repository lookup. A NaN, fractional,
+      // negative, or non-number now would make expiresAt <= now false and could
+      // accept an expired session, so a malformed clock fails closed with the
+      // preserved invalid_session_clock server error.
+      const now = readValidClock(clock, 'invalid_session_clock', 'Session clock must return a nonnegative safe-integer epoch');
       const session = await repo.findSession({ tokenHash, now });
-      if (!session) {
+      // Defense in depth for non-memory adapters: a malformed session record
+      // (invalid stored expiry or non-string userId) is treated as no valid
+      // session and fails closed, never attaching auth.
+      if (!session || !isValidEpochMs(session.expiresAt) || typeof session.userId !== 'string') {
         next(unauthorizedError());
         return;
       }
@@ -126,6 +129,11 @@ export function requireSession(repo, options = {}) {
         next(unauthorizedError());
         return;
       }
+      // I-4: validate the public user shape before attaching req.auth so a
+      // malformed adapter record (non-string id/email/role, non-integer
+      // verifiedAt) cannot bypass the HTTP guard or reach a DTO. A malformed
+      // record fails closed with a fixed, leak-free invalid_user_record error.
+      assertPublicUserShape(user);
       req.auth = { session, user };
       next();
     } catch (err) {
@@ -170,18 +178,82 @@ export function requireOwner() {
   };
 }
 
+function invalidRequestTarget() {
+  return new CloudError(400, 'invalid_request_target', 'Request target is malformed or unsupported');
+}
+
+// Extracts the literal request pathname from a raw request-target, mirroring
+// how Express/parseurl routes the same target so that origin-form and
+// absolute-form spellings of one Express resource always share a bucket. Both
+// forms yield the literal path with the query and fragment stripped, no
+// percent-decoding, and no dot-segment normalization (Express routes
+// dot-segments and percent-encoding literally, so the key must too). For
+// absolute-form (scheme://authority/path) only the path is kept: the scheme and
+// authority never add cardinality, the Host header is never read, and the
+// authority is never resolved. Malformed or unsupported forms — empty target,
+// authority-form (CONNECT host:port), asterisk-form (*), a non-http(s) scheme,
+// or an empty authority — fail closed with a fixed, leak-free CloudError rather
+// than receiving an arbitrary fresh bucket.
+function requestTargetPathname(rawTarget) {
+  const target = typeof rawTarget === 'string' ? rawTarget : '';
+  if (target.length === 0) {
+    throw invalidRequestTarget();
+  }
+  let rest = target;
+  if (!rest.startsWith('/')) {
+    // Not origin-form: only absolute-form (scheme://authority/path) is supported.
+    const schemeEnd = rest.indexOf('://');
+    if (schemeEnd <= 0) {
+      throw invalidRequestTarget();
+    }
+    const scheme = rest.slice(0, schemeEnd).toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') {
+      throw invalidRequestTarget();
+    }
+    rest = rest.slice(schemeEnd + 3);
+    // The authority ends at the first '/', '?', or '#'; it is discarded whole.
+    const authorityEnd = rest.search(/[/?#]/);
+    if (authorityEnd === -1) {
+      // The whole remainder is the authority with no path/query/fragment.
+      // "http://host" has authority "host" and path '/'; "http://" has no
+      // authority at all and is malformed.
+      if (rest.length === 0) {
+        throw invalidRequestTarget();
+      }
+      return '/';
+    }
+    if (authorityEnd === 0) {
+      // e.g. "http:///path" — an empty authority is malformed.
+      throw invalidRequestTarget();
+    }
+    rest = rest.slice(authorityEnd);
+    if (!rest.startsWith('/')) {
+      // e.g. "http://host?x=1" — a query/fragment with no path means '/'.
+      return '/';
+    }
+  }
+  // Strip the query and fragment without decoding, mirroring parseurl.
+  const queryIndex = rest.indexOf('?');
+  const fragmentIndex = rest.indexOf('#');
+  let end = rest.length;
+  if (queryIndex !== -1) end = Math.min(end, queryIndex);
+  if (fragmentIndex !== -1) end = Math.min(end, fragmentIndex);
+  return rest.slice(0, end);
+}
+
 // Derives the bucket key from IP, method, and canonical pathname only. The
-// query is stripped, the pathname is lowercased, and trailing slashes are
-// removed (root remains /) so URL spellings that Express routes equivalently
-// share one bucket. This canonicalization belongs only to the key: Express
-// routing is unchanged and percent-encoding is never decoded. Distinct
+// request-target is first reduced to its literal pathname (origin-form and
+// absolute-form alike), then the pathname is lowercased and trailing slashes
+// are removed (root remains /) so URL spellings that Express routes
+// equivalently share one bucket. This canonicalization belongs only to the key:
+// Express routing is unchanged and percent-encoding is never decoded. Distinct
 // canonical paths and methods stay separate. Forwarded headers are never read
 // directly: req.ip already reflects the socket unless the app configured trust
 // proxy.
 function rateLimitKey(req) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   const rawUrl = req.originalUrl ?? req.url ?? '';
-  const pathname = String(rawUrl).split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
+  const pathname = requestTargetPathname(rawUrl).toLowerCase().replace(/\/+$/, '') || '/';
   return JSON.stringify([ip, req.method, pathname]);
 }
 
@@ -215,11 +287,10 @@ export function rateLimit(args = {}) {
 
   return async (req, res, next) => {
     try {
-      const now = clock();
-      if (typeof now !== 'number' || !Number.isFinite(now)) {
-        next(new CloudError(500, 'invalid_rate_limit_clock', 'Rate-limit clock must return a finite number'));
-        return;
-      }
+      // I-5: validate the clock against the shared safe-integer nonnegative
+      // contract before recording a hit; a malformed clock fails closed with
+      // the preserved invalid_rate_limit_clock server error.
+      const now = readValidClock(clock, 'invalid_rate_limit_clock', 'Rate-limit clock must return a nonnegative safe-integer epoch');
       const result = await store.hit(rateLimitKey(req), now, windowMs);
       if (
         !result ||
@@ -271,7 +342,9 @@ export function sessionCookie(args = {}) {
   if (typeof token !== 'string' || token.length === 0) {
     throw invalidSessionCookie('sessionCookie requires a non-empty string token');
   }
-  if (!Number.isInteger(expiresAt) || Number.isNaN(new Date(expiresAt).getTime())) {
+  // I-5: the cookie expiry must be a nonnegative safe-integer epoch that also
+  // forms a valid Date, so a malformed or overflowing expiry is refused.
+  if (!isValidEpochMs(expiresAt) || Number.isNaN(new Date(expiresAt).getTime())) {
     throw invalidSessionCookie('sessionCookie requires a valid integer expiresAt');
   }
   assertCookieFlags({ secure, isProduction });

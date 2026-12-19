@@ -1,6 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { CloudError } from '../errors.js';
+import { assertPublicUserShape } from './user-record.js';
 import {
   clearSessionCookie,
   rateLimit,
@@ -103,8 +104,14 @@ function validateGenericEmailBody(schema) {
 
 // The only JSON representation of a user leaving the HTTP boundary. Do not
 // replace this with a spread of UserRecord: service records intentionally
-// contain passwordHash and may later contain other internal fields.
+// contain passwordHash and may later contain other internal fields. I-4: the
+// public shape is validated at this DTO boundary so a malformed adapter record
+// (non-string id/email/role, or a verifiedAt that is neither null nor an
+// integer) fails closed with a fixed, leak-free server error rather than
+// serializing a partial DTO — JSON would silently drop an undefined verifiedAt
+// or turn NaN into null.
 function publicUserDto(user) {
+  assertPublicUserShape(user);
   return {
     id: user.id,
     email: user.email,

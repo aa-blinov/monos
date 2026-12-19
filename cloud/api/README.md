@@ -34,7 +34,9 @@ startup uses `startServer({ repo, mailer, rateLimitStore, config, clock, port })
 adapters, calls `createApp` before `listen`, binds loopback only, and returns an idempotent `stop()`.
 
 Startup refusal codes (stable, leak-free `CloudError` codes; all are composition failures, not HTTP
-responses):
+responses). Every configuration and startup error detail is a fixed string that never echoes raw
+environment values — origins (which can embed credentials or query tokens), `NODE_ENV`, or the bootstrap
+token — and the CLI prints only the machine-readable code, never the detail (final-fix M-1):
 
 | Code | When |
 | --- | --- |
@@ -49,6 +51,12 @@ responses):
 
 Production CLI startup refuses before listen until real adapters and an HTTPS deployment exist. No provider
 is selected and no silent fallback exists; this foundation is not claimed as production-deployable.
+
+**Scope of the startup refusal (final-fix M-6).** It is specifically the production **CLI** startup
+(`npm start` / `main()`) that refuses. Programmatic composition through `startServer({ ... })` with
+explicit `isMemoryAdapter: false` adapters over plain loopback HTTP is only an accepted **non-deployment
+composition mechanic** for tests and embedders — it is not a production deployment path, provides no TLS,
+and makes no production-readiness claim. A real production deployment remains separate infrastructure.
 
 ## Adapters and composition boundaries
 
@@ -69,13 +77,26 @@ independent.
 
 ## Expiry, bootstrap, and password rules
 
-- Passwords must contain 12–128 characters (see the primitive parameters below).
+- Passwords must contain 12–128 **JavaScript UTF-16 code units** (the `.length` of the string), not Unicode
+  code points (final-fix M-6). A non-BMP character such as an emoji counts as **2** code units, so a password
+  of 6 emoji is 12 code units and passes, while 64 emoji is 128 code units and passes but 65 emoji (130 code
+  units) fails. This is the deliberate, reviewed product rule.
 - Invite codes expire after 7 days; verification and recovery codes expire after 15 minutes; sessions
-  expire after 30 days. Codes are single-use and stored only as SHA-256 hashes.
+  expire after 30 days. Codes are single-use and stored only as SHA-256 hashes. All epoch values (`now`,
+  `expiresAt`, `verifiedAt` comparisons) are validated as finite, nonnegative safe-integer milliseconds
+  before any comparison or write (final-fix I-5).
 - First-owner bootstrap is a one-time `POST /api/cloud/auth/bootstrap` protected by `CLOUD_BOOTSTRAP_TOKEN`;
-  it closes permanently after the first owner exists (`403 bootstrap_closed`).
+  it closes permanently after the first owner exists (`403 bootstrap_closed`). An empty or whitespace
+  configured or supplied token is refused in every environment, so two empty strings cannot create an owner
+  (final-fix M-2); non-production bootstrap is disabled until a real token is configured.
 - Bootstrap, invitation, code acceptance/verification, login, and recovery endpoints are rate-limited to 5
-  attempts per 15 minutes per IP + route.
+  attempts per 15 minutes per IP + canonical route. The limiter canonicalizes the request-target so
+  origin-form and absolute-form spellings of one route share a bucket, and malformed targets fail closed
+  (final-fix I-1).
+- **Timing residual (final-fix I-3, accepted).** Argon2id work-factor equalization on login and generic
+  `204` bodies do not eliminate timing side channels: verification/recovery mail timing can still differ
+  between known and unknown accounts. This residual is formally accepted for this foundation and mitigated
+  by rate limiting and monitoring; it is not claimed that timing cannot reveal account existence.
 
 ## Infrastructure still required
 
@@ -87,7 +108,14 @@ rate-limit Map is unbounded; neither is acceptable in production.
 
 ## Authentication primitives
 
-Passwords must contain 12–128 characters. `hashPassword` validates that boundary and uses `argon2.hash`; `verifyPassword` uses `argon2.verify`. The library's Argon2id default is retained (no `type` override), with these explicit parameters:
+Passwords must contain 12–128 UTF-16 code units (see the rule above). `hashPassword` validates that boundary and uses `argon2.hash`; `verifyPassword` uses `argon2.verify`. The library's Argon2id default is retained (no `type` override), with these explicit parameters:
+
+**argon2 native binary note (final-fix M-6).** `argon2` is a native Node addon. The committed lockfile pins a
+release whose prebuilt binaries are verified on Node 22 (`v22.23.4`) and Node 26 (`v26.13.0`) — the two
+runtimes this foundation's checks run on. Other Node targets or platforms without a matching prebuild may
+require a local build toolchain (python3, make, and a C/C++ compiler) to compile the addon from source; that
+is an environment concern, not a dependency change, and no root/Electron/frontend dependency or lockfile is
+touched by this package.
 
 | Parameter | Value |
 | --- | --- |

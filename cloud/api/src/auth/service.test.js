@@ -6,7 +6,7 @@ import { CloudError } from '../errors.js';
 import { createMemoryAuthRepository } from '../../support/memory-auth-repository.js';
 import { createOutboxMailer } from '../../support/outbox-mailer.js';
 import { hashCode } from './codes.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 import { createAuthService } from './service.js';
 // Namespace access keeps the module link valid before DUMMY_PASSWORD_HASH
 // exists, so the new tests fail on assertions rather than on import errors.
@@ -1122,4 +1122,442 @@ test('login performs a fixed dummy Argon2id verify for unknown emails and return
   // as real hashes, and it never accepts a credential.
   assert.match(serviceExports.DUMMY_PASSWORD_HASH, /^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
   assert.equal(await verifyPassword(serviceExports.DUMMY_PASSWORD_HASH, VALID_PASSWORD), false);
+});
+
+// --- I-6: verification codes are single-use across siblings and recovery ---
+
+test('verifyEmail revokes sibling verification codes so a second old code cannot mint a session', async () => {
+  const context = createContext();
+  const { member } = await acceptMemberInvite(context);
+  // Request a second verification code so two are outstanding.
+  await context.service.requestVerification({ email: member.email });
+  const firstCode = context.mailer.messages.at(-2).code;
+  const secondCode = context.mailer.messages.at(-1).code;
+  assert.notEqual(firstCode, secondCode);
+
+  const verified = await context.service.verifyEmail({ code: firstCode });
+  assert.equal(verified.verifiedAt, NOW);
+
+  // The sibling code is revoked by the atomic transition: it cannot verify or
+  // mint a session after the first succeeds (e.g. after a logout).
+  await context.service.logout((await context.service.login({ email: member.email, password: VALID_PASSWORD })).sessionToken);
+  await assert.rejects(
+    () => context.service.verifyEmail({ code: secondCode }),
+    isCloudError(400, 'invalid_code'),
+    'a sibling verification code must be revoked after a successful verification',
+  );
+});
+
+test('verifyEmail allows exactly one of two concurrent verifications', async () => {
+  const context = createContext();
+  const { member } = await acceptMemberInvite(context);
+  await context.service.requestVerification({ email: member.email });
+  const firstCode = context.mailer.messages.at(-2).code;
+  const secondCode = context.mailer.messages.at(-1).code;
+
+  const results = await Promise.allSettled([
+    context.service.verifyEmail({ code: firstCode }),
+    context.service.verifyEmail({ code: secondCode }),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'exactly one verification succeeds');
+  assert.equal(results.filter((r) => r.status === 'rejected').length, 1, 'the loser gets invalid_code');
+  assert.ok(isCloudError(400, 'invalid_code')(results.find((r) => r.status === 'rejected').reason));
+});
+
+test('a successful recovery revokes same-user verification codes; a fresh code is required', async () => {
+  const context = createContext();
+  // An unverified member with an outstanding verification code.
+  const { member, verificationCode } = await acceptMemberInvite(context);
+  assert.equal(member.verifiedAt, null);
+  await context.service.requestRecovery({ email: member.email });
+  const recoveryCode = context.mailer.messages.at(-1).code;
+
+  await context.service.confirmRecovery({ code: recoveryCode, password: NEW_PASSWORD });
+
+  // I-6 amendment: the outstanding verification code is revoked by the
+  // successful recovery, so it can no longer verify the account.
+  await assert.rejects(
+    () => context.service.verifyEmail({ code: verificationCode }),
+    isCloudError(400, 'invalid_code'),
+    'a successful recovery revokes same-user verification codes',
+  );
+  // The user can request a fresh verification code and verify with it.
+  await context.service.requestVerification({ email: member.email });
+  const freshCode = context.mailer.messages.at(-1).code;
+  const verified = await context.service.verifyEmail({ code: freshCode });
+  assert.equal(verified.verifiedAt, NOW);
+});
+
+// --- I-4: non-integer verifiedAt fails closed ---
+
+test('login rejects a non-integer verifiedAt with 403 email_not_verified and creates no session', async () => {
+  for (const verifiedAt of [undefined, 'yes', 1.5, NaN]) {
+    const context = createContext();
+    // Build a user whose stored verifiedAt is malformed via an explicit fake
+    // repository record (the real memory repository only stores valid shapes).
+    const repo = createMemoryAuthRepository();
+    const user = await repo.createUser({
+      email: 'member@example.com',
+      passwordHash: await hashPassword(VALID_PASSWORD),
+      role: 'member',
+      verifiedAt: null,
+    });
+    // Corrupt the record through a wrapping fake that overrides verifiedAt.
+    const malformedRepo = {
+      ...repo,
+      findUserByEmail: async (email) => {
+        const found = await repo.findUserByEmail(email);
+        return found ? { ...found, verifiedAt } : null;
+      },
+    };
+    const service = createAuthService({
+      repo: malformedRepo,
+      mailer: createOutboxMailer(),
+      config: context.config,
+      clock: () => NOW,
+    });
+    const createSessionCalls = spyOnRepoMethod(repo, 'createSession');
+    await assert.rejects(
+      () => service.login({ email: 'member@example.com', password: VALID_PASSWORD }),
+      isCloudError(403, 'email_not_verified'),
+      `expected verifiedAt ${String(verifiedAt)} to fail closed`,
+    );
+    assert.equal(createSessionCalls.length, 0, `verifiedAt ${String(verifiedAt)} must create no session`);
+    assert.ok(user);
+  }
+});
+
+test('login still accepts integer 0, negative, and future verifiedAt per the prior ruling', async () => {
+  for (const verifiedAt of [0, -5, NOW + 100000]) {
+    const context = createContext();
+    const repo = createMemoryAuthRepository();
+    await repo.createUser({
+      email: 'member@example.com',
+      passwordHash: await hashPassword(VALID_PASSWORD),
+      role: 'member',
+      verifiedAt,
+    });
+    const service = createAuthService({ repo, mailer: createOutboxMailer(), config: context.config, clock: () => NOW });
+    const result = await service.login({ email: 'member@example.com', password: VALID_PASSWORD });
+    assert.equal(result.user.verifiedAt, verifiedAt, `integer verifiedAt ${verifiedAt} is accepted`);
+    assert.match(result.sessionToken, TOKEN_PATTERN);
+  }
+});
+
+test('me fails closed with a fixed server error for a malformed user record', async () => {
+  const context = createContext();
+  const repo = createMemoryAuthRepository();
+  const user = await repo.createUser({
+    email: 'member@example.com',
+    passwordHash: await hashPassword(VALID_PASSWORD),
+    role: 'member',
+    verifiedAt: NOW,
+  });
+  const { sessionToken } = await (async () => {
+    const service = createAuthService({ repo, mailer: createOutboxMailer(), config: context.config, clock: () => NOW });
+    return service.login({ email: 'member@example.com', password: VALID_PASSWORD });
+  })();
+  // A malformed adapter record (non-string id) must not be returned as a partial user.
+  const malformedRepo = {
+    ...repo,
+    findUserById: async (id) => {
+      const found = await repo.findUserById(id);
+      return found ? { ...found, id: 42 } : null;
+    },
+  };
+  const service = createAuthService({ repo: malformedRepo, mailer: createOutboxMailer(), config: context.config, clock: () => NOW });
+  await assert.rejects(() => service.me(sessionToken), isCloudError(500, 'invalid_user_record'));
+  assert.ok(user);
+});
+
+test('requestVerification and requestRecovery treat a malformed adapter record as ineligible (no mail)', async () => {
+  for (const method of ['requestVerification', 'requestRecovery']) {
+    const context = createContext();
+    const repo = createMemoryAuthRepository();
+    await repo.createUser({
+      email: 'member@example.com',
+      passwordHash: await hashPassword(VALID_PASSWORD),
+      role: 'member',
+      verifiedAt: null,
+    });
+    // A malformed record: verifiedAt is null but the id is not a string.
+    const malformedRepo = {
+      ...repo,
+      isMemoryAdapter: true,
+      findUserByEmail: async (email) => {
+        const found = await repo.findUserByEmail(email);
+        return found ? { ...found, id: 42 } : null;
+      },
+    };
+    const mailer = createOutboxMailer();
+    const service = createAuthService({ repo: malformedRepo, mailer, config: context.config, clock: () => NOW });
+    const result = await service[method]({ email: 'member@example.com' });
+    assert.equal(result, undefined, `${method} resolves generically for a malformed record`);
+    assert.equal(mailer.messages.length, 0, `${method} sends no mail for a malformed record`);
+  }
+});
+
+// --- I-5: service clock and expiry validation fail closed ---
+
+test('service methods fail closed on an invalid clock with a fixed invalid_clock error', async () => {
+  for (const badClock of [() => NaN, () => 1.5, () => -1, () => Infinity, () => 'now', () => undefined]) {
+    const repo = createMemoryAuthRepository();
+    const mailer = createOutboxMailer();
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      CLOUD_ALLOWED_ORIGINS: 'http://localhost:5173',
+      CLOUD_BOOTSTRAP_TOKEN: BOOTSTRAP_TOKEN,
+    });
+    const service = createAuthService({ repo, mailer, config, clock: badClock });
+    const isInvalidClock = (err) => err instanceof CloudError && err.status === 500 && err.code === 'invalid_clock';
+    await assert.rejects(
+      () => service.bootstrap({ bootstrapToken: BOOTSTRAP_TOKEN, email: 'owner@example.com', password: VALID_PASSWORD }),
+      isInvalidClock,
+      'bootstrap',
+    );
+    await assert.rejects(() => service.createSession('some-user'), isInvalidClock, 'createSession');
+    await assert.rejects(() => service.me('some-token'), isInvalidClock, 'me');
+    await assert.rejects(() => service.requestVerification({ email: 'a@b.co' }), isInvalidClock, 'requestVerification');
+    await assert.rejects(() => service.requestRecovery({ email: 'a@b.co' }), isInvalidClock, 'requestRecovery');
+    await assert.rejects(() => service.verifyEmail({ code: 'x' }), isInvalidClock, 'verifyEmail');
+  }
+});
+
+test('createSession refuses an overflowing computed expiry with a fixed invalid_epoch error', async () => {
+  const repo = createMemoryAuthRepository();
+  const mailer = createOutboxMailer();
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    CLOUD_ALLOWED_ORIGINS: 'http://localhost:5173',
+    CLOUD_BOOTSTRAP_TOKEN: BOOTSTRAP_TOKEN,
+  });
+  const ceiling = Number.MAX_SAFE_INTEGER;
+  const service = createAuthService({ repo, mailer, config, clock: () => ceiling });
+  await assert.rejects(
+    () => service.createSession('some-user'),
+    (err) => err instanceof CloudError && err.status === 500 && err.code === 'invalid_epoch',
+  );
+});
+
+// --- I-2: uniform generic verification/recovery failure semantics ---
+
+function failingMailer(failingMethod) {
+  const outbox = createOutboxMailer();
+  return {
+    isMemoryAdapter: true,
+    messages: outbox.messages,
+    sendInvite: (input) => outbox.sendInvite(input),
+    sendVerification: (input) => {
+      if (failingMethod === 'sendVerification') throw new Error('mailer down /Users/secret/path');
+      return outbox.sendVerification(input);
+    },
+    sendRecovery: (input) => {
+      if (failingMethod === 'sendRecovery') throw new Error('mailer down /Users/secret/path');
+      return outbox.sendRecovery(input);
+    },
+  };
+}
+
+test('requestVerification and requestRecovery answer identically for lookup, createCode, and mail failures with no leakage', async () => {
+  for (const method of ['requestVerification', 'requestRecovery']) {
+    for (const failurePoint of ['lookup', 'createCode', 'sendVerification', 'sendRecovery']) {
+      const context = createContext();
+      const { member } = await acceptMemberInvite(context);
+      const diagnostics = [];
+      const baseRepo = context.repo;
+      const failingRepo = {
+        ...baseRepo,
+        isMemoryAdapter: true,
+        findUserByEmail: async (email) => {
+          if (failurePoint === 'lookup') throw new Error('db down /Users/secret/path');
+          return baseRepo.findUserByEmail(email);
+        },
+        createCode: async (input) => {
+          if (failurePoint === 'createCode') throw new Error('db down /Users/secret/path');
+          return baseRepo.createCode(input);
+        },
+      };
+      const mailer = failingMailer(failurePoint);
+      const service = createAuthService({
+        repo: failingRepo,
+        mailer,
+        config: context.config,
+        clock: () => NOW,
+        onDiagnostic: (code) => diagnostics.push(code),
+      });
+
+      // A known address that needs mail, and an unknown address, must produce
+      // the same outcome (resolve undefined) with no secret leakage.
+      const knownResult = await service[method]({ email: member.email });
+      const unknownResult = await service[method]({ email: 'unknown@example.com' });
+      assert.equal(knownResult, undefined, `${method}/${failurePoint} known resolves undefined`);
+      assert.equal(unknownResult, undefined, `${method}/${failurePoint} unknown resolves undefined`);
+
+      // The diagnostic is a fixed code string, never the error/message/path/email/code.
+      for (const code of diagnostics) {
+        assert.equal(typeof code, 'string');
+        assert.ok(!code.includes('/Users'));
+        assert.ok(!code.includes(member.email));
+        assert.ok(!code.includes('mailer down'));
+        assert.ok(!code.includes('db down'));
+      }
+    }
+  }
+});
+
+test('requestVerification compensates by consuming the code when delivery fails after create', async () => {
+  const context = createContext();
+  const { member } = await acceptMemberInvite(context);
+  const diagnostics = [];
+  const baseRepo = context.repo;
+  let persistedCodeHash = null;
+  const spyingRepo = {
+    ...baseRepo,
+    isMemoryAdapter: true,
+    createCode: async (input) => {
+      const record = await baseRepo.createCode(input);
+      persistedCodeHash = input.codeHash;
+      return record;
+    },
+  };
+  const mailer = failingMailer('sendVerification');
+  const service = createAuthService({
+    repo: spyingRepo,
+    mailer,
+    config: context.config,
+    clock: () => NOW,
+    onDiagnostic: (code) => diagnostics.push(code),
+  });
+
+  const result = await service.requestVerification({ email: member.email });
+  assert.equal(result, undefined, 'delivery failure still resolves generically');
+  assert.deepEqual(diagnostics, ['verification_request_failed']);
+  assert.ok(persistedCodeHash, 'a code was persisted before the send failed');
+  // Compensation: the persisted-but-undelivered code is consumed/invalid afterward.
+  assert.equal(
+    await baseRepo.consumeCode({ purpose: 'verification', codeHash: persistedCodeHash, now: NOW }),
+    null,
+    'the undelivered code is consumed by best-effort compensation',
+  );
+});
+
+test('requestRecovery compensates by consuming the code when delivery fails after create', async () => {
+  const context = createContext();
+  const { member } = await acceptAndVerifyMember(context);
+  const diagnostics = [];
+  const baseRepo = context.repo;
+  let persistedCodeHash = null;
+  const spyingRepo = {
+    ...baseRepo,
+    isMemoryAdapter: true,
+    createCode: async (input) => {
+      const record = await baseRepo.createCode(input);
+      persistedCodeHash = input.codeHash;
+      return record;
+    },
+  };
+  const mailer = failingMailer('sendRecovery');
+  const service = createAuthService({
+    repo: spyingRepo,
+    mailer,
+    config: context.config,
+    clock: () => NOW,
+    onDiagnostic: (code) => diagnostics.push(code),
+  });
+
+  const result = await service.requestRecovery({ email: member.email });
+  assert.equal(result, undefined);
+  assert.deepEqual(diagnostics, ['recovery_request_failed']);
+  assert.equal(
+    await baseRepo.consumeCode({ purpose: 'recovery', codeHash: persistedCodeHash, now: NOW }),
+    null,
+    'the undelivered recovery code is consumed by best-effort compensation',
+  );
+});
+
+test('a malformed clock is not swallowed into a silent generic success (I-2/I-5)', async () => {
+  const context = createContext();
+  const service = createAuthService({
+    repo: context.repo,
+    mailer: context.mailer,
+    config: context.config,
+    clock: () => NaN,
+    onDiagnostic: () => {},
+  });
+  // A bad clock fails closed with invalid_clock rather than resolving 204.
+  await assert.rejects(
+    () => service.requestVerification({ email: 'member@example.com' }),
+    isCloudError(500, 'invalid_clock'),
+  );
+  await assert.rejects(
+    () => service.requestRecovery({ email: 'member@example.com' }),
+    isCloudError(500, 'invalid_clock'),
+  );
+});
+
+// --- M-2: empty bootstrap tokens are refused at the use boundary ---
+
+test('bootstrap refuses an empty or whitespace configured or supplied token in every environment', async () => {
+  // loadConfig({}) still yields an empty token for non-production composition;
+  // the use boundary is what refuses to bootstrap with it.
+  const emptyConfig = loadConfig({});
+  assert.equal(emptyConfig.bootstrapToken, '', 'loadConfig({}) keeps the non-production empty default');
+
+  for (const [configuredEnv, supplied] of [
+    [{}, ''],
+    [{}, '   '],
+    [{ CLOUD_BOOTSTRAP_TOKEN: '' }, ''],
+    [{ CLOUD_BOOTSTRAP_TOKEN: '   ' }, 'x'],
+    [{ CLOUD_BOOTSTRAP_TOKEN: 'real-token' }, ''],
+    [{ CLOUD_BOOTSTRAP_TOKEN: 'real-token' }, '   '],
+  ]) {
+    const repo = createMemoryAuthRepository();
+    const config = loadConfig({ NODE_ENV: 'test', CLOUD_ALLOWED_ORIGINS: 'http://localhost:5173', ...configuredEnv });
+    const service = createAuthService({ repo, mailer: createOutboxMailer(), config, clock: () => NOW });
+    await assert.rejects(
+      () => service.bootstrap({ bootstrapToken: supplied, email: 'owner@example.com', password: VALID_PASSWORD }),
+      isCloudError(403, 'invalid_bootstrap_token'),
+      `expected configured=${JSON.stringify(configuredEnv)} supplied=${JSON.stringify(supplied)} to be refused`,
+    );
+    assert.equal(await repo.countOwners(), 0, 'no owner is created');
+  }
+  assert.ok(emptyConfig);
+});
+
+// --- I-3: delayed-mailer timing residual (documented, not a queue) ---
+
+test('known and unknown verification/recovery requests have identical status and body under a delayed mailer', async () => {
+  // I-3 controller ruling: a verification/recovery mail-timing residual is
+  // accepted for this foundation. This test proves the delayed-mailer paths
+  // produce identical status/body and no error oracle; it deliberately does
+  // NOT assert equal latency (the residual is documented, not eliminated).
+  const context = createContext();
+  const { member } = await acceptMemberInvite(context); // unverified member
+  const slowMailer = {
+    isMemoryAdapter: true,
+    messages: [],
+    async sendVerification(input) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      this.messages.push({ purpose: 'verification', ...input });
+    },
+    async sendRecovery(input) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      this.messages.push({ purpose: 'recovery', ...input });
+    },
+    async sendInvite(input) {
+      this.messages.push({ purpose: 'invite', ...input });
+    },
+  };
+  const service = createAuthService({ repo: context.repo, mailer: slowMailer, config: context.config, clock: () => NOW });
+
+  for (const method of ['requestVerification', 'requestRecovery']) {
+    const known = await service[method]({ email: member.email });
+    const unknown = await service[method]({ email: 'unknown@example.com' });
+    const malformed = await service[method]({ email: 'not-an-email' });
+    // Identical outcome (all resolve undefined -> HTTP 204 empty); no error oracle.
+    assert.equal(known, undefined);
+    assert.equal(unknown, undefined);
+    assert.equal(malformed, undefined);
+    assert.equal(known, unknown, `${method}: known and unknown resolve identically`);
+  }
 });

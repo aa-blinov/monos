@@ -19,48 +19,60 @@ function invalidOrigins(detail) {
   return new CloudError(500, 'invalid_allowed_origins', detail);
 }
 
+// M-1: every configuration error detail is a fixed, leak-free string. Raw
+// environment values — origins (which can embed userinfo credentials or query
+// tokens), NODE_ENV, and the bootstrap token — are never echoed into an error,
+// because startup errors can reach logs and CLI stderr. The stable
+// machine-readable code is preserved; only the detail text is fixed.
+
 // An allowed origin is an exact serialized origin (scheme://host[:port]) — the
 // same string a browser sends in the Origin header. Wildcards, paths, and
 // non-canonical forms are refused so exact string membership stays meaningful.
 function parseAllowedOrigin(entry) {
   if (entry.includes('*')) {
-    throw invalidOrigins(`CLOUD_ALLOWED_ORIGINS entry "${entry}" must be an exact origin, not a wildcard`);
+    throw invalidOrigins('CLOUD_ALLOWED_ORIGINS entries must be exact origins, not wildcards');
   }
   let url;
   try {
     url = new URL(entry);
   } catch {
-    throw invalidOrigins(`CLOUD_ALLOWED_ORIGINS entry "${entry}" is not a valid origin`);
+    throw invalidOrigins('CLOUD_ALLOWED_ORIGINS entries must be valid origins');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw invalidOrigins(`CLOUD_ALLOWED_ORIGINS entry "${entry}" must use http or https`);
+    throw invalidOrigins('CLOUD_ALLOWED_ORIGINS entries must use http or https');
   }
   if (url.origin !== entry) {
-    throw invalidOrigins(
-      `CLOUD_ALLOWED_ORIGINS entry "${entry}" must be an exact origin with no path, query, or trailing slash`,
-    );
+    throw invalidOrigins('CLOUD_ALLOWED_ORIGINS entries must be exact origins with no path, query, or trailing slash');
   }
   return entry;
 }
 
 export function loadConfig(env = process.env) {
-  const nodeEnv = env.NODE_ENV || 'development';
+  const rawNodeEnv = env.NODE_ENV;
+  if (rawNodeEnv !== undefined && typeof rawNodeEnv !== 'string') {
+    throw new CloudError(500, 'invalid_config', 'NODE_ENV must be a string');
+  }
+  const nodeEnv = rawNodeEnv || 'development';
   if (!NODE_ENVS.has(nodeEnv)) {
-    throw new CloudError(
-      500,
-      'invalid_config',
-      `NODE_ENV must be one of ${[...NODE_ENVS].join(', ')}; got "${nodeEnv}"`,
-    );
+    throw new CloudError(500, 'invalid_config', 'NODE_ENV must be one of development, test, production');
   }
   const isProduction = nodeEnv === 'production';
 
-  const allowedOrigins = (env.CLOUD_ALLOWED_ORIGINS ?? '')
+  const rawOrigins = env.CLOUD_ALLOWED_ORIGINS;
+  if (rawOrigins !== undefined && typeof rawOrigins !== 'string') {
+    throw invalidOrigins('CLOUD_ALLOWED_ORIGINS must be a comma-separated string');
+  }
+  const allowedOrigins = (rawOrigins ?? '')
     .split(',')
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0)
     .map(parseAllowedOrigin);
 
-  const bootstrapToken = env.CLOUD_BOOTSTRAP_TOKEN ?? '';
+  const rawBootstrapToken = env.CLOUD_BOOTSTRAP_TOKEN;
+  if (rawBootstrapToken !== undefined && typeof rawBootstrapToken !== 'string') {
+    throw new CloudError(500, 'invalid_config', 'CLOUD_BOOTSTRAP_TOKEN must be a string');
+  }
+  const bootstrapToken = rawBootstrapToken ?? '';
 
   if (isProduction) {
     if (allowedOrigins.length === 0) {
@@ -72,7 +84,7 @@ export function loadConfig(env = process.env) {
     }
     for (const origin of allowedOrigins) {
       if (!origin.startsWith('https://')) {
-        throw invalidOrigins(`Production origin "${origin}" must use HTTPS`);
+        throw invalidOrigins('Production CLOUD_ALLOWED_ORIGINS entries must use HTTPS');
       }
     }
     if (bootstrapToken.trim().length === 0) {

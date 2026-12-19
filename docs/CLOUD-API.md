@@ -85,15 +85,41 @@ Body-parser errors are separate from zod mappings: malformed JSON and strict pri
 answer `400 { "detail": "Request body must be valid JSON", "code": "invalid_json" }`; bodies over the 10 kb
 identity limit answer `413 { "detail": "Request body is too large", "code": "payload_too_large" }`.
 
+**Parser precedence (final-fix M-6).** The global `express.json()` body parser runs before the route-level
+Origin and zod middleware, so a malformed JSON body can answer `400 invalid_json` before an Origin failure
+(`403 origin`) would otherwise apply. The Origin requirement describes which requests reach the route
+handler, not a guarantee that Origin is always evaluated first; the parsers are not reordered.
+
 ## Generic 204 behavior
 
 - `verification/request` and `recovery/request` always answer an empty `204` for known, unknown, malformed,
   and structurally invalid email input; mail is sent only when an account actually needs it. Recovery
   includes unverified users (recovery is how they regain access); verification request does not mail
   already-verified users.
-- `invitations`, `accept-invite`, `recovery/confirm`, and `logout` answer an empty `204` on success.
+- **Uniform failure semantics (final-fix I-2).** The entire lookup/create/delivery operation is generic:
+  known, unknown, malformed, already-verified, and operational adapter/mailer-failure paths all produce the
+  same empty `204` at the HTTP boundary, so a provider or persistence failure cannot become an account
+  oracle. Operational failures emit only a fixed, server-side diagnostic code (never the error object,
+  message, stack, submitted email, raw code, or local path). If a code was persisted but delivery failed,
+  the code is consumed as best-effort compensation so no usable-but-undelivered code is left behind; if the
+  repository itself is failing, compensation may also fail — that limit is documented and a durable
+  transactional outbox remains later infrastructure. Server misconfiguration is **not** swallowed into a
+  silent success: the service clock is validated before the operational catch boundary, so a malformed clock
+  fails closed with `500 invalid_clock` rather than answering `204`.
+- `invitations`, `accept-invite`, `recovery/confirm`, and `logout` answer an empty `204` on success. Their
+  non-generic error behavior (for example `409 email_already_exists` on accept-invite) is unchanged and is
+  not swallowed by the generic request handling.
 - `accept-invite` creates an unverified member and mails a verification code; it deliberately creates no
   session. `recovery/confirm` issues no session either — the user must log in again.
+
+**Timing residual (final-fix I-3, accepted).** Argon2id work-factor equalization on login and the generic
+`204` bodies do **not** eliminate timing side channels. A known unverified user's verification request and a
+known user's recovery request await code creation and mail delivery, while unknown users return early, so a
+delayed mailer or repository produces a measurable latency difference. This verification/recovery mail-timing
+residual is formally accepted for this foundation (equivalent to the long-accepted recovery-mail timing
+residual) because a durable queued issuer/provider is outside the approved slice; it is conditional on the
+I-1 canonical limiter and the I-2 uniform status/error behavior, and is mitigated by rate limiting and
+operational monitoring. It is not claimed that timing cannot reveal account existence.
 
 ## Route semantics
 
@@ -101,20 +127,35 @@ identity limit answer `413 { "detail": "Request body is too large", "code": "pay
   fixed-length SHA-256 digests with a timing-safe equality). The atomic repository operation
   `createFirstOwner` enforces the single-owner invariant; once an owner exists, every later attempt fails
   `403 bootstrap_closed` (an invalid token fails `403 invalid_bootstrap_token` while bootstrap is open).
-  Success creates a session and answers `201 { user }` + cookie.
+  **Final-fix M-2:** an empty or whitespace configured token and an empty or whitespace supplied token are
+  refused with `403 invalid_bootstrap_token` in every environment, so two empty strings can never create an
+  owner (their SHA-256 digests would otherwise match). `loadConfig({})` still yields an empty token for
+  non-production health/test composition; this use boundary is what disables bootstrap until a real token is
+  configured. Success creates a session and answers `201 { user }` + cookie.
 - **invitations.** Owner-only. Creates a 7-day invite code record and sends it through the mailer; returns
   no code.
 - **accept-invite.** Consumes a valid invite code atomically, then creates the unverified member. Inputs
   are validated before consumption so a weak password never burns a valid invite; if user creation fails
   afterwards (for example a duplicate email, `409 email_already_exists`), the invite is consumed and a new
   one is required. Replayed, expired, or wrong-purpose codes fail `400 invalid_code`.
-- **verify-email.** Consumes a valid 15-minute verification code, marks the user verified, then creates a
-  session: `200 { user }` + cookie.
+- **verify-email.** Uses the single atomic repository transition
+  `verifyUserAndRevokeCodes({ codeHash, now })` (final-fix I-6): it validates the presented 15-minute
+  verification code and expiry, requires the addressed user to exist and still have exactly
+  `verifiedAt === null`, sets integer `verifiedAt = now`, consumes the presented code, and revokes every
+  other outstanding verification code for that same user — all in one indivisible step. There is no
+  non-atomic consume+mark fallback. Missing, wrong-purpose, expired, replayed, missing-user, and
+  already-verified/malformed-user codes all fail the generic `400 invalid_code` and never issue a session,
+  so a sibling code cannot mint a fresh session after logout. Success creates a session: `200 { user }` +
+  cookie.
 - **login.** One generic `401 invalid_credentials` for unknown email, malformed input, wrong password, and
   malformed stored hash. The unknown-email path performs an awaited Argon2id verify against a fixed valid
-  dummy hash with identical cost parameters, so timing does not reveal account existence. Credentials are
-  verified before the verification check: an unverified account with correct credentials fails
-  `403 email_not_verified`. Success returns the user plus a fresh session: `200 { user }` + cookie.
+  dummy hash with identical cost parameters; this equalizes the Argon2id work factor but does not eliminate
+  other timing residuals (see the timing residual note above). Credentials are verified before the
+  verification check. **Final-fix I-4:** after credential verification, `verifiedAt` must be an integer —
+  `null`, `undefined`, strings, fractions, and `NaN` all fail closed with `403 email_not_verified` and create
+  no session (integer `0`/negative/future values remain accepted per the prior ruling). The full public user
+  shape is validated before any session is issued; a malformed adapter record fails closed with
+  `500 invalid_user_record`. Success returns the user plus a fresh session: `200 { user }` + cookie.
 - **logout.** After requireSession, the handler revokes exactly `req.auth.session.tokenHash` directly
   through the repository (no second validation). It answers `204` and clears the session cookie on success
   and on `401`/`403` failures alike, while the JSON error body stays unchanged. No rate limit applies.
@@ -123,11 +164,13 @@ identity limit answer `413 { "detail": "Request body is too large", "code": "pay
   existing user.
 - **recovery/confirm.** Validates inputs, hashes the new password, then calls the single atomic repository
   operation `resetPasswordAndRevokeAccess({ codeHash, passwordHash, now })`: it consumes the presented
-  recovery code, updates the password, revokes every session of the user, and revokes every other
-  outstanding recovery code for that user in one indivisible step. Missing, wrong-purpose, expired,
-  replayed, and missing-user codes return the generic `400 invalid_code` with no partial writes;
-  verification codes and other users' records are never touched. Hashing before code validation means
-  invalid attempts incur Argon2 cost; the route rate limit is the mandatory mitigation.
+  recovery code, updates the password, revokes every session of the user, revokes every other outstanding
+  recovery code for that user, and — per the final-fix I-6 amendment — revokes every outstanding
+  verification code for that same user in one indivisible step. Missing, wrong-purpose, expired, replayed,
+  and missing-user codes return the generic `400 invalid_code` with no partial writes; other users' records
+  are never touched. An unverified user must request a fresh verification code after a successful recovery.
+  Hashing before code validation means invalid attempts incur Argon2 cost; the route rate limit is the
+  mandatory mitigation.
 
 ## Session cookie
 
@@ -149,20 +192,44 @@ constructs exactly one limiter with a fixed 15-minute window and max 5 hits; hit
 from the window reset (whole seconds, minimum 1).
 
 The bucket key is `JSON.stringify([ip, method, pathname])`: the IP from `req.ip` (socket address fallback,
-then `unknown`), the method, and the pathname with the query string stripped, lowercased, and trailing
-slashes removed (root `/` preserved). Case, query-string, and trailing-slash variants of the same route
-therefore share one bucket, while distinct canonical paths and methods stay separate. Canonicalization
-applies only to the key: Express routing is unchanged, percent-encoding is never decoded, and forwarded
-headers are never read directly. The limiter clock and store are injectable; the store contract is
+then `unknown`), the method, and the canonical request pathname. Case, query-string, fragment, and
+trailing-slash variants of the same route therefore share one bucket, while distinct canonical paths and
+methods stay separate. Canonicalization applies only to the key: Express routing is unchanged,
+percent-encoding is never decoded, and forwarded headers are never read directly.
+
+**Request-target canonicalization (final-fix I-1).** The pathname is derived from the raw request-target
+(`req.originalUrl`, falling back to `req.url`) by a parser that mirrors how Express/parseurl routes the same
+target, so different request-target forms of one Express resource always share a bucket:
+
+- **Origin-form** (`/api/cloud/auth/login?x=1#f`) and **absolute-form**
+  (`http://host:port/api/cloud/auth/login?x=1#f`) both yield the literal path `/api/cloud/auth/login`.
+  For absolute-form only the path is kept: the scheme and authority never add cardinality, the `Host`
+  header is never read, and the authority is never resolved.
+- The query (`?`) and fragment (`#`) are stripped, matching Express routing. Percent-encoding is preserved
+  (never decoded) and dot-segments are not normalized, because Express routes both literally.
+- The result is lowercased and trailing slashes are removed (root `/` preserved), as before.
+- **Malformed or unsupported request-target forms** — an empty target, authority-form (`host:port`,
+  CONNECT), asterisk-form (`*`), a non-http(s) scheme, or an empty authority — fail closed with a fixed,
+  leak-free `400 invalid_request_target` rather than receiving an arbitrary fresh bucket. (Node's own HTTP
+  parser rejects some malformed targets, such as authority-form, before Express; the limiter's fail-closed
+  path covers the rest, e.g. a non-http(s) absolute-form that Express still routes.)
+
+The limiter clock and store are injectable; the store contract is
 `hit(key, now, windowMs) -> { count, resetAt }`, and malformed clock or store results fail closed rather
-than allowing by default.
+than allowing by default. Clock values must be nonnegative safe-integer epoch milliseconds (see the epoch
+contract below).
 
 ## Error codes
+
+This table is **non-exhaustive** (final-fix M-5): it lists the stable per-request and guard codes, but
+unrecognized body-parser errors and any future codes are answered fail-closed and leak-free through the same
+`{ detail, code }` shape. A later plan may add an optional `415` mapping for unsupported media types.
 
 | Status | Code | Detail |
 | --- | --- | --- |
 | 400 | `invalid_request` | `Invalid request body` |
 | 400 | `invalid_json` | `Request body must be valid JSON` |
+| 400 | `invalid_request_target` | `Request target is malformed or unsupported` |
 | 400 | `invalid_email` | `Email must be a valid email address` |
 | 400 | `weak_password` | `Password must be 12-128 characters long` |
 | 400 | `invalid_code` | `Code is invalid, expired, or already used` |
@@ -178,10 +245,32 @@ than allowing by default.
 | 413 | `payload_too_large` | `Request body is too large` |
 | 429 | `too_many_requests` | `Too many requests` |
 | 500 | `internal_error` | `Internal server error` |
+| 500 | `invalid_user_record` | `User record is malformed` |
+| 500 | `invalid_epoch` | `Epoch milliseconds must be a nonnegative safe integer` |
+| 500 | `invalid_clock` | `Clock must return a nonnegative safe-integer epoch` |
+| 500 | `invalid_session_clock` | `Session clock must return a nonnegative safe-integer epoch` |
+| 500 | `invalid_rate_limit_clock` | `Rate-limit clock must return a nonnegative safe-integer epoch` |
+| 500 | `invalid_rate_limit_result` | `Rate-limit store returned a malformed result` |
+| 500 | `invalid_rate_limit_config` | rate-limit composition is invalid |
+| 500 | `invalid_session_cookie` | session-cookie input is invalid |
+| 500 | `insecure_production_cookie` | `Production session cookies must set Secure` |
+| 500 | `invalid_code_purpose` | `Invalid code purpose` |
 
 Server-composition codes (`invalid_config`, `invalid_adapter_contract`, `development_adapters_forbidden`,
 `missing_production_config`, `invalid_allowed_origins`, and the entry-point refusal codes) are startup
 failures documented in [cloud/api/README.md](../cloud/api/README.md), not per-request responses.
+
+**Epoch contract (final-fix I-5).** Every `now` and `expiresAt` value crossing the service, repository, and
+primitive boundaries must be a finite, nonnegative safe-integer number of milliseconds since the Unix epoch.
+Boundaries validate injected clocks and stored expiry values before any comparison or write; an invalid
+input throws a fixed `invalid_epoch`/`invalid_clock`/`invalid_session_clock`/`invalid_rate_limit_clock`
+error and a malformed stored record returns no match, so an expired session or code can never appear valid
+and no partial password/session/code write occurs. Cookie expiry is validated as a safe, valid date.
+
+**Public user shape (final-fix I-4).** `{ user }` is validated at the DTO boundary and before any session is
+issued: `id`/`email`/`role` must be strings and `verifiedAt` must be `null` or an integer. A malformed
+adapter record fails closed with `500 invalid_user_record` — never a partial DTO (JSON would otherwise drop
+an `undefined` `verifiedAt` or serialize `NaN` as `null`).
 
 ## Expiry summary
 

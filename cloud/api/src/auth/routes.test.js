@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { loadConfig, SESSION_TTL_MS } from '../config.js';
 import { CloudError } from '../errors.js';
@@ -153,6 +154,80 @@ function assertNoContent(response) {
 function assertGenericNoContent(response) {
   assertNoContent(response);
   assert.equal(response.headers.get('set-cookie'), null);
+}
+
+// Speaks raw HTTP over a Node net socket so tests can control the exact
+// request-target (fetch/undici always normalize to origin-form and cannot send
+// absolute-form). No DNS is used: the socket connects to the loopback literal.
+// The server answers with Content-Length and Connection: close; a chunked body
+// is decoded defensively. Every socket is destroyed and awaited so no listener
+// or connection is left behind.
+function rawHttpRequest(base, target, { method = 'POST', headers = {}, body } = {}) {
+  const { hostname, port } = new URL(base);
+  const payload = body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(Number(port), hostname);
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`timed out awaiting raw response for target ${JSON.stringify(target)}`));
+    }, 8000);
+    socket.on('connect', () => {
+      const lines = [
+        `${method} ${target} HTTP/1.1`,
+        `Host: ${hostname}:${port}`,
+        'Connection: close',
+        ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
+        `Content-Length: ${Buffer.byteLength(payload)}`,
+        ...(payload ? ['Content-Type: application/json'] : []),
+        '',
+        payload,
+      ];
+      socket.write(lines.join('\r\n'));
+    });
+    let data = '';
+    socket.on('data', (chunk) => {
+      data += chunk.toString('latin1');
+    });
+    socket.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    socket.on('end', () => {
+      clearTimeout(timer);
+      const separator = data.indexOf('\r\n\r\n');
+      const head = separator === -1 ? data : data.slice(0, separator);
+      let bodyText = separator === -1 ? '' : data.slice(separator + 4);
+      const headLines = head.split('\r\n');
+      const status = Number(headLines[0].split(' ')[1]);
+      const responseHeaders = {};
+      for (const line of headLines.slice(1)) {
+        const index = line.indexOf(':');
+        if (index > 0) responseHeaders[line.slice(0, index).trim().toLowerCase()] = line.slice(index + 1).trim();
+      }
+      if ((responseHeaders['transfer-encoding'] || '').includes('chunked')) {
+        let decoded = '';
+        let rest = bodyText;
+        while (rest.length > 0) {
+          const lineEnd = rest.indexOf('\r\n');
+          if (lineEnd === -1) break;
+          const size = Number.parseInt(rest.slice(0, lineEnd), 16);
+          if (!Number.isInteger(size) || size <= 0) break;
+          decoded += rest.slice(lineEnd + 2, lineEnd + 2 + size);
+          rest = rest.slice(lineEnd + 2 + size + 2);
+        }
+        bodyText = decoded;
+      }
+      let parsed = null;
+      if (bodyText.length > 0) {
+        try {
+          parsed = JSON.parse(bodyText);
+        } catch {
+          parsed = bodyText;
+        }
+      }
+      resolve({ status, headers: responseHeaders, body: parsed });
+    });
+  });
 }
 
 test('bootstrap returns only the public DTO and creates a usable session cookie', async (t) => {
@@ -731,4 +806,335 @@ test('malformed JSON and strict primitive bodies remain body-parser 400 invalid_
       code: 'invalid_json',
     });
   }
+});
+
+// --- I-1: absolute-form request-target cannot bypass the canonical limiter ---
+
+test('raw-socket: a valid absolute-form login reaches the same handler before exhaustion', async (t) => {
+  const fixture = await createFixture(t);
+  const { port } = new URL(fixture.server.base);
+  const body = { email: 'unknown@example.com', password: VALID_PASSWORD };
+  // Absolute-form with an arbitrary authority reaches the login handler (401
+  // invalid_credentials), not a 404 and not a 429: it is the same resource.
+  for (const authority of [`attacker.invalid:${port}`, 'evil.example.com', '127.0.0.1:1']) {
+    const response = await rawHttpRequest(fixture.server.base, `http://${authority}${AUTH_PREFIX}/login`, {
+      headers: { origin: fixture.origin },
+      body,
+    });
+    assert.equal(response.status, 401, `absolute-form via ${authority} must reach the login handler`);
+    assert.deepEqual(response.body, { detail: 'Invalid email or password', code: 'invalid_credentials' });
+  }
+});
+
+test('raw-socket: absolute-form login variants share the canonical bucket and receive 429 after exhaustion', async (t) => {
+  const fixture = await createFixture(t);
+  const { port } = new URL(fixture.server.base);
+  const body = { email: 'unknown@example.com', password: VALID_PASSWORD };
+  // Exhaust the canonical origin-form bucket.
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await rawHttpRequest(fixture.server.base, `${AUTH_PREFIX}/login`, {
+      headers: { origin: fixture.origin },
+      body,
+    });
+    assert.equal(response.status, 401, `canonical login attempt ${attempt}`);
+  }
+  // Absolute-form variants with arbitrary authorities now hit the SAME bucket.
+  for (const target of [
+    `http://attacker.invalid:${port}${AUTH_PREFIX}/login`,
+    `http://evil.example.com${AUTH_PREFIX}/login`,
+    `https://proxy.internal${AUTH_PREFIX}/login?x=1`,
+    `http://attacker.invalid:${port}${AUTH_PREFIX}/login#frag`,
+  ]) {
+    const response = await rawHttpRequest(fixture.server.base, target, {
+      headers: { origin: fixture.origin },
+      body,
+    });
+    assert.equal(response.status, 429, `absolute-form ${target} must share the exhausted bucket`);
+    assert.equal(response.body.code, 'too_many_requests');
+    assert.ok(Number(response.headers['retry-after']) >= 1);
+  }
+});
+
+test('raw-socket: absolute-form recovery/request variants share the canonical bucket', async (t) => {
+  const fixture = await createFixture(t);
+  const { port } = new URL(fixture.server.base);
+  const body = { email: 'unknown@example.com' };
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await rawHttpRequest(fixture.server.base, `${AUTH_PREFIX}/recovery/request`, {
+      headers: { origin: fixture.origin },
+      body,
+    });
+    assert.equal(response.status, 204, `canonical recovery/request attempt ${attempt}`);
+  }
+  for (const target of [
+    `http://attacker.invalid:${port}${AUTH_PREFIX}/recovery/request`,
+    `http://evil.example.com${AUTH_PREFIX}/recovery/request?x=1`,
+  ]) {
+    const response = await rawHttpRequest(fixture.server.base, target, {
+      headers: { origin: fixture.origin },
+      body,
+    });
+    assert.equal(response.status, 429, `absolute-form ${target} must share the exhausted bucket`);
+    assert.equal(response.body.code, 'too_many_requests');
+  }
+});
+
+test('raw-socket: an unsupported absolute-form scheme routed to a limited route fails closed', async (t) => {
+  const fixture = await createFixture(t);
+  // Express routes this absolute-form to the login handler, but the limiter
+  // refuses the non-http(s) scheme with a fixed, leak-free 400 rather than
+  // granting an arbitrary fresh bucket or reaching the handler.
+  const response = await rawHttpRequest(fixture.server.base, `ftp://host${AUTH_PREFIX}/login`, {
+    headers: { origin: fixture.origin },
+    body: { email: 'unknown@example.com', password: VALID_PASSWORD },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(response.body, { detail: 'Request target is malformed or unsupported', code: 'invalid_request_target' });
+  assert.ok(!JSON.stringify(response.body).includes('ftp://'));
+});
+
+// --- I-4: malformed adapter records fail closed at the HTTP boundary ---
+
+test('I-4: me and login answer a fixed invalid_user_record for a malformed adapter user, never a partial DTO', async (t) => {
+  const memoryRepo = createMemoryAuthRepository();
+  const user = await memoryRepo.createUser({
+    email: 'member@example.com',
+    passwordHash: PASSWORD_HASH,
+    role: 'member',
+    verifiedAt: NOW,
+  });
+  const sessionToken = randomBytes(32).toString('base64url');
+  await memoryRepo.createSession({ userId: user.id, tokenHash: hashCode(sessionToken), expiresAt: NOW + SESSION_TTL_MS });
+  const config = loadConfig({ NODE_ENV: 'test', CLOUD_ALLOWED_ORIGINS: ORIGIN, CLOUD_BOOTSTRAP_TOKEN: BOOTSTRAP_TOKEN });
+
+  // requireSession (me) validates the full public shape, so every malformed
+  // mutation — including a non-integer verifiedAt — fails closed with 500
+  // invalid_user_record and never attaches auth or serializes a partial DTO.
+  for (const mutate of [(u) => ({ ...u, verifiedAt: NaN }), (u) => ({ ...u, id: 42 }), (u) => ({ ...u, verifiedAt: 'yes' }), (u) => ({ ...u, email: null })]) {
+    const malformedRepo = {
+      ...memoryRepo,
+      isMemoryAdapter: true,
+      findUserById: async (id) => {
+        const found = await memoryRepo.findUserById(id);
+        return found ? mutate(found) : null;
+      },
+    };
+    const server = await bootTestServer({
+      repo: malformedRepo,
+      mailer: createOutboxMailer(),
+      rateLimitStore: createMemoryRateLimitStore(),
+      config,
+      clock: () => NOW,
+    });
+    t.after(() => server.stop());
+    const me = await server.call('GET', `${AUTH_PREFIX}/me`, { headers: cookieHeader(sessionToken) });
+    assert.equal(me.status, 500, 'me must fail closed for a malformed user');
+    assert.equal(me.body.code, 'invalid_user_record');
+    assert.ok(!JSON.stringify(me.body).includes('NaN'), 'no malformed JSON (NaN) may leak');
+    assert.ok(!JSON.stringify(me.body).includes('passwordHash'));
+    await server.stop();
+  }
+
+  // Login validates the full shape before issuing a session; a malformed
+  // id/email/role (with an integer verifiedAt) fails closed with 500
+  // invalid_user_record and no cookie. (A non-integer verifiedAt is caught
+  // earlier by the 403 email_not_verified gate — see the next test.)
+  for (const mutate of [(u) => ({ ...u, id: 42 }), (u) => ({ ...u, email: null }), (u) => ({ ...u, role: undefined })]) {
+    const malformedRepo = {
+      ...memoryRepo,
+      isMemoryAdapter: true,
+      findUserByEmail: async (email) => {
+        const found = await memoryRepo.findUserByEmail(email);
+        return found ? mutate(found) : null;
+      },
+    };
+    const server = await bootTestServer({
+      repo: malformedRepo,
+      mailer: createOutboxMailer(),
+      rateLimitStore: createMemoryRateLimitStore(),
+      config,
+      clock: () => NOW,
+    });
+    t.after(() => server.stop());
+    const login = await server.call('POST', `${AUTH_PREFIX}/login`, {
+      headers: { origin: ORIGIN },
+      body: { email: 'member@example.com', password: VALID_PASSWORD },
+    });
+    assert.equal(login.status, 500, 'login must fail closed for a malformed id/email/role');
+    assert.equal(login.body.code, 'invalid_user_record');
+    assert.equal(login.headers.get('set-cookie'), null, 'no session cookie for a malformed user');
+    await server.stop();
+  }
+});
+
+test('I-4: login rejects a non-integer verifiedAt over HTTP with 403 email_not_verified and no cookie', async (t) => {
+  for (const verifiedAt of ['yes', 1.5, NaN]) {
+    const memoryRepo = createMemoryAuthRepository();
+    await memoryRepo.createUser({
+      email: 'member@example.com',
+      passwordHash: PASSWORD_HASH,
+      role: 'member',
+      verifiedAt: null,
+    });
+    const malformedRepo = {
+      ...memoryRepo,
+      isMemoryAdapter: true,
+      findUserByEmail: async (email) => {
+        const found = await memoryRepo.findUserByEmail(email);
+        return found ? { ...found, verifiedAt } : null;
+      },
+    };
+    const config = loadConfig({ NODE_ENV: 'test', CLOUD_ALLOWED_ORIGINS: ORIGIN, CLOUD_BOOTSTRAP_TOKEN: BOOTSTRAP_TOKEN });
+    const server = await bootTestServer({
+      repo: malformedRepo,
+      mailer: createOutboxMailer(),
+      rateLimitStore: createMemoryRateLimitStore(),
+      config,
+      clock: () => NOW,
+    });
+    t.after(() => server.stop());
+    const login = await server.call('POST', `${AUTH_PREFIX}/login`, {
+      headers: { origin: ORIGIN },
+      body: { email: 'member@example.com', password: VALID_PASSWORD },
+    });
+    assert.equal(login.status, 403, `verifiedAt ${String(verifiedAt)} must be 403`);
+    assert.equal(login.body.code, 'email_not_verified');
+    assert.equal(login.headers.get('set-cookie'), null, 'no session cookie for a non-integer verifiedAt');
+    await server.stop();
+  }
+});
+
+// --- I-2: uniform generic 204 at the HTTP boundary on adapter/mailer failure ---
+
+test('I-2: verification/recovery requests answer the same empty 204 when the mailer or repository fails', async (t) => {
+  for (const path of ['/verification/request', '/recovery/request']) {
+    for (const failurePoint of ['lookup', 'mailer']) {
+      const memoryRepo = createMemoryAuthRepository();
+      const user = await memoryRepo.createUser({
+        email: 'member@example.com',
+        passwordHash: PASSWORD_HASH,
+        role: 'member',
+        verifiedAt: path === '/verification/request' ? null : NOW,
+      });
+      const failingRepo = {
+        ...memoryRepo,
+        isMemoryAdapter: true,
+        findUserByEmail: async (email) => {
+          if (failurePoint === 'lookup') throw new Error('db down /Users/secret/path');
+          return memoryRepo.findUserByEmail(email);
+        },
+      };
+      const outbox = createOutboxMailer();
+      const failingMailer = {
+        isMemoryAdapter: true,
+        messages: outbox.messages,
+        sendInvite: (i) => outbox.sendInvite(i),
+        sendVerification: (i) => {
+          if (failurePoint === 'mailer') throw new Error('mailer down /Users/secret/path');
+          return outbox.sendVerification(i);
+        },
+        sendRecovery: (i) => {
+          if (failurePoint === 'mailer') throw new Error('mailer down /Users/secret/path');
+          return outbox.sendRecovery(i);
+        },
+      };
+      const config = loadConfig({ NODE_ENV: 'test', CLOUD_ALLOWED_ORIGINS: ORIGIN, CLOUD_BOOTSTRAP_TOKEN: BOOTSTRAP_TOKEN });
+      const server = await bootTestServer({
+        repo: failingRepo,
+        mailer: failingMailer,
+        rateLimitStore: createMemoryRateLimitStore(),
+        config,
+        clock: () => NOW,
+      });
+      t.after(() => server.stop());
+
+      // Known address that needs mail, and unknown address: identical empty 204.
+      const known = await server.call('POST', `${AUTH_PREFIX}${path}`, {
+        headers: { origin: ORIGIN },
+        body: { email: user.email },
+      });
+      const unknown = await server.call('POST', `${AUTH_PREFIX}${path}`, {
+        headers: { origin: ORIGIN },
+        body: { email: 'unknown@example.com' },
+      });
+      assert.equal(known.status, 204, `${path}/${failurePoint} known must be 204, not 500`);
+      assert.equal(known.body, null);
+      assert.equal(unknown.status, 204, `${path}/${failurePoint} unknown must be 204`);
+      assert.equal(known.status, unknown.status, 'identical status for known and unknown');
+      assert.equal(JSON.stringify(known.body), JSON.stringify(unknown.body), 'identical body');
+      // No secret leakage in the (empty) response.
+      assert.ok(!JSON.stringify(known.body).includes('/Users'));
+      await server.stop();
+    }
+  }
+});
+
+// --- I-6: verification codes are single-use across siblings over HTTP ---
+
+test('I-6: a sibling verification code cannot mint a session after verify-email over HTTP', async (t) => {
+  const fixture = await createFixture(t);
+  // Create an unverified member with two outstanding verification codes.
+  const inviteCode = 'raw-invite-code';
+  await fixture.repo.createCode({ purpose: 'invite', email: 'member@example.com', userId: null, codeHash: hashCode(inviteCode), expiresAt: NOW + 100000 });
+  await request(fixture, 'POST', '/accept-invite', { body: { code: inviteCode, password: VALID_PASSWORD } });
+  const firstCode = fixture.mailer.messages.find((m) => m.purpose === 'verification').code;
+  await request(fixture, 'POST', '/verification/request', { body: { email: 'member@example.com' } });
+  const secondCode = fixture.mailer.messages.filter((m) => m.purpose === 'verification').at(-1).code;
+  assert.notEqual(firstCode, secondCode);
+
+  const verified = await request(fixture, 'POST', '/verify-email', { body: { code: firstCode } });
+  assert.equal(verified.status, 200);
+  const sessionToken = readSessionToken(verified.headers.get('set-cookie'));
+  // Log out, then prove the sibling code cannot mint a fresh session.
+  await request(fixture, 'POST', '/logout', { headers: cookieHeader(sessionToken) });
+  const sibling = await request(fixture, 'POST', '/verify-email', { body: { code: secondCode } });
+  assert.equal(sibling.status, 400, 'a sibling verification code is revoked after success');
+  assert.equal(sibling.body.code, 'invalid_code');
+  assert.equal(sibling.headers.get('set-cookie'), null, 'no session from a revoked sibling code');
+});
+
+test('M-2: two empty bootstrap tokens cannot create an owner or session over real HTTP', async (t) => {
+  // A non-production config with an allowed origin but NO bootstrap token
+  // configured (loadConfig permits the empty default outside production).
+  const config = loadConfig({ NODE_ENV: 'test', CLOUD_ALLOWED_ORIGINS: ORIGIN });
+  assert.equal(config.bootstrapToken, '');
+  const repo = createMemoryAuthRepository();
+  const server = await bootTestServer({
+    repo,
+    mailer: createOutboxMailer(),
+    rateLimitStore: createMemoryRateLimitStore(),
+    config,
+    clock: () => NOW,
+  });
+  t.after(() => server.stop());
+
+  for (const supplied of ['', '   ']) {
+    const response = await server.call('POST', `${AUTH_PREFIX}/bootstrap`, {
+      headers: { origin: ORIGIN },
+      body: { bootstrapToken: supplied, email: 'owner@example.com', password: VALID_PASSWORD },
+    });
+    assert.equal(response.status, 403, `supplied ${JSON.stringify(supplied)} must be refused`);
+    assert.equal(response.body.code, 'invalid_bootstrap_token');
+    assert.equal(response.headers.get('set-cookie'), null, 'no session cookie is issued');
+  }
+  assert.equal(await repo.countOwners(), 0, 'no owner is created by empty tokens');
+  assert.equal(await repo.findUserByEmail('owner@example.com'), null);
+});
+
+test('I-6: a successful recovery revokes same-user verification codes over HTTP', async (t) => {
+  const fixture = await createFixture(t);
+  const inviteCode = 'raw-invite-code';
+  await fixture.repo.createCode({ purpose: 'invite', email: 'member@example.com', userId: null, codeHash: hashCode(inviteCode), expiresAt: NOW + 100000 });
+  await request(fixture, 'POST', '/accept-invite', { body: { code: inviteCode, password: VALID_PASSWORD } });
+  const verificationCode = fixture.mailer.messages.find((m) => m.purpose === 'verification').code;
+  await request(fixture, 'POST', '/recovery/request', { body: { email: 'member@example.com' } });
+  const recoveryCode = fixture.mailer.messages.find((m) => m.purpose === 'recovery').code;
+
+  const confirmed = await request(fixture, 'POST', '/recovery/confirm', { body: { code: recoveryCode, password: NEW_PASSWORD } });
+  assert.equal(confirmed.status, 204);
+
+  const staleVerify = await request(fixture, 'POST', '/verify-email', { body: { code: verificationCode } });
+  assert.equal(staleVerify.status, 400, 'a successful recovery revokes same-user verification codes');
+  assert.equal(staleVerify.body.code, 'invalid_code');
+  assert.equal(staleVerify.headers.get('set-cookie'), null);
 });

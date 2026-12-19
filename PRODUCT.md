@@ -44,7 +44,7 @@ The approved design ([docs/superpowers/specs/2026-12-19-local-cloud-pwa-design.m
 
 What exists today is the **Cloud identity foundation only**, in development: invite-only email/password accounts with verified email, Argon2id password hashing, server-side sessions, recovery, rate-limited HTTP routes, and an explicit loopback-only development entry point in `cloud/api/`. The route contract is documented in [docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in [docs/architecture.md](docs/architecture.md).
 
-This foundation explicitly does **not** ship Cloud vault notes, PWA clients, the offline replica, parity operations, or export/import. No production repository, mailer, or rate-limit provider is selected; production startup refuses until real adapters and an HTTPS deployment exist. The full approved Cloud scope is not complete and is not claimed here.
+This foundation explicitly does **not** ship Cloud vault notes, PWA clients, the offline replica, parity operations, or export/import. No production repository, mailer, or rate-limit provider is selected; the production **CLI** startup refuses until real adapters and an HTTPS deployment exist (programmatic loopback composition is only a non-deployment test mechanic). The full approved Cloud scope is not complete and is not claimed here. Login equalizes the Argon2id work factor and the generic request routes return uniform bodies, but these do not eliminate timing side channels — verification/recovery mail timing can still differ between known and unknown accounts, an accepted residual mitigated by rate limiting rather than a claim that timing cannot reveal account existence.
 
 ## Operating Context
 

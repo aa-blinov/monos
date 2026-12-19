@@ -130,3 +130,50 @@ test('loadConfig freezes its result against post-validation mutation', () => {
   assert.equal(config.isProduction, false);
   assert.deepEqual(config.allowedOrigins, ['https://app.example.com']);
 });
+
+// --- M-1: startup errors never echo raw environment values or secrets ---
+
+test('loadConfig error details never echo secret-bearing origins, NODE_ENV, or tokens', () => {
+  const secretOrigin = 'https://user:secret-password@evil.example.com';
+  const secretNodeEnv = 'production-secret-token-value';
+  const cases = [
+    () => loadConfig({ CLOUD_ALLOWED_ORIGINS: secretOrigin }),
+    () => loadConfig({ CLOUD_ALLOWED_ORIGINS: 'https://example.com/*' }),
+    () => loadConfig({ CLOUD_ALLOWED_ORIGINS: 'ftp://example.com' }),
+    () => loadConfig({ NODE_ENV: secretNodeEnv }),
+    () =>
+      loadConfig({
+        NODE_ENV: 'production',
+        CLOUD_ALLOWED_ORIGINS: 'http://user:secret@evil.example.com',
+        CLOUD_BOOTSTRAP_TOKEN: 'secret',
+      }),
+  ];
+  for (const fn of cases) {
+    try {
+      fn();
+      assert.fail('expected loadConfig to throw');
+    } catch (err) {
+      assert.equal(typeof err.code, 'string', 'a stable machine-readable code is preserved');
+      const serialized = JSON.stringify({ detail: err.detail, message: err.message, code: err.code });
+      assert.ok(!serialized.includes('secret-password'), `detail leaked a credential: ${serialized}`);
+      assert.ok(!serialized.includes('secret-token-value'), `detail leaked NODE_ENV: ${serialized}`);
+      assert.ok(!serialized.includes('user:secret'), `detail leaked userinfo: ${serialized}`);
+      assert.ok(!serialized.includes(secretOrigin), `detail leaked the origin: ${serialized}`);
+    }
+  }
+});
+
+test('loadConfig validates env value types with fixed errors rather than raw TypeErrors', () => {
+  for (const bad of [42, null, {}, [], true]) {
+    assert.throws(
+      () => loadConfig({ CLOUD_ALLOWED_ORIGINS: bad }),
+      (err) => err.code === 'invalid_allowed_origins' && typeof err.detail === 'string',
+      `expected non-string CLOUD_ALLOWED_ORIGINS ${JSON.stringify(bad)} to be refused cleanly`,
+    );
+    assert.throws(
+      () => loadConfig({ NODE_ENV: bad }),
+      (err) => err.code === 'invalid_config' && typeof err.detail === 'string',
+      `expected non-string NODE_ENV ${JSON.stringify(bad)} to be refused cleanly`,
+    );
+  }
+});

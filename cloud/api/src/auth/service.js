@@ -3,6 +3,8 @@ import { SESSION_TTL_MS } from '../config.js';
 import { CloudError } from '../errors.js';
 import { createCode, hashCode } from './codes.js';
 import { hashPassword, validatePassword, verifyPassword } from './password.js';
+import { assertValidEpochMs, readValidClock } from './time.js';
+import { assertPublicUserShape, isPublicUserShape } from './user-record.js';
 
 // Deliberately minimal address check: one local part, one @, and a dotted
 // domain. The repository remains the authority on normalized uniqueness.
@@ -86,7 +88,27 @@ function sessionTokenHash(sessionToken) {
 // boundary; raw session tokens cross only the createSession/login return
 // boundary for the later HTTP cookie layer. Neither ever appears in repository
 // state, other return values, or logs.
-export function createAuthService({ repo, mailer, config, clock = () => Date.now() }) {
+export function createAuthService({ repo, mailer, config, clock = () => Date.now(), onDiagnostic } = {}) {
+  // Reads and validates the injected clock before every clock-dependent
+  // operation (I-5). A malformed, fractional, negative, or throwing clock is a
+  // misconfiguration and fails closed with a fixed invalid_clock CloudError —
+  // it is never silently swallowed into a generic success.
+  function readNow() {
+    return readValidClock(clock, 'invalid_clock', 'Service clock must return a nonnegative safe-integer epoch');
+  }
+
+  // Emits only a fixed, leak-free server-side diagnostic for an operational
+  // adapter/mailer failure (I-2): a constant code string, never the error
+  // object, message, stack, submitted email, raw code, or local path. Tests
+  // inject onDiagnostic to observe it; the default writes a constant line.
+  function reportOperationalFailure(code) {
+    if (typeof onDiagnostic === 'function') {
+      onDiagnostic(code);
+      return;
+    }
+    console.error(`monos-cloud-api operational failure [${code}]`);
+  }
+
   async function issueVerification(user, now) {
     const { code, codeHash, expiresAt } = createCode({ purpose: 'verification', now });
     await repo.createCode({
@@ -99,11 +121,46 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
     await mailer.sendVerification({ email: user.email, code });
   }
 
+  // Delivers a one-time code for the generic request routes (I-2). The caller
+  // validates the clock before this helper's operational catch boundaries, and
+  // createCode runs before them too so its own now/expiresAt validation fails
+  // closed rather than becoming a silent success. Operational repository or
+  // mailer failures emit only the fixed diagnostic and resolve, so the HTTP
+  // boundary answers the same generic 204 for known, unknown, malformed,
+  // already-verified, and adapter-failure paths alike. If the code was
+  // persisted but delivery failed, the code is consumed as best-effort
+  // compensation so no usable-but-undelivered code is left behind; if the
+  // repository itself is failing this compensation may also fail — that limit
+  // is documented and a durable transactional outbox remains later
+  // infrastructure, not something invented here.
+  async function deliverGenericCode({ purpose, user, now, send, diagnosticCode }) {
+    const { code, codeHash, expiresAt } = createCode({ purpose, now });
+    let created = false;
+    try {
+      await repo.createCode({ purpose, email: user.email, userId: user.id, codeHash, expiresAt });
+      created = true;
+      await send(code);
+    } catch {
+      if (created) {
+        try {
+          await repo.consumeCode({ purpose, codeHash, now });
+        } catch {
+          // Best-effort only; documented limit when the repository is failing.
+        }
+      }
+      reportOperationalFailure(diagnosticCode);
+    }
+  }
+
   // The raw token is returned only here and in login; the repository receives
   // nothing but its SHA-256 hash.
   async function createSession(userId) {
+    const now = readNow();
+    const expiresAt = now + SESSION_TTL_MS;
+    // Validate the computed expiry too, so an overflowing clock cannot store a
+    // non-integer or unsafe expiry (I-5).
+    assertValidEpochMs(expiresAt, 'invalid_epoch', 'Session expiry must be a nonnegative safe-integer epoch');
     const sessionToken = randomBytes(32).toString('base64url');
-    const expiresAt = clock() + SESSION_TTL_MS;
     await repo.createSession({ userId, tokenHash: hashCode(sessionToken), expiresAt });
     return { sessionToken, expiresAt };
   }
@@ -113,7 +170,7 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
   // and revoked tokens.
   async function requireSession(sessionToken) {
     const tokenHash = sessionTokenHash(sessionToken);
-    const session = await repo.findSession({ tokenHash, now: clock() });
+    const session = await repo.findSession({ tokenHash, now: readNow() });
     if (!session) {
       throw unauthorizedError();
     }
@@ -128,7 +185,19 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       if ((await repo.countOwners()) !== 0) {
         throw new CloudError(403, 'bootstrap_closed', 'Bootstrap is closed');
       }
-      if (!bootstrapTokenMatches(config?.bootstrapToken, bootstrapToken)) {
+      // M-2: refuse an empty or whitespace configured token and an empty or
+      // whitespace supplied token in EVERY environment, so two empty strings can
+      // never create an owner (their SHA-256 digests would otherwise match).
+      // loadConfig({}) still yields an empty token for non-production health/test
+      // composition; this use boundary is what disables bootstrap until a real
+      // token is configured.
+      if (typeof config?.bootstrapToken !== 'string' || config.bootstrapToken.trim().length === 0) {
+        throw new CloudError(403, 'invalid_bootstrap_token', 'Invalid bootstrap token');
+      }
+      if (typeof bootstrapToken !== 'string' || bootstrapToken.trim().length === 0) {
+        throw new CloudError(403, 'invalid_bootstrap_token', 'Invalid bootstrap token');
+      }
+      if (!bootstrapTokenMatches(config.bootstrapToken, bootstrapToken)) {
         throw new CloudError(403, 'invalid_bootstrap_token', 'Invalid bootstrap token');
       }
       const normalizedEmail = validateEmail(email);
@@ -137,13 +206,14 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       const user = await repo.createFirstOwner({
         email: normalizedEmail,
         passwordHash,
-        verifiedAt: clock(),
+        verifiedAt: readNow(),
       });
       if (!user) {
         // A concurrent bootstrap won the atomic insert after our precheck.
         throw new CloudError(403, 'bootstrap_closed', 'Bootstrap is closed');
       }
-      return user;
+      // Validate the public shape before the caller issues a session (I-4).
+      return assertPublicUserShape(user);
     },
 
     async invite({ actor, email } = {}) {
@@ -151,7 +221,7 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
         throw new CloudError(403, 'owner_required', 'Owner role required');
       }
       const normalizedEmail = validateEmail(email);
-      const { code, codeHash, expiresAt } = createCode({ purpose: 'invite', now: clock() });
+      const { code, codeHash, expiresAt } = createCode({ purpose: 'invite', now: readNow() });
       await repo.createCode({
         purpose: 'invite',
         email: normalizedEmail,
@@ -167,7 +237,7 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       // code never burns a valid invite.
       requireCodeString(code);
       validatePassword(password);
-      const now = clock();
+      const now = readNow();
       const invite = await repo.consumeCode({
         purpose: 'invite',
         codeHash: hashCode(code),
@@ -191,26 +261,34 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
 
     async verifyEmail({ code } = {}) {
       requireCodeString(code);
-      const now = clock();
-      const record = await repo.consumeCode({
-        purpose: 'verification',
+      const now = readNow();
+      // I-6: one atomic repository transition validates the presented
+      // verification code and expiry, requires the addressed user to exist and
+      // still have exactly verifiedAt === null, sets integer verifiedAt = now,
+      // consumes the presented code, and revokes every other outstanding
+      // verification code for that same user. There is deliberately no
+      // non-atomic consume+mark fallback in the verification flow. Null maps to
+      // the same generic invalid_code for missing, wrong-purpose, expired,
+      // replayed, missing-user, and already-verified/malformed-user paths.
+      const user = await repo.verifyUserAndRevokeCodes({
         codeHash: hashCode(code),
         now,
       });
-      if (!record?.userId) {
-        throw invalidCodeError();
-      }
-      const user = await repo.markVerified(record.userId, now);
       if (!user) {
-        // Defensive: a consumed verification code must address an existing user.
         throw invalidCodeError();
       }
-      return user;
+      // Validate the public shape before the caller issues a session (I-4).
+      return assertPublicUserShape(user);
     },
 
     async requestVerification({ email } = {}) {
-      // Always resolves without account-enumeration differences: unknown,
-      // malformed, and already-verified addresses all resolve without mail.
+      // I-2: uniform generic-request failure semantics. The clock is validated
+      // BEFORE the operational catch boundary so a misconfiguration fails closed
+      // rather than becoming a silent 204. Known, unknown, malformed,
+      // already-verified, and adapter/mailer-failure paths all resolve to the
+      // same generic result; operational failures emit only a fixed server-side
+      // diagnostic and never leak the error, email, code, or path.
+      const now = readNow();
       if (typeof email !== 'string') {
         return;
       }
@@ -218,11 +296,25 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       if (!EMAIL_PATTERN.test(normalizedEmail)) {
         return;
       }
-      const user = await repo.findUserByEmail(normalizedEmail);
-      if (!user || user.verifiedAt !== null) {
+      let user;
+      try {
+        user = await repo.findUserByEmail(normalizedEmail);
+      } catch {
+        reportOperationalFailure('verification_request_failed');
         return;
       }
-      await issueVerification(user, clock());
+      // I-4: a malformed adapter record is ineligible for verification issuance
+      // (fail closed, no mail), and an already-verified user is not mailed.
+      if (!user || !isPublicUserShape(user) || user.verifiedAt !== null) {
+        return;
+      }
+      await deliverGenericCode({
+        purpose: 'verification',
+        user,
+        now,
+        send: (code) => mailer.sendVerification({ email: user.email, code }),
+        diagnosticCode: 'verification_request_failed',
+      });
     },
 
     createSession,
@@ -258,9 +350,18 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       // Credentials are verified before the verification check, so an
       // unverified account with a wrong password still fails as
       // invalid_credentials and only correct credentials reach this branch.
-      if (user.verifiedAt === null) {
+      // I-4: require an integer verifiedAt — null, undefined, strings,
+      // fractions, and NaN all fail closed with the existing 403
+      // email_not_verified and create no session. Integer 0/negative/future
+      // values remain accepted per the prior ruling; only non-integers are
+      // rejected here.
+      if (!Number.isInteger(user.verifiedAt)) {
         throw new CloudError(403, 'email_not_verified', 'Email address is not verified');
       }
+      // Validate the full public shape before any session is issued (I-4): a
+      // malformed adapter record (non-string id/email/role) gets a fixed,
+      // leak-free server error rather than a session or a partial DTO.
+      assertPublicUserShape(user);
       const { sessionToken, expiresAt } = await createSession(user.id);
       return { user, sessionToken, expiresAt };
     },
@@ -272,7 +373,9 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
         // Defensive: a session must address an existing user.
         throw unauthorizedError();
       }
-      return user;
+      // I-4: a malformed adapter record never reaches a caller as a partial
+      // user; it fails closed with a fixed, leak-free server error.
+      return assertPublicUserShape(user);
     },
 
     async logout(sessionToken) {
@@ -284,10 +387,13 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
     },
 
     async requestRecovery({ email } = {}) {
-      // Always resolves without account-enumeration differences: unknown and
-      // malformed addresses resolve without mail. Unlike requestVerification,
-      // unverified users are included because recovery is the path that
-      // restores access to their account.
+      // I-2: uniform generic-request failure semantics, identical to
+      // requestVerification. The clock is validated before the operational
+      // catch boundary; known, unknown, malformed, and adapter/mailer-failure
+      // paths all resolve to the same generic result. Unlike requestVerification,
+      // unverified users are included because recovery is the path that restores
+      // access to their account.
+      const now = readNow();
       if (typeof email !== 'string') {
         return;
       }
@@ -295,19 +401,25 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       if (!EMAIL_PATTERN.test(normalizedEmail)) {
         return;
       }
-      const user = await repo.findUserByEmail(normalizedEmail);
-      if (!user) {
+      let user;
+      try {
+        user = await repo.findUserByEmail(normalizedEmail);
+      } catch {
+        reportOperationalFailure('recovery_request_failed');
         return;
       }
-      const { code, codeHash, expiresAt } = createCode({ purpose: 'recovery', now: clock() });
-      await repo.createCode({
+      // I-4: a malformed adapter record is ineligible for recovery issuance
+      // (fail closed, no mail); recovery otherwise includes unverified users.
+      if (!user || !isPublicUserShape(user)) {
+        return;
+      }
+      await deliverGenericCode({
         purpose: 'recovery',
-        email: user.email,
-        userId: user.id,
-        codeHash,
-        expiresAt,
+        user,
+        now,
+        send: (code) => mailer.sendRecovery({ email: user.email, code }),
+        diagnosticCode: 'recovery_request_failed',
       });
-      await mailer.sendRecovery({ email: user.email, code });
     },
 
     async confirmRecovery({ code, password } = {}) {
@@ -327,7 +439,7 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       const user = await repo.resetPasswordAndRevokeAccess({
         codeHash: hashCode(code),
         passwordHash,
-        now: clock(),
+        now: readNow(),
       });
       if (!user) {
         throw invalidCodeError();

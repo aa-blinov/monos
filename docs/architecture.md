@@ -128,6 +128,16 @@ Cloud are independent data worlds with independent identities and storage; nothi
   non-HTTPS production origins; `createApp` refuses unmarked adapters in every environment and memory
   adapters in production, all before any listener opens; the production CLI refuses startup entirely until
   real adapters and an HTTPS deployment exist. No provider is selected and no silent fallback exists.
+- **Boundary hardening (final fix wave 1).** The identity boundary fails closed on malformed input and
+  misconfiguration: the rate limiter canonicalizes the request-target so origin-form and absolute-form
+  spellings share one bucket and malformed targets are refused; every epoch comparison and write validates a
+  finite nonnegative safe-integer clock/expiry; a non-integer `verifiedAt` or malformed user record never
+  authenticates or serializes; email verification is one atomic transition that revokes sibling codes, and a
+  successful recovery also revokes same-user verification codes; the generic verification/recovery request
+  routes answer a uniform `204` even on adapter/mailer failure (with best-effort code compensation); startup
+  errors and CLI output never echo environment secrets; bootstrap refuses empty tokens; and the server
+  lifecycle handles stop-retry and post-listen errors deliberately. Configuration and startup error details
+  are fixed strings that never echo environment values.
 - **Status.** The identity foundation — invite-only accounts, verified email, server-side sessions,
   recovery, and the HTTP API contracted in [CLOUD-API.md](CLOUD-API.md) — is in development. Cloud vault
   notes, PWA clients, the offline replica, parity operations, and export/import are not shipped by this

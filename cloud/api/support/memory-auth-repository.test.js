@@ -459,7 +459,7 @@ test('production composition refuses the real outbox mailer with development_ada
   );
 });
 
-test('resetPasswordAndRevokeAccess atomically consumes the code, updates the password, and revokes sessions and other recovery codes', async () => {
+test('resetPasswordAndRevokeAccess atomically consumes the code, updates the password, and revokes sessions, other recovery codes, and same-user verification codes', async () => {
   const repo = createMemoryAuthRepository();
   const user = await createMember(repo);
   const other = await createMember(repo, 'other@example.com');
@@ -467,10 +467,12 @@ test('resetPasswordAndRevokeAccess atomically consumes the code, updates the pas
   const presentedHash = hashCode('presented-recovery-code');
   const otherRecoveryHash = hashCode('other-recovery-code');
   const verificationHash = hashCode('verification-code');
+  const otherUserVerificationHash = hashCode('other-user-verification-code');
   const otherUserRecoveryHash = hashCode('other-user-recovery-code');
   await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: presentedHash, expiresAt: NOW + 1000 });
   await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: otherRecoveryHash, expiresAt: NOW + 1000 });
   await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash: verificationHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'verification', email: other.email, userId: other.id, codeHash: otherUserVerificationHash, expiresAt: NOW + 1000 });
   await repo.createCode({ purpose: 'recovery', email: other.email, userId: other.id, codeHash: otherUserRecoveryHash, expiresAt: NOW + 1000 });
 
   const userSessionHash = hashCode('user-session');
@@ -492,10 +494,17 @@ test('resetPasswordAndRevokeAccess atomically consumes the code, updates the pas
   assert.equal(await repo.consumeCode({ purpose: 'recovery', codeHash: presentedHash, now: NOW + 501 }), null);
   // Every other outstanding recovery code for the same user is revoked.
   assert.equal(await repo.consumeCode({ purpose: 'recovery', codeHash: otherRecoveryHash, now: NOW + 501 }), null);
-  // Verification codes are not revoked.
-  const verification = await repo.consumeCode({ purpose: 'verification', codeHash: verificationHash, now: NOW + 501 });
-  assert.equal(verification.usedAt, NOW + 501);
-  // Another user's recovery code is not revoked.
+  // I-6 amendment: a successful recovery also revokes every outstanding
+  // verification code for that same user, so an unverified user must request a
+  // fresh verification code after recovery.
+  assert.equal(
+    await repo.consumeCode({ purpose: 'verification', codeHash: verificationHash, now: NOW + 501 }),
+    null,
+    'the same-user verification code is revoked by a successful recovery',
+  );
+  // Another user's verification code and recovery code are not revoked.
+  const otherVerification = await repo.consumeCode({ purpose: 'verification', codeHash: otherUserVerificationHash, now: NOW + 501 });
+  assert.equal(otherVerification.userId, other.id);
   const otherRecovery = await repo.consumeCode({ purpose: 'recovery', codeHash: otherUserRecoveryHash, now: NOW + 501 });
   assert.equal(otherRecovery.userId, other.id);
 
@@ -624,4 +633,204 @@ test('resetPasswordAndRevokeAccess allows exactly one of two different valid cod
   assert.equal(await repo.resetPasswordAndRevokeAccess({ codeHash: firstHash, passwordHash: 'third-hash', now: NOW + 1 }), null);
   assert.equal(await repo.resetPasswordAndRevokeAccess({ codeHash: secondHash, passwordHash: 'third-hash', now: NOW + 1 }), null);
   assert.equal((await repo.findUserById(user.id)).passwordHash, winner.passwordHash);
+});
+
+// --- I-6: atomic verifyUserAndRevokeCodes transition ---
+
+async function createUnverifiedWithCodes(repo, email = 'member@example.com') {
+  const user = await repo.createUser({ email, passwordHash: 'hash', role: 'member', verifiedAt: null });
+  const firstHash = hashCode(`first-verification-${email}`);
+  const secondHash = hashCode(`second-verification-${email}`);
+  await repo.createCode({ purpose: 'verification', email, userId: user.id, codeHash: firstHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'verification', email, userId: user.id, codeHash: secondHash, expiresAt: NOW + 1000 });
+  return { user, firstHash, secondHash };
+}
+
+test('verifyUserAndRevokeCodes verifies the user, consumes the presented code, and revokes sibling codes atomically', async () => {
+  const repo = createMemoryAuthRepository();
+  const { user, firstHash, secondHash } = await createUnverifiedWithCodes(repo);
+
+  const verified = await repo.verifyUserAndRevokeCodes({ codeHash: firstHash, now: NOW + 500 });
+
+  assert.deepEqual(verified, { ...user, verifiedAt: NOW + 500 });
+  assert.ok(Number.isInteger(verified.verifiedAt));
+  assert.deepEqual(await repo.findUserById(user.id), verified);
+  // The presented code is consumed.
+  assert.equal(await repo.consumeCode({ purpose: 'verification', codeHash: firstHash, now: NOW + 501 }), null);
+  // The sibling verification code for the same user is revoked.
+  assert.equal(
+    await repo.consumeCode({ purpose: 'verification', codeHash: secondHash, now: NOW + 501 }),
+    null,
+    'the sibling verification code is revoked by the atomic transition',
+  );
+});
+
+test('verifyUserAndRevokeCodes allows exactly one of two concurrent verifications', async () => {
+  for (let trial = 0; trial < 5; trial += 1) {
+    const repo = createMemoryAuthRepository();
+    const { user, firstHash, secondHash } = await createUnverifiedWithCodes(repo);
+    const results = await Promise.all([
+      Promise.resolve().then(() => repo.verifyUserAndRevokeCodes({ codeHash: firstHash, now: NOW })),
+      Promise.resolve().then(() => repo.verifyUserAndRevokeCodes({ codeHash: secondHash, now: NOW })),
+    ]);
+    assert.equal(results.filter((r) => r !== null).length, 1, `trial ${trial}: exactly one success`);
+    assert.equal(results.filter((r) => r === null).length, 1, `trial ${trial}: the loser gets null`);
+    assert.equal((await repo.findUserById(user.id)).verifiedAt, NOW);
+    // Neither code can be used again.
+    assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: firstHash, now: NOW + 1 }), null);
+    assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: secondHash, now: NOW + 1 }), null);
+  }
+});
+
+test('verifyUserAndRevokeCodes returns null with no writes for missing, wrong-purpose, expired, and replayed codes', async () => {
+  const repo = createMemoryAuthRepository();
+  const { user, firstHash } = await createUnverifiedWithCodes(repo);
+  const recoveryHash = hashCode('recovery-code');
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: recoveryHash, expiresAt: NOW + 1000 });
+
+  assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: hashCode('missing'), now: NOW }), null, 'missing code');
+  assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: recoveryHash, now: NOW }), null, 'wrong-purpose code');
+  assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: firstHash, now: NOW + 1000 }), null, 'exact expiry boundary');
+  // No writes: the user is still unverified and the code is still usable.
+  assert.equal((await repo.findUserById(user.id)).verifiedAt, null);
+  const stillValid = await repo.verifyUserAndRevokeCodes({ codeHash: firstHash, now: NOW });
+  assert.equal(stillValid.verifiedAt, NOW, 'the code remained usable after the failed attempts');
+  // Replay after success returns null.
+  assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: firstHash, now: NOW + 1 }), null, 'replayed code');
+});
+
+test('verifyUserAndRevokeCodes returns null and never verifies for a missing or null user', async () => {
+  const repo = createMemoryAuthRepository();
+  const orphanHash = hashCode('orphan-verification');
+  const nullUserHash = hashCode('null-user-verification');
+  await repo.createCode({ purpose: 'verification', email: 'ghost@example.com', userId: UNKNOWN_ID, codeHash: orphanHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'verification', email: 'ghost@example.com', userId: null, codeHash: nullUserHash, expiresAt: NOW + 1000 });
+
+  assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: orphanHash, now: NOW }), null, 'missing user');
+  assert.equal(await repo.verifyUserAndRevokeCodes({ codeHash: nullUserHash, now: NOW }), null, 'null userId');
+  // Documented choice: the presented code is consumed on the missing/null-user
+  // path so it cannot be replayed, but no user is verified.
+  assert.equal(await repo.consumeCode({ purpose: 'verification', codeHash: orphanHash, now: NOW + 1 }), null);
+  assert.equal(await repo.countOwners(), 0);
+});
+
+test('verifyUserAndRevokeCodes returns null and issues nothing for an already-verified or malformed user', async () => {
+  // verifiedAt values that are not exactly null: already-verified integers
+  // (including 0/negative, per the prior ruling) and malformed non-integers.
+  for (const verifiedAt of [NOW, 0, -5, 'yes', NaN, 1.5]) {
+    const repo = createMemoryAuthRepository();
+    const user = await repo.createUser({ email: 'member@example.com', passwordHash: 'hash', role: 'member', verifiedAt: null });
+    const codeHash = hashCode(`code-${String(verifiedAt)}`);
+    const siblingHash = hashCode(`sibling-${String(verifiedAt)}`);
+    await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash, expiresAt: NOW + 1000 });
+    await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash: siblingHash, expiresAt: NOW + 1000 });
+    // Force the stored record into the already-verified/malformed state.
+    await repo.markVerified(user.id, verifiedAt);
+
+    const result = await repo.verifyUserAndRevokeCodes({ codeHash, now: NOW + 500 });
+
+    assert.equal(result, null, `verifiedAt ${String(verifiedAt)} must never verify again or issue a session`);
+    // The stored verifiedAt is unchanged by the failed transition.
+    assert.equal((await repo.findUserById(user.id)).verifiedAt, verifiedAt);
+    // Safe hygiene: the stale presented and sibling codes are revoked so they
+    // can never mint a session later.
+    assert.equal(await repo.consumeCode({ purpose: 'verification', codeHash, now: NOW + 501 }), null);
+    assert.equal(await repo.consumeCode({ purpose: 'verification', codeHash: siblingHash, now: NOW + 501 }), null);
+  }
+});
+
+test('verifyUserAndRevokeCodes treats an undefined verifiedAt record as not exactly null and issues nothing', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await repo.createUser({ email: 'member@example.com', passwordHash: 'hash', role: 'member', verifiedAt: null });
+  const codeHash = hashCode('undefined-verifiedAt-code');
+  await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash, expiresAt: NOW + 1000 });
+  await repo.markVerified(user.id, undefined);
+  assert.equal((await repo.findUserById(user.id)).verifiedAt, undefined);
+
+  const result = await repo.verifyUserAndRevokeCodes({ codeHash, now: NOW });
+
+  assert.equal(result, null, 'a malformed (undefined) verifiedAt must not verify or issue a session');
+  assert.equal((await repo.findUserById(user.id)).verifiedAt, undefined, 'the malformed record is unchanged');
+});
+
+test('verifyUserAndRevokeCodes isolates other users codes and sessions', async () => {
+  const repo = createMemoryAuthRepository();
+  const { user, firstHash } = await createUnverifiedWithCodes(repo, 'first@example.com');
+  const other = await createUnverifiedWithCodes(repo, 'second@example.com');
+  const otherSessionHash = hashCode('other-session');
+  await repo.createSession({ userId: other.user.id, tokenHash: otherSessionHash, expiresAt: NOW + 1000 });
+
+  const verified = await repo.verifyUserAndRevokeCodes({ codeHash: firstHash, now: NOW });
+  assert.equal(verified.id, user.id);
+  // The other user is untouched: still unverified, codes and session intact.
+  assert.equal((await repo.findUserById(other.user.id)).verifiedAt, null);
+  assert.ok(await repo.consumeCode({ purpose: 'verification', codeHash: other.firstHash, now: NOW + 1 }));
+  assert.ok(await repo.findSession({ tokenHash: otherSessionHash, now: NOW + 1 }));
+});
+
+// --- I-5: repository epoch validation fails closed ---
+
+test('repository methods reject invalid epoch inputs with a fixed invalid_epoch error', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo);
+  const codeHash = hashCode('epoch-code');
+  await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash, expiresAt: NOW + 1000 });
+  const tokenHash = hashCode('epoch-session');
+  await repo.createSession({ userId: user.id, tokenHash, expiresAt: NOW + 1000 });
+  const badEpochs = [NaN, Infinity, -Infinity, -1, 1.5, 'now', undefined, null, Number.MAX_SAFE_INTEGER + 1];
+  const isInvalidEpoch = (err) => err instanceof CloudError && err.status === 500 && err.code === 'invalid_epoch';
+
+  for (const now of badEpochs) {
+    assert.throws(() => repo.consumeCode({ purpose: 'verification', codeHash, now }), isInvalidEpoch, `consumeCode now=${String(now)}`);
+    assert.throws(() => repo.findSession({ tokenHash, now }), isInvalidEpoch, `findSession now=${String(now)}`);
+    assert.throws(() => repo.resetPasswordAndRevokeAccess({ codeHash, passwordHash: 'x', now }), isInvalidEpoch, `reset now=${String(now)}`);
+    assert.throws(() => repo.verifyUserAndRevokeCodes({ codeHash, now }), isInvalidEpoch, `verify now=${String(now)}`);
+  }
+  for (const expiresAt of badEpochs) {
+    assert.throws(
+      () => repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash: hashCode(`c${String(expiresAt)}`), expiresAt }),
+      isInvalidEpoch,
+      `createCode expiresAt=${String(expiresAt)}`,
+    );
+    assert.throws(
+      () => repo.createSession({ userId: user.id, tokenHash: hashCode(`s${String(expiresAt)}`), expiresAt }),
+      isInvalidEpoch,
+      `createSession expiresAt=${String(expiresAt)}`,
+    );
+  }
+});
+
+test('findSession and consumeCode enforce the exact expiry boundary with a valid clock', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo);
+  const tokenHash = hashCode('boundary-session');
+  const codeHash = hashCode('boundary-code');
+  await repo.createSession({ userId: user.id, tokenHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash, expiresAt: NOW + 1000 });
+
+  // Valid one millisecond before the boundary; invalid exactly at it.
+  assert.ok(await repo.findSession({ tokenHash, now: NOW + 999 }));
+  assert.equal(await repo.findSession({ tokenHash, now: NOW + 1000 }), null);
+  assert.ok(await repo.consumeCode({ purpose: 'verification', codeHash, now: NOW + 999 }));
+  assert.equal(await repo.consumeCode({ purpose: 'verification', codeHash, now: NOW + 1000 }), null, 'replayed/expired');
+});
+
+test('repository read methods return records whose stored expiry is a valid epoch', async () => {
+  // The memory write path refuses invalid expiries (see the invalid_epoch
+  // tests), so every stored record carries a valid epoch. Malformed stored
+  // records from a non-memory adapter are rejected at the service/middleware
+  // boundary with explicit malformed adapter fakes (see service.test.js and
+  // middleware.test.js); here we confirm the memory repository only ever
+  // returns records with a finite safe-integer nonnegative expiry.
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo);
+  const tokenHash = hashCode('guard-session');
+  const codeHash = hashCode('guard-code');
+  await repo.createSession({ userId: user.id, tokenHash, expiresAt: NOW + 1000 });
+  await repo.createCode({ purpose: 'verification', email: user.email, userId: user.id, codeHash, expiresAt: NOW + 1000 });
+  const session = await repo.findSession({ tokenHash, now: NOW });
+  assert.ok(Number.isSafeInteger(session.expiresAt) && session.expiresAt >= 0);
+  const code = await repo.consumeCode({ purpose: 'verification', codeHash, now: NOW });
+  assert.ok(Number.isSafeInteger(code.expiresAt) && code.expiresAt >= 0);
+  assert.ok(Number.isSafeInteger(code.usedAt) && code.usedAt >= 0);
 });

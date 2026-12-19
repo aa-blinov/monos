@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { main, startServer } from './server.js';
 import { loadConfig } from './config.js';
 import { CloudError } from './errors.js';
+import { bootTestServer } from '../support/test-server.js';
 import { createMemoryAuthRepository } from '../support/memory-auth-repository.js';
 import { createOutboxMailer } from '../support/outbox-mailer.js';
 import { createMemoryRateLimitStore } from '../support/memory-rate-limit-store.js';
@@ -403,4 +404,128 @@ test('CLI without the opt-in exits non-zero, names the refusal code, and never l
   assert.equal(code, 1);
   assert.match(stderr, /dev_adapters_not_opted_in/);
   assert.doesNotMatch(stdout, /listening on/);
+});
+
+// --- M-1: CLI stderr never prints secret-bearing environment values ---
+
+test('M-1: CLI stderr names the refusal code but never prints secret-bearing origins or NODE_ENV', async (t) => {
+  const secret = 'super-secret-credential-value';
+  for (const env of [
+    cliEnv({ CLOUD_ALLOWED_ORIGINS: `https://user:${secret}@evil.example.com` }),
+    cliEnv({ CLOUD_ALLOWED_ORIGINS: 'https://example.com/*' }),
+    cliEnv({ NODE_ENV: secret }),
+  ]) {
+    const child = spawnCli(env);
+    t.after(() => child.kill('SIGKILL'));
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    const { code } = await waitForExit(child);
+    assert.equal(code, 1);
+    assert.match(stderr, /monos-cloud-api refused to start \[[a-z_]+\]/, 'a stable code is printed');
+    assert.ok(!stderr.includes(secret), `stderr leaked a secret: ${stderr}`);
+    assert.ok(!stderr.includes('user:'), `stderr leaked userinfo: ${stderr}`);
+    assert.ok(!stderr.includes('@evil.example.com'), `stderr leaked the origin: ${stderr}`);
+  }
+});
+
+// --- M-3: stop() is retryable after a failed close and idempotent when closed ---
+
+test('M-3: stop() can be retried after a failed close and leaves no listener', async (t) => {
+  const handle = await startServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => handle.stop());
+  // Fault injection: the first close fails, a later close succeeds.
+  const originalClose = handle.server.close.bind(handle.server);
+  let closeCalls = 0;
+  handle.server.close = (callback) => {
+    closeCalls += 1;
+    if (closeCalls === 1) {
+      const err = new Error('injected close failure');
+      err.code = 'EINJECTED';
+      callback(err);
+      return;
+    }
+    originalClose(callback);
+  };
+
+  await assert.rejects(() => handle.stop(), /injected close failure/, 'the first close fails');
+  await handle.stop(); // a retry after a failed close succeeds
+  await handle.stop(); // idempotent after success
+  await assertPortClosed(handle.port);
+  assert.ok(closeCalls >= 2, 'the close was actually retried');
+});
+
+test('M-3: stop() is idempotent when the server was already closed externally', async (t) => {
+  const handle = await startServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => handle.stop());
+  // Close the server externally, then stop() must treat it as idempotent success.
+  await new Promise((resolve) => handle.server.close(resolve));
+  handle.server.closeAllConnections();
+  await handle.stop();
+  await handle.stop();
+  await assertPortClosed(handle.port);
+});
+
+// --- M-4: post-listen errors are persistently observed, never swallowed ---
+
+test('M-4: multiple post-listen errors are all observed and none becomes an uncaught exception', async (t) => {
+  const observed = [];
+  const handle = await startServer({
+    ...memoryAdapters(),
+    config: developmentConfig,
+    onServerError: (err) => observed.push(err),
+  });
+  t.after(() => handle.stop());
+  // Emit several post-listen errors. With only a settled once('error') startup
+  // listener, the first would be swallowed and the second would throw as an
+  // uncaught exception; the persistent handler must observe every one.
+  handle.server.emit('error', new Error('first /Users/secret/path'));
+  handle.server.emit('error', new Error('second'));
+  handle.server.emit('error', new Error('third'));
+  assert.equal(observed.length, 3, 'every post-listen error reaches the observer');
+  assert.equal(observed[0].message, 'first /Users/secret/path');
+  // The server still answers; it did not crash.
+  const health = await fetch(`${handle.base}/api/cloud/health`);
+  assert.equal(health.status, 200);
+  await handle.stop();
+  await assertPortClosed(handle.port);
+});
+
+test('M-4: the test server applies the same persistent post-listen error discipline', async (t) => {
+  const observed = [];
+  const handle = await bootTestServer({
+    ...memoryAdapters(),
+    config: developmentConfig,
+    onServerError: (err) => observed.push(err),
+  });
+  t.after(() => handle.stop());
+  handle.server.emit('error', new Error('first'));
+  handle.server.emit('error', new Error('second'));
+  assert.equal(observed.length, 2, 'the test server observes every post-listen error');
+  const health = await handle.call('GET', '/api/cloud/health');
+  assert.equal(health.status, 200);
+  await handle.stop();
+});
+
+test('M-3: the test server stop() is retryable after a failed close and idempotent when closed', async (t) => {
+  const handle = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => handle.stop());
+  const originalClose = handle.server.close.bind(handle.server);
+  let closeCalls = 0;
+  handle.server.close = (callback) => {
+    closeCalls += 1;
+    if (closeCalls === 1) {
+      const err = new Error('injected close failure');
+      err.code = 'EINJECTED';
+      callback(err);
+      return;
+    }
+    originalClose(callback);
+  };
+  await assert.rejects(() => handle.stop(), /injected close failure/);
+  await handle.stop();
+  await handle.stop();
+  const { port } = new URL(handle.base);
+  await assertPortClosed(Number(port));
 });

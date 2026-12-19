@@ -21,7 +21,7 @@
 - Cookie-authenticated mutations require an allowed `Origin`. `CLOUD_ALLOWED_ORIGINS` is a comma-separated exact-origin allow-list; no wildcard origins.
 - Passwords are 12–128 characters. Invite codes expire after 7 days; verification/recovery codes after 15 minutes; sessions after 30 days. Codes and sessions are single-use/revocable as described below.
 - Login performs an Argon2id verification against a fixed, precomputed dummy hash (same encoded cost parameters as real hashes) when the email is unknown, so response timing does not reveal account existence; the dummy result is always discarded and the error stays the generic `401 invalid_credentials`. The raw dummy password is never stored. `requestRecovery` mail timing cannot be fully equalized; rate limiting is the mitigation.
-- Password recovery confirmation is one atomic repository operation, `resetPasswordAndRevokeAccess({ codeHash, passwordHash, now }) -> UserRecord | null`: it consumes the presented recovery code, updates the password, revokes every session of the user, and revokes every other outstanding recovery code for that user in a single indivisible step (one cross-process transaction in production; synchronous end-to-end in memory). Missing, wrong-purpose, expired, replayed, and missing-user codes return null with no partial writes; verification codes and other users' records are never touched.
+- Password recovery confirmation is one atomic repository operation, `resetPasswordAndRevokeAccess({ codeHash, passwordHash, now }) -> UserRecord | null`: it consumes the presented recovery code, updates the password, revokes every session of the user, and revokes every other outstanding recovery code for that user in a single indivisible step (one cross-process transaction in production; synchronous end-to-end in memory). Missing, wrong-purpose, expired, replayed, and missing-user codes return null with no partial writes; other users' records are never touched. **Amended by final fix wave 1 (I-6):** a successful recovery also revokes every outstanding verification code for that same user in the same atomic operation, so an unverified user must request a fresh verification code after recovery; invalid/expired/wrong-purpose attempts still cause no writes. This supersedes the earlier Task 4/5 verification-code preservation deferral because Task 7 issues a session after verification, so a stale code could otherwise mint a fresh session.
 - Bootstrap, invitation, code acceptance/verification, login, and recovery endpoints are rate-limited to 5 attempts per 15 minutes per IP + route. The limiter clock/store are injectable for tests.
 - First-owner bootstrap is an atomic repository check-and-insert: `createFirstOwner({ email, passwordHash, verifiedAt }) -> UserRecord | null`, with null mapped to `403 bootstrap_closed`. Production adapters must enforce the single-owner invariant across processes (transaction plus an enforceable unique owner invariant); a process-local mutex is not sufficient.
 - HTTP auth responses expose only the public user DTO `{ id, email, role, verifiedAt }`. Never serialize `passwordHash` or raw invite/verification/recovery/session codes; route contract tests must prove their absence.
@@ -426,6 +426,71 @@ Expected: all PASS; any failure is fixed before commit.
 - [ ] **Step 8: Commit the verified foundation**
 
 Stage only Task 8 files (including `server.test.js` and this plan correction) and commit with `docs(cloud): document identity foundation` using the required heredoc.
+
+## Final fix wave 1 amendments (consolidated, supersedes contradictory text above)
+
+After the final whole-branch review at BASE `15a691c`, one consolidated fix wave closed six Important groups
+and several minors. Where this plan's earlier task text contradicts the items below, the items below govern.
+
+- **I-1 request-target limiter canonicalization.** `rateLimitKey` reduces the raw request-target
+  (`req.originalUrl`/`req.url`) to its literal pathname before the existing lowercase/trailing-slash
+  canonicalization. Origin-form and absolute-form targets for the same Express resource produce the same
+  key; scheme/authority/query/fragment never add cardinality; percent-encoding is preserved and dot-segments
+  are not normalized (matching Express/parseurl routing); the Host header is never read and the authority is
+  never resolved. Malformed/unsupported targets (empty, authority-form, asterisk-form, non-http(s) scheme,
+  empty authority) fail closed with `400 invalid_request_target`. Verified by direct key tests and real
+  raw-socket (Node `net`) regressions on login and recovery/request.
+- **I-2 uniform generic request failure semantics.** `requestVerification` and `requestRecovery` answer the
+  same empty `204` for known, unknown, malformed, already-verified, and operational adapter/mailer-failure
+  paths. Operational failures emit only a fixed server-side diagnostic code (never the error, email, code,
+  or path). A persisted-but-undelivered code is consumed as best-effort compensation; a durable outbox
+  remains later infrastructure. The service clock is validated before the operational catch boundary, so
+  misconfiguration fails closed (`500 invalid_clock`) rather than becoming a silent `204`. Non-generic
+  invite/accept/recovery-confirm error behavior is unchanged.
+- **I-3 verification/recovery mail-timing residual (accepted controller ruling).** Argon2id work-factor
+  equalization and generic `204` bodies do not eliminate timing side channels; a delayed mailer/repository
+  can still distinguish known from unknown accounts. This residual is formally accepted for this foundation
+  (equivalent to the recovery-mail timing residual), conditional on I-1 and I-2, and mitigated by rate
+  limiting and monitoring. No fake in-memory queue or arbitrary sleep is added; docs state the residual
+  plainly.
+- **I-4 non-integer `verifiedAt` fails closed.** Login requires an integer `verifiedAt` after credential
+  verification (null/undefined/string/fraction/NaN → `403 email_not_verified`, no session; integer
+  0/negative/future remain accepted). The public user shape (`id`/`email`/`role` strings, `verifiedAt` null
+  or integer) is validated before any session is issued, in service `me`, in `requireSession`, and at the
+  HTTP DTO boundary; malformed records fail closed with `500 invalid_user_record`, never a partial DTO.
+- **I-5 epoch contract.** A shared helper (`src/auth/time.js`) requires finite, nonnegative safe-integer
+  epoch milliseconds before every expiry comparison or time-based write across the service, memory
+  repository, `createCode`, the rate-limit store, and cookie expiry. Invalid inputs throw fixed
+  `invalid_epoch`/`invalid_clock`/`invalid_session_clock`/`invalid_rate_limit_clock` errors; malformed
+  stored records return no match. The middleware codes `invalid_session_clock` and
+  `invalid_rate_limit_clock` are preserved and tightened to this contract.
+- **I-6 atomic verification transition (contract amendment).** New repository operation
+  `verifyUserAndRevokeCodes({ codeHash, now }) -> UserRecord | null` performs verification in one atomic
+  step: validate the presented code and expiry, require the user to exist with exactly `verifiedAt === null`,
+  set integer `verifiedAt = now`, consume the presented code, and revoke every other outstanding
+  verification code for that user. Service `verifyEmail` uses it with no non-atomic fallback. Successful
+  recovery also revokes same-user verification codes (amending `resetPasswordAndRevokeAccess`). Generic
+  `consumeCode`/`markVerified` remain for other callers.
+- **M-1 startup secret redaction.** All `config.js` error details are fixed strings that never echo raw
+  environment values (origins, `NODE_ENV`, tokens); env value types are validated with fixed errors; the CLI
+  prints only the machine-readable code, never the detail.
+- **M-2 empty bootstrap token.** `loadConfig({})` still yields an empty token for non-production
+  health/test composition, but the bootstrap use boundary refuses an empty/whitespace configured or supplied
+  token in every environment, so two empty strings cannot create an owner.
+- **M-3 retryable stop.** `src/server.js` and `support/test-server.js` hold the stop latch only around the
+  actual close promise: a failed close can be retried, and an already-closed server is idempotent success.
+- **M-4 post-listen errors.** The settled startup `once('error')` listener is removed after listening and a
+  persistent lifecycle handler (injectable observer or fixed leak-free diagnostic) observes every
+  post-listen error; `stop()` removes it as cleanup. The test server applies the same discipline.
+- **M-5 unrecognized body-parser errors.** Accepted fail-closed/leak-free residual; the API error table is
+  labeled non-exhaustive.
+- **M-6 documentation/prose.** PRODUCT/README narrow the refusal to the production CLI startup and label
+  programmatic loopback `startServer` as a non-deployment composition mechanic; login timing claims are
+  qualified to Argon2 work-factor equalization with residuals; password length is documented as JavaScript
+  UTF-16 code units (12–128) with the emoji implication; the argon2 Node 22/26-verified native-prebuild note
+  is added; the runtime error table is completed/labeled non-exhaustive with the new clock/record/
+  request-target codes; and the Origin wording reflects that global `express.json` runs before route
+  Origin/zod middleware (malformed JSON can return `400` before Origin).
 
 ## Self-Review Checklist
 

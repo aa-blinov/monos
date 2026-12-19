@@ -1,4 +1,5 @@
 import { CloudError } from '../src/errors.js';
+import { isValidEpochMs } from '../src/auth/time.js';
 
 // Default fixed-window length for two-argument hit(key, now) calls: 15 minutes,
 // matching the global rate-limit constraint. rateLimit always passes its own
@@ -36,8 +37,11 @@ export function createMemoryRateLimitStore(defaultWindowMs = DEFAULT_WINDOW_MS) 
       if (typeof key !== 'string' || key.length === 0) {
         throw invalidInput('key must be a non-empty string');
       }
-      if (typeof now !== 'number' || !Number.isFinite(now)) {
-        throw invalidInput('now must be a finite number');
+      // I-5: now must be a nonnegative safe-integer epoch so window arithmetic
+      // (now >= resetAt, resetAt = now + windowMs) never compares or stores a
+      // NaN/fractional/negative value.
+      if (!isValidEpochMs(now)) {
+        throw invalidInput('now must be a nonnegative safe-integer epoch milliseconds');
       }
       assertPositiveInteger(windowMs, 'windowMs');
 
