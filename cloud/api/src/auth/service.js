@@ -1,7 +1,8 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { SESSION_TTL_MS } from '../config.js';
 import { CloudError } from '../errors.js';
 import { createCode, hashCode } from './codes.js';
-import { hashPassword, validatePassword } from './password.js';
+import { hashPassword, validatePassword, verifyPassword } from './password.js';
 
 // Deliberately minimal address check: one local part, one @, and a dotted
 // domain. The repository remains the authority on normalized uniqueness.
@@ -46,11 +47,36 @@ function requireCodeString(code) {
   }
 }
 
-// Implements the Task 4 use cases against the AuthRepository and Mailer
-// contracts in contracts.js. Every repository and mailer call is awaited so
-// synchronous memory adapters and asynchronous production adapters share one
-// code path. Raw one-time codes cross only the mailer delivery boundary; they
-// never appear in return values, repository state, or logs.
+// One generic answer for every credential failure — unknown email, malformed
+// input, wrong password, and malformed stored hash — so login never reveals
+// whether an account exists.
+function invalidCredentialsError() {
+  return new CloudError(401, 'invalid_credentials', 'Invalid email or password');
+}
+
+// One generic answer for missing, malformed, unknown, expired, and revoked
+// session tokens so token failures never reveal which check failed.
+function unauthorizedError() {
+  return new CloudError(401, 'unauthorized', 'Authentication required');
+}
+
+// Hashes a presented session token for repository lookup. Non-string and empty
+// tokens are rejected before hashing so bad input fails cleanly instead of
+// throwing a raw crypto error.
+function sessionTokenHash(sessionToken) {
+  if (typeof sessionToken !== 'string' || sessionToken.length === 0) {
+    throw unauthorizedError();
+  }
+  return hashCode(sessionToken);
+}
+
+// Implements the Task 4 and Task 5 use cases against the AuthRepository and
+// Mailer contracts in contracts.js. Every repository and mailer call is
+// awaited so synchronous memory adapters and asynchronous production adapters
+// share one code path. Raw one-time codes cross only the mailer delivery
+// boundary; raw session tokens cross only the createSession/login return
+// boundary for the later HTTP cookie layer. Neither ever appears in repository
+// state, other return values, or logs.
 export function createAuthService({ repo, mailer, config, clock = () => Date.now() }) {
   async function issueVerification(user, now) {
     const { code, codeHash, expiresAt } = createCode({ purpose: 'verification', now });
@@ -62,6 +88,27 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       expiresAt,
     });
     await mailer.sendVerification({ email: user.email, code });
+  }
+
+  // The raw token is returned only here and in login; the repository receives
+  // nothing but its SHA-256 hash.
+  async function createSession(userId) {
+    const sessionToken = randomBytes(32).toString('base64url');
+    const expiresAt = clock() + SESSION_TTL_MS;
+    await repo.createSession({ userId, tokenHash: hashCode(sessionToken), expiresAt });
+    return { sessionToken, expiresAt };
+  }
+
+  // Resolves the presented token to its unexpired session or fails with the
+  // same generic unauthorized error for missing, malformed, unknown, expired,
+  // and revoked tokens.
+  async function requireSession(sessionToken) {
+    const tokenHash = sessionTokenHash(sessionToken);
+    const session = await repo.findSession({ tokenHash, now: clock() });
+    if (!session) {
+      throw unauthorizedError();
+    }
+    return { session, tokenHash };
   }
 
   return {
@@ -167,6 +214,112 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
         return;
       }
       await issueVerification(user, clock());
+    },
+
+    createSession,
+
+    async login({ email, password } = {}) {
+      const normalizedEmail = typeof email === 'string' ? normalizeEmail(email) : '';
+      if (!EMAIL_PATTERN.test(normalizedEmail) || typeof password !== 'string') {
+        throw invalidCredentialsError();
+      }
+      const user = await repo.findUserByEmail(normalizedEmail);
+      if (!user) {
+        throw invalidCredentialsError();
+      }
+      let passwordMatches = false;
+      try {
+        passwordMatches = await verifyPassword(user.passwordHash, password);
+      } catch {
+        // A malformed stored hash is a credential failure, not a server error.
+        passwordMatches = false;
+      }
+      if (!passwordMatches) {
+        throw invalidCredentialsError();
+      }
+      // Credentials are verified before the verification check, so an
+      // unverified account with a wrong password still fails as
+      // invalid_credentials and only correct credentials reach this branch.
+      if (user.verifiedAt === null) {
+        throw new CloudError(403, 'email_not_verified', 'Email address is not verified');
+      }
+      const { sessionToken, expiresAt } = await createSession(user.id);
+      return { user, sessionToken, expiresAt };
+    },
+
+    async me(sessionToken) {
+      const { session } = await requireSession(sessionToken);
+      const user = await repo.findUserById(session.userId);
+      if (!user) {
+        // Defensive: a session must address an existing user.
+        throw unauthorizedError();
+      }
+      return user;
+    },
+
+    async logout(sessionToken) {
+      // The presented session is validated first; invalid tokens are rejected
+      // rather than answered with an idempotent success. Only the exact
+      // presented token hash is revoked.
+      const { tokenHash } = await requireSession(sessionToken);
+      await repo.revokeSession(tokenHash);
+    },
+
+    async requestRecovery({ email } = {}) {
+      // Always resolves without account-enumeration differences: unknown and
+      // malformed addresses resolve without mail. Unlike requestVerification,
+      // unverified users are included because recovery is the path that
+      // restores access to their account.
+      if (typeof email !== 'string') {
+        return;
+      }
+      const normalizedEmail = normalizeEmail(email);
+      if (!EMAIL_PATTERN.test(normalizedEmail)) {
+        return;
+      }
+      const user = await repo.findUserByEmail(normalizedEmail);
+      if (!user) {
+        return;
+      }
+      const { code, codeHash, expiresAt } = createCode({ purpose: 'recovery', now: clock() });
+      await repo.createCode({
+        purpose: 'recovery',
+        email: user.email,
+        userId: user.id,
+        codeHash,
+        expiresAt,
+      });
+      await mailer.sendRecovery({ email: user.email, code });
+    },
+
+    async confirmRecovery({ code, password } = {}) {
+      // Validate every input before consuming so a weak password or malformed
+      // code never burns a valid recovery code.
+      requireCodeString(code);
+      validatePassword(password);
+      const now = clock();
+      const record = await repo.consumeCode({
+        purpose: 'recovery',
+        codeHash: hashCode(code),
+        now,
+      });
+      if (!record?.userId) {
+        throw invalidCodeError();
+      }
+      // The code is consumed from here on. A missing user is answered with the
+      // same generic error so the failure never leaks account state.
+      const user = await repo.findUserById(record.userId);
+      if (!user) {
+        throw invalidCodeError();
+      }
+      const passwordHash = await hashPassword(password);
+      const updated = await repo.updatePassword(user.id, passwordHash);
+      if (!updated) {
+        throw invalidCodeError();
+      }
+      // Revoke every session belonging to the user so no existing session
+      // survives the password reset.
+      await repo.revokeUserSessions(user.id);
     },
   };
 }
