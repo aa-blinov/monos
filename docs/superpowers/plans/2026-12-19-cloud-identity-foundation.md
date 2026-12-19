@@ -21,6 +21,8 @@
 - Cookie-authenticated mutations require an allowed `Origin`. `CLOUD_ALLOWED_ORIGINS` is a comma-separated exact-origin allow-list; no wildcard origins.
 - Passwords are 12–128 characters. Invite codes expire after 7 days; verification/recovery codes after 15 minutes; sessions after 30 days. Codes and sessions are single-use/revocable as described below.
 - Bootstrap, invitation, code acceptance/verification, login, and recovery endpoints are rate-limited to 5 attempts per 15 minutes per IP + route. The limiter clock/store are injectable for tests.
+- `createApp` accepts only configs produced by `loadConfig`; omitted, forged, or tampered configs fail `invalid_config`.
+- Every repo, mailer, and rate-limit adapter declares boolean `isMemoryAdapter`; unmarked or non-boolean adapters fail `invalid_adapter_contract` in every environment. Production accepts only explicit `false`; memory support adapters declare `true`.
 - In-memory repositories, rate-limit stores, and the outbox mailer are test/development adapters only. `NODE_ENV=production` refuses to compose with them.
 - No production email provider is invented. `Mailer` is an interface; the support outbox records messages for tests.
 - New Cloud dependencies belong to `cloud/api/package.json`, not the Electron root package. Use the current argon2 release compatible with Node >=22 and commit its lockfile.
@@ -284,6 +286,8 @@ Stage only Task 6 files and commit with `feat(cloud): guard identity HTTP routes
 ### Task 7: Expose the identity HTTP API
 
 **Files:**
+- Modify: `cloud/api/package.json`
+- Modify: `cloud/api/package-lock.json`
 - Create: `cloud/api/src/auth/routes.js`
 - Create: `cloud/api/src/auth/routes.test.js`
 - Modify: `cloud/api/src/app.js`
