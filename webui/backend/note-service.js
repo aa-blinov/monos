@@ -442,12 +442,49 @@ export function getTree() {
   return buildNode('notes');
 }
 
+function invalidTreeCursor() {
+  return httpError(400, 'Invalid tree cursor', 'invalid_cursor');
+}
+
+function encodeTreeCursor(parentPath, row) {
+  return Buffer.from(JSON.stringify({
+    v: 1,
+    parent: parentPath,
+    is_dir: row.is_dir,
+    name: row.name,
+    path: row.path,
+  }), 'utf8').toString('base64url');
+}
+
+function decodeTreeCursor(cursor, parentPath) {
+  try {
+    if (typeof cursor !== 'string' || !cursor || cursor.length > 2048 || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
+      throw invalidTreeCursor();
+    }
+    const decoded = Buffer.from(cursor, 'base64url');
+    if (decoded.toString('base64url') !== cursor) throw invalidTreeCursor();
+    const value = JSON.parse(decoded.toString('utf8'));
+    if (value?.v !== 1 || value.parent !== parentPath || ![0, 1].includes(value.is_dir)
+      || typeof value.name !== 'string' || typeof value.path !== 'string'
+      || value.path !== `${parentPath}/${value.name}`) {
+      throw invalidTreeCursor();
+    }
+    return value;
+  } catch (error) {
+    if (error?.apiCode === 'invalid_cursor') throw error;
+    throw invalidTreeCursor();
+  }
+}
+
 /** One page of direct children for the sidebar. The full tree stays available to MCP and legacy clients. */
-export function getTreeChildren(requestPath = 'notes', { limit = 200, offset = 0 } = {}) {
+export function getTreeChildren(requestPath = 'notes', { limit = 200, offset = 0, cursor } = {}) {
   const parentPath = canonicalAppPath(requestPath);
   if (!parentPath) throw httpError(400, 'Invalid notes folder path', 'invalid_path');
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw httpError(400, 'limit must be an integer from 1 to 500', 'invalid_limit');
   if (!Number.isInteger(offset) || offset < 0) throw httpError(400, 'offset must be a non-negative integer', 'invalid_offset');
+  const hasCursor = cursor !== undefined && cursor !== null;
+  if (hasCursor && offset !== 0) throw invalidTreeCursor();
+  const cursorPosition = hasCursor ? decodeTreeCursor(cursor, parentPath) : null;
 
   const db = getDb();
   const parent = parentPath === 'notes' ? null : db.prepare('SELECT * FROM notes_index WHERE path = ?').get(parentPath);
@@ -460,16 +497,37 @@ export function getTreeChildren(requestPath = 'notes', { limit = 200, offset = 0
     SELECT COUNT(*) AS count FROM notes_index
     WHERE parent_path = ? AND (trashed_at IS NULL OR trashed_at = '')
   `).get(parentPath).count;
-  const rows = db.prepare(`
+  // The path tiebreaker makes rows with case-insensitively equal names deterministic. A keyset page reads one
+  // extra row to learn whether another page exists; offset clients keep their original LIMIT/OFFSET query.
+  const rows = cursorPosition ? db.prepare(`
     SELECT path, name, is_dir, parent_path, title, date_created, category, tags, pinned
     FROM notes_index
     WHERE parent_path = ? AND (trashed_at IS NULL OR trashed_at = '')
-    ORDER BY is_dir DESC, name COLLATE NOCASE ASC
+      AND (
+        is_dir < ?
+        OR (is_dir = ? AND name COLLATE NOCASE > ?)
+        OR (is_dir = ? AND name COLLATE NOCASE = ? AND path > ?)
+      )
+    ORDER BY is_dir DESC, name COLLATE NOCASE ASC, path ASC
+    LIMIT ?
+  `).all(
+    parentPath,
+    cursorPosition.is_dir,
+    cursorPosition.is_dir, cursorPosition.name,
+    cursorPosition.is_dir, cursorPosition.name, cursorPosition.path,
+    limit + 1,
+  ) : db.prepare(`
+    SELECT path, name, is_dir, parent_path, title, date_created, category, tags, pinned
+    FROM notes_index
+    WHERE parent_path = ? AND (trashed_at IS NULL OR trashed_at = '')
+    ORDER BY is_dir DESC, name COLLATE NOCASE ASC, path ASC
     LIMIT ? OFFSET ?
   `).all(parentPath, limit, offset);
+  const pageRows = cursorPosition ? rows.slice(0, limit) : rows;
+  const hasMore = cursorPosition ? rows.length > limit : offset + pageRows.length < total;
 
   const parentConfig = configs.get(parentPath);
-  const children = rows.map((child) => {
+  const children = pageRows.map((child) => {
     const childConfig = configs.get(child.path);
     if (child.is_dir) {
       return {
@@ -518,11 +576,12 @@ export function getTreeChildren(requestPath = 'notes', { limit = 200, offset = 0
     children,
     children_loaded: true,
     children_loading: false,
-    children_has_more: offset + children.length < total,
+    children_has_more: hasMore,
     children_total: total,
     metadata: null,
     limit,
     offset,
+    next_cursor: hasMore && pageRows.length > 0 ? encodeTreeCursor(parentPath, pageRows[pageRows.length - 1]) : null,
   };
 
   if (parentPath === 'notes') {

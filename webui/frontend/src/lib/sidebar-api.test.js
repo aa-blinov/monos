@@ -60,6 +60,12 @@ test('loadTreeChildrenRequest: GET /api/tree/children with path and page', async
   assert.equal(lastCall().url, '/api/tree/children?path=notes%2FWork&limit=100&offset=200');
 });
 
+test('loadTreeChildrenRequest: a cursor page omits the default offset', async () => {
+  await loadTreeChildrenRequest('notes/Work', { limit: 50, cursor: 'eyJ2IjoxfQ' });
+  assert.equal(lastCall().method, 'GET');
+  assert.equal(lastCall().url, '/api/tree/children?path=notes%2FWork&limit=50&cursor=eyJ2IjoxfQ');
+});
+
 test('loadRecentNotesRequest: GET /api/notes/recent?limit=5', async () => {
   await loadRecentNotesRequest();
   assert.equal(lastCall().url, '/api/notes/recent?limit=5');

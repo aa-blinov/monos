@@ -193,7 +193,8 @@
 
   {#if node.is_dir && isExpanded && node.children}
     <div class="ml-2.5 border-l border-[var(--border-subtle)] pl-1.5 lg:ml-3 lg:pl-2">
-      {#if node.children_loading}
+      <!-- A refresh keeps stale rows usable; only an empty folder needs the placeholder. -->
+      {#if node.children_loading && node.children.length === 0}
         <div class="px-2 py-1 text-xs text-[var(--text-tertiary)]" role="status">{$localizedText.sidebar.loading}</div>
       {:else}
         {#each node.children as child (child.path)}

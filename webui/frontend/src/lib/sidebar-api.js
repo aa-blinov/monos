@@ -26,9 +26,16 @@ export const loadTreeData = () => {
     expanded folder, and every tree update reconciled against all of them; 50 keeps the first paint small
     while the load-more row still reaches the rest. */
 export const TREE_CHILDREN_PAGE = 50;
-export const loadTreeChildrenRequest = (parentPath, { limit = TREE_CHILDREN_PAGE, offset = 0 } = {}) => {
+export const loadTreeChildrenRequest = (parentPath, { limit = TREE_CHILDREN_PAGE, offset = 0, cursor } = {}) => {
   requireLocalCapability('tree.read');
-  return get('/api/tree/children', { path: parentPath, limit, offset });
+  const query = { path: parentPath, limit };
+  if (cursor === undefined || cursor === null) query.offset = offset;
+  else {
+    query.cursor = cursor;
+    // Keep an explicitly requested nonzero offset visible so the backend can reject the ambiguous combination.
+    if (offset !== 0) query.offset = offset;
+  }
+  return get('/api/tree/children', query);
 };
 
 export const loadRecentNotesRequest = () => {

@@ -217,6 +217,10 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `tree-icons.js` | Named lucide icons used by the tree and sidebar, exported as one `Icon` object (no namespace import, so unused icons are tree-shaken) |
 | `tree-icons.test.js` | Every imported icon is exported by `lucide-svelte` |
 | `sidebar-api.js` | Wrappers for the sidebar's HTTP endpoints (see also API wrappers above) |
+| `sidebar-tree-builder.js` | Builds a fresh lazy tree off-side through keyset pages; previous loaded paths are requirements to find again, raw cursors stay separate from deduped children, and absence is accepted only after exhaustion |
+| `sidebar-tree-builder.test.js` | Nested expansion, root/nested pagination shifts, pending targets, proven absence versus request failure, dedupe/raw-count progress, repeated cursors and cancellation |
+| `sidebar-mutation-queue.js` | One FIFO for tree append/expand/select/refresh, single-flight refresh with one coalesced rerun, synchronous intent invalidation, unlocked internal refresh and destruction guards |
+| `sidebar-mutation-queue.test.js` | Mutation ordering, overlapping refresh coalescing, newest-intent wins, failure without commit, self-deadlock refusal, destroy and burst stress |
 | `context-menu-position.js` | `computeContextMenuPosition(rect, menuSize, viewport)` — keeps the right-click menu inside the viewport; `availableMenuHeight` and the `fitMenuHeight` action keep a dropdown above the window's bottom edge |
 | `context-menu-position.test.js` | Bottom overflow, left overflow, exact fit |
 | `menu-style.js` | `menuPanelClass`, `menuItemClass`, `menuDangerClass`, `menuSeparatorClass` — one look for every menu the app draws itself (panel, left-aligned sentence-case rows, destructive row, separator), the same as the kit's `Menu` |
