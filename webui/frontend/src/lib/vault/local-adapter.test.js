@@ -83,6 +83,48 @@ test('listNotes keeps the current Local payload and maps cards to path-identifie
       assert.equal(ref.category, 'Work');
       assert.deepEqual(ref.tags, ['x']);
       assert.equal(ref.pinned, true);
+      // The list carries card state NoteCard reads directly off the ref.
+      assert.equal(ref.color, 'red', 'the list-carried accent color survives the ref mapping');
+      assert.equal(ref.lastOpened, null, 'an explicit null lastOpened is preserved');
+      assert.equal(ref.locked, false, 'an explicit false locked is preserved, not truthiness-dropped');
+      assert.equal(ref.conflict, false, 'an explicit false conflict is preserved');
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('listNotes preserves color, lastOpened, locked and conflict from each card, including explicit false', async () => {
+  const cards = [
+    { path: 'notes/Folder/A.md', name: 'A', color: 'red', lastOpened: '2026-12-18T09:00:00.000Z', locked: true, conflict: true },
+    { path: 'notes/Folder/B.md', name: 'B', color: null, lastOpened: null, locked: false, conflict: false },
+    { path: 'notes/Folder/C.md', name: 'C' },
+  ];
+  const { restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/notes/recent/count')) return { body: { total: 3 } };
+    if (record.url.startsWith('/api/notes/recent')) return { body: cards };
+    return null;
+  });
+  try {
+    await withBoardState('modified', '', async () => {
+      const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+      const page = await adapter.listNotes({ limit: 36, offset: 0 });
+      const [a, b, c] = page.notes;
+
+      assert.equal(a.color, 'red', 'the accent color reaches the board ref');
+      assert.equal(a.lastOpened, '2026-12-18T09:00:00.000Z', 'the opened-date fallback reaches the board ref');
+      assert.equal(a.locked, true, 'a locked card stays locked on the ref');
+      assert.equal(a.conflict, true, 'a conflicted card stays conflicted on the ref');
+
+      assert.equal(b.color, null, 'an explicit null color is preserved, not dropped');
+      assert.equal(b.lastOpened, null, 'an explicit null lastOpened is preserved');
+      assert.equal(b.locked, false, 'an explicit false locked is preserved, not truthiness-dropped');
+      assert.equal(b.conflict, false, 'an explicit false conflict is preserved');
+
+      assert.equal('color' in c, false, 'an absent field stays absent: the helper ignores only undefined');
+      assert.equal('lastOpened' in c, false);
+      assert.equal('locked' in c, false);
+      assert.equal('conflict' in c, false);
     });
   } finally {
     restore();

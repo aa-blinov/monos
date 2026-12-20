@@ -4,7 +4,7 @@ import NoteCard from './NoteCard.svelte';
 import { agentReview } from '../lib/agent-review.js';
 import { conflictedNotes } from '../lib/git-conflicts.js';
 import { locale } from '../lib/strings.js';
-import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
+import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../lib/vault/runtime.js';
 
 beforeEach(() => {
   locale.set('en');
@@ -98,4 +98,62 @@ test('Cloud ref: карточка показывает имя, папку, те�
   expect(screen.queryByTestId('card-agent')).toBeNull();
   expect(screen.queryByTestId('card-conflict')).toBeNull();
   expect(container.querySelector('time')).not.toBeNull();
+});
+
+// --- Integration: the board card consumes what the real Local adapter mapping carries ---
+
+function jsonResponse(body, ok = true) {
+  return { ok, status: ok ? 200 : 500, json: async () => body, text: async () => JSON.stringify(body) };
+}
+
+async function listNotesRef(card) {
+  // The setup installs the real Local runtime before every test; its adapter
+  // is the mapping the board actually receives its notes through.
+  const originalFetch = globalThis.fetch;
+  const fetchMock = async (url) => {
+    const target = String(url);
+    if (target.startsWith('/api/notes/recent/count')) return jsonResponse({ total: 1 });
+    if (target.startsWith('/api/notes/recent')) return jsonResponse([card]);
+    return jsonResponse({}, false);
+  };
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+  try {
+    const page = await getVaultRuntime().adapter.listNotes({ limit: 36, offset: 0 });
+    return page.notes[0];
+  } finally {
+    globalThis.fetch = originalFetch;
+    window.fetch = originalFetch;
+  }
+}
+
+test('Local adapter ref: карточка получает акцент, closed-состояние и дату открытия из list-маппинга', async () => {
+  const ref = await listNotesRef({
+    path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'Some text',
+    color: 'red', lastOpened: '2026-12-18T09:00:00.000Z', locked: true, conflict: false,
+  });
+
+  const { container } = render(NoteCard, { note: ref });
+
+  const styled = container.querySelector('[style*="--note-accent"]');
+  expect(styled.getAttribute('style'), 'the list-carried color paints the card accent').toContain('--note-accent: red');
+  expect(screen.getByTestId('card-locked-excerpt').textContent, 'the locked flag reaches the card').toBe('This note is locked');
+  const time = container.querySelector('time');
+  expect(time).not.toBeNull();
+  expect(time.getAttribute('datetime'), 'lastOpened is the date fallback when modified is absent').toContain('2026-12-18');
+});
+
+test('Local adapter ref: явные false/null из списка не включают Local-метки на карточке', async () => {
+  const ref = await listNotesRef({
+    path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'Some text',
+    color: null, lastOpened: null, locked: false, conflict: false,
+  });
+
+  const { container } = render(NoteCard, { note: ref });
+
+  const styled = container.querySelector('[style*="--note-accent"]');
+  expect(styled.getAttribute('style'), 'a null color falls back to the default accent').toContain('--note-accent: var(--border-subtle)');
+  expect(screen.queryByTestId('card-locked-excerpt'), 'explicit false locked shows no locked state').toBeNull();
+  expect(screen.queryByTestId('card-conflict'), 'explicit false conflict shows no conflict mark').toBeNull();
+  expect(screen.getByRole('button', { name: /Alpha/ }).textContent).toContain('Some text');
 });

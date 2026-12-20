@@ -37,6 +37,16 @@ export function createLocalAdapter({ capabilities = [] } = {}) {
       category: card?.category ?? '',
       tags: Array.isArray(card?.tags) ? card.tags : [],
       pinned: Boolean(card?.pinned),
+      // The list carries card state NoteCard reads straight off the ref — the
+      // accent color, the opened-date fallback, the locked excerpt and the
+      // conflict mark — so it survives the mapping. Raw passthrough: the helper
+      // ignores only undefined, so an explicit false or null is preserved and
+      // an absent field stays absent. These are Local-only card fields; Cloud
+      // refs never gain them.
+      color: card?.color,
+      lastOpened: card?.lastOpened,
+      locked: card?.locked,
+      conflict: card?.conflict,
     }));
     // The total is a first-page convenience only, as the dashboard loads it:
     // append pages request no count and keep the caller's prior total, and a

@@ -109,6 +109,27 @@ test('loadHomeRecentNotes keeps the Local recent+count request shapes through th
   assert.equal(get(homeRecentTotal), 7);
 });
 
+test('loadHomeRecentNotes keeps the list-carried card state on the refs the board renders', async () => {
+  installFetch((url) => {
+    if (url.startsWith('/api/notes/recent/count')) return jsonResponse(200, { total: 1 });
+    if (url.startsWith('/api/notes/recent')) {
+      return jsonResponse(200, [{
+        path: 'notes/a.md', name: 'A', color: 'red',
+        lastOpened: '2026-12-18T09:00:00.000Z', locked: false, conflict: true,
+      }]);
+    }
+    return jsonResponse(500, {});
+  });
+
+  await loadHomeRecentNotes();
+
+  const [ref] = get(homeRecentNotes);
+  assert.equal(ref.color, 'red', 'the accent color reaches the board data');
+  assert.equal(ref.lastOpened, '2026-12-18T09:00:00.000Z', 'the opened-date fallback reaches the board data');
+  assert.equal(ref.locked, false, 'an explicit false locked survives into the board data');
+  assert.equal(ref.conflict, true, 'the conflict mark reaches the board data');
+});
+
 test('loadHomeRecentNotes ставит hasMore=true если вернулась полная страница', async () => {
   const fullPage = Array.from({ length: 36 }, (_, i) => ({ path: `notes/n${i}.md`, name: `N${i}` }));
   installFetch((url) => {
@@ -273,6 +294,10 @@ test('Cloud: список идёт в /api/cloud/notes только с limit и 
   assert.equal(notes.length, 1);
   assert.equal(notes[0].id, UUID_1, 'Cloud identity is the UUID');
   assert.equal(notes[0].path, 'notes/Work/Alpha.md', 'path is display-only');
+  assert.equal('color' in notes[0], false, 'no Local-only card fields on a Cloud ref');
+  assert.equal('lastOpened' in notes[0], false);
+  assert.equal('locked' in notes[0], false);
+  assert.equal('conflict' in notes[0], false);
   assert.equal(get(homeRecentTotal), 1);
   assert.equal(get(homeRecentHasMore), false);
 });
