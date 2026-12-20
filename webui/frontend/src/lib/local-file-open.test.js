@@ -71,3 +71,22 @@ test('Cloud: открытие локального файла отклоняет
   await assert.rejects(openLocalPath('notes/Docs/a.pdf', { shell: null, win }), { code: 'capability_required' });
   assert.deepEqual(opened, [], 'the browser download fallback is not reached either');
 });
+
+test('без runtime открытие отклоняется vault_runtime_missing до оболочки и окна; explicit Local остаётся живым', async () => {
+  configureVaultRuntime(null);
+  const asked = [];
+  const opened = [];
+  const shell = { openPath: async (path) => { asked.push(path); return { ok: true, kind: 'file' }; } };
+  const win = { open: (url) => { opened.push(url); return {}; } };
+
+  await assert.rejects(openLocalPath('notes/Trip.mp4', { shell, win }), { code: 'vault_runtime_missing' });
+  await assert.rejects(openLocalPath('notes/Docs/a.pdf', { shell: null, win }), { code: 'vault_runtime_missing' });
+  assert.deepEqual(asked, [], 'no runtime means the shell is never touched');
+  assert.deepEqual(opened, [], 'no runtime means the browser fallback is never touched');
+
+  // Live control: the same wrapper still opens through an explicitly installed Local runtime.
+  configureVaultRuntime(createLocalRuntime());
+  assert.deepEqual(await openLocalPath('notes/Trip.mp4', { shell, win }), { ok: true, kind: 'file' });
+  assert.deepEqual(asked, ['notes/Trip.mp4']);
+  assert.deepEqual(opened, []);
+});

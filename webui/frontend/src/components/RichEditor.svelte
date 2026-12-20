@@ -485,6 +485,9 @@
   }
 
   function handleClick(event) {
+    // The picture remains note content without attachments, but clicking it must not
+    // emit the attachment rename action.
+    if (!attachmentsEnabled) return;
     const image = event.target.closest('img[data-attachment-path]');
     if (!image) return;
     dispatch('imageClick', {

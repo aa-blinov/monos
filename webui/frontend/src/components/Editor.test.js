@@ -1396,3 +1396,29 @@ test('Cloud: окошко тегов не делает Local запроса по
   expect(calls.filter((call) => call.url.includes('/api/tags')).length).toBe(0);
   expect(calls.filter((call) => !call.url.startsWith('/api/cloud/')).map((call) => call.url)).toEqual([]);
 });
+
+test('Cloud: rendered Editor skips Local-only and attachment chrome instead of only guarding its wrappers', async () => {
+  installCloudRuntime();
+  const { calls } = installCloudFetch((url) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}`) return jsonResponse({ note: cloudNote() });
+    return jsonResponse({ message: `Unhandled: ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.click(screen.getByTestId('editor-more'));
+  const menu = screen.getByTestId('editor-more-menu');
+
+  for (const testid of [
+    'menu-favorite', 'menu-fields', 'toggle-note-color', 'menu-lock', 'menu-history',
+    'menu-export', 'menu-reveal-file', 'menu-related', 'menu-terminal', 'menu-ask-agent', 'menu-trash',
+  ]) {
+    expect(within(menu).queryByTestId(testid), `${testid} is absent in Cloud`).toBeNull();
+  }
+  for (const testid of ['menu-pin', 'toggle-raw-mode', 'menu-copy-path', 'toggle-focus-mode']) {
+    expect(within(menu).getByTestId(testid), `${testid} remains available in Cloud`).toBeTruthy();
+  }
+  expect(screen.queryByTestId('footer-terminal')).toBeNull();
+  expect(screen.queryByTestId('footer-git-state')).toBeNull();
+  expect(calls.filter((call) => !call.url.startsWith('/api/cloud/')).map((call) => call.url)).toEqual([]);
+});
