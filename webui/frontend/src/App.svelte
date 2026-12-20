@@ -39,6 +39,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { agentReviewOpen, refreshAgentReview, syncBlockedByReview } from './lib/agent-review.js';
   import AgentReviewModal from './components/AgentReviewModal.svelte';
 
+  // Task 4: the Cloud entry mounts App under its own account bar. The embedded
+  // layout drops the desktop title bar and fills the host's remaining height
+  // instead of the whole viewport. The Local default (embedded = false) keeps
+  // the exact current layout; Task 5 builds on this prop.
+  export let embedded = false;
+
   // An address the app does not know is shown as such (the Not found page), not silently swapped for another page.
   const initialRoutePath = typeof window !== 'undefined' ? window.location.pathname : '/';
 
@@ -1121,12 +1127,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 <svelte:window on:resize={updateMobileState} on:keydown={handleKeydown} />
 
 <Router>
-  <div class="h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans antialiased overflow-hidden"
+  <div class="{embedded ? 'flex min-h-0 flex-1 flex-col' : 'h-screen flex flex-col'} bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans antialiased overflow-hidden"
     role="presentation"
     on:dragover={handleDragOver}
     on:drop={handleDrop}
   >
-    <TitleBar title={windowTitle} />
+    {#if !embedded}
+      <TitleBar title={windowTitle} />
+    {/if}
     <!-- The first Tab stop: past the sidebar straight to the content. -->
     <a
       href="#main-content"

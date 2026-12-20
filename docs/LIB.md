@@ -27,6 +27,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `vault/local-adapter.test.js` | Local request preservation, DTO mapping, the read sequence, `openRoute` without prefetch, capability fail-closed |
 | `vault/cloud-adapter.js` | The Cloud `VaultAdapter` over `/api/cloud`: UUID-only request URLs, `credentials: 'same-origin'`, 401 invokes `onUnauthorized` once and rethrows, never falls back to Local |
 | `vault/cloud-adapter.test.js` | UUID-only URLs, snapshot mapping from the Task 2 DTO, `note_ref_required` refusals, 401/network isolation, capability gating before transport |
+| `cloud/session.js` | The non-persisted Cloud web session over `/api/cloud/auth` and `/api/cloud/vault`: `cloudSession` state (`loading`/`anonymous`/`unverified`/`verified`), `bootstrapCloudSession`/`login`/`logout`/`bootstrapOwner`/`verifyEmail` and the invite/verification/recovery calls as same-origin JSON with explicit credentials, the injected idempotent full-reload gate for 401 and account change, in-memory `returnTo` deep links, and server `code` → localized error mapping. No token is persisted and no Local fallback exists |
+| `cloud/session.test.js` | `/me` 401 → anonymous, verified → vault bootstrap and runtime install, unverified → auth-only, network failure rethrows unresolved, login/logout/invite/recovery 204 and error handling, bootstrap success and closed refusal, error-code mapping, no vault or Local request before verification, deep-link return, logout revoke-then-reload order, the 401/account-change gate, and the build-level guards (cloud.html, mode-aware Vite config, production bootstrap absence) |
 
 ## State and stores
 

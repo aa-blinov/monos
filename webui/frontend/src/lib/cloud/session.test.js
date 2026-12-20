@@ -1,0 +1,495 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { get } from 'svelte/store';
+import {
+  acceptInvite,
+  bootstrapCloudSession,
+  bootstrapOwner,
+  captureReturnTo,
+  cloudErrorCode,
+  cloudErrorText,
+  cloudSession,
+  cloudSessionGate,
+  confirmRecovery,
+  configureCloudSessionReload,
+  consumeReturnTo,
+  invite,
+  isCloudAuthPath,
+  login,
+  logout,
+  requestRecovery,
+  requestVerification,
+  verifyEmail,
+} from './session.js';
+import { ApiError } from '../api/client.js';
+import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
+
+// The Cloud session module over the identity routes at /api/cloud/auth and the
+// vault answer at /api/cloud/vault. Every request is same-origin JSON with
+// explicit credentials; no token is ever persisted. The breaks these tests
+// catch: a boot that mounts anything before a verified session, a vault or
+// Local request before verification, a 401 or account change that leaves the
+// previous account's runtime installed, a logout that reloads before revoking,
+// and a server `code` that renders as a raw word instead of a localized line.
+
+const ME = '/api/cloud/auth/me';
+const VAULT = '/api/cloud/vault';
+const UUID = '123e4567-e89b-42d3-a456-426614174000';
+const NOTE_UUID = '123e4567-e89b-42d3-a456-426614174999';
+
+const verifiedUser = { id: 'user-1', email: 'owner@example.com', role: 'owner', verifiedAt: 1737000000000 };
+const unverifiedUser = { id: 'user-2', email: 'member@example.com', role: 'member', verifiedAt: null };
+const otherUser = { id: 'user-3', email: 'other@example.com', role: 'member', verifiedAt: 1737000000000 };
+const vaultAnswer = { vault: { id: 'vault-1' }, capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] };
+
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+function emptyResponse(status = 204) {
+  return { ok: status >= 200 && status < 300, status, json: async () => null, text: async () => '' };
+}
+
+// A fetch double that records every call and answers from a route table.
+// `routes` maps a URL to a response object or a function (url, init) => response;
+// a function may throw to simulate a network failure. Unmatched URLs throw, so a
+// request the session must never make fails the test loudly instead of passing silently.
+function installFetch(routes, events = null) {
+  const calls = [];
+  const record = (entry) => {
+    calls.push(entry);
+    if (events) events.push(entry);
+  };
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    record({ url: target, init, method: init.method || 'GET' });
+    const route = routes[target];
+    if (route === undefined) throw new Error(`unexpected request: ${target}`);
+    const response = typeof route === 'function' ? route(target, init) : route;
+    if (response instanceof Error) throw response;
+    return response;
+  };
+  return calls;
+}
+
+function resetSession() {
+  configureVaultRuntime(null);
+  configureCloudSessionReload(() => {});
+  consumeReturnTo();
+  cloudSession.set({ status: 'loading', user: null });
+}
+
+beforeEach(() => resetSession());
+
+test('GET /me answering 401 boots to anonymous with no vault and no Local request', async () => {
+  const calls = installFetch({ [ME]: jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }) });
+  const result = await bootstrapCloudSession();
+  assert.equal(result.status, 'anonymous');
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.deepEqual(calls.map((c) => c.url), [ME], 'only the session read happens; no vault, no Local /api request');
+  assert.equal(calls[0].init.credentials, 'same-origin');
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('a verified /me boots through the vault answer and installs the Cloud runtime', async () => {
+  const calls = installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const result = await bootstrapCloudSession();
+  assert.equal(result.status, 'verified');
+  assert.equal(result.vaultId, 'vault-1');
+  assert.deepEqual(result.capabilities, vaultAnswer.capabilities);
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.deepEqual(calls.map((c) => c.url), [ME, VAULT]);
+  for (const call of calls) assert.equal(call.init.credentials, 'same-origin');
+  const runtime = getVaultRuntime();
+  assert.equal(runtime.mode, 'cloud');
+  assert.equal(runtime.vaultId, 'vault-1');
+  assert.deepEqual(runtime.user, verifiedUser);
+  assert.deepEqual(runtime.capabilities, ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'cloud.session']);
+  assert.equal(typeof runtime.onUnauthorized, 'function');
+});
+
+test('an unverified /me boots to the auth-only state with no vault request and no runtime', async () => {
+  const calls = installFetch({ [ME]: jsonResponse(200, { user: unverifiedUser }) });
+  const result = await bootstrapCloudSession();
+  assert.equal(result.status, 'unverified');
+  assert.deepEqual(get(cloudSession), { status: 'unverified', user: unverifiedUser });
+  assert.deepEqual(calls.map((c) => c.url), [ME], 'an unverified account never reaches the vault routes');
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('a network failure on /me rethrows, leaves the session unresolved, and requests nothing else', async () => {
+  const calls = installFetch({ [ME]: new Error('network down') });
+  await assert.rejects(bootstrapCloudSession(), (err) => err instanceof ApiError && err.status === 0);
+  assert.deepEqual(get(cloudSession), { status: 'loading', user: null }, 'a network failure is not a 401 and proves nothing');
+  assert.deepEqual(calls.map((c) => c.url), [ME]);
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('a 401 from the vault answer after a verified /me falls back to anonymous', async () => {
+  const calls = installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }),
+  });
+  const result = await bootstrapCloudSession();
+  assert.equal(result.status, 'anonymous');
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.deepEqual(calls.map((c) => c.url), [ME, VAULT]);
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('a network failure on the vault answer rethrows and installs no runtime', async () => {
+  installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: new Error('network down'),
+  });
+  await assert.rejects(bootstrapCloudSession(), (err) => err instanceof ApiError && err.status === 0);
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('login posts same-origin JSON and establishes the verified session', async () => {
+  const calls = installFetch({
+    '/api/cloud/auth/login': jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const result = await login({ email: 'owner@example.com', password: 'secret' });
+  assert.equal(result.status, 'verified');
+  const loginCall = calls.find((c) => c.url === '/api/cloud/auth/login');
+  assert.equal(loginCall.method, 'POST');
+  assert.equal(loginCall.init.credentials, 'same-origin');
+  assert.deepEqual(JSON.parse(loginCall.init.body), { email: 'owner@example.com', password: 'secret' });
+  assert.equal(getVaultRuntime().mode, 'cloud');
+});
+
+test('login refuses invalid credentials with the server code and changes no state', async () => {
+  cloudSession.set({ status: 'anonymous', user: null });
+  installFetch({
+    '/api/cloud/auth/login': jsonResponse(401, { detail: 'Invalid email or password', code: 'invalid_credentials' }),
+  });
+  await assert.rejects(
+    login({ email: 'owner@example.com', password: 'wrong' }),
+    (err) => err instanceof ApiError && err.status === 401 && err.body?.code === 'invalid_credentials',
+  );
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('login of an unverified account surfaces email_not_verified and creates no runtime', async () => {
+  installFetch({
+    '/api/cloud/auth/login': jsonResponse(403, { detail: 'Email address is not verified', code: 'email_not_verified' }),
+  });
+  await assert.rejects(
+    login({ email: 'member@example.com', password: 'secret' }),
+    (err) => err instanceof ApiError && err.status === 403 && err.body?.code === 'email_not_verified',
+  );
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('logout revokes, then clears the session, then reloads — in that order', async () => {
+  const order = [];
+  const calls = installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+    '/api/cloud/auth/logout': () => {
+      order.push('revoke');
+      return emptyResponse(204);
+    },
+  });
+  configureCloudSessionReload(() => order.push('reload'));
+  await bootstrapCloudSession();
+  assert.equal(getVaultRuntime().mode, 'cloud');
+  await logout();
+  assert.deepEqual(order, ['revoke', 'reload'], 'the revoke lands before the reload');
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+  const logoutCall = calls.find((c) => c.url === '/api/cloud/auth/logout');
+  assert.equal(logoutCall.method, 'POST');
+  assert.equal(logoutCall.init.credentials, 'same-origin');
+});
+
+test('logout on an already-revoked session (401) still clears and reloads', async () => {
+  const events = [];
+  installFetch({
+    '/api/cloud/auth/logout': jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }),
+  });
+  configureCloudSessionReload(() => events.push('reload'));
+  cloudSession.set({ status: 'verified', user: verifiedUser });
+  await logout();
+  assert.deepEqual(events, ['reload']);
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+});
+
+test('logout on a network failure rethrows, keeps the session, and never reloads', async () => {
+  const events = [];
+  installFetch({ '/api/cloud/auth/logout': new Error('network down') });
+  configureCloudSessionReload(() => events.push('reload'));
+  configureVaultRuntime(createCloudRuntime({ user: verifiedUser, vaultId: 'vault-1', capabilities: vaultAnswer.capabilities }));
+  cloudSession.set({ status: 'verified', user: verifiedUser });
+  await assert.rejects(logout(), (err) => err instanceof ApiError && err.status === 0);
+  assert.deepEqual(events, [], 'no reload when the revoke did not happen');
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.equal(getVaultRuntime().mode, 'cloud');
+});
+
+test('accept-invite, verification/recovery requests and confirm are 204 calls that change no session state', async () => {
+  cloudSession.set({ status: 'anonymous', user: null });
+  const calls = installFetch({
+    '/api/cloud/auth/accept-invite': emptyResponse(204),
+    '/api/cloud/auth/verification/request': emptyResponse(204),
+    '/api/cloud/auth/recovery/request': emptyResponse(204),
+    '/api/cloud/auth/recovery/confirm': emptyResponse(204),
+  });
+  await acceptInvite({ code: 'invite-code', password: 'secret' });
+  await requestVerification({ email: 'member@example.com' });
+  await requestRecovery({ email: 'member@example.com' });
+  await confirmRecovery({ code: 'recovery-code', password: 'new-secret' });
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.url]),
+    [
+      ['POST', '/api/cloud/auth/accept-invite'],
+      ['POST', '/api/cloud/auth/verification/request'],
+      ['POST', '/api/cloud/auth/recovery/request'],
+      ['POST', '/api/cloud/auth/recovery/confirm'],
+    ],
+  );
+  assert.deepEqual(JSON.parse(calls[0].init.body), { code: 'invite-code', password: 'secret' });
+  assert.deepEqual(JSON.parse(calls[1].init.body), { email: 'member@example.com' });
+  assert.deepEqual(JSON.parse(calls[3].init.body), { code: 'recovery-code', password: 'new-secret' });
+  for (const call of calls) assert.equal(call.init.credentials, 'same-origin');
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null }, 'none of these creates a session');
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('invite posts to the owner route and surfaces owner_required', async () => {
+  const calls = installFetch({ '/api/cloud/auth/invitations': emptyResponse(204) });
+  await invite({ email: 'friend@example.com' });
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url, '/api/cloud/auth/invitations');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { email: 'friend@example.com' });
+
+  installFetch({
+    '/api/cloud/auth/invitations': jsonResponse(403, { detail: 'Owner role required', code: 'owner_required' }),
+  });
+  await assert.rejects(invite({ email: 'friend@example.com' }), (err) => err.body?.code === 'owner_required');
+});
+
+test('bootstrapOwner succeeds into a verified session and refuses a closed bootstrap with its code', async () => {
+  const calls = installFetch({
+    '/api/cloud/auth/bootstrap': jsonResponse(201, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const result = await bootstrapOwner({ bootstrapToken: 'token', email: 'owner@example.com', password: 'secret' });
+  assert.equal(result.status, 'verified');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { bootstrapToken: 'token', email: 'owner@example.com', password: 'secret' });
+  assert.equal(getVaultRuntime().mode, 'cloud');
+
+  resetSession();
+  installFetch({
+    '/api/cloud/auth/bootstrap': jsonResponse(403, { detail: 'Bootstrap is closed', code: 'bootstrap_closed' }),
+  });
+  await assert.rejects(
+    bootstrapOwner({ bootstrapToken: 'token', email: 'owner@example.com', password: 'secret' }),
+    (err) => err.status === 403 && err.body?.code === 'bootstrap_closed',
+  );
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('verifyEmail establishes the verified session from the verification answer', async () => {
+  const calls = installFetch({
+    '/api/cloud/auth/verify-email': jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const result = await verifyEmail({ code: 'verification-code' });
+  assert.equal(result.status, 'verified');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { code: 'verification-code' });
+  assert.equal(getVaultRuntime().mode, 'cloud');
+});
+
+test('verifyEmail refuses an invalid code with the server code and no session', async () => {
+  installFetch({
+    '/api/cloud/auth/verify-email': jsonResponse(400, { detail: 'Code is invalid, expired, or already used', code: 'invalid_code' }),
+  });
+  await assert.rejects(verifyEmail({ code: 'bad' }), (err) => err.status === 400 && err.body?.code === 'invalid_code');
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('server codes map to localized error text, with network and unknown fallbacks', () => {
+  const text = {
+    cloud: {
+      errors: {
+        invalid_credentials: 'Invalid email or password',
+        too_many_requests: 'Too many attempts',
+        network: 'Cannot reach the server',
+        unknown: 'Something went wrong',
+      },
+    },
+  };
+  assert.equal(cloudErrorCode(new ApiError(401, { detail: 'x', code: 'invalid_credentials' }, 'HTTP 401')), 'invalid_credentials');
+  assert.equal(cloudErrorCode(new ApiError(429, { detail: 'x', code: 'too_many_requests' }, 'HTTP 429')), 'too_many_requests');
+  assert.equal(cloudErrorCode(new ApiError(0, null, 'Network error')), 'network');
+  assert.equal(cloudErrorCode(new ApiError(500, { detail: 'x' }, 'HTTP 500')), 'unknown');
+  assert.equal(cloudErrorCode(new TypeError('boom')), 'unknown');
+  assert.equal(cloudErrorText(new ApiError(401, { code: 'invalid_credentials' }, 'x'), text), 'Invalid email or password');
+  assert.equal(cloudErrorText(new ApiError(0, null, 'x'), text), 'Cannot reach the server');
+  assert.equal(cloudErrorText(new ApiError(500, { code: 'note_changed' }, 'x'), text), 'Something went wrong');
+  assert.equal(cloudErrorText(new TypeError('boom'), text), 'Something went wrong');
+});
+
+test('auth paths are exact; /bootstrap counts only when the development entry allows it', () => {
+  for (const path of ['/login', '/invite', '/verify', '/recovery']) {
+    assert.equal(isCloudAuthPath(path), true, path);
+    assert.equal(isCloudAuthPath(path, { bootstrap: true }), true, path);
+  }
+  assert.equal(isCloudAuthPath('/bootstrap'), false);
+  assert.equal(isCloudAuthPath('/bootstrap', { bootstrap: true }), true);
+  assert.equal(isCloudAuthPath(`/notes/${NOTE_UUID}`), false);
+  assert.equal(isCloudAuthPath('/'), false);
+  assert.equal(isCloudAuthPath('/login/extra'), false);
+});
+
+test('returnTo keeps a deep link in memory only, and consuming it resets to the dashboard', () => {
+  assert.equal(consumeReturnTo(), '/', 'the default return is the dashboard');
+  captureReturnTo(`/notes/${NOTE_UUID}`);
+  // An auth path never overwrites a captured deep link.
+  captureReturnTo('/login', { bootstrap: false });
+  assert.equal(consumeReturnTo(), `/notes/${NOTE_UUID}`);
+  assert.equal(consumeReturnTo(), '/', 'consuming resets so a later login cannot reuse a stale link');
+  captureReturnTo('/recovery');
+  assert.equal(consumeReturnTo(), '/', 'booting on an auth path returns to the dashboard');
+});
+
+test('a /notes/<uuid> deep link survives the anonymous boot and is restored after login', async () => {
+  captureReturnTo(`/notes/${NOTE_UUID}`);
+  installFetch({
+    [ME]: jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }),
+    '/api/cloud/auth/login': jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const boot = await bootstrapCloudSession();
+  assert.equal(boot.status, 'anonymous');
+  const loginResult = await login({ email: 'owner@example.com', password: 'secret' });
+  assert.equal(loginResult.status, 'verified');
+  assert.equal(consumeReturnTo(), `/notes/${NOTE_UUID}`, 'the deep link comes back from memory, never from storage');
+});
+
+test('the injected gate clears the session and reloads exactly once across a 401 burst', async () => {
+  const events = [];
+  installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  configureCloudSessionReload(() => events.push('reload'));
+  await bootstrapCloudSession();
+  const runtime = getVaultRuntime();
+  assert.equal(typeof runtime.onUnauthorized, 'function');
+  runtime.onUnauthorized();
+  runtime.onUnauthorized();
+  runtime.onUnauthorized();
+  assert.deepEqual(events, ['reload'], 'a burst of 401s reloads once');
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing', 'no runtime survives, Local included');
+});
+
+test('an account change during boot fires the gate instead of swapping the runtime in place', async () => {
+  const events = [];
+  installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  configureCloudSessionReload(() => events.push('reload'));
+  await bootstrapCloudSession();
+  assert.equal(getVaultRuntime().user.id, 'user-1');
+
+  // A different account answers the next session read (another tab signed in).
+  installFetch({
+    [ME]: jsonResponse(200, { user: otherUser }),
+    [VAULT]: jsonResponse(200, { vault: { id: 'vault-9' }, capabilities: vaultAnswer.capabilities }),
+  });
+  const result = await bootstrapCloudSession();
+  assert.equal(result.status, 'reloading');
+  assert.deepEqual(events, ['reload']);
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('cloudSessionGate is inert before any reload is configured and idempotent after', () => {
+  cloudSessionGate();
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  const events = [];
+  configureCloudSessionReload(() => events.push('reload'));
+  cloudSessionGate();
+  cloudSessionGate();
+  assert.deepEqual(events, ['reload']);
+});
+
+// --- Build-level guards -------------------------------------------------------
+// The production Cloud HTML must never render /bootstrap. The form itself is
+// gated on import.meta.env.PROD inside the components (read at render time, so
+// the vitest component tests exercise both states for real, and Vite statically
+// eliminates the branch in a production build — verified against the real
+// dist-cloud output at the build gate). What can be asserted here under
+// node --test is the wiring: the HTML input, the mode-aware config, and the
+// gate references. These are wiring guards, not behavior tests; the behavior
+// lives in the component tests.
+
+const frontendRoot = new URL('../../../', import.meta.url);
+
+test('build: cloud.html mounts the Cloud entry and carries no bootstrap reference', () => {
+  const html = readFileSync(new URL('cloud.html', frontendRoot), 'utf8');
+  assert.match(html, /\/src\/cloud-main\.js/, 'the Cloud HTML loads the Cloud entry');
+  assert.doesNotMatch(html, /bootstrap/i, 'the production Cloud HTML never references /bootstrap');
+  assert.doesNotMatch(html, /manifest\.webmanifest|serviceWorker|sw\.js/, 'no PWA claim in the Cloud HTML');
+});
+
+test('build: the Vite config resolves cloud mode to cloud.html -> dist-cloud and keeps Local unchanged', async () => {
+  const module = await import('../../../vite.config.js');
+  const resolve = module.default;
+  assert.equal(typeof resolve, 'function', 'the config is mode-aware');
+
+  const cloudBuild = resolve({ mode: 'cloud', command: 'build' });
+  assert.equal(cloudBuild.build.outDir, 'dist-cloud');
+  assert.match(String(cloudBuild.build.rollupOptions?.input), /cloud\.html$/);
+
+  const localBuild = resolve({ mode: 'production', command: 'build' });
+  assert.equal(localBuild.build.outDir, 'dist');
+  assert.equal(localBuild.build.rollupOptions?.input, undefined, 'the Local build keeps the default index.html input');
+
+  const cloudDev = resolve({ mode: 'cloud', command: 'serve' });
+  assert.deepEqual(Object.keys(cloudDev.server.proxy), ['/api/cloud'], 'cloud dev proxies only the Cloud API');
+  assert.equal(cloudDev.server.proxy['/api/cloud'].changeOrigin, true);
+  assert.equal(cloudDev.server.proxy['/api/cloud'].rewrite, undefined, 'no path rewrite on /api/cloud');
+  assert.ok(cloudDev.plugins.some((p) => p.name === 'monos-cloud-history-fallback'), 'cloud dev rewrites history routes to cloud.html');
+
+  const localDev = resolve({ mode: 'development', command: 'serve' });
+  assert.deepEqual(Object.keys(localDev.server.proxy), ['/api'], 'Local dev keeps its own proxy');
+  assert.equal(typeof localDev.server.proxy['/api'].rewrite, 'function');
+  assert.ok(!localDev.plugins.some((p) => p.name === 'monos-cloud-history-fallback'), 'the Local dev server is untouched');
+});
+
+test('build: the bootstrap gate reads import.meta.env.PROD in the components and the entry registers no service worker', () => {
+  const root = readFileSync(new URL('src/components/CloudRoot.svelte', frontendRoot), 'utf8');
+  const auth = readFileSync(new URL('src/components/CloudAuthView.svelte', frontendRoot), 'utf8');
+  assert.match(root, /import\.meta\.env\.PROD/, 'CloudRoot derives the bootstrap allowance from import.meta.env.PROD');
+  assert.match(auth, /import\.meta\.env\.PROD/, 'CloudAuthView gates the bootstrap form on import.meta.env.PROD');
+  const entry = readFileSync(new URL('src/cloud-main.js', frontendRoot), 'utf8');
+  assert.doesNotMatch(entry, /serviceWorker|sw\.js/, 'the Cloud entry never registers or reuses /sw.js');
+  assert.doesNotMatch(entry, /createLocalRuntime/, 'the Cloud entry never installs a Local runtime');
+});
+
+test('build: the embedded layout prop is declared by App and passed by CloudRoot', () => {
+  // Wiring guard, same honesty note as above: the prop passing is also exercised
+  // at runtime by the CloudRoot component tests (the App stand-in receives it),
+  // and the Local default layout is proven unchanged by the existing App suite.
+  const app = readFileSync(new URL('src/App.svelte', frontendRoot), 'utf8');
+  assert.match(app, /export let embedded = false/, 'App declares the embedded prop with the Local default');
+  const root = readFileSync(new URL('src/components/CloudRoot.svelte', frontendRoot), 'utf8');
+  assert.match(root, /embedded=\{true\}/, 'CloudRoot mounts the loaded App embedded');
+});
