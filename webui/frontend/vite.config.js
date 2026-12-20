@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,6 +90,36 @@ function cloudHistoryFallback() {
   };
 }
 
+// Task 7: the Cloud artifact is not a PWA. Vite copies public/ verbatim into
+// every build output, so the Cloud build removes the two Local PWA files from
+// its own output directory after the copy (Vite copies public/ in prepareOutDir
+// before the bundle is written, and closeBundle runs last). The source public/
+// files and the entire Local build are never touched — this is build
+// configuration, not a deletion of source files or a manual cleaning of
+// generated directories. Exported so the boundary is exercisable directly
+// against a temporary output directory in src/lib/cloud/session.test.js.
+export function removeCloudPwaArtifacts(outDir) {
+  for (const name of ["sw.js", "manifest.webmanifest"]) {
+    rmSync(path.join(outDir, name), { force: true });
+  }
+}
+
+// The Cloud-build-only boundary plugin. Wired into the Cloud mode alone, so the
+// Local build and dev server never run this cleanup.
+function cloudArtifactBoundary() {
+  let outDir = null;
+  return {
+    name: "monos-cloud-artifact-boundary",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      if (outDir) removeCloudPwaArtifacts(outDir);
+    },
+  };
+}
+
 // Task 4: the Cloud web entry is a separate Vite mode. `vite --mode cloud`
 // serves cloud.html and proxies only /api/cloud to the Cloud API;
 // `vite build --mode cloud` emits cloud.html -> dist-cloud. Every other mode
@@ -98,7 +128,7 @@ export default defineConfig(({ mode }) => {
   const isCloud = mode === "cloud";
 
   return {
-    plugins: [svelte(), contentSecurityPolicy(), ...(isCloud ? [cloudHistoryFallback()] : [])],
+    plugins: [svelte(), contentSecurityPolicy(), ...(isCloud ? [cloudHistoryFallback(), cloudArtifactBoundary()] : [])],
     // Under vitest, Svelte would resolve to its server build, where onMount never runs.
     // Components in jsdom must get the browser build, as they do in the app.
     resolve: process.env.VITEST
@@ -156,13 +186,16 @@ export default defineConfig(({ mode }) => {
       host: "localhost",
       proxy: isCloud
         ? {
-            // The Cloud API is its own loopback service (it prints its bound URL;
-            // CLOUD_PORT pins it, VITE_CLOUD_API_URL points here at it). The path
-            // crosses intact — no rewrite — so the page stays same-origin with the
-            // API it talks to. Local /api is deliberately NOT proxied in this mode:
-            // a Cloud page must never reach the Local backend.
+            // The Cloud API is its own loopback service. The dev stand
+            // (scripts/cloud-dev.mjs) pins it to http://127.0.0.1:8001 by default
+            // and passes VITE_CLOUD_API_URL to point here at it; the fallback
+            // target is that same deterministic loopback URL, not a temporary
+            // port. The path crosses intact — no rewrite — so the page stays
+            // same-origin with the API it talks to. Local /api is deliberately
+            // NOT proxied in this mode: a Cloud page must never reach the Local
+            // backend.
             "/api/cloud": {
-              target: process.env.VITE_CLOUD_API_URL || "http://127.0.0.1:8100",
+              target: process.env.VITE_CLOUD_API_URL || "http://127.0.0.1:8001",
               changeOrigin: true,
             },
           }

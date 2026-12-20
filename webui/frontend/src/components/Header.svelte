@@ -202,6 +202,9 @@
   {:else}
   <div class="flex-1"></div>
   {/if}
+{:else}
+  <div class="flex-1"></div>
+{/if}
   {#if newFolderInHeader && caps.tree}
     <Button
       variant="secondary"
@@ -235,7 +238,7 @@
       <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
     </Button>
   {/if}
-  {#if caps.tree}
+  {#if showSearch && caps.tree}
   <IconButton
     bare
     data-testid="header-quick-note"
@@ -245,8 +248,5 @@
   >
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
   </IconButton>
-  {/if}
-  {:else}
-    <div class="flex-1"></div>
   {/if}
 </header>

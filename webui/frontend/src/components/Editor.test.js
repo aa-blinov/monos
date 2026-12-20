@@ -1422,3 +1422,158 @@ test('Cloud: rendered Editor skips Local-only and attachment chrome instead of o
   expect(screen.queryByTestId('footer-git-state')).toBeNull();
   expect(calls.filter((call) => !call.url.startsWith('/api/cloud/')).map((call) => call.url)).toEqual([]);
 });
+
+// --- Task 7 acceptance regression: save-as-copy resolved-source handoff (ruling 2) ---
+
+function cloudCopyFile(path, name, version) {
+  return {
+    path: `notes/${path}`,
+    name,
+    isDir: false,
+    id: CLOUD_UUID_COPY,
+    portablePath: path,
+    ref: { id: CLOUD_UUID_COPY, path: `notes/${path}`, portablePath: path, name, version },
+  };
+}
+
+test('Cloud: save-as-copy handoff — copy adopted, no source PUT, modal stays closed, late source 409 cannot reopen', async () => {
+  installCloudRuntime();
+  const copyRead = deferred();
+  const lateSourcePut = deferred();
+  let gets = 0;
+  let sourcePuts = 0;
+  const posts = [];
+  const { calls } = installCloudFetch((url, method, init) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: gets === 1 ? cloudNote() : cloudNote({ content: 'Latest server text', version: 'v2' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      sourcePuts += 1;
+      if (sourcePuts === 1) return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+      const body = JSON.parse(String(init.body));
+      // The previous-note flush carries the dirty text; any other late source write hangs on a deferred 409.
+      if (body.content === 'Alpha draft') return jsonResponse({ note: cloudNote({ content: 'Alpha draft', version: 'v3' }) });
+      return lateSourcePut.promise;
+    }
+    if (url === '/api/cloud/notes' && method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      posts.push(body);
+      return jsonResponse({ note: cloudNote({ id: CLOUD_UUID_COPY, path: body.path, name: 'Alpha (conflict copy)', content: body.content, version: 'v3' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID_COPY}` && method === 'GET') return copyRead.promise;
+    if (url === `/api/cloud/notes/${CLOUD_UUID_COPY}` && method === 'PUT') {
+      return jsonResponse({ code: 'note_changed', currentVersion: 'v3' }, false, 409);
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
+  const navigated = [];
+  component.$on('navigate', (event) => navigated.push(event.detail));
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+
+  const putsBeforeCopy = sourcePuts;
+  const callsAtClick = calls.length;
+  await fireEvent.click(screen.getByTestId('conflict-save-copy'));
+  await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
+  expect(posts.map((body) => body.path)).toEqual(['Work/Alpha (conflict copy).md']);
+  expect(posts[0].content).toBe('Alpha draft', 'the copy carries the local dirty text');
+  expect(navigated[0].id).toBe(CLOUD_UUID_COPY, 'the whole copy ref rides the existing navigate event');
+
+  // Drive the actual original → copy currentFile transition with a deferred copy read.
+  component.$set({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
+  await tick();
+  await waitFor(() => expect(calls.some((call) => call.url === `/api/cloud/notes/${CLOUD_UUID_COPY}` && call.method === 'GET')).toBe(true), { timeout: 4000 });
+
+  // Throughout the handoff the modal stays closed and no write targets the original — even
+  // when a save is attempted while the copy read is still deferred.
+  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), 'the modal stays closed during the handoff';
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft v2' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const sourcePutsDuringHandoff = calls.slice(callsAtClick).filter((call) => call.method === 'PUT' && call.url.includes(CLOUD_UUID));
+  expect(sourcePutsDuringHandoff).toEqual([], 'no PUT targets the original throughout the handoff');
+
+  copyRead.resolve(jsonResponse({ note: cloudNote({ id: CLOUD_UUID_COPY, path: 'Work/Alpha (conflict copy).md', name: 'Alpha (conflict copy)', content: 'Alpha draft', version: 'v3' }) }));
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft'), 'the copy snapshot is adopted');
+  await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), 'the modal stays closed after adoption');
+
+  // A late source note_changed cannot reopen the modal, and the source was never written.
+  lateSourcePut.resolve(jsonResponse({ code: 'note_changed', currentVersion: 'v9' }, false, 409));
+  await tick();
+  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), 'a late source 409 cannot reopen the modal';
+  expect(sourcePuts).toBe(putsBeforeCopy, 'the source received no additional PUT');
+
+  // No over-suppression: a genuine new conflict on the copy still opens the modal.
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Copy edit' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+
+  // Back on the original, its genuine conflict boundary is re-armed.
+  await fireEvent.click(screen.getByTestId('conflict-reload'));
+  await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), { timeout: 4000 });
+  component.$set({ currentFile: cloudCurrentFile() });
+  await tick();
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Latest server text'), { timeout: 4000 });
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Source edit' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+});
+
+test('Cloud: save-as-copy route failure restores the explicit dirty conflict without a source PUT', async () => {
+  installCloudRuntime();
+  let gets = 0;
+  let sourcePuts = 0;
+  let copyGets = 0;
+  installCloudFetch((url, method, init) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: gets === 1 ? cloudNote() : cloudNote({ content: 'Latest server text', version: 'v2' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      sourcePuts += 1;
+      if (sourcePuts === 1) return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+      return jsonResponse({ note: cloudNote({ content: 'Alpha draft', version: 'v3' }) });
+    }
+    if (url === '/api/cloud/notes' && method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      return jsonResponse({ note: cloudNote({ id: CLOUD_UUID_COPY, path: body.path, name: 'Alpha (conflict copy)', content: body.content, version: 'v3' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID_COPY}` && method === 'GET') {
+      copyGets += 1;
+      return jsonResponse({ message: 'boom' }, false, 500);
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
+  const navigated = [];
+  component.$on('navigate', (event) => navigated.push(event.detail));
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+
+  const putsBeforeCopy = sourcePuts;
+  await fireEvent.click(screen.getByTestId('conflict-save-copy'));
+  await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
+
+  component.$set({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
+  await tick();
+  await waitFor(() => expect(copyGets).toBe(1), { timeout: 4000 });
+  // The failed copy route restores the explicit dirty conflict — and never writes the source.
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+  await fireEvent.click(screen.getByTestId('conflict-merge'));
+  expect(screen.getByTestId('conflict-latest').textContent).toContain('Latest server text', 'the restored conflict keeps the latest server text');
+  expect(screen.getByTestId('conflict-merged-text').value).toContain('Alpha draft', 'the restored conflict keeps the dirty local text');
+  expect(sourcePuts).toBe(putsBeforeCopy, 'route failure never writes the source');
+});

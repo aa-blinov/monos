@@ -284,6 +284,10 @@ Add the manifest/service worker, user-namespaced full replica, history and attac
 
 Complete accessibility, recovery, backup/restore, retention, monitoring, documentation, and release checks for PWA and desktop Cloud together. Offline Cloud editing remains a new design, not a hidden extension of this slice.
 
+### Delivery note (recorded 2026-12-19; no approved boundary changes)
+
+Delivery against the slices above is recorded here without altering any boundary in this document. In development and unreleased: the note-CRUD portion of Slice 1 (invite-only identity with verified email, sessions, recovery, rate-limited routes, and one personal vault with canonical Markdown note list/create/read/update plus optimistic-concurrency conflict responses) and an early client vertical slice — an explicit delivery-order change from Slice 3 — consisting of a loopback browser client over the real full-stack development stand, with real-browser acceptance for bootstrap, login/logout, invite and email verification, note create/read/update with reload persistence, deep links, stale-save conflict handling (reload, save-as-copy, manual merge), and account switching. The implementing plan is [2026-12-19-cloud-web-vertical-slice.md](../plans/2026-12-19-cloud-web-vertical-slice.md). Not delivered: note delete, parity operations, the installable PWA and offline replica, the desktop Cloud client, explicit transfer, and release hardening (the remainder of Slices 1–6).
+
 ## 14. Acceptance criteria
 
 - A Local vault and a Cloud vault can contain the same note name without being merged or synchronized.

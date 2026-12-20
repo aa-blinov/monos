@@ -29,16 +29,21 @@ jobs:
             package-lock.json
             webui/backend/package-lock.json
             webui/frontend/package-lock.json
+            cloud/api/package-lock.json
       - run: npm ci
       - run: npm ci
         working-directory: webui/backend
       - run: npm ci
         working-directory: webui/frontend
+      - run: npm ci
+        working-directory: cloud/api
       - run: npm run check:deps
       - run: npm run check:backend
       - run: npm run test:electron
       - run: npm run test:docs
       - run: npm run test:release
+      - run: npm run check:cloud
+      - run: npm run test:cloud
       # Each suite runs once, with its coverage ratchet on (baselines measured 2026-12-18: frontend
       # lib 84.4/82.8/65.4 lines/branches/functions, backend 92.0/81.0/93.6, components in
       # vite.config.js) — a plain run plus a coverage repeat doubled both time and flake surface.
@@ -51,6 +56,20 @@ jobs:
       - run: node --experimental-test-coverage --test-coverage-lines=88 --test-coverage-branches=76 --test-coverage-functions=90 --test webui/backend/*.test.js webui/backend/routes/*.test.js
       - run: npm run check:frontend
       - run: npm run build:frontend
+      - run: npm run build:cloud
+      # The deterministic Cloud artifact boundary, asserted against the real
+      # build output: the Cloud artifact carries no Local PWA files, every other
+      # public root file and the shared fonts survive byte-for-byte, and the
+      # Local build keeps its PWA files byte-identical.
+      - run: |
+          test ! -e webui/frontend/dist-cloud/sw.js
+          test ! -e webui/frontend/dist-cloud/manifest.webmanifest
+          for f in apple-touch-icon.png icon-192.png icon-512.png icon-maskable-512.png icon.svg; do
+            cmp "webui/frontend/public/$f" "webui/frontend/dist-cloud/$f"
+          done
+          diff -qr webui/frontend/public/fonts webui/frontend/dist-cloud/fonts
+          cmp webui/frontend/public/sw.js webui/frontend/dist/sw.js
+          cmp webui/frontend/public/manifest.webmanifest webui/frontend/dist/manifest.webmanifest
       # High threshold on purpose: the frontend's moderate advisories sit in
       # dev-only svelte (never shipped); the production trees above must be clean of high and critical.
       - run: npm audit --omit=dev --audit-level=high
@@ -70,10 +89,17 @@ jobs:
             package-lock.json
             webui/backend/package-lock.json
             webui/frontend/package-lock.json
+            cloud/api/package-lock.json
       - run: npm ci
       - run: npm ci
         working-directory: webui/backend
       - run: npm ci
         working-directory: webui/frontend
+      - run: npm ci
+        working-directory: cloud/api
       - run: npm --prefix webui/frontend exec playwright install --with-deps chromium
       - run: npm run test:e2e
+      # The Cloud browser acceptance runs after the Local suite, against the
+      # real loopback stand (root scripts/cloud-dev.mjs) — two sequential
+      # Playwright invocations, each with a fresh parent stand.
+      - run: npm --prefix webui/frontend run test:e2e:cloud

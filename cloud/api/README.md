@@ -1,9 +1,10 @@
 # Monos Cloud API
 
-Provider-neutral Cloud identity service: invite-only email/password accounts, verified email, server-side
-sessions, and recovery. This package is the identity foundation only — Cloud vault notes, PWA clients, the
-offline replica, parity operations, and export/import are later plans and do not exist here. The full HTTP
-contract is documented in [docs/CLOUD-API.md](../../docs/CLOUD-API.md).
+Provider-neutral Cloud service: invite-only email/password accounts, verified email, server-side
+sessions, recovery, and the personal-vault notes vertical slice (list/create/read/update over canonical
+Markdown objects with optimistic concurrency). PWA clients, the offline replica, parity operations,
+attachments, and export/import are later plans and do not exist here. The full HTTP contract is
+documented in [docs/CLOUD-API.md](../../docs/CLOUD-API.md).
 
 ## Running a local development server
 
@@ -30,8 +31,42 @@ Behavior of the development server:
   through `loadConfig`, the same configuration path production uses.
 
 Importing `src/server.js` (in tests or for programmatic composition) never opens a listener. Programmatic
-startup uses `startServer({ repo, mailer, rateLimitStore, config, clock, port })`, which requires explicit
-adapters, calls `createApp` before `listen`, binds loopback only, and returns an idempotent `stop()`.
+startup uses `startServer({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock, port })`,
+which requires explicit adapters, calls `createApp` before `listen`, binds loopback only, and returns an
+idempotent `stop()`.
+
+## The full-stack loopback dev stand
+
+From the repository root, `npm run dev:cloud` (equivalently `node scripts/cloud-dev.mjs`) starts the whole
+vertical slice on loopback: the Cloud API through `startServer` with the explicit memory auth/vault/
+object/rate-limit adapters and the outbox mailer, the support-only dev outbox HTTP server over the same
+explicit mailer instance, and the Vite dev server in Cloud mode (spawned directly with Node, never through
+npm, so there is no unowned grandchild).
+
+- Defaults: web `http://localhost:5174`, API `http://127.0.0.1:8001`, dev outbox `http://127.0.0.1:8002`.
+- Environment contract: `CLOUD_WEB_PORT` (5174), `CLOUD_PORT` (8001), `CLOUD_OUTBOX_PORT` (8002) — distinct
+  integers from 1 through 65535; optional `CLOUD_ALLOWED_ORIGINS`, which must name exactly the two
+  canonical loopback origins for the selected web port (`http://localhost:<webPort>` and
+  `http://127.0.0.1:<webPort>`, no credentials, path, query, fragment, wildcard, or trailing slash);
+  optional `CLOUD_BOOTSTRAP_TOKEN`. Everything is validated before any listener opens; an invalid value
+  refuses startup with a fixed, leak-free message that never echoes the value.
+- Startup order is API → outbox → both health checks → Vite (host `localhost`, `strictPort`, proxy target
+  `VITE_CLOUD_API_URL=http://127.0.0.1:<apiPort>`) → web readiness. A single
+  `MONOS_CLOUD_DEV_READY web=<url> api=<url> outbox=<url>` line prints only after all three answer.
+- Without `CLOUD_BOOTSTRAP_TOKEN`, the stand generates one cryptographically random token and prints it
+  exactly once as `MONOS_CLOUD_DEV_BOOTSTRAP_TOKEN=<token>` in this setup output — never in an API
+  response, log line, or the READY line. The browser bootstrap form accepts the token manually.
+- SIGINT/SIGTERM cleanup is idempotent (a second signal starts no second cleanup), awaits API, outbox,
+  and Vite shutdown with a bounded wait and kill escalation, and releases every port. An unexpected Vite
+  exit cleans the remaining listeners and exits nonzero. An occupied port fails the new stand; the stand
+  never kills an unknown or pre-existing process. Any partial-startup failure cleans what already opened.
+- The dev outbox HTTP server (`cloud/api/support/dev-outbox-server.js`) exposes only `GET /health` and
+  `GET /messages` (optional exact `purpose`/`email` filters) answering `{ messages }` snapshots of the
+  explicit `createOutboxMailer()` instance — so a developer can read invite/verification/recovery codes
+  without those codes ever appearing in API responses or logs. It has no mutation or reset routes, reads
+  no other adapter, binds `127.0.0.1` only (no host option), and has an idempotent `stop()` that closes
+  keep-alive connections. It is support-only: no production module imports it and `createApp` never mounts
+  it.
 
 Startup refusal codes (stable, leak-free `CloudError` codes; all are composition failures, not HTTP
 responses). Every configuration and startup error detail is a fixed string that never echoes raw
@@ -65,12 +100,14 @@ config produced by `loadConfig`. Every repository, mailer, and rate-limit store 
 `isMemoryAdapter` marker: unmarked or non-boolean adapters fail `invalid_adapter_contract` in every
 environment, and production accepts only explicit `false`.
 
-The implementations under `support/` — `createMemoryAuthRepository`, `createOutboxMailer`, and
-`createMemoryRateLimitStore` — declare `isMemoryAdapter: true` and are development/test-only. The outbox
-mailer records messages in memory so tests can complete invite/verify/recovery flows; it sends no email. No
-production repository, mailer, or rate-limit provider is selected or invented. No production code path
-imports the support modules: the CLI entry point loads them only inside the opted-in development branch,
-and production startup refuses before that branch is reached.
+The implementations under `support/` — `createMemoryAuthRepository`, `createOutboxMailer`,
+`createMemoryRateLimitStore`, `createMemoryVaultRepository`, `createMemoryNoteObjectStore`, and the dev
+outbox HTTP server — declare `isMemoryAdapter: true` (the server reads only the explicit outbox instance)
+and are development/test-only. The outbox mailer records messages in memory so tests and the dev stand can
+complete invite/verify/recovery flows; it sends no email. No production repository, mailer, or rate-limit
+provider is selected or invented. No production code path imports the support modules: the CLI entry point
+loads them only inside the opted-in development branch, the dev stand composes them explicitly, and
+production startup refuses before that branch is reached.
 
 Cloud has no Local filesystem, Git, terminal, LAN, MCP, or Electron bridge access; Local and Cloud remain
 independent.

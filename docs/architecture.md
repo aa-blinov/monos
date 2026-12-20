@@ -138,10 +138,39 @@ Cloud are independent data worlds with independent identities and storage; nothi
   errors and CLI output never echo environment secrets; bootstrap refuses empty tokens; and the server
   lifecycle handles stop-retry and post-listen errors deliberately. Configuration and startup error details
   are fixed strings that never echo environment values.
+- **Web vertical slice (Tasks 4–7).** The Cloud web entry is a separate Vite mode: `cloud.html` →
+  `src/cloud-main.js` → `CloudRoot.svelte`, which boots the session and mounts the existing `App` embedded
+  only after a verified session AND the vault capability answer. The session boundary is same-origin:
+  every request is same-origin JSON with explicit credentials over the Vite `/api/cloud` proxy, the
+  HttpOnly session cookie never touches JavaScript, no token is persisted, and logout, a 401, or an account
+  change reloads the whole document so no previous account's state survives. Note identity splits into
+  `NoteRef`: the UUID authorizes Cloud requests while `path` is display-only, and the same portable name in
+  Local and Cloud produces distinct refs with no cross-adapter call and no synchronization. The Cloud
+  capability set is exactly `notes.list`, `notes.read`, `notes.create`, `notes.update` plus `cloud.session`;
+  Local-only screens and actions are absent or truthfully unavailable, no dead control issues a request,
+  and no code path falls back to Local on a 401 or network failure. The server presenter derives DTO fields
+  with the only approved frontend imports (`parseFrontmatter` and `cardExcerpt` — pure presentation), and
+  writes follow the object-first protocol: the new content object is written first, then the metadata
+  pointer is inserted or compare-and-swapped, so a failed write never damages the old version; a stale base
+  answers `409 note_changed` and the client chooses reload, save-as-copy, or manual merge — never an
+  auto-overwrite.
+- **Loopback dev stand and artifact boundary (Task 7).** `npm run dev:cloud` (root `scripts/cloud-dev.mjs`)
+  composes the explicit memory adapters and the support-only dev outbox through `startServer`, starts Vite
+  in Cloud mode spawned directly with Node, and prints a single `MONOS_CLOUD_DEV_READY` line with the
+  deterministic loopback URLs (web `http://localhost:5174`, API `http://127.0.0.1:8001`, dev outbox
+  `http://127.0.0.1:8002`) only after all three answer; everything is validated before any listener opens
+  and an occupied port fails the stand without killing the pre-existing process. The Cloud build output
+  `webui/frontend/dist-cloud/` is git-ignored like `dist/` and carries no `manifest.webmanifest` or
+  `sw.js` — a Cloud-build-only Vite boundary removes the two Local PWA files from the Cloud output after
+  the public copy — while shared fonts and icons survive byte-for-byte and the Local `dist` keeps its PWA
+  files byte-identical. Browser acceptance runs through `webui/frontend/playwright.cloud.config.js` (the
+  two Cloud specs only, `workers: 1`, `retries: 0`, a fresh parent stand per spec file) against the real
+  composition and fails on any Local API or Electron bridge attempt.
 - **Status.** The identity foundation — invite-only accounts, verified email, server-side sessions,
-  recovery, and the HTTP API contracted in [CLOUD-API.md](CLOUD-API.md) — is in development. Cloud vault
-  notes, PWA clients, the offline replica, parity operations, and export/import are not shipped by this
-  foundation.
+  recovery — and the loopback web vertical slice (session-gated board and editor with note
+  list/create/read/update over the Cloud API) are in development, contracted in
+  [CLOUD-API.md](CLOUD-API.md). PWA/offline clients, the offline replica, desktop Cloud, full parity
+  operations, explicit Local↔Cloud transfer, and production providers are not shipped.
 
 ## Data model
 

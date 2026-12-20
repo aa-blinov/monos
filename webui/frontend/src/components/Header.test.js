@@ -276,3 +276,34 @@ test('Cloud: поиск, тег-подсказки, quick note и папка с�
   // Focus and input nowhere near a tag suggestion: no /api/tags, no /api/search.
   expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([]);
 });
+// --- Task 7 acceptance regression: the real Cloud dashboard combination -------
+// App passes showSearch={isDashboardRoute && caps.search}; Cloud grants no search
+// capability, so the phone dashboard renders showSearch:false with creation on.
+test('Cloud: showSearch false mit newNoteInHeader zeigt Notizerstellung, keine Suche, keine Requests', async () => {
+  configureVaultRuntime(createCloudRuntime({
+    user: { id: 'user-1' },
+    vaultId: 'vault-1',
+    capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+  }));
+  const fetchMock = vi.fn(async () => jsonResponse([], true));
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Header, {
+    showBack: false,
+    showSearch: false,
+    newFolderInHeader: true,
+    newNoteInHeader: true,
+  });
+  const newNoteHandler = vi.fn();
+  component.$on('newNote', newNoteHandler);
+
+  const noteButton = screen.getByTestId('header-new-note');
+  expect(screen.queryByPlaceholderText(uiText.header.search)).toBeNull(), 'no search field without the capability';
+  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard })).toBeNull(), 'quick note stays capability-gated';
+  expect(screen.queryByTestId('header-new-folder')).toBeNull(), 'folder stays capability-gated';
+
+  await fireEvent.click(noteButton);
+  expect(newNoteHandler).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([]);
+});

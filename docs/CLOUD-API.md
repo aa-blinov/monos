@@ -1,18 +1,22 @@
 # Monos Cloud API
 
-The exact HTTP contract of the Cloud identity foundation (`cloud/api`), as implemented and tested in Tasks
-1–8 of the approved identity plan. This document describes identity routes only: Cloud vault notes,
-attachments, parity operations, export/import, PWA clients, and the offline replica are later plans and do
-not exist. Any `/api` route not listed here answers `404 not_found`. For local startup, adapter boundaries,
-and startup refusal codes, see [cloud/api/README.md](../cloud/api/README.md).
+The exact HTTP contract of the Cloud service (`cloud/api`): the identity foundation plus the personal-vault
+notes vertical slice, as implemented and tested in Tasks 1–7 of the approved plans. Attachments, parity
+operations (tree, search, folders/tags, rename/move, delete/trash, templates, saved searches, locks,
+version history), export/import, PWA clients, the offline replica, and production providers are later
+plans and do not exist. Any `/api` route not listed here answers `404 not_found`. For local startup, the
+loopback dev stand, adapter boundaries, and startup refusal codes, see
+[cloud/api/README.md](../cloud/api/README.md).
 
-Every error answer has the same JSON shape: `{ "detail": string, "code": string }`. Unexpected failures
-never expose stacks, secrets, or local paths.
+Every error answer has the same JSON shape: `{ "detail": string, "code": string }` (the 409 `note_changed`
+answer additionally carries `currentVersion`). Unexpected failures never expose stacks, secrets, or local
+paths.
 
 ## Composition and configuration
 
-- `createApp({ repo, mailer, rateLimitStore, config, clock })` composes only explicit adapters and only a
-  config produced by `loadConfig(env)`; omitted, forged, or tampered configs fail `invalid_config`.
+- `createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock })` composes only
+  explicit adapters and only a config produced by `loadConfig(env)`; omitted, forged, or tampered configs
+  fail `invalid_config`.
 - Every repo, mailer, and rate-limit adapter declares a boolean `isMemoryAdapter`. Unmarked or non-boolean
   adapters fail `invalid_adapter_contract` in every environment; production accepts only explicit `false`
   and refuses memory adapters with `development_adapters_forbidden` before any listener opens.
@@ -43,6 +47,11 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET | `/api/cloud/auth/me` | session; no Origin, no rate limit | `200 { user }` |
 | POST | `/api/cloud/auth/recovery/request` | `{ email }` + Origin + rate limit | `204` empty, always generic |
 | POST | `/api/cloud/auth/recovery/confirm` | `{ code, password }` + Origin + rate limit | `204` empty (no session) |
+| GET | `/api/cloud/vault` | session + verified | `200 { vault, capabilities }` |
+| GET | `/api/cloud/notes` | session + verified; query `limit` (1–100, default 36), `offset` (≥0, default 0) | `200 { notes, total, limit, offset, hasMore }` |
+| POST | `/api/cloud/notes` | `{ path, content }` strict + session + verified + Origin | `201 { note }` |
+| GET | `/api/cloud/notes/:id` | session + verified; `:id` must be a UUID | `200 { note }` |
+| PUT | `/api/cloud/notes/:id` | `{ content, baseVersion }` strict + session + verified + Origin; `:id` must be a UUID | `200 { note }` |
 
 `{ user }` is always exactly the public DTO `{ id, email, role, verifiedAt }`. Password hashes, raw
 invite/verification/recovery codes, session tokens, and token hashes never appear in any response body.
@@ -172,6 +181,51 @@ operational monitoring. It is not claimed that timing cannot reveal account exis
   Hashing before code validation means invalid attempts incur Argon2 cost; the route rate limit is the
   mandatory mitigation.
 
+## Personal vault notes (vertical slice)
+
+Five routes mount at `/api/cloud` (see the route summary). Every one chains `requireSession` →
+`requireVerified`; the mutations (`POST`/`PUT`) then chain `requireOrigin`. The five-attempt auth limiter
+is deliberately NOT applied here: note autosaves are high-frequency and this slice is loopback-only.
+Tenancy is per session user: every route reads and writes only `req.auth.user`'s own vault, and a
+malformed or foreign `:id` is the same `404 not_found` as an unknown one, so the boundary never becomes
+an oracle for which ids exist.
+
+**DTOs.** `NoteSummary = { id, path, name, excerpt, category, tags, pinned, version, createdAt, updatedAt }`;
+`NoteDetail = NoteSummary & { content }`. `id` and `version` are UUIDs; `path` is the portable relative
+Markdown path — display-only, never authorizing a request (identity is the UUID alone). `name` is the
+frontmatter title or the filename without the canonical lowercase `.md` suffix; `excerpt`, `category`,
+`tags`, and `pinned` are derived from the content with the same pure presentation helpers the Local
+frontend uses (`parseFrontmatter`, `cardExcerpt` — the only approved frontend imports). List answers never
+include `content`. The content itself passes through byte-for-byte: wiki links and relative attachment
+references are never rewritten, and no UUID is ever injected into it.
+
+- **GET /vault** answers `{ vault: { id }, capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] }`,
+  creating the caller's vault atomically on first use (one vault per user).
+- **GET /notes** pages the caller's notes newest-first (`updatedAt` DESC, `id` ASC). The query is strict:
+  only `limit` and `offset`, each a plain decimal integer; `limit` defaults to 36 and is bounded to 1–100,
+  `offset` defaults to 0. Unknown keys, repeats, signs, fractions, or out-of-range values fail
+  `400 invalid_request`. The answer is `{ notes, total, limit, offset, hasMore }`.
+- **POST /notes** creates a note from `{ path, content }` (strict body; unknown keys fail
+  `400 invalid_request`). The path is validated as a portable relative Markdown path (`400 invalid_path`,
+  fixed detail that never echoes the input). A duplicate path fails `409 note_exists`; the object-first
+  write protocol below leaves the existing note untouched.
+- **GET /notes/:id** answers `{ note: NoteDetail }`. A malformed `:id` (not a UUID) is the same
+  `404 not_found` as an unknown id.
+- **PUT /notes/:id** compare-and-swaps `{ content, baseVersion }` (strict body). `baseVersion` must be the
+  caller's current version UUID; a stale base fails `409 note_changed` with
+  `{ detail: 'The note changed on the server', code: 'note_changed', currentVersion }` — there is no
+  automatic retry and no last-write-wins; the client chooses explicitly (reload, save-as-copy, or manual
+  merge in the web client).
+
+**Object-first write protocol.** Create and update alike generate a fresh note/version UUID for every
+revision, write the new content object FIRST, then insert or compare-and-swap the metadata pointer. On a
+duplicate path, stale base, missing note, or pointer error, only that new object is best-effort deleted
+and the original conflict/error is preserved — a failed write never damages the old version, which stays
+readable. Older version objects are retained for the later history/retention plan. Every read DTO is
+derived from the current canonical object, so a missing object is the fixed `500 note_object_missing`,
+never an empty note. Task 1 repository collisions (`409 vault_id_conflict`, `409 note_id_conflict`)
+propagate unchanged: the service never retries ID generation or rebinds an id.
+
 ## Session cookie
 
 - Name: `monos_cloud_session`. Host-only: no `Domain` attribute is ever emitted.
@@ -186,7 +240,8 @@ operational monitoring. It is not claimed that timing cannot reveal account exis
 ## Rate limiting
 
 Eight routes are limited — bootstrap, invitations, accept-invite, verify-email, verification/request,
-login, recovery/request, recovery/confirm. Logout and `GET /me` are unlimited. Each limited route
+login, recovery/request, recovery/confirm. Logout, `GET /me`, and the personal-vault note routes are
+unlimited (note autosaves are high-frequency and this slice is loopback-only). Each limited route
 constructs exactly one limiter with a fixed 15-minute window and max 5 hits; hit 6 and later answer
 `429 { "detail": "Too many requests", "code": "too_many_requests" }` with a `Retry-After` header derived
 from the window reset (whole seconds, minimum 1).
@@ -233,6 +288,8 @@ unrecognized body-parser errors and any future codes are answered fail-closed an
 | 400 | `invalid_email` | `Email must be a valid email address` |
 | 400 | `weak_password` | `Password must be 12-128 characters long` |
 | 400 | `invalid_code` | `Code is invalid, expired, or already used` |
+| 400 | `invalid_path` | `Invalid note path` |
+| 400 | `invalid_pagination` | `Invalid pagination` |
 | 401 | `invalid_credentials` | `Invalid email or password` |
 | 401 | `unauthorized` | `Authentication required` |
 | 403 | `origin` | `Origin is not allowed` |
@@ -242,6 +299,10 @@ unrecognized body-parser errors and any future codes are answered fail-closed an
 | 403 | `owner_required` | `Owner role required` |
 | 404 | `not_found` | `Not found` |
 | 409 | `email_already_exists` | `Email already exists` |
+| 409 | `note_exists` | `A note with this path already exists` |
+| 409 | `note_changed` | `The note changed on the server` (the body also carries `currentVersion`) |
+| 409 | `vault_id_conflict` | `Vault id already belongs to another user` |
+| 409 | `note_id_conflict` | `Note id already exists in this vault` |
 | 413 | `payload_too_large` | `Request body is too large` |
 | 429 | `too_many_requests` | `Too many requests` |
 | 500 | `internal_error` | `Internal server error` |
@@ -255,6 +316,7 @@ unrecognized body-parser errors and any future codes are answered fail-closed an
 | 500 | `invalid_session_cookie` | session-cookie input is invalid |
 | 500 | `insecure_production_cookie` | `Production session cookies must set Secure` |
 | 500 | `invalid_code_purpose` | `Invalid code purpose` |
+| 500 | `note_object_missing` | `Note content object is missing` |
 
 Server-composition codes (`invalid_config`, `invalid_adapter_contract`, `development_adapters_forbidden`,
 `missing_production_config`, `invalid_allowed_origins`, and the entry-point refusal codes) are startup

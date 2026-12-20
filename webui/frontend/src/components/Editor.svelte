@@ -373,6 +373,13 @@
   // The Cloud stale-write boundary: a 409 note_changed suspends saving and opens
   // the explicit conflict modal. Nothing merges, retries or autosaves while open.
   let cloudConflict = null;
+  // Save-as-copy resolved-source handoff: from the copy POST until the copy snapshot is
+  // adopted, every write that could still target the original stays suspended. The modal is
+  // closed during the handoff — this marker, not the modal, keeps the save guards engaged.
+  let cloudCopyHandoff = null;
+  // Set when the copy snapshot is adopted: a late note_changed for the resolved source must
+  // not reopen the modal. Cleared when the source is loaded again, so genuine conflicts re-arm.
+  let cloudResolvedSource = null;
   /** The version of the text on disk this editor started from; sent with every save (see saveFileContent). */
   let diskVersion = '';
   /** Who wrote each side of this note's conflict, and when; null until known. */
@@ -385,8 +392,9 @@
   /** The note last loaded while the conflict list already named it: a later arrival of that list reloads once. */
   let conflictCheckedFor = null;
   // In conflict either way: markers in the text, a deletion against a change, a sealed note,
-  // or an open Cloud stale-write conflict (nothing saves while its modal is open).
-  $: inConflict = conflictCount > 0 || Boolean(deletedConflict) || Boolean(lockedConflictEntry) || Boolean(cloudConflict);
+  // an open Cloud stale-write conflict (nothing saves while its modal is open), or the
+  // save-as-copy handoff (nothing targets the original until the copy snapshot is adopted).
+  $: inConflict = conflictCount > 0 || Boolean(deletedConflict) || Boolean(lockedConflictEntry) || Boolean(cloudConflict) || Boolean(cloudCopyHandoff);
 
   // The conflict list loads after the app starts and after every sync; a note opened before it arrived
   // (straight from a link, or just as a sync finished) is read again once it names that note, so a locked
@@ -1084,18 +1092,26 @@
   }
 
   async function loadFile() {
+    // Back on the resolved source: its genuine conflict boundary re-arms.
+    if (cloudResolvedSource && (currentFile?.path === cloudResolvedSource.path || currentFile?.id === cloudResolvedSource.id)) {
+      cloudResolvedSource = null;
+    }
     return loadLifecycle.load();
   }
 
   async function savePendingLoadedFile(filePath) {
     if (!filePath || loadedFilePath !== filePath) return true;
+    // Save-as-copy handoff: the original's dirty text already rode the copy POST. The
+    // previous-note flush must neither write the original again nor block the copy load.
+    if (cloudCopyHandoff && filePath === cloudCopyHandoff.sourcePath) return true;
     flushEditorMarkdown();
     return flushPendingEdits();
   }
 
   function scheduleAutosave() {
     // While the Cloud conflict modal is open nothing autosaves: the person chooses first.
-    if (cloudConflict) return;
+    // The save-as-copy handoff suspends autosave the same way until the copy is adopted.
+    if (cloudConflict || cloudCopyHandoff) return;
     saveLifecycle.scheduleAutosave();
   }
 
@@ -1174,6 +1190,10 @@
 
   async function enterCloudConflict(ref) {
     if (localMode || cloudConflict) return;
+    // A save-as-copy handoff owns the transition: no conflict UI opens while it runs, and a
+    // late note_changed for the already-resolved source must not reopen the modal.
+    if (cloudCopyHandoff) return;
+    if (cloudResolvedSource && (pathOfRef(ref) === cloudResolvedSource.path || ref?.id === cloudResolvedSource.id)) return;
     saveLifecycle.cancelAutosave();
     saveLifecycle.cancelSavedMessageTimer();
     const conflict = { ref, localText: editedContent, latestContent: '', latestVersion: '', error: '', busy: true };
@@ -1224,12 +1244,31 @@
     const conflict = cloudConflict;
     if (!conflict || conflict.busy) return;
     cloudConflict = { ...conflict, busy: true, error: '' };
+    // The handoff suspends every write that could still target the original: the autosave and
+    // saved-message timers and the debounced metadata save are cancelled now, and the handoff
+    // marker below keeps the save guards engaged until the copy snapshot is adopted.
+    saveLifecycle.cancelAutosave();
+    saveLifecycle.cancelSavedMessageTimer();
+    metadataSaver.cancel();
     const portablePath = conflict.ref?.portablePath || portablePathOf(pathOfRef(conflict.ref));
     for (const candidate of copyPathCandidates(portablePath, 100)) {
       try {
         // A new UUID next to the original; the original is never written.
         const createdRef = await vault.adapter.createNoteAt({ portablePath: candidate, content: conflict.localText });
         if (!cloudConflictIsCurrent(conflict)) return;
+        // Resolved-source transition: the modal closes now, but the handoff marker — not the
+        // modal — holds every original-targeting write suspended until the copy is adopted.
+        cloudCopyHandoff = {
+          sourceRef: conflict.ref,
+          sourcePath: pathOfRef(conflict.ref),
+          copyRef: createdRef,
+          copyPath: pathOfRef(createdRef),
+          copyId: createdRef?.id ?? null,
+          copySeen: false,
+          localText: conflict.localText,
+          latestContent: conflict.latestContent,
+          latestVersion: conflict.latestVersion,
+        };
         cloudConflict = null;
         // The whole new ref rides the existing navigate event.
         dispatch('navigate', createdRef);
@@ -1245,6 +1284,39 @@
     if (cloudConflictIsCurrent(conflict)) {
       cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.copyFailed };
     }
+  }
+
+  // --- The save-as-copy handoff reactives ------------------------------------------------
+  // The copy became the current file: remember it, so a return to the source ends the handoff.
+  $: if (cloudCopyHandoff && !cloudCopyHandoff.copySeen && (currentFile?.path === cloudCopyHandoff.copyPath || currentFile?.id === cloudCopyHandoff.copyId)) {
+    cloudCopyHandoff = { ...cloudCopyHandoff, copySeen: true };
+  }
+  // Adoption: the copy snapshot is on screen. The handoff ends and the resolved source is
+  // remembered, so a late note_changed for the original cannot reopen the modal.
+  $: if (cloudCopyHandoff && !isLoading && (currentFile?.path === cloudCopyHandoff.copyPath || currentFile?.id === cloudCopyHandoff.copyId) && (loadedFilePath === cloudCopyHandoff.copyPath || loadedRef?.id === cloudCopyHandoff.copyId)) {
+    cloudResolvedSource = { path: cloudCopyHandoff.sourcePath, id: cloudCopyHandoff.sourceRef?.id ?? null };
+    cloudCopyHandoff = null;
+  }
+  // Route failure: the copy could not be loaded. Restore the explicit dirty conflict rather
+  // than writing the source; the dirty text stays exactly where the person left it.
+  $: if (cloudCopyHandoff && failedLoadPath && (currentFile?.path === cloudCopyHandoff.copyPath || currentFile?.id === cloudCopyHandoff.copyId) && (failedLoadPath === cloudCopyHandoff.copyPath || (currentFile?.path === failedLoadPath && loadedFilePath === cloudCopyHandoff.sourcePath))) {
+    const handoff = cloudCopyHandoff;
+    cloudCopyHandoff = null;
+    cloudConflict = {
+      ref: handoff.sourceRef,
+      localText: handoff.localText,
+      latestContent: handoff.latestContent,
+      latestVersion: handoff.latestVersion,
+      busy: false,
+      error: '',
+    };
+  }
+  // The person moved on to another note mid-handoff, or returned to the source once the copy
+  // was current: the copy POST already carries the dirty text, so the suspension simply ends.
+  $: if (cloudCopyHandoff && !isLoading && currentFile?.path && currentFile.path !== cloudCopyHandoff.copyPath && currentFile.id !== cloudCopyHandoff.copyId) {
+    const onSource = currentFile.path === cloudCopyHandoff.sourcePath || currentFile.id === cloudCopyHandoff.sourceRef?.id;
+    const settledHere = currentFile.path === loadedFilePath || currentFile.path === failedLoadPath;
+    if (settledHere && (!onSource || cloudCopyHandoff.copySeen)) cloudCopyHandoff = null;
   }
 
   async function refreshCloudConflictLatest(conflict) {

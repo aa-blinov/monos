@@ -7,6 +7,11 @@ const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
+  // The two Cloud specs run only under playwright.cloud.config.js against the
+  // loopback Cloud stand (root scripts/cloud-dev.mjs). The Local suite and the
+  // desktop-build suite never discover them; the release config's narrow
+  // testMatch needs no change.
+  testIgnore: [/cloud-vertical-slice\.spec\.js$/, /cloud-auth-and-conflict\.spec\.js$/],
   timeout: 45_000,
   expect: {
     timeout: 8_000,

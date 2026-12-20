@@ -1,6 +1,9 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { get } from 'svelte/store';
 import {
   acceptInvite,
@@ -724,4 +727,87 @@ test('revalidation: with no mounted Cloud runtime it is an idle no-op — no req
   assert.deepEqual(calls, [], 'no /me request is issued when nothing is mounted');
   assert.deepEqual(reloads, []);
   assert.deepEqual(get(cloudSession), { status: 'loading', user: null });
+});
+
+// --- Task 7: the deterministic Cloud proxy target and artifact boundary ------
+// The dev stand pins the Cloud API to http://127.0.0.1:8001 (Task 4's temporary
+// 8100 is gone), and the Cloud build output is not a PWA: the two Local PWA
+// files Vite copies from public/ are removed from the Cloud output only, while
+// every other public file and the entire Local build stay byte-for-byte.
+
+test('build: the Cloud dev proxy targets the deterministic loopback API and Local is unchanged', async () => {
+  const module = await import('../../../vite.config.js');
+  const resolve = module.default;
+  const saved = process.env.VITE_CLOUD_API_URL;
+  delete process.env.VITE_CLOUD_API_URL;
+  try {
+    const cloudDev = resolve({ mode: 'cloud', command: 'serve' });
+    assert.equal(cloudDev.server.proxy['/api/cloud'].target, 'http://127.0.0.1:8001');
+    const localDev = resolve({ mode: 'development', command: 'serve' });
+    assert.equal(localDev.server.proxy['/api'].target, 'http://127.0.0.1:8000');
+    assert.equal(typeof localDev.server.proxy['/api'].rewrite, 'function');
+  } finally {
+    if (saved === undefined) delete process.env.VITE_CLOUD_API_URL;
+    else process.env.VITE_CLOUD_API_URL = saved;
+  }
+  // An explicit override still wins, and only for the Cloud proxy.
+  process.env.VITE_CLOUD_API_URL = 'http://127.0.0.1:9999';
+  try {
+    const cloudDev = resolve({ mode: 'cloud', command: 'serve' });
+    assert.equal(cloudDev.server.proxy['/api/cloud'].target, 'http://127.0.0.1:9999');
+    const localDev = resolve({ mode: 'development', command: 'serve' });
+    assert.equal(localDev.server.proxy['/api'].target, 'http://127.0.0.1:8000');
+  } finally {
+    delete process.env.VITE_CLOUD_API_URL;
+  }
+});
+
+test('build: the Cloud artifact cleanup removes only sw.js and manifest.webmanifest from a Cloud output directory', async () => {
+  const module = await import('../../../vite.config.js');
+  assert.equal(typeof module.removeCloudPwaArtifacts, 'function', 'the cleanup is exported for direct exercise');
+  const publicDir = fileURLToPath(new URL('../../../public', import.meta.url));
+  const outDir = mkdtempSync(join(tmpdir(), 'monos-cloud-artifacts-'));
+  try {
+    // Simulate Vite's verbatim public/ copy into the Cloud output directory.
+    cpSync(publicDir, outDir, { recursive: true });
+    module.removeCloudPwaArtifacts(outDir);
+    assert.equal(existsSync(join(outDir, 'sw.js')), false, 'sw.js is removed from the Cloud output');
+    assert.equal(existsSync(join(outDir, 'manifest.webmanifest')), false, 'manifest.webmanifest is removed');
+    // Every other public root file survives byte-for-byte.
+    for (const name of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon.svg']) {
+      assert.deepEqual(readFileSync(join(outDir, name)), readFileSync(join(publicDir, name)), `${name} survives byte-for-byte`);
+    }
+    // The shared fonts survive byte-for-byte.
+    const publicFonts = readdirSync(join(publicDir, 'fonts')).sort();
+    assert.deepEqual(readdirSync(join(outDir, 'fonts')).sort(), publicFonts);
+    for (const name of publicFonts) {
+      assert.deepEqual(readFileSync(join(outDir, 'fonts', name)), readFileSync(join(publicDir, 'fonts', name)), `fonts/${name} survives byte-for-byte`);
+    }
+    // The cleanup is idempotent and never touches the source public/ directory.
+    module.removeCloudPwaArtifacts(outDir);
+    assert.equal(existsSync(join(publicDir, 'sw.js')), true, 'the source public/sw.js is never deleted');
+    assert.equal(existsSync(join(publicDir, 'manifest.webmanifest')), true);
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('build: the artifact boundary is wired only into the Cloud build, never into Local', async () => {
+  const module = await import('../../../vite.config.js');
+  const resolve = module.default;
+  const cloudBuild = resolve({ mode: 'cloud', command: 'build' });
+  assert.ok(
+    cloudBuild.plugins.some((plugin) => plugin.name === 'monos-cloud-artifact-boundary'),
+    'the Cloud build carries the artifact boundary plugin',
+  );
+  for (const [mode, command] of [
+    ['production', 'build'],
+    ['development', 'serve'],
+  ]) {
+    const local = resolve({ mode, command });
+    assert.ok(
+      !local.plugins.some((plugin) => plugin.name === 'monos-cloud-artifact-boundary'),
+      `the Local ${command} config has no Cloud artifact cleanup`,
+    );
+  }
 });
