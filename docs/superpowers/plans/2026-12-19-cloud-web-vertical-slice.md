@@ -419,6 +419,7 @@ Stage only Task 5 files and commit with `feat(cloud): reuse app shell through va
 - Create: `webui/frontend/src/lib/vault/conflict.js`
 - Create: `webui/frontend/src/lib/vault/conflict.test.js`
 - Modify: `webui/frontend/src/lib/strings.js`
+- Modify: `docs/LIB.md`
 
 **Interfaces:**
 - Consumes: Task 3 `readNote/createNoteAt/updateNote` and Task 5 capability runtime. `Editor` accepts `export let initialSnapshot = null`; Task 5 supplies it only from Cloud `openRoute`, and the first load adopts it once before returning to ordinary `readNote(ref)` loads. Local always passes null.
@@ -445,7 +446,7 @@ Simulate `409 note_changed`. Assert Editor fetches the latest snapshot, opens `C
 
 - [ ] **Step 5: Implement the conflict boundary**
 
-Keep Local's existing `saveOrCombine` path unchanged. In Cloud, catch `note_changed` before that Local merge branch, suspend the save lifecycle, and open the modal. `conflict.js` contains only pure copy-path/conflict-state helpers; the modal uses the existing kit `Modal`/`Portal`, theme tokens, keyboard focus, and both locales. No conflict marker text is silently written to canonical Cloud Markdown.
+Keep Local's existing `saveOrCombine` path unchanged. In Cloud, catch `note_changed` before that Local merge branch, suspend the save lifecycle, and open the modal. `conflict.js` contains only pure copy-path/conflict-state helpers; add the module and its sibling test to `docs/LIB.md` in the same change. The modal uses the existing kit `Modal`/`Portal`, theme tokens, keyboard focus, and both locales. No conflict marker text is silently written to canonical Cloud Markdown.
 
 - [ ] **Step 6: Gate the remaining editor chrome**
 
@@ -455,7 +456,9 @@ Filter EditorHeader/NoteFooter/RichEditor actions by capability. This slice reta
 
 Run: `cd webui/frontend && node --test src/lib/editor-load-lifecycle.test.js src/lib/editor-save-writer.test.js src/lib/editor-save-lifecycle.test.js src/lib/vault/conflict.test.js src/lib/attachments.test.js src/lib/local-file-open.test.js && node_modules/.bin/vitest run src/components/Editor.test.js src/components/CloudNoteConflictModal.test.js src/components/NoteFooter.test.js src/components/RichEditor.test.js src/components/RichEditor.image.test.js`
 Run: `cd webui/frontend && npm test && npm run check`
-Expected: all PASS, including the unchanged Local suite.
+Run: `cd webui/frontend && npm run build && npm run build:cloud`
+Run: `npm run test:docs` from the repository root.
+Expected: all PASS, including the unchanged Local suite, both builds, and the LIB/docs freshness gate.
 
 - [ ] **Step 8: Commit**
 
