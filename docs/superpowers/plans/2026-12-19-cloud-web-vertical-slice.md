@@ -395,6 +395,8 @@ Stage only Task 5 files and commit with `feat(cloud): reuse app shell through va
 ### Task 6: Move Editor load/save to the vault contract and add explicit Cloud conflict handling
 
 **Files:**
+- Modify: `webui/frontend/src/App.svelte`
+- Modify: `webui/frontend/src/App.test.js`
 - Modify: `webui/frontend/src/components/Editor.svelte`
 - Modify: `webui/frontend/src/components/Editor.test.js`
 - Modify: `webui/frontend/src/components/RichEditor.svelte`
@@ -403,7 +405,10 @@ Stage only Task 5 files and commit with `feat(cloud): reuse app shell through va
 - Modify: `webui/frontend/src/components/NoteFooter.svelte`
 - Modify: `webui/frontend/src/components/NoteFooter.test.js`
 - Modify: `webui/frontend/src/components/EditorHeader.svelte`
+- Modify: `webui/frontend/src/components/NotePage.svelte`
+- Modify: `webui/frontend/src/components/NotePage.test.js`
 - Modify: `webui/frontend/src/lib/editor-api.js`
+- Modify: `webui/frontend/src/lib/editor-api.test.js`
 - Modify: `webui/frontend/src/lib/editor-load-lifecycle.js`
 - Modify: `webui/frontend/src/lib/editor-load-lifecycle.test.js`
 - Modify: `webui/frontend/src/lib/editor-save-writer.js`
@@ -426,14 +431,15 @@ Stage only Task 5 files and commit with `feat(cloud): reuse app shell through va
 - Produces ref-based wrappers `loadFileContent(ref)`, `loadFileInfo(ref)`, `saveFileContent(ref, rawContent, baseVersion)`, `saveFileMetadata(ref, payload)`, and `saveFileContentOnLeave(ref, rawContent, baseVersion)`.
 - Updates controller hooks to `createLoadLifecycle` deps `readNote(noteRef)` and `createSaveWriter` deps `write(noteRef, text)`, `markFileSaved(noteRef, saved)`, and `loadFileContent(noteRef)`. Display/equality state may continue to compare `noteRef.path`; transport always receives the whole ref. `saveFileMetadata` maps Local `payload.base_version` to Cloud `baseVersion`, and leave-save calls `updateNote(ref, { content, baseVersion, keepalive: true })`.
 - Produces `copyPathCandidates(portablePath, limit = 100)`: `Name (conflict copy).md`, then `Name (conflict copy 2).md` through 100, preserving folder and extension.
+- Preserves the Task 5 route fix: `NotePage` swaps `currentFile`/`initialSnapshot` only after the latest successful open, keeps `openSeq`, intentionally unmounts on an empty path, and keeps the previous Editor plus a banner on route error. Save-as-copy navigation carries the new whole ref through the existing `navigate` event. `App` gates `syncBoardPins` with `localMode`; Editor gates every bridge/raw Local call by mode and capability, including the module-level `loadAgentCommand()` when `monosTerminal` exists, `refreshGitState`, pin/note-refresh subscriptions, tags/categories/folders, locks, export, trash, terminal and agent paths.
 
 - [ ] **Step 1: Write failing editor contract tests**
 
-Assert Cloud open performs one `readNote` and no backlinks/connections/Git/lock requests; Local open keeps its existing request order, conflict behavior, and file-info shape, including leaving `metadata.pinned` absent when Local omitted it. Assert content, metadata, and leave saves pass the ref's UUID and `baseVersion`; an empty Cloud base version fails client-side with `base_version_required` and sends nothing. Assert attachment/local-file actions are absent and their wrappers reject before fetch without the capability. Assert wiki resolve/suggest/open/create-linked-note controls make no `/api/notes/suggest` or `/api/notes/resolve-link` request without `links.resolve`, and tag/category suggestions make no Local request. Use a raw-HTML/script-like Markdown fixture and prove it keeps the existing source-mode/sanitized rendering path, with no new note-derived HTML sink and no CSP change. Keep every existing Local editor lifecycle/writer test green.
+Assert Cloud open performs one `readNote` and no backlinks/connections/Git/lock requests; Local open keeps its existing request order, conflict behavior, and file-info shape, including leaving `metadata.pinned` absent when Local omitted it. Assert content, metadata, and leave saves pass the ref's UUID and `baseVersion`; an empty Cloud base version fails client-side with `base_version_required` and sends nothing. Assert attachment/local-file actions are absent and their wrappers reject before fetch without the capability. Assert wiki resolve/suggest/open/create-linked-note controls make no `/api/notes/suggest` or `/api/notes/resolve-link` request without `links.resolve`, and tag/category suggestions make no Local request. Use a raw-HTML/script-like Markdown fixture and prove it keeps the existing source-mode/sanitized rendering path, with no new note-derived HTML sink and no CSP change. Keep every existing Local editor lifecycle/writer test green. Restore a rendered Cloud `NotePage` + real Editor case: `openRoute` performs one `readNote`, Editor adopts `initialSnapshot` once without a second read, and no Local request occurs even with `monosTerminal` installed. Retain the Local A→B same-Editor save-gate test and add the corresponding Cloud route-error/stale-answer cases. Gate `syncBoardPins` before Cloud mounts. Test `editor-api.js` directly: null/undefined/empty Cloud base versions fail with `base_version_required` before fetch; whitespace-only and truthy non-string values are not silently rewritten by the client and remain subject to the server's UUID/version validation. Local request order, payload shape, tab normalization and omitted `metadata.pinned` stay unchanged.
 
 - [ ] **Step 2: Run the tests and verify they fail**
 
-Run: `cd webui/frontend && node --test src/lib/editor-load-lifecycle.test.js src/lib/editor-save-writer.test.js src/lib/editor-save-lifecycle.test.js src/lib/vault/conflict.test.js src/lib/attachments.test.js src/lib/local-file-open.test.js && node_modules/.bin/vitest run src/components/Editor.test.js src/components/CloudNoteConflictModal.test.js src/components/NoteFooter.test.js src/components/RichEditor.test.js src/components/RichEditor.image.test.js`
+Run: `cd webui/frontend && node --test src/lib/editor-api.test.js src/lib/editor-load-lifecycle.test.js src/lib/editor-save-writer.test.js src/lib/editor-save-lifecycle.test.js src/lib/vault/conflict.test.js src/lib/attachments.test.js src/lib/local-file-open.test.js && node_modules/.bin/vitest run src/App.test.js src/components/NotePage.test.js src/components/Editor.test.js src/components/CloudNoteConflictModal.test.js src/components/NoteFooter.test.js src/components/RichEditor.test.js src/components/RichEditor.image.test.js`
 Expected: FAIL on the new Cloud cases.
 
 - [ ] **Step 3: Implement ref-based load and save**
@@ -454,7 +460,7 @@ Filter EditorHeader/NoteFooter/RichEditor actions by capability. This slice reta
 
 - [ ] **Step 7: Run editor and frontend regression checks**
 
-Run: `cd webui/frontend && node --test src/lib/editor-load-lifecycle.test.js src/lib/editor-save-writer.test.js src/lib/editor-save-lifecycle.test.js src/lib/vault/conflict.test.js src/lib/attachments.test.js src/lib/local-file-open.test.js && node_modules/.bin/vitest run src/components/Editor.test.js src/components/CloudNoteConflictModal.test.js src/components/NoteFooter.test.js src/components/RichEditor.test.js src/components/RichEditor.image.test.js`
+Run: `cd webui/frontend && node --test src/lib/editor-api.test.js src/lib/editor-load-lifecycle.test.js src/lib/editor-save-writer.test.js src/lib/editor-save-lifecycle.test.js src/lib/vault/conflict.test.js src/lib/attachments.test.js src/lib/local-file-open.test.js && node_modules/.bin/vitest run src/App.test.js src/components/NotePage.test.js src/components/Editor.test.js src/components/CloudNoteConflictModal.test.js src/components/NoteFooter.test.js src/components/RichEditor.test.js src/components/RichEditor.image.test.js`
 Run: `cd webui/frontend && npm test && npm run check`
 Run: `cd webui/frontend && npm run build && npm run build:cloud`
 Run: `npm run test:docs` from the repository root.
@@ -462,7 +468,7 @@ Expected: all PASS, including the unchanged Local suite, both builds, and the LI
 
 - [ ] **Step 8: Commit**
 
-Stage only Task 6 files and commit with `fix(cloud): refuse stale note writes explicitly` using the required heredoc.
+Stage only Task 6 files and commit with `fix(cloud): refuse stale note writes explicitly` using the required heredoc. If the implementation needs any file outside this list (including `vault/cloud-adapter.js` or `vault/contract.js`), stop and request a controller amendment rather than expanding scope silently. Do not stage or delete generated `webui/frontend/dist-cloud/`.
 
 ### Task 7: Add the full-stack dev stand, browser acceptance, CI, and honest documentation
 
