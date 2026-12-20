@@ -487,7 +487,10 @@ Stage only Task 6 files and commit with `fix(cloud): refuse stale note writes ex
 - Create: `webui/frontend/e2e/cloud-auth-and-conflict.spec.js`
 - Modify: `package.json`
 - Modify: `webui/frontend/package.json`
+- Modify: `.gitignore`
 - Modify: `.github/workflows/ci.yml`
+- Modify: `webui/frontend/vite.config.js`
+- Modify: `webui/frontend/src/lib/cloud/session.test.js`
 - Modify: `cloud/api/README.md`
 - Modify: `docs/CLOUD-API.md`
 - Modify: `docs/architecture.md`
@@ -498,20 +501,26 @@ Stage only Task 6 files and commit with `fix(cloud): refuse stale note writes ex
 **Interfaces:**
 - Consumes: all previous tasks.
 - Produces root `npm run dev:cloud`, frontend `test:e2e:cloud`, and a loopback-only manual stand with defaults web `http://localhost:5174`, API `http://127.0.0.1:8001`, and dev outbox `http://127.0.0.1:8002`.
+- Produces a deterministic Cloud artifact boundary: `dist-cloud/` is ignored like `dist/`; the Vite Cloud fallback proxy targets `http://127.0.0.1:8001`, not Task 4's temporary `8100`; Cloud output contains shared fonts/icons but no `manifest.webmanifest` or `sw.js`, while Local `dist` keeps its existing PWA files byte-for-byte.
 
 - [ ] **Step 1: Write failing dev-stand security tests**
 
 In `support/dev-outbox-server.test.js`, assert the outbox server binds only `127.0.0.1`, exposes messages only from its explicit development outbox instance, and is never imported/mounted by the production CLI or `createApp`. Assert invite/verification/recovery/session codes never appear in normal API responses or logs; the separately generated bootstrap token appears only in the explicit development setup output. In `scripts/cloud-dev.test.mjs`, spawn the real parent script and assert invalid port/origin configuration fails before any listener and SIGINT/SIGTERM cleanup releases API, outbox, and Vite children.
 
+In `webui/frontend/src/lib/cloud/session.test.js`, assert the Cloud fallback proxy target is `http://127.0.0.1:8001` while Local proxy/build behavior is unchanged. Exercise the Cloud-only artifact cleanup against a temporary output directory: `sw.js` and `manifest.webmanifest` are removed, shared icons/fonts survive, and the Local configuration has no such cleanup. Add a real build-output assertion to the final gate rather than relying only on source-text matching.
+
 - [ ] **Step 2: Run the tests and verify they fail**
 
 Run: `cd cloud/api && node --test support/dev-outbox-server.test.js`
 Run: `cd ../.. && node --test scripts/cloud-dev.test.mjs`
-Expected: FAIL because the dev-only server and parent script do not exist.
+Run: `cd webui/frontend && node --test src/lib/cloud/session.test.js`
+Expected: FAIL because the dev-only server and parent script do not exist, and the deterministic proxy/artifact boundary is not implemented.
 
 - [ ] **Step 3: Implement the manual full-stack stand**
 
 `cloud-dev.mjs` composes the explicit memory auth/vault/object/rate-limit adapters and outbox through `startServer`, starts Vite in Cloud mode, and supplies a validated bootstrap token through the environment or prints a generated one once for local setup. It sets `CLOUD_ALLOWED_ORIGINS` to exactly `http://localhost:5174,http://127.0.0.1:5174` by default and passes `VITE_CLOUD_API_URL=http://127.0.0.1:8001` to the proxy. The separate support-only outbox HTTP server lets the developer read invite/verification/recovery codes without putting them in logs. It is not part of the shipped app or production composition. The script forwards signals and stops every child/listener.
+
+In `vite.config.js`, change the Cloud fallback proxy target from Task 4's temporary `8100` to `8001` and add a Cloud-build-only boundary for the Local PWA files Vite copies from `public/`: the Cloud artifact must not contain `sw.js` or `manifest.webmanifest`, while shared fonts/icons and the entire Local build remain unchanged. Implement this in the build configuration, not by deleting source `public/` files or manually cleaning generated directories. Add `webui/frontend/dist-cloud/` to `.gitignore` beside the existing `dist/` rule.
 
 - [ ] **Step 4: Write the browser acceptance scenarios**
 
@@ -524,15 +533,16 @@ Expected: all Cloud scenarios PASS on the real Vite + HTTP composition, not only
 
 - [ ] **Step 6: Wire CI and documentation**
 
-Add `cloud/api` `npm ci`, `npm run check:cloud`, `npm run test:cloud`, and `test:e2e:cloud` to CI; current workflows do not run the existing Cloud suite, so this is required rather than optional. Extend root `test:cloud` to run `node --test scripts/cloud-dev.test.mjs` before `npm --prefix cloud/api test`, so the parent stand cleanup test is included rather than orphaned. Update `docs/CLOUD-API.md` with the five new routes/DTOs/errors and remove the statement that notes do not exist. `docs/architecture.md` records the two entries, same-origin session boundary, NoteRef identity split, capability set, allowed pure presentation imports, and object-first write protocol. `docs/LIB.md` lists every new frontend module/test. `PRODUCT.md` says only that a loopback Cloud web vertical slice exists in development and explicitly lists PWA/offline/desktop Cloud/full parity/transfer/production providers as not shipped. Link this plan from the spec's delivery note without changing its approved boundaries.
+Add `cloud/api` `npm ci` to both CI jobs and `cloud/api/package-lock.json` to setup-node's `cache-dependency-path`. Add `npm run check:cloud` and `npm run test:cloud` to the check job, `npm run build:cloud` plus real Cloud/Local artifact-boundary assertions, and frontend `test:e2e:cloud` to the E2E job after the existing Local suite; current workflows do not run the existing Cloud suite, so this is required rather than optional. Extend root `test:cloud` to run `node --test scripts/cloud-dev.test.mjs` before `npm --prefix cloud/api test`, so the parent stand cleanup test is included rather than orphaned. Update `docs/CLOUD-API.md` with the five new routes/DTOs/errors and remove the statement that notes do not exist. `docs/architecture.md` records the two entries, same-origin session boundary, NoteRef identity split, capability set, allowed pure presentation imports, object-first write protocol, deterministic loopback URLs, and the ignored Cloud artifact/no-PWA boundary. `docs/LIB.md` lists every new frontend module/test. `PRODUCT.md` says only that a loopback Cloud web vertical slice exists in development and explicitly lists PWA/offline/desktop Cloud/full parity/transfer/production providers as not shipped. Link this plan from the spec's delivery note without changing its approved boundaries.
 
 - [ ] **Step 7: Run every affected repository gate**
 
-Run from `webui/frontend`: `npm test`, `npm run check`, `npm run build`, `npm run build:cloud`, and `npm run test:e2e:cloud`.
+Run from `webui/frontend`: `node --test src/lib/cloud/session.test.js`, `npm test`, `npm run check`, `npm run build`, `npm run build:cloud`, and `npm run test:e2e:cloud`.
 Run from `webui/backend`: `npm test` and `node --check index.js search.js database.js`.
 Run from the root: `npm run test:cloud`, `npm run check:cloud`, `npm run test:electron`, `npm run test:docs`, `npm run test:release`, `npm run check:deps`, and `git diff --check`.
+From the repository root, assert the real build outputs: `test ! -e webui/frontend/dist-cloud/sw.js`, `test ! -e webui/frontend/dist-cloud/manifest.webmanifest`, `test -f webui/frontend/dist-cloud/icon.svg`, `test -d webui/frontend/dist-cloud/fonts`, `test -f webui/frontend/dist/sw.js`, `test -f webui/frontend/dist/manifest.webmanifest`, `cmp webui/frontend/public/sw.js webui/frontend/dist/sw.js`, and `cmp webui/frontend/public/manifest.webmanifest webui/frontend/dist/manifest.webmanifest`. Confirm `git status --short` no longer reports generated `dist-cloud/` after the ignore rule.
 Run the existing Local Playwright smoke suite and the pinned house-style check from `AGENTS.md`; inspect both `ci` and `House style` rather than assuming one covers the other.
-Expected: every affected check PASS; any failure is fixed before commit.
+Expected: every affected check and artifact assertion PASS; any failure is fixed before commit.
 
 - [ ] **Step 8: Commit the verified vertical slice**
 
