@@ -8,6 +8,7 @@ import {
   vaultRuntimeMissing,
   capabilityRequired,
   noteRefRequired,
+  baseVersionRequired,
   isCloudNoteId,
   requireCloudNoteId,
   portablePathOf,
@@ -56,6 +57,10 @@ test('contract errors carry their stable codes', () => {
   const ref = noteRefRequired();
   assert.ok(ref instanceof VaultError);
   assert.equal(ref.code, 'note_ref_required');
+
+  const base = baseVersionRequired();
+  assert.ok(base instanceof VaultError);
+  assert.equal(base.code, 'base_version_required');
 });
 
 test('isCloudNoteId accepts only UUID-shaped identities', () => {

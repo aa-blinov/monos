@@ -43,6 +43,10 @@ export function noteRefRequired() {
   return new VaultError('note_ref_required', 'A note ref with a Cloud UUID id is required');
 }
 
+export function baseVersionRequired() {
+  return new VaultError('base_version_required', 'A baseVersion is required on every Cloud update');
+}
+
 // The same UUID shape the Task 2 API validates on :id, so a malformed identity
 // fails here exactly like it fails there.
 const CLOUD_NOTE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

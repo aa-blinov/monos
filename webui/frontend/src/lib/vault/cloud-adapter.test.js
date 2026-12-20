@@ -242,6 +242,39 @@ test('updateNote sends { content, baseVersion } by UUID and returns the new vers
   }
 });
 
+test('updateNote refuses a missing baseVersion with base_version_required before any transport', async () => {
+  const updated = { ...DETAIL, version: 'v2', updatedAt: '2026-12-19T12:00:00.000Z' };
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/cloud/notes/')) return { body: { note: updated } };
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const ref = { id: UUID, path: 'notes/Folder/A.md', portablePath: 'Folder/A.md', version: 'v1' };
+    // Every missing form: omitted, explicit undefined, null, empty string, and no options at all.
+    // JSON serialization would drop an undefined baseVersion, emitting an unversioned PUT.
+    for (const options of [
+      { content: 'x' },
+      { content: 'x', baseVersion: undefined },
+      { content: 'x', baseVersion: null },
+      { content: 'x', baseVersion: '' },
+    ]) {
+      await assert.rejects(adapter.updateNote(ref, options), (err) => err.code === 'base_version_required');
+    }
+    await assert.rejects(adapter.updateNote(ref), (err) => err.code === 'base_version_required');
+    assert.equal(calls.length, 0, 'no transport call happens without a baseVersion');
+
+    // A valid baseVersion still sends the exact Cloud body.
+    await adapter.updateNote(ref, { content: 'new text', baseVersion: 'v1' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'PUT');
+    assert.equal(calls[0].url, `/api/cloud/notes/${UUID}`);
+    assert.deepEqual(JSON.parse(calls[0].init.body), { content: 'new text', baseVersion: 'v1' });
+  } finally {
+    restore();
+  }
+});
+
 test('a Cloud 401 invokes onUnauthorized once per 401 response and always rethrows, never falling back to Local', async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];

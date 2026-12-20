@@ -1,6 +1,7 @@
 import { ApiError, get, post, put } from '../api/client.js';
 import { parseFrontmatter, upsertFrontmatter } from '../frontmatter.js';
 import {
+  baseVersionRequired,
   capabilityRequired,
   cloudNoteRef,
   requireCloudNoteId,
@@ -114,6 +115,12 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
   async function updateNote(ref, { content, baseVersion, keepalive = false } = {}) {
     requireCapability('notes.update');
     const id = requireCloudNoteId(ref);
+    // baseVersion is required on every Cloud update: JSON serialization would
+    // drop an undefined one and emit an unversioned PUT, defeating the
+    // compare-and-swap. Fail closed before transport, like note_ref_required.
+    if (baseVersion === null || baseVersion === undefined || baseVersion === '') {
+      throw baseVersionRequired();
+    }
     return call(async () => {
       const data = await put(
         `/api/cloud/notes/${encodeURIComponent(id)}`,
