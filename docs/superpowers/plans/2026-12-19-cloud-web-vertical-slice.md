@@ -297,6 +297,7 @@ Stage only Task 3 files and commit with `feat(cloud): add shared vault runtime a
 - Modify: `webui/frontend/vite.config.js`
 - Modify: `webui/frontend/package.json`
 - Modify: `webui/frontend/src/lib/strings.js`
+- Modify: `docs/LIB.md`
 
 **Interfaces:**
 - Consumes: Task 3 `createCloudRuntime({ user, vaultId, capabilities, onUnauthorized })`, the Cloud adapter and existing identity routes.
@@ -314,7 +315,7 @@ Expected: FAIL because the entry/session components do not exist.
 
 - [ ] **Step 3: Implement the session and auth UI**
 
-Use same-origin JSON requests with explicit credentials and no persisted tokens. `CloudAuthView` provides login, invite acceptance, email verification/request, recovery request/confirm, and localized generic errors. The Vite development entry also provides `/bootstrap` with bootstrap token, email, and password fields; `import.meta.env.PROD` removes that form and its route from the production Cloud UI. An unverified account can reach only these auth surfaces. `CloudSessionBar` shows the visible `Cloud` mode, account email, owner-only Invite action, and Logout; it contains no Local path/Git/terminal actions. Add every string to both locales.
+Use same-origin JSON requests with explicit credentials and no persisted tokens. `CloudAuthView` provides login, invite acceptance, email verification/request, recovery request/confirm, and localized generic errors. The Vite development entry also provides `/bootstrap` with bootstrap token, email, and password fields; `import.meta.env.PROD` removes that form and its route from the production Cloud UI. An unverified account can reach only these auth surfaces. `CloudSessionBar` shows the visible `Cloud` mode, account email, owner-only Invite action, and Logout; it contains no Local path/Git/terminal actions. Add every string to both locales. Add `lib/cloud/session.js` and its sibling test to `docs/LIB.md` in this same change, as `AGENTS.md` requires.
 
 - [ ] **Step 4: Implement separate Vite entries**
 
@@ -324,7 +325,8 @@ Keep the default Local build input/output (`index.html` -> `dist`) unchanged. In
 
 Run: `cd webui/frontend && node --test src/lib/cloud/session.test.js && node_modules/.bin/vitest run src/components/CloudRoot.test.js src/components/CloudAuthView.test.js src/components/CloudSessionBar.test.js`
 Run: `cd webui/frontend && npm run build && npm run build:cloud`
-Expected: tests PASS; Local `dist` contains the existing entry, Cloud `dist-cloud` contains `cloud.html`, and neither build changes the other's HTML/CSP contract.
+Run: `cd ../.. && npm run test:docs`
+Expected: tests PASS; Local `dist` contains the existing entry, Cloud `dist-cloud` contains `cloud.html`, neither build changes the other's HTML/CSP contract, and the LIB map freshness check passes.
 
 - [ ] **Step 6: Commit**
 
