@@ -10,6 +10,7 @@ import NotePageStub from './components/__mocks__/NotePageStub.svelte';
 import CloudRoot from './components/CloudRoot.svelte';
 import { cloudSession, configureCloudSessionReload, consumeReturnTo } from './lib/cloud/session.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from './lib/vault/runtime.js';
+import { noteLinkRequest, terminalOpen } from './lib/terminal.js';
 
 // The board loads its notes when the app opens. A load already running ignores a second one and its answer
 // replaces the board, so a test acts on the board only after that first load has landed.
@@ -42,6 +43,13 @@ vi.mock('./components/TrashView.svelte', async () => ({
 
 vi.mock('./components/TemplateManager.svelte', async () => ({
   default: (await import('./components/__mocks__/TemplateManagerStub.svelte')).default,
+}));
+
+// The terminal panel pulls xterm; no test mounts it, and the Cloud bridge test
+// asserts it never mounts. Reuse the existing stub so a regression shows up as
+// a visible note-page-stub instead of pulling xterm into jsdom.
+vi.mock('./components/TerminalPanel.svelte', async () => ({
+  default: (await import('./components/__mocks__/NotePageStub.svelte')).default,
 }));
 
 // A phone carries the way to write in the header, a wider window in the board's bar, and one of the two can linger
@@ -143,6 +151,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   delete window.monosMenu;
+  delete window.monosTerminal;
+  noteLinkRequest.set(null);
+  terminalOpen.set(false);
   // Session-module hygiene for the Cloud tests below: no verified session or
   // reload handler leaks into the next test (setup.js reinstalls the Local
   // runtime before every test).
@@ -609,6 +620,42 @@ test('App создаёт today note из центрального действи
   await waitFor(() => expect(window.location.pathname).toMatch(/^\/notes\/Daily\/\d{4}-\d{2}-\d{2}\.md$/));
 });
 
+test('App: today note шлёт openIfExists неизменным и открывает существующую заметку по 200, без 409', async () => {
+  // Backend contract (routes/notes.js, note-service.js): with openIfExists the
+  // create answers the existing note 200; without it, a 409 exists with path.
+  const createBodies = [];
+  const defaultImpl = fetch.getMockImplementation();
+  fetch.mockImplementation(async (input, init = {}) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    if (url.endsWith('/api/notes/create') && init.method === 'POST') {
+      const body = JSON.parse(init.body || '{}');
+      createBodies.push(body);
+      if (!body.openIfExists) {
+        return { ok: false, status: 409, json: async () => ({ detail: 'taken', code: 'exists', path: 'notes/Daily/existing.md' }) };
+      }
+      return jsonResponse({ path: 'notes/Daily/existing.md', name: 'existing.md', isDir: false, existing: true });
+    }
+    return defaultImpl(input, init);
+  });
+
+  render(App);
+
+  await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
+  await fireEvent.click(createNoteButtons()[0]);
+  await waitFor(() => expect(screen.getByText(uiText.sidebar.modals.todayNote)).toBeTruthy());
+  await fireEvent.click(screen.getByText(uiText.sidebar.modals.todayNote));
+
+  await waitFor(() => expect(createBodies.length).toBe(1));
+  expect(createBodies[0]).toEqual(expect.objectContaining({
+    category: 'Daily',
+    tags: [],
+    content: '',
+    openIfExists: true,
+  }), 'the create request carries the caller’s full payload, openIfExists included');
+  expect(typeof createBodies[0].title).toBe('string');
+  await waitFor(() => expect(window.location.pathname).toBe('/notes/Daily/existing.md'), 'the 200 existing answer opens the existing note');
+});
+
 test('App создает заметку в папке из дерева и сразу открывает ее', async () => {
   render(App);
 
@@ -929,6 +976,39 @@ test('Cloud: неподдерживаемый прямой URL показыва�
 
   await fireEvent.click(screen.getByTestId('route-unavailable-home'));
   await waitFor(() => expect(window.location.pathname).toBe('/'));
+});
+
+test('Cloud: установленный monosTerminal не даёт Local-запросов, подписок, hotkey или панели', async () => {
+  // The same threat model as the menu bridge: a shell object may exist while the
+  // runtime is Cloud, and nothing Local may run because of it.
+  const bridge = { write: vi.fn(), resize: vi.fn(), kill: vi.fn(), openShell: vi.fn() };
+  window.monosTerminal = bridge;
+  installCloudRuntime();
+  const { calls } = installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
+  });
+
+  render(App, { embedded: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
+
+  // No Local request — agent review included — even with the bridge present.
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.every((call) => call.url.startsWith('/api/cloud/')), JSON.stringify(calls.map((call) => call.url))).toBe(true);
+
+  // The note-link subscription is not active: the request is not consumed.
+  const link = { path: 'notes/Alpha.md' };
+  noteLinkRequest.set(link);
+  await tick();
+  expect(get(noteLinkRequest)).toBe(link, 'no subscriber consumes a terminal link under Cloud');
+
+  // The terminal hotkey is inert: not prevented, no terminal state, no panel.
+  const notPrevented = await fireEvent.keyDown(window, { key: 'j', metaKey: true });
+  await tick();
+  expect(notPrevented, '⌘J is not handled under Cloud').toBe(true);
+  expect(get(terminalOpen)).toBe(false);
+  expect(screen.queryByTestId('note-page-stub'), 'no terminal panel mounts (TerminalPanel is stubbed)').toBeNull();
+
+  for (const spy of Object.values(bridge)) expect(spy).not.toHaveBeenCalled();
 });
 
 test('real CloudRoot монтирует real App embedded после verified-сессии; всё остаётся в /api/cloud/*', async () => {

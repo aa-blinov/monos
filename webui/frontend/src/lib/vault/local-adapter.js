@@ -107,13 +107,18 @@ export function createLocalAdapter({ capabilities = [] } = {}) {
     };
   }
 
-  async function createNote({ title, category = '', tags = [], content = '' } = {}) {
+  // The create forwards the caller's payload unchanged — the pre-adapter wrapper
+  // posted it whole, and the backend reads extra fields such as openIfExists (an
+  // existing note is answered 200 instead of a 409 exists). Future fields ride
+  // along the same way. The ref still takes its display fields from the answer
+  // and the request; the helper's defaults cover an absent category or tags.
+  async function createNote(payload = {}) {
     requireCapability('notes.create');
-    const created = await post('/api/notes/create', { title, category, tags, content });
+    const created = await post('/api/notes/create', payload);
     return localNoteRef(created?.path, {
       name: created?.name ? noteNameFromPath(created.name) : undefined,
-      category,
-      tags,
+      category: payload?.category,
+      tags: payload?.tags,
     });
   }
 

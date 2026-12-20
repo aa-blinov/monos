@@ -353,6 +353,59 @@ test('createNote keeps the current /api/notes/create payload', async () => {
   }
 });
 
+test('createNote forwards the full payload unchanged, including openIfExists and future fields', async () => {
+  // The pre-adapter wrapper posted the caller's payload whole; the backend reads
+  // openIfExists (routes/notes.js) and answers an existing note 200 instead of a
+  // 409. Editor's createLinkedNote and the modal's createToday both rely on it.
+  const payload = { title: 'A', category: 'Daily', tags: [], content: '', openIfExists: true, futureField: 'kept' };
+  const { calls, restore } = installFetch((record) => {
+    if (record.url === '/api/notes/create') {
+      return { body: { path: 'notes/Daily/A.md', name: 'A.md', isDir: false, existing: true } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    const ref = await adapter.createNote(payload);
+
+    assert.equal(calls.length, 1);
+    assert.deepEqual(
+      JSON.parse(calls[0].init.body),
+      payload,
+      'the request body is the caller’s payload unchanged — no field dropped, none added',
+    );
+    // The 200 open-existing answer maps to the ref that opens the existing note.
+    assert.equal(ref.id, 'notes/Daily/A.md', 'the existing note’s path becomes the identity');
+    assert.equal(ref.path, 'notes/Daily/A.md');
+    assert.equal(ref.name, 'A');
+  } finally {
+    restore();
+  }
+});
+
+test('createNote without openIfExists lets the 409 exists answer through with its path', async () => {
+  const { restore } = installFetch((record) => {
+    if (record.url === '/api/notes/create') {
+      return { status: 409, body: { detail: 'taken', code: 'exists', path: 'notes/Daily/A.md' } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    await assert.rejects(
+      adapter.createNote({ title: 'A', category: 'Daily', tags: [], content: '' }),
+      (err) => {
+        assert.equal(err.status, 409);
+        assert.equal(err.body?.code, 'exists');
+        assert.equal(err.body?.path, 'notes/Daily/A.md', 'the modal’s 409 branch reads error.path');
+        return true;
+      },
+    );
+  } finally {
+    restore();
+  }
+});
+
 test('createNoteAt uses the explicit-create POST /api/file?path=…&create=1 path', async () => {
   const { calls, restore } = installFetch((record) => {
     if (record.url.startsWith('/api/file?')) {

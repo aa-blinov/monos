@@ -58,19 +58,25 @@
   // A newer route supersedes an answer still in flight.
   async function open(cleanPath) {
     const seq = ++openSeq;
-    currentFile = null;
-    initialSnapshot = null;
     routeError = null;
-    if (!cleanPath) return;
+    if (!cleanPath) {
+      // An empty address intentionally unmounts the editor.
+      currentFile = null;
+      initialSnapshot = null;
+      return;
+    }
     try {
       const opened = await openNoteRoute(getVaultRuntime(), cleanPath);
       if (seq !== openSeq) return;
+      // Swap only on success: the previous editor stays mounted while the new
+      // route resolves, so its own previous-note save path (the load lifecycle's
+      // save gate) runs exactly as before instead of the destroy-time save.
       currentFile = opened.currentFile;
       initialSnapshot = opened.initialSnapshot;
     } catch (err) {
       if (seq !== openSeq) return;
       // note_ref_required and friends: the address carries no identity this
-      // vault can open. Say so instead of rendering a Local load.
+      // vault can open. Say so without destroying the previous editor.
       routeError = err;
     }
   }
@@ -83,22 +89,30 @@
 </script>
 
 {#if currentFile}
-  <div class="h-full">
-    <Editor
-      {currentFile}
-      {editorCommand}
-      {...editorSnapshot}
-      on:navigate={(e) => dispatch('navigate', e.detail)}
-      on:goHome={() => dispatch('goHome')}
-      on:openSettings={() => dispatch('openSettings')}
-      on:renamed={(e) => dispatch('renamed', e.detail)}
-      on:fileDeleted={() => dispatch('fileDeleted')}
-      on:fileOpened={(e) => dispatch('fileOpened', e.detail)}
-      on:fileSaved={(e) => dispatch('fileSaved', e.detail)}
-      on:noteColorChanged={(e) => dispatch('noteColorChanged', e.detail)}
-      on:revealInTree={(e) => dispatch('revealInTree', e.detail)}
-      on:showOnMap={(e) => dispatch('showOnMap', e.detail)}
-    />
+  <div class="flex h-full flex-col">
+    {#if routeError}
+      <!-- The previous note stays open; the refused address says so above it. -->
+      <section class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-3" data-testid="note-route-unavailable">
+        <p class="text-sm text-[var(--text-secondary)]">{$localizedText.app.unavailable.noteText}</p>
+      </section>
+    {/if}
+    <div class="min-h-0 flex-1">
+      <Editor
+        {currentFile}
+        {editorCommand}
+        {...editorSnapshot}
+        on:navigate={(e) => dispatch('navigate', e.detail)}
+        on:goHome={() => dispatch('goHome')}
+        on:openSettings={() => dispatch('openSettings')}
+        on:renamed={(e) => dispatch('renamed', e.detail)}
+        on:fileDeleted={() => dispatch('fileDeleted')}
+        on:fileOpened={(e) => dispatch('fileOpened', e.detail)}
+        on:fileSaved={(e) => dispatch('fileSaved', e.detail)}
+        on:noteColorChanged={(e) => dispatch('noteColorChanged', e.detail)}
+        on:revealInTree={(e) => dispatch('revealInTree', e.detail)}
+        on:showOnMap={(e) => dispatch('showOnMap', e.detail)}
+      />
+    </div>
   </div>
 {:else if routeError}
   <section class="flex h-full flex-col items-center justify-center gap-3 px-4 py-8" data-testid="note-route-unavailable">

@@ -294,7 +294,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       return;
     }
     // The terminal, as in code editors: ⌘J, or Ctrl+` (the key above Tab). Desktop app only.
-    if (terminalBridge && (((e.metaKey || e.ctrlKey) && key === 'j') || (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')))) {
+    if (terminalEnabled && (((e.metaKey || e.ctrlKey) && key === 'j') || (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')))) {
       e.preventDefault();
       toggleTerminal();
       return;
@@ -362,6 +362,15 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // bridge when the window opens, which can be after the runtime was configured.
   const menuBridge = typeof window !== 'undefined' ? window.monosMenu : null;
   const menuEnabled = localMode && Boolean(menuBridge);
+  // The agent terminal bridge, same threat model as the menu: a shell object may
+  // exist while the runtime is Cloud, and nothing Local may run because of it.
+  const terminalEnabled = localMode && Boolean(terminalBridge);
+
+  // Shell surfaces ask for the terminal through events; the mode gate lives here
+  // so no caller can open it under a Cloud runtime even with a bridge present.
+  function openTerminalFromShell() {
+    if (terminalEnabled) toggleTerminal();
+  }
   // The menu speaks the interface language.
   $: if (menuEnabled) menuBridge?.setLocale($locale);
   // The document speaks it too: a screen reader reads the page with the right voice.
@@ -381,7 +390,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (command === 'new-note') openNewNoteFlow();
     else if (command === 'open-note') openCommandPalette('notes');
     else if (command === 'palette') openCommandPalette('commands');
-    else if (command === 'terminal') toggleTerminal();
+    else if (command === 'terminal' && terminalEnabled) toggleTerminal();
     else if (command === 'toggle-sidebar') toggleSidebar();
     else if (command === 'focus') editorViewCommand.set({ kind: 'focus', id: Date.now() });
     else if (command === 'outline') editorViewCommand.set({ kind: 'outline', id: Date.now() });
@@ -572,9 +581,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (caps.git) void refreshConflicts();
     // Files changed outside Monos (an agent in the terminal): the board and the tree follow; the open note
     // reads its file again by itself (lib/notes-events.js).
-    if (terminalBridge) void refreshAgentReview();
+    if (terminalEnabled) void refreshAgentReview();
     // A note path clicked in the terminal opens the note.
-    if (terminalBridge) {
+    if (terminalEnabled) {
       stopNoteLinks = noteLinkRequest.subscribe((request) => {
         if (!request?.path) return;
         noteLinkRequest.set(null);
@@ -1167,8 +1176,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (event.detail === 'openTags') openTagPanel();
     if (event.detail === 'openTrash') openTrash();
     if (event.detail === 'openHelp') openHelp();
-    if (event.detail === 'openTerminal') toggleTerminal();
-    if (event.detail === 'launchAgent') launchAgent();
+    if (event.detail === 'openTerminal' && terminalEnabled) toggleTerminal();
+    if (event.detail === 'launchAgent' && terminalEnabled) launchAgent();
     if (event.detail === 'openSavedSearches') openSavedSearchPanel();
     if (event.detail === 'openProperties') openPropertiesView();
     if (event.detail === 'openMap') openMap();
@@ -1289,7 +1298,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false, skipFlush: true })}
           on:openSettings={openSettings}
           on:openTrash={openTrash}
-          on:openTerminal={toggleTerminal}
+          on:openTerminal={openTerminalFromShell}
           on:openTags={openTagPanel}
           on:openProperties={openPropertiesView}
           on:openMap={() => openMap()}
@@ -1472,7 +1481,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   <FirstRunWelcome
                     mobile={isMobile}
                     thisComputer={onThisComputer}
-                    terminal={Boolean(terminalBridge)}
+                    terminal={terminalEnabled}
                     {importStatus}
                     {importError}
                     on:newNote={openNewNoteFlow}
@@ -1511,7 +1520,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       </main>
       <!-- The agent terminal docks under the content, in the same column as the note: the notes, the agent and its
            edits in one window. Desktop app only (see lib/terminal.js). -->
-      {#if terminalBridge && terminalWanted}
+      {#if terminalEnabled && terminalWanted}
         <!-- Loaded only when the terminal is first asked for: xterm is a large module, and most launches never open it. -->
         {#await import('./components/TerminalPanel.svelte') then terminalModule}
           <svelte:component this={terminalModule.default} />
@@ -1626,7 +1635,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   {/if}
 </Router>
 
-{#if $agentReviewOpen}
+{#if $agentReviewOpen && localMode}
+  <!-- Local only: the review reads Local agent state. The mode gate (not the bridge
+       gate) keeps the Local browser flow, where NoteFooter opens the review without
+       a terminal bridge, while Cloud never mounts it even if a bridge object exists. -->
   <AgentReviewModal
     on:close={() => agentReviewOpen.set(false)}
     on:open={(event) => { agentReviewOpen.set(false); handleNavigate({ detail: { path: event.detail, name: event.detail.split('/').pop(), isDir: false } }); }}
