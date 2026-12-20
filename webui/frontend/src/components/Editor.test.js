@@ -1490,16 +1490,24 @@ test('Cloud: save-as-copy handoff — copy adopted, no source PUT, modal stays c
   await tick();
   await waitFor(() => expect(calls.some((call) => call.url === `/api/cloud/notes/${CLOUD_UUID_COPY}` && call.method === 'GET')).toBe(true), { timeout: 4000 });
 
-  // Throughout the handoff the modal stays closed and no write targets the original — even
-  // when a save is attempted while the copy read is still deferred.
-  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), 'the modal stays closed during the handoff';
+  // Throughout the handoff the modal stays closed, the surface says why and is read-only,
+  // and no write targets the original — even when input and a save are attempted while
+  // the copy read is still deferred.
+  expect(screen.queryByTestId('cloud-conflict-modal'), 'the modal stays closed during the handoff').toBeNull();
+  expect(screen.getByTestId('cloud-copy-pending'), 'the pending banner explains the pause').toBeTruthy();
+  expect(screen.getByTestId('rich-editor-input').readOnly, 'the rich surface is read-only during the handoff').toBe(true);
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft v2' } });
   await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
   await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.getByTestId('rich-editor-input').value, 'read-only input never lands on the surface').toBe('Alpha draft');
   const sourcePutsDuringHandoff = calls.slice(callsAtClick).filter((call) => call.method === 'PUT' && call.url.includes(CLOUD_UUID));
   expect(sourcePutsDuringHandoff).toEqual([], 'no PUT targets the original throughout the handoff');
 
   copyRead.resolve(jsonResponse({ note: cloudNote({ id: CLOUD_UUID_COPY, path: 'Work/Alpha (conflict copy).md', name: 'Alpha (conflict copy)', content: 'Alpha draft', version: 'v3' }) }));
+  // The surface text no longer changes at adoption (it was read-only throughout), so the
+  // deterministic adoption signal is the handoff ending: banner gone, surface editable again.
+  await waitFor(() => expect(screen.queryByTestId('cloud-copy-pending')).toBeNull(), 'the handoff ends when the copy snapshot is adopted');
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false), 'the surface is editable again after adoption');
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft'), 'the copy snapshot is adopted');
   await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), 'the modal stays closed after adoption');
 
@@ -1576,4 +1584,56 @@ test('Cloud: save-as-copy route failure restores the explicit dirty conflict wit
   expect(screen.getByTestId('conflict-latest').textContent).toContain('Latest server text', 'the restored conflict keeps the latest server text');
   expect(screen.getByTestId('conflict-merged-text').value).toContain('Alpha draft', 'the restored conflict keeps the dirty local text');
   expect(sourcePuts).toBe(putsBeforeCopy, 'route failure never writes the source');
+});
+
+test('Cloud: save-as-copy handoff keeps the raw source read-only under the pending banner', async () => {
+  installCloudRuntime();
+  const html = '<div class="note">hello</div>\n<script>alert(1)</script>';
+  let gets = 0;
+  let sourcePuts = 0;
+  const posts = [];
+  const { calls } = installCloudFetch((url, method, init) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: cloudNote({ content: gets === 1 ? html : 'Latest server text', version: gets === 1 ? 'v1' : 'v2' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      sourcePuts += 1;
+      return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+    }
+    if (url === '/api/cloud/notes' && method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      posts.push(body);
+      return jsonResponse({ note: cloudNote({ id: CLOUD_UUID_COPY, path: body.path, name: 'Alpha (conflict copy)', content: body.content, version: 'v3' }) });
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
+  const navigated = [];
+  component.$on('navigate', (event) => navigated.push(event.detail));
+  const raw = await screen.findByTestId('raw-source');
+  expect(raw.value).toContain('<script>alert(1)</script>', 'the HTML note opens in source mode');
+  expect(raw.readOnly).toBe(false, 'outside the handoff the raw source stays editable');
+
+  // A dirty edit and a stale save open the explicit conflict on the raw surface.
+  await fireEvent.input(raw, { target: { value: `${html}\nLOCAL EDIT` } });
+  await fireEvent.keyDown(raw, { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+  expect(sourcePuts).toBe(1, 'the only source PUT is the refused stale save');
+  await fireEvent.click(screen.getByTestId('conflict-save-copy'));
+  await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
+  expect(posts[0].content).toContain('LOCAL EDIT', 'the copy carries the dirty text');
+
+  // The handoff holds the raw surface read-only and says why; nothing writes the original.
+  expect(screen.getByTestId('cloud-copy-pending'), 'the pending banner explains the pause').toBeTruthy();
+  expect(screen.getByTestId('raw-source').readOnly, 'the raw source is read-only during the handoff').toBe(true);
+  expect(screen.queryByTestId('cloud-conflict-modal'), 'no early modal during the handoff').toBeNull();
+  await fireEvent.input(raw, { target: { value: 'TYPED DURING HANDOFF' } });
+  await fireEvent.keyDown(raw, { key: 's', ctrlKey: true });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sourcePuts).toBe(1, 'no automatic source write during the handoff');
+  expect(posts.length).toBe(1, 'no automatic copy retry during the handoff');
+  expect(calls.filter((call) => call.method === 'PUT' && call.url.includes(CLOUD_UUID)).length).toBe(1);
 });

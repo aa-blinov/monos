@@ -19,12 +19,17 @@
   $: Boolean(notePath);
   $: Boolean(onImageFile);
   $: Boolean(onDocumentFile);
-  $: Boolean(editable);
   $: imageMatch = currentContent.match(/!\[[^\]]*]\(([^)]+)\)/);
   $: imageSource = imageMatch?.[1] || '';
   $: attachmentPath = imageSource ? (resolveImagePath(imageSource) || imageSource) : '';
 
   function handleInput(event) {
+    if (!editable) {
+      // A read-only surface never takes input, like the real editor's editable=false:
+      // the DOM value snaps back and no update leaves the stub.
+      event.currentTarget.value = currentContent;
+      return;
+    }
     currentContent = event.currentTarget.value;
     onUpdate(currentContent);
   }
@@ -42,7 +47,8 @@
   <textarea
     data-testid="rich-editor-input"
     {placeholder}
-    bind:value={currentContent}
+    value={currentContent}
+    readonly={!editable}
     on:input={handleInput}
   ></textarea>
   {#if attachmentPath}

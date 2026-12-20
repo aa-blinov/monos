@@ -1268,7 +1268,7 @@
           copyRef: createdRef,
           copyPath: pathOfRef(createdRef),
           copyId: createdRef?.id ?? null,
-          copySeen: false,
+          copyRouteSeen: false,
           localText: conflict.localText,
           latestContent: conflict.latestContent,
           latestVersion: conflict.latestVersion,
@@ -1291,9 +1291,11 @@
   }
 
   // --- The save-as-copy handoff reactives ------------------------------------------------
-  // The copy became the current file: remember it, so a return to the source ends the handoff.
-  $: if (cloudCopyHandoff && !cloudCopyHandoff.copySeen && (currentFile?.path === cloudCopyHandoff.copyPath || currentFile?.id === cloudCopyHandoff.copyId)) {
-    cloudCopyHandoff = { ...cloudCopyHandoff, copySeen: true };
+  // The copy route was actually requested: only after this does a requested route that is no
+  // longer the copy mean the person navigated away mid-handoff, rather than the route simply
+  // not having caught up with the copy POST yet.
+  $: if (cloudCopyHandoff && !cloudCopyHandoff.copyRouteSeen && requestedRouteKey && (requestedRouteKey === cloudCopyHandoff.copyId || requestedRouteKey === cloudCopyHandoff.copyRef?.id)) {
+    cloudCopyHandoff = { ...cloudCopyHandoff, copyRouteSeen: true };
   }
   // Adoption: the copy snapshot is on screen. The handoff ends and the resolved source is
   // remembered, so a late note_changed for the original cannot reopen the modal.
@@ -1305,8 +1307,10 @@
     cloudCopyHandoff = null;
     cloudConflict = {
       ref: handoff.sourceRef,
-      // The surface stays editable while the copy route is pending; keep its latest text.
-      localText: editedContent,
+      // The surface is read-only during the handoff, so the handoff's own snapshot is the
+      // authoritative pre-handoff dirty text: a source snapshot adopted during navigation
+      // cannot replace it before the modal opens.
+      localText: handoff.localText,
       latestContent: handoff.latestContent,
       latestVersion: handoff.latestVersion,
       busy: false,
@@ -1324,12 +1328,25 @@
   $: if (cloudCopyHandoff && failedLoadPath && (currentFile?.path === cloudCopyHandoff.copyPath || currentFile?.id === cloudCopyHandoff.copyId) && (failedLoadPath === cloudCopyHandoff.copyPath || (currentFile?.path === failedLoadPath && loadedFilePath === cloudCopyHandoff.sourcePath))) {
     restoreCloudCopyConflict(cloudCopyHandoff);
   }
-  // The person moved on to another note mid-handoff, or returned to the source once the copy
-  // was current: the copy POST already carries the dirty text, so the suspension simply ends.
+  // Navigation away from the copy mid-handoff: the person went back to the source — still
+  // mounted and settled — or asked for a newer route that failed. Restore the explicit dirty
+  // conflict instead of leaving a hidden handoff. A normal pending copy GET never gets here
+  // (its requested key is the copy's), and a clean opening of a different note never restores
+  // over that note (the clearance below owns that case).
+  $: if (cloudCopyHandoff && cloudCopyHandoff.copyRouteSeen && requestedRouteKey && requestedRouteKey !== cloudCopyHandoff.copyId && requestedRouteKey !== cloudCopyHandoff.copyRef?.id) {
+    const handoff = cloudCopyHandoff;
+    const requestedIsSource = requestedRouteKey === handoff.sourceRef?.id || requestedRouteKey === handoff.sourcePath;
+    const onSource = currentFile?.path === handoff.sourcePath || currentFile?.id === handoff.sourceRef?.id;
+    const sourceSettled = requestedIsSource && onSource && !isLoading && (loadedFilePath === handoff.sourcePath || loadedRef?.id === handoff.sourceRef?.id);
+    if (sourceSettled || routeError) restoreCloudCopyConflict(handoff);
+  }
+  // The person moved on to a different note mid-handoff and it settled: the copy POST already
+  // carries the dirty text, so the suspension simply ends. The source is never cleared here —
+  // the explicit restore above owns that case.
   $: if (cloudCopyHandoff && !isLoading && currentFile?.path && currentFile.path !== cloudCopyHandoff.copyPath && currentFile.id !== cloudCopyHandoff.copyId) {
     const onSource = currentFile.path === cloudCopyHandoff.sourcePath || currentFile.id === cloudCopyHandoff.sourceRef?.id;
     const settledHere = currentFile.path === loadedFilePath || currentFile.path === failedLoadPath;
-    if (settledHere && (!onSource || cloudCopyHandoff.copySeen)) cloudCopyHandoff = null;
+    if (settledHere && !onSource) cloudCopyHandoff = null;
   }
 
   async function refreshCloudConflictLatest(conflict) {
@@ -1834,6 +1851,14 @@
     {/await}
   {/if}
   <div class="border-b border-[var(--note-page-border)]"></div>
+  <!-- Save-as-copy handoff: the copy is opening and every original-targeting write is
+       suspended. The surface says so and stays read-only until the copy is adopted or the
+       explicit conflict returns. -->
+  {#if cloudCopyHandoff}
+    <p class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-2 text-[length:var(--text-whisper-lg)] leading-relaxed text-[var(--text-secondary)] lg:px-12" data-testid="cloud-copy-pending" role="status">
+      {$localizedText.editor.cloudConflict.copyPending}
+    </p>
+  {/if}
   <!-- Content Area -->
   {#if isLoading && !displayedFile}
     <div class="flex-1 flex items-center justify-center">
@@ -1891,10 +1916,13 @@
           {#if rawForHtml}
             <p class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-2 text-[length:var(--text-whisper-lg)] leading-relaxed text-[var(--text-secondary)] lg:px-12" data-testid="raw-html-notice">{$localizedText.editor.rawHtmlNotice}</p>
           {/if}
+          <!-- null, not false: FieldControl spreads its rest props onto the textarea, and a spread
+               readonly="false" still renders the attribute present — read-only in every browser. -->
           <FieldControl
             bare
             as="textarea"
             data-testid="raw-source"
+            readonly={cloudCopyHandoff ? true : null}
             class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-12 lg:py-8"
             placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
             spellcheck="false"
@@ -1902,10 +1930,11 @@
           />
           </div>
         {:else}
+        <!-- While the save-as-copy handoff is active the surface is honestly read-only. -->
         <RichEditor
           bind:this={richEditor}
           content={richContentForEditor}
-          editable={true}
+          editable={!cloudCopyHandoff}
           focus={focusMode}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
           notePath={visibleFile?.path}

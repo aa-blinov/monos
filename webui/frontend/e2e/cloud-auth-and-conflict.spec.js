@@ -283,6 +283,56 @@ LOCAL EDIT marker-charlie`,
   expect(merged.version).not.toBe(v4.version);
   expect(merged.content).not.toContain('<<<<<<<');
 
+  // Action 4 — navigate back mid-handoff: the copy GET is held by route interception,
+  // the person returns to the original before it resolves, and the explicit conflict
+  // comes back with the pre-handoff text. No automatic write, no late overwrite.
+  // Runs inside this authenticated session: zero additional auth-route hits.
+  const v6 = await serverWrite(page, noteId, 'SERVER TEXT marker-india', merged.version);
+
+  let releaseCopyGet;
+  const copyGetHeld = new Promise((resolve) => { releaseCopyGet = resolve; });
+  let heldCopyId = null;
+  await page.route('**/api/cloud/notes/*', async (route) => {
+    const request = route.request();
+    const id = new URL(request.url()).pathname.split('/').pop();
+    if (request.method() === 'GET' && id !== noteId && /^[0-9a-f-]{36}$/i.test(id)) {
+      heldCopyId = id;
+      await copyGetHeld;
+    }
+    return route.continue();
+  });
+
+  await fillEditor(page, 'LOCAL EDIT marker-juliet');
+  await expect(page.getByTestId('cloud-conflict-modal')).toBeVisible({ timeout: 20000 });
+  await page.getByTestId('conflict-save-copy').click();
+  await expect(page.getByTestId('cloud-conflict-modal')).toHaveCount(0);
+  // The copy POST landed and the app navigated to the copy; its GET is held.
+  await expect.poll(() => heldCopyId).toBeTruthy();
+  await expect(page.getByTestId('cloud-copy-pending')).toBeVisible();
+  await expect(page.locator('.ProseMirror').first()).toHaveAttribute('contenteditable', 'false');
+
+  // Back to the original while the copy GET is still held: the explicit conflict returns.
+  await page.goBack();
+  await expect(page.getByTestId('cloud-conflict-modal')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('cloud-copy-pending')).toHaveCount(0);
+  await page.getByTestId('conflict-merge').click();
+  await expect(page.getByTestId('conflict-merged-text')).toHaveValue(/LOCAL EDIT marker-juliet/);
+  const originalAfterBack = await readNoteViaApi(page, noteId);
+  expect(originalAfterBack.content).toBe('SERVER TEXT marker-india');
+  expect(originalAfterBack.version).toBe(v6.version);
+
+  // The late copy answer cannot overwrite the restored state.
+  const lateCopyAnswer = page.waitForResponse(
+    (response) => response.url().includes(heldCopyId) && response.request().method() === 'GET',
+  );
+  releaseCopyGet();
+  await lateCopyAnswer;
+  await expect(page.getByTestId('cloud-conflict-modal')).toBeVisible();
+  const originalAfterLate = await readNoteViaApi(page, noteId);
+  expect(originalAfterLate.content).toBe('SERVER TEXT marker-india');
+  expect(originalAfterLate.version).toBe(v6.version);
+  await page.unroute('**/api/cloud/notes/*');
+
   expect(localAttempts).toEqual([]);
 });
 

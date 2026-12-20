@@ -1209,6 +1209,9 @@ const enText = {
       loadLatestFailed: 'Could not load the latest version. Your text is still here, unsaved',
       copyFailed: 'Could not save the copy',
       mergeFailed: 'Could not save the merged text',
+      // Save-as-copy handoff: the copy is opening and every original-targeting write is
+      // suspended, so the surface says so and stays read-only until the copy is adopted.
+      copyPending: 'The copy is opening — editing is paused so your text cannot be lost',
     },
     lockMenu: 'Password protection…',
     pinUnpin: 'Unpin',
@@ -2812,6 +2815,9 @@ const ruText = {
       loadLatestFailed: 'Не удалось загрузить последнюю версию. Ваш текст ещё здесь и не сохранён',
       copyFailed: 'Не удалось сохранить копию',
       mergeFailed: 'Не удалось сохранить слитый текст',
+      // Передача «сохранить как копию»: копия открывается, а все записи в оригинал
+      // приостановлены, поэтому поверхность честно говорит об этом и только читает.
+      copyPending: 'Копия открывается: редактирование приостановлено, чтобы ваш текст не потерялся',
     },
     lockMenu: 'Защита паролем…',
     pinUnpin: 'Открепить',
