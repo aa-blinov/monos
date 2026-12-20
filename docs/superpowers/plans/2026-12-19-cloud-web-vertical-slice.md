@@ -598,3 +598,25 @@ Stage only Task 7 files and commit with `docs(cloud): verify web vertical slice`
 | Installable PWA and desktop Cloud | Manifest/icons/service worker, user-namespaced read-only replica and quota reporting; a separately approved same-origin desktop session design |
 | Production Cloud deployment | PostgreSQL, S3-compatible objects, real mailer/rate-limit store, HTTPS/hosting, quotas, retention/deletion, backup/restore, monitoring, and migration/runbooks |
 | Offline Cloud editing | A new design for identities, outbox, conflicts, and deletion semantics; explicitly not smuggled into the read-only replica plan |
+
+## Final Review Fix Wave 1 — restore conflict when the copy route fails
+
+**Review BASE:** `1d2aa180a84c7205f076b2a866c95caeb2b586de`
+
+**Review report:** `.superpowers/sdd/2026-12-19-cloud-web-vertical-slice/final-review-1d2aa18.md`
+
+The final whole-branch review found one Important edge: Cloud save-as-copy POSTs the copy and dispatches navigation, but the copy GET happens in `NotePage.openRoute`. If that GET fails, NotePage intentionally keeps the previous `currentFile`; the Editor never sees the copy and can leave `cloudCopyHandoff` set with the modal closed and every original-targeting write suspended. The person can type into an editable-looking surface whose new edits do not save.
+
+**Authorized files for this fix wave only:**
+- Modify: `webui/frontend/src/components/NotePage.svelte`
+- Modify: `webui/frontend/src/components/NotePage.test.js`
+- Modify: `webui/frontend/src/components/Editor.svelte`
+- Modify: `webui/frontend/src/components/Editor.test.js`
+
+No other production or test file may change. The eight Minor review findings are explicitly deferred by the controller and are not scope for this wave.
+
+- [ ] **Step 1: Add the real-composition RED regression.** In `NotePage.test.js`, render NotePage with the real Editor and the established RichEditor stub. Drive a genuine Cloud 409 → save-as-copy → `component.$set({ path: COPY_UUID })` flow where the copy GET fails inside `openRoute` before NotePage swaps `currentFile`. Assert the explicit dirty conflict modal returns, the dirty local text and latest server text remain available, no PUT targets the original, and an explicit conflict action remains usable. Retain the existing successful deferred-copy-read, late-source-409, Editor-level route-failure, and Local A→B tests unchanged in behavior.
+- [ ] **Step 2: Run the focused tests and verify the new case fails.** Run `cd webui/frontend && node_modules/.bin/vitest run src/components/NotePage.test.js src/components/Editor.test.js`. Capture the new real-composition failure before editing production code.
+- [ ] **Step 3: Carry the route failure across the existing component boundary.** NotePage must pass its route error and requested route key to the still-mounted Editor. Editor restores the explicit dirty conflict only when that key matches the active handoff copy identity. A normal pending copy GET must not restore early: no timer, arbitrary delay, or deferred guess is allowed. Clear the handoff when restoring so the modal, rather than a hidden marker, owns the suspended-write state. Never PUT/retry the original automatically; preserve the whole-ref navigate event, successful copy adoption, late-source-409 suppression, route-error banner, openSeq stale-answer protection, and every Local path.
+- [ ] **Step 4: Run focused GREEN and affected gates.** Run the focused NotePage/Editor Vitest files, full frontend `npm test`, `npm run check`, `npm run build`, `npm run build:cloud`, and `npm run test:e2e:cloud`. Run root `npm run test:docs`, the real Local Playwright suite because NotePage/Editor are shared, the pinned house-style check, artifact assertions, `git diff --check`, and Node 22 Cloud repeats where affected. Reports must include actual counts and must not expose tokens or outbox codes.
+- [ ] **Step 5: Commit only the authorized fix files.** Use subject `fix(cloud): restore conflict when copy route fails` and the required Mistral Vibe heredoc. Stop with NEEDS_CONTEXT rather than touching an unlisted file. One scoped independent re-review follows; there is no second fix wave.
