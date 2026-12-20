@@ -19,6 +19,8 @@ const memoryAdapters = () => ({
   repo: { isMemoryAdapter: true },
   mailer: { isMemoryAdapter: true },
   rateLimitStore: markedRateLimitStore(true),
+  vaultRepo: { isMemoryAdapter: true },
+  noteObjects: { isMemoryAdapter: true },
 });
 
 // Fakes standing in for real production adapters: they declare the contract
@@ -27,6 +29,8 @@ const nonMemoryAdapters = () => ({
   repo: { isMemoryAdapter: false },
   mailer: { isMemoryAdapter: false },
   rateLimitStore: markedRateLimitStore(false),
+  vaultRepo: { isMemoryAdapter: false },
+  noteObjects: { isMemoryAdapter: false },
 });
 
 const developmentConfig = loadConfig({
@@ -243,4 +247,92 @@ test('production composition accepts adapters that explicitly declare isMemoryAd
 
 test('development composition accepts adapters that explicitly declare isMemoryAdapter: false', () => {
   assert.doesNotThrow(() => createApp({ ...nonMemoryAdapters(), config: developmentConfig }));
+});
+
+test('createApp refuses a missing, unmarked, or non-boolean vaultRepo or noteObjects in every environment', () => {
+  for (const config of [developmentConfig, productionConfig]) {
+    for (const name of ['vaultRepo', 'noteObjects']) {
+      const omitted = { ...nonMemoryAdapters() };
+      delete omitted[name];
+      assert.throws(
+        () => createApp({ ...omitted, config }),
+        (err) => err instanceof CloudError && err.code === 'invalid_adapter_contract',
+        `expected an omitted ${name} to be refused`,
+      );
+      assert.throws(
+        () => createApp({ ...nonMemoryAdapters(), [name]: {}, config }),
+        (err) => err.code === 'invalid_adapter_contract',
+        `expected an unmarked ${name} to be refused`,
+      );
+      assert.throws(
+        () => createApp({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: 'yes' }, config }),
+        (err) => err.code === 'invalid_adapter_contract',
+        `expected a non-boolean ${name} marker to be refused`,
+      );
+    }
+  }
+});
+
+test('production composition refuses a memory vaultRepo or noteObjects', () => {
+  for (const name of ['vaultRepo', 'noteObjects']) {
+    assert.throws(
+      () => createApp({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true }, config: productionConfig }),
+      (err) => err instanceof CloudError && err.code === 'development_adapters_forbidden',
+      `expected a memory ${name} to be refused in production`,
+    );
+    // Development accepts the same explicit memory marker.
+    assert.doesNotThrow(() => createApp({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true }, config: developmentConfig }));
+  }
+});
+
+test('production composition refuses memory vault adapters before opening a listener', async () => {
+  for (const name of ['vaultRepo', 'noteObjects']) {
+    let server;
+    try {
+      server = await bootTestServer({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true }, config: productionConfig });
+    } catch (err) {
+      assert.equal(err.code, 'development_adapters_forbidden', `expected a memory ${name} to be refused`);
+      continue;
+    }
+    // Pre-fix behavior composes anyway; release the listener before failing so
+    // the test run cannot hang on an open server.
+    await server.stop();
+    assert.fail(`expected a memory ${name} to be refused before listen`);
+  }
+});
+
+test('the notes JSON parser accepts bodies above the global 10kb limit while auth keeps it', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+
+  // An 11kb body on the notes boundary passes the 20mb notes parser and meets
+  // the session guard (401), not the 10kb parser (413).
+  const notesResponse = await fetch(`${server.base}/api/cloud/notes`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'a.md', content: 'x'.repeat(11 * 1024) }),
+  });
+  assert.equal(notesResponse.status, 401);
+  assert.deepEqual(await notesResponse.json(), { detail: 'Authentication required', code: 'unauthorized' });
+
+  // The same 11kb body on an auth route is still refused by the 10kb parser.
+  const authResponse = await fetch(`${server.base}/api/cloud/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'a'.repeat(11 * 1024), password: 'unused' }),
+  });
+  assert.equal(authResponse.status, 413);
+  assert.deepEqual(await authResponse.json(), { detail: 'Request body is too large', code: 'payload_too_large' });
+});
+
+test('the notes JSON parser refuses bodies above 20mb with 413 payload_too_large', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+  const response = await fetch(`${server.base}/api/cloud/notes`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'huge.md', content: 'x'.repeat(21 * 1024 * 1024) }),
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { detail: 'Request body is too large', code: 'payload_too_large' });
 });

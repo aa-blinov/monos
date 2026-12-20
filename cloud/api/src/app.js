@@ -1,22 +1,26 @@
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { CloudError, errorHandler } from './errors.js';
 import { isLoadedConfig } from './config.js';
 import { createAuthRouter } from './auth/routes.js';
 import { createAuthService } from './auth/service.js';
+import { createVaultRouter } from './vault/routes.js';
+import { createVaultService } from './vault/service.js';
 
-// Auth request bodies are small (emails, passwords, one-time codes); note and
-// attachment payloads arrive with their own later plans and limits.
+// Auth request bodies are small (emails, passwords, one-time codes); note
+// bodies carry whole Markdown documents and arrive with their own larger limit.
 const JSON_BODY_LIMIT = '10kb';
+const NOTE_JSON_BODY_LIMIT = '20mb';
 
-// Composition contract for adapters. Every repo, mailer, and rate-limit store
-// declares a boolean isMemoryAdapter marker: support memory adapters declare
-// true (Tasks 3 and 6), production adapters declare false. Unmarked or
-// non-boolean markers are refused in every environment; production
-// additionally refuses memory adapters. The guard keys on the declared marker
-// only, so it never imports the support modules themselves. Task 8 extends
-// this same guard.
-function assertAdapterContract({ repo, mailer, rateLimitStore }, config) {
-  for (const [name, adapter] of Object.entries({ repo, mailer, rateLimitStore })) {
+// Composition contract for adapters. Every repo, mailer, rate-limit store,
+// vault repository, and note object store declares a boolean isMemoryAdapter
+// marker: support memory adapters declare true (Tasks 3 and 6), production
+// adapters declare false. Unmarked or non-boolean markers are refused in every
+// environment; production additionally refuses memory adapters. The guard keys
+// on the declared marker only, so it never imports the support modules
+// themselves. Task 8 extends this same guard.
+function assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteObjects }, config) {
+  for (const [name, adapter] of Object.entries({ repo, mailer, rateLimitStore, vaultRepo, noteObjects })) {
     if (typeof adapter?.isMemoryAdapter !== 'boolean') {
       throw new CloudError(
         500,
@@ -35,17 +39,22 @@ function assertAdapterContract({ repo, mailer, rateLimitStore }, config) {
 }
 
 export function createApp(args) {
-  const { repo, mailer, rateLimitStore, config, clock = () => Date.now() } = args ?? {};
+  const { repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock = () => Date.now() } = args ?? {};
   // Fail closed: only a config produced by loadConfig establishes production
   // state. An omitted, forged, or tampered config is refused before any
   // adapter is trusted or any listener could open.
   if (!isLoadedConfig(config)) {
     throw new CloudError(500, 'invalid_config', 'createApp requires a config produced by loadConfig()');
   }
-  assertAdapterContract({ repo, mailer, rateLimitStore }, config);
+  assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteObjects }, config);
 
   const app = express();
   app.disable('x-powered-by');
+  // Note bodies get their own 20mb parser mounted at the notes boundary BEFORE
+  // the global 10kb parser. body-parser skips a request whose body was already
+  // consumed (its already-parsed check), so the first parser wins: notes accept
+  // up to 20mb while auth and unknown API routes retain the 10kb limit.
+  app.use('/api/cloud/notes', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   // Expose the already validated explicit store for the auth router. No
@@ -65,6 +74,19 @@ export function createApp(args) {
     clock,
   });
   app.use('/api/cloud/auth', authRouter);
+
+  // The vault boundary composes the same way: explicit Task 1 adapters, the
+  // shared clock, fresh UUIDs from crypto.randomUUID, and a fixed leak-free
+  // diagnostic for best-effort orphan cleanup failures.
+  const vaultService = createVaultService({
+    repo: vaultRepo,
+    objects: noteObjects,
+    clock,
+    generateId: randomUUID,
+    onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
+  });
+  const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock });
+  app.use('/api/cloud', vaultRouter);
 
   app.get('/api/cloud/health', (req, res) => {
     res.json({ status: 'ok' });

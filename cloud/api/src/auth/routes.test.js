@@ -6,6 +6,8 @@ import { loadConfig, SESSION_TTL_MS } from '../config.js';
 import { CloudError } from '../errors.js';
 import { bootTestServer } from '../../support/test-server.js';
 import { createMemoryAuthRepository } from '../../support/memory-auth-repository.js';
+import { createMemoryVaultRepository } from '../../support/memory-vault-repository.js';
+import { createMemoryNoteObjectStore } from '../../support/memory-note-object-store.js';
 import { createMemoryRateLimitStore } from '../../support/memory-rate-limit-store.js';
 import { createOutboxMailer } from '../../support/outbox-mailer.js';
 import { hashCode } from './codes.js';
@@ -29,6 +31,8 @@ async function createFixture(t, { production = false } = {}) {
   const memoryRepo = createMemoryAuthRepository();
   const memoryMailer = createOutboxMailer();
   const memoryRateLimitStore = createMemoryRateLimitStore();
+  const memoryVaultRepo = createMemoryVaultRepository();
+  const memoryNoteObjects = createMemoryNoteObjectStore();
   // Production cookie wiring needs a loaded production config. These explicit
   // non-memory test doubles isolate that wiring; the real memory-adapter
   // refusal assertions remain in app.test.js and repository tests.
@@ -37,6 +41,8 @@ async function createFixture(t, { production = false } = {}) {
   const rateLimitStore = production
     ? { ...memoryRateLimitStore, isMemoryAdapter: false }
     : memoryRateLimitStore;
+  const vaultRepo = production ? { ...memoryVaultRepo, isMemoryAdapter: false } : memoryVaultRepo;
+  const noteObjects = production ? { ...memoryNoteObjects, isMemoryAdapter: false } : memoryNoteObjects;
   const origin = production ? PRODUCTION_ORIGIN : ORIGIN;
   const config = loadConfig({
     NODE_ENV: production ? 'production' : 'test',
@@ -45,13 +51,15 @@ async function createFixture(t, { production = false } = {}) {
   });
   let now = NOW;
   const clock = () => now;
-  const server = await bootTestServer({ repo, mailer, rateLimitStore, config, clock });
+  const server = await bootTestServer({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock });
   t.after(() => server.stop());
 
   return {
     repo,
     mailer,
     rateLimitStore,
+    vaultRepo,
+    noteObjects,
     config,
     server,
     origin,
@@ -923,6 +931,8 @@ test('I-4: me and login answer a fixed invalid_user_record for a malformed adapt
       repo: malformedRepo,
       mailer: createOutboxMailer(),
       rateLimitStore: createMemoryRateLimitStore(),
+      vaultRepo: createMemoryVaultRepository(),
+      noteObjects: createMemoryNoteObjectStore(),
       config,
       clock: () => NOW,
     });
@@ -952,6 +962,8 @@ test('I-4: me and login answer a fixed invalid_user_record for a malformed adapt
       repo: malformedRepo,
       mailer: createOutboxMailer(),
       rateLimitStore: createMemoryRateLimitStore(),
+      vaultRepo: createMemoryVaultRepository(),
+      noteObjects: createMemoryNoteObjectStore(),
       config,
       clock: () => NOW,
     });
@@ -989,6 +1001,8 @@ test('I-4: login rejects a non-integer verifiedAt over HTTP with 403 email_not_v
       repo: malformedRepo,
       mailer: createOutboxMailer(),
       rateLimitStore: createMemoryRateLimitStore(),
+      vaultRepo: createMemoryVaultRepository(),
+      noteObjects: createMemoryNoteObjectStore(),
       config,
       clock: () => NOW,
     });
@@ -1043,6 +1057,8 @@ test('I-2: verification/recovery requests answer the same empty 204 when the mai
         repo: failingRepo,
         mailer: failingMailer,
         rateLimitStore: createMemoryRateLimitStore(),
+        vaultRepo: createMemoryVaultRepository(),
+        noteObjects: createMemoryNoteObjectStore(),
         config,
         clock: () => NOW,
       });
@@ -1103,6 +1119,8 @@ test('M-2: two empty bootstrap tokens cannot create an owner or session over rea
     repo,
     mailer: createOutboxMailer(),
     rateLimitStore: createMemoryRateLimitStore(),
+    vaultRepo: createMemoryVaultRepository(),
+    noteObjects: createMemoryNoteObjectStore(),
     config,
     clock: () => NOW,
   });

@@ -8,6 +8,8 @@ import { loadConfig } from './config.js';
 import { CloudError } from './errors.js';
 import { bootTestServer } from '../support/test-server.js';
 import { createMemoryAuthRepository } from '../support/memory-auth-repository.js';
+import { createMemoryVaultRepository } from '../support/memory-vault-repository.js';
+import { createMemoryNoteObjectStore } from '../support/memory-note-object-store.js';
 import { createOutboxMailer } from '../support/outbox-mailer.js';
 import { createMemoryRateLimitStore } from '../support/memory-rate-limit-store.js';
 
@@ -32,6 +34,8 @@ const memoryAdapters = () => ({
   repo: createMemoryAuthRepository(),
   mailer: createOutboxMailer(),
   rateLimitStore: createMemoryRateLimitStore(),
+  vaultRepo: createMemoryVaultRepository(),
+  noteObjects: createMemoryNoteObjectStore(),
 });
 
 // Fakes standing in for real production adapters: explicit isMemoryAdapter:
@@ -42,6 +46,8 @@ const nonMemoryAdapters = () => ({
   repo: { isMemoryAdapter: false },
   mailer: { isMemoryAdapter: false },
   rateLimitStore: { ...createMemoryRateLimitStore(), isMemoryAdapter: false },
+  vaultRepo: { isMemoryAdapter: false },
+  noteObjects: { isMemoryAdapter: false },
 });
 
 const developmentEnv = (extra = {}) => ({
@@ -269,6 +275,8 @@ test('startServer runs the existing createApp guards before listen', async () =>
         repo: {},
         mailer: { isMemoryAdapter: false },
         rateLimitStore: { ...createMemoryRateLimitStore(), isMemoryAdapter: false },
+        vaultRepo: { isMemoryAdapter: false },
+        noteObjects: { isMemoryAdapter: false },
         config: developmentConfig,
         port: portUnmarked,
       }),
@@ -288,6 +296,65 @@ test('startServer runs the existing createApp guards before listen', async () =>
     () => startServer({ ...memoryAdapters(), config: developmentConfig, port: -1 }),
     hasCode('invalid_cloud_port'),
   );
+});
+
+test('startServer refuses a missing or unmarked vaultRepo or noteObjects before listen', async () => {
+  for (const name of ['vaultRepo', 'noteObjects']) {
+    for (const mutate of ['omitted', 'unmarked']) {
+      const port = await freePort();
+      const adapters = { ...memoryAdapters() };
+      if (mutate === 'omitted') delete adapters[name];
+      else adapters[name] = {};
+      let handle;
+      try {
+        handle = await startServer({ ...adapters, config: developmentConfig, port });
+      } catch (err) {
+        assert.equal(err.code, 'invalid_adapter_contract', `expected a ${mutate} ${name} to be refused`);
+        // The refusal happens before listen: the port was never bound.
+        await assertPortClosed(port);
+        continue;
+      }
+      // Pre-fix behavior composes anyway; release the listener before failing
+      // so the test run cannot hang on an open server.
+      await handle.stop();
+      assert.fail(`expected a ${mutate} ${name} to be refused before listen`);
+    }
+  }
+});
+
+test('startServer refuses memory vault adapters in production before listen', async () => {
+  for (const name of ['vaultRepo', 'noteObjects']) {
+    const port = await freePort();
+    const memoryVaultAdapter = name === 'vaultRepo' ? createMemoryVaultRepository() : createMemoryNoteObjectStore();
+    let handle;
+    try {
+      handle = await startServer({ ...nonMemoryAdapters(), [name]: memoryVaultAdapter, config: productionConfig, port });
+    } catch (err) {
+      assert.equal(err.code, 'development_adapters_forbidden', `expected a memory ${name} to be refused in production`);
+      await assertPortClosed(port);
+      continue;
+    }
+    // Pre-fix behavior composes anyway; release the listener before failing so
+    // the test run cannot hang on an open server.
+    await handle.stop();
+    assert.fail(`expected a memory ${name} to be refused in production before listen`);
+  }
+});
+
+test('main with the development opt-in mounts the vault API on the loopback listener', async (t) => {
+  const handle = await main(developmentEnv({ CLOUD_ALLOW_DEV_ADAPTERS: '1' }));
+  t.after(() => handle.stop());
+
+  // The vault router is mounted beside auth: without a session the vault
+  // boundary answers 401, not the API-wide 404.
+  const vault = await fetch(`${handle.base}/api/cloud/vault`);
+  assert.equal(vault.status, 401);
+  assert.deepEqual(await vault.json(), { detail: 'Authentication required', code: 'unauthorized' });
+
+  const health = await fetch(`${handle.base}/api/cloud/health`);
+  assert.equal(health.status, 200);
+  await handle.stop();
+  await assertPortClosed(handle.port);
 });
 
 test('startServer composes explicit non-memory adapters through createApp and serves health', async (t) => {

@@ -5,6 +5,8 @@ import { hashCode } from '../src/auth/codes.js';
 import { loadConfig } from '../src/config.js';
 import { CloudError } from '../src/errors.js';
 import { createMemoryAuthRepository } from './memory-auth-repository.js';
+import { createMemoryVaultRepository } from './memory-vault-repository.js';
+import { createMemoryNoteObjectStore } from './memory-note-object-store.js';
 import { createOutboxMailer } from './outbox-mailer.js';
 import { createMemoryRateLimitStore } from './memory-rate-limit-store.js';
 
@@ -407,7 +409,14 @@ test('development composition accepts the real memory repo and outbox mailer', (
   // addition to the production-guard marker.
   const rateLimitStore = createMemoryRateLimitStore();
 
-  const app = createApp({ repo, mailer, rateLimitStore, config });
+  const app = createApp({
+    repo,
+    mailer,
+    rateLimitStore,
+    vaultRepo: createMemoryVaultRepository(),
+    noteObjects: createMemoryNoteObjectStore(),
+    config,
+  });
 
   assert.equal(typeof app, 'function');
   assert.equal(repo.isMemoryAdapter, true);
@@ -428,6 +437,8 @@ test('production composition refuses the real memory repo with development_adapt
         repo: createMemoryAuthRepository(),
         mailer: createOutboxMailer(),
         rateLimitStore: { ...createMemoryRateLimitStore(), isMemoryAdapter: false },
+        vaultRepo: { isMemoryAdapter: false },
+        noteObjects: { isMemoryAdapter: false },
         config,
       }),
     (err) =>
@@ -450,6 +461,8 @@ test('production composition refuses the real outbox mailer with development_ada
         repo: { isMemoryAdapter: false },
         mailer: createOutboxMailer(),
         rateLimitStore: { ...createMemoryRateLimitStore(), isMemoryAdapter: false },
+        vaultRepo: { isMemoryAdapter: false },
+        noteObjects: { isMemoryAdapter: false },
         config,
       }),
     (err) =>

@@ -79,13 +79,15 @@ export async function startServer({
   repo,
   mailer,
   rateLimitStore,
+  vaultRepo,
+  noteObjects,
   config,
   clock = () => Date.now(),
   port = 0,
   onServerError,
 } = {}) {
   assertValidPort(port);
-  const app = createApp({ repo, mailer, rateLimitStore, config, clock });
+  const app = createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock });
 
   // M-4: deliberate persistent post-listen lifecycle handling. Every 'error'
   // event is observed — through an injectable observer or a fixed, leak-free
@@ -179,10 +181,14 @@ export async function main(env = process.env) {
   const { createMemoryAuthRepository } = await import('../support/memory-auth-repository.js');
   const { createOutboxMailer } = await import('../support/outbox-mailer.js');
   const { createMemoryRateLimitStore } = await import('../support/memory-rate-limit-store.js');
+  const { createMemoryVaultRepository } = await import('../support/memory-vault-repository.js');
+  const { createMemoryNoteObjectStore } = await import('../support/memory-note-object-store.js');
   return startServer({
     repo: createMemoryAuthRepository(),
     mailer: createOutboxMailer(),
     rateLimitStore: createMemoryRateLimitStore(),
+    vaultRepo: createMemoryVaultRepository(),
+    noteObjects: createMemoryNoteObjectStore(),
     config,
     port,
   });

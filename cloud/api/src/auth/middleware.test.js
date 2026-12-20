@@ -1261,6 +1261,8 @@ test('createApp exposes the validated explicit rate-limit store as app.locals.ra
     repo: createMemoryAuthRepository(),
     mailer: createOutboxMailer(),
     rateLimitStore,
+    vaultRepo: { isMemoryAdapter: true },
+    noteObjects: { isMemoryAdapter: true },
     config,
   });
   assert.equal(app.locals.rateLimitStore, rateLimitStore);
@@ -1273,6 +1275,8 @@ test('createApp exposes the validated explicit rate-limit store as app.locals.ra
     repo: { isMemoryAdapter: true },
     mailer: { isMemoryAdapter: true },
     rateLimitStore: markerOnly,
+    vaultRepo: { isMemoryAdapter: true },
+    noteObjects: { isMemoryAdapter: true },
     config,
   });
   assert.equal(markerApp.locals.rateLimitStore, markerOnly);

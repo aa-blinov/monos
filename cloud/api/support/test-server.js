@@ -8,8 +8,17 @@ import { createApp } from '../src/app.js';
 // and stop() is idempotent, retryable after a failed close, and safe on an
 // already-closed server while always releasing the listener and keep-alive
 // sockets.
-export async function bootTestServer({ repo, mailer, rateLimitStore, config, clock = () => Date.now(), onServerError } = {}) {
-  const app = createApp({ repo, mailer, rateLimitStore, config, clock });
+export async function bootTestServer({
+  repo,
+  mailer,
+  rateLimitStore,
+  vaultRepo,
+  noteObjects,
+  config,
+  clock = () => Date.now(),
+  onServerError,
+} = {}) {
+  const app = createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock });
 
   const handleServerError = (err) => {
     if (typeof onServerError === 'function') {
