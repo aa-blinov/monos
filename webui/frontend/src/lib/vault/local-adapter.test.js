@@ -68,8 +68,8 @@ test('listNotes keeps the current Local payload and maps cards to path-identifie
       assert.ok(count, 'the total was requested');
       assert.equal(count.url, '/api/notes/recent/count');
 
-      assert.equal(page.total, 40);
-      assert.equal(page.hasMore, true, '0 + 1 < 40');
+      assert.equal(page.total, 40, 'the first page requests the count');
+      assert.equal(page.hasMore, false, 'full-page heuristic: 1 note is not a full page of 36, whatever the total says');
       assert.equal(page.notes.length, 1);
       const ref = page.notes[0];
       assert.equal(ref.id, 'notes/Folder/A.md', 'Local identity is the path');
@@ -89,7 +89,7 @@ test('listNotes keeps the current Local payload and maps cards to path-identifie
   }
 });
 
-test('listNotes sends the persisted Local sort and tag, and hasMore false on the last page', async () => {
+test('listNotes sends the persisted Local sort and tag', async () => {
   const { calls, restore } = installFetch((record) => {
     if (record.url.startsWith('/api/notes/recent/count')) return { body: { total: 1 } };
     if (record.url.startsWith('/api/notes/recent')) return { body: [{ path: 'notes/A.md', name: 'A' }] };
@@ -104,7 +104,95 @@ test('listNotes sends the persisted Local sort and tag, and hasMore false on the
       const count = calls.find((call) => call.url.startsWith('/api/notes/recent/count'));
       assert.equal(count.url, '/api/notes/recent/count?tag=work');
       assert.equal(page.total, 1);
-      assert.equal(page.hasMore, false, '0 + 1 is not < 1');
+      assert.equal(page.hasMore, false, 'full-page heuristic: 1 note is not a full page of 36');
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('listNotes tolerates a count failure: the recent list stands and total is null', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/notes/recent/count')) return { status: 500, body: { detail: 'count failed' } };
+    if (record.url.startsWith('/api/notes/recent')) return { body: [{ path: 'notes/A.md', name: 'A' }] };
+    return null;
+  });
+  try {
+    await withBoardState('modified', '', async () => {
+      const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+      const page = await adapter.listNotes({ limit: 36, offset: 0 });
+      assert.equal(page.total, null, 'a count failure never rejects the authoritative recent list');
+      assert.equal(page.notes.length, 1);
+      assert.equal(page.notes[0].id, 'notes/A.md');
+      assert.equal(page.hasMore, false, 'full-page heuristic: 1 note is not a full page of 36');
+      assert.ok(calls.some((call) => call.url.startsWith('/api/notes/recent?')), 'the recent request was made');
+      assert.ok(calls.some((call) => call.url.startsWith('/api/notes/recent/count')), 'the count was attempted on the first page');
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('listNotes append (offset > 0) skips the count request and returns total null', async () => {
+  const cards = Array.from({ length: 10 }, (_, i) => ({ path: `notes/n${i}.md`, name: `N${i}` }));
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/notes/recent/count')) return null; // must not be requested on append
+    if (record.url.startsWith('/api/notes/recent')) return { body: cards };
+    return null;
+  });
+  try {
+    await withBoardState('modified', '', async () => {
+      const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+      const page = await adapter.listNotes({ limit: 36, offset: 36 });
+      assert.equal(calls.length, 1, 'only the recent request is made on append');
+      assert.equal(calls[0].url, '/api/notes/recent?limit=36&offset=36&sort=modified');
+      assert.equal(page.total, null, 'the caller preserves its prior total');
+      assert.equal(page.notes.length, 10);
+      assert.equal(page.hasMore, false, 'full-page heuristic: 10 notes are not a full page of 36');
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('hasMore follows the full-page heuristic, not the total', async () => {
+  const fullPage = Array.from({ length: 36 }, (_, i) => ({ path: `notes/f${i}.md`, name: `F${i}` }));
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/notes/recent/count')) return { body: { total: 36 } };
+    if (record.url.startsWith('/api/notes/recent')) return { body: fullPage };
+    return null;
+  });
+  try {
+    await withBoardState('modified', '', async () => {
+      const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+      const page = await adapter.listNotes({ limit: 36, offset: 0 });
+      assert.equal(page.notes.length, 36);
+      assert.equal(page.total, 36);
+      assert.equal(page.hasMore, true, 'a full page means more may exist even when the total says otherwise');
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('listNotes rejects when the authoritative recent request itself fails', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/notes/recent/count')) return { body: { total: 5 } };
+    if (record.url.startsWith('/api/notes/recent')) return { status: 500, body: { detail: 'recent failed' } };
+    return null;
+  });
+  try {
+    await withBoardState('modified', '', async () => {
+      const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+      await assert.rejects(adapter.listNotes({ limit: 36, offset: 0 }), (err) => {
+        assert.equal(err.status, 500);
+        return true;
+      });
+      assert.equal(
+        calls.some((call) => call.url.startsWith('/api/notes/recent/count')),
+        false,
+        'the recent request is authoritative and is awaited first; no count follows its failure',
+      );
     });
   } finally {
     restore();

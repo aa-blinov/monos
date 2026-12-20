@@ -242,11 +242,11 @@ test('updateNote sends { content, baseVersion } by UUID and returns the new vers
   }
 });
 
-test('a Cloud 401 invokes onUnauthorized once and rethrows, and never falls back to Local', async () => {
+test('a Cloud 401 invokes onUnauthorized once per 401 response and always rethrows, never falling back to Local', async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   let unauthorizedCalls = 0;
-  globalThis.fetch = async (url, init = {}) => {
+  globalThis.fetch = async (url) => {
     calls.push(String(url));
     return jsonResponse(401, { detail: 'Unauthorized', code: 'unauthorized' });
   };
@@ -260,9 +260,16 @@ test('a Cloud 401 invokes onUnauthorized once and rethrows, and never falls back
       assert.equal(err.status, 401);
       return true;
     });
-    await assert.rejects(adapter.listNotes({ limit: 36, offset: 0 }), (err) => err.status === 401);
-    assert.equal(unauthorizedCalls, 1, 'the handler fires once, not once per request');
-    assert.ok(calls.length > 0);
+    assert.equal(unauthorizedCalls, 1, 'the first 401 response fires the handler once');
+    // A later, separate 401 response must fire the handler again: burst handling
+    // belongs to Task 4's injected reload/idempotent session gate, not here.
+    await assert.rejects(adapter.readNote({ id: UUID, path: 'notes/Folder/A.md' }), (err) => {
+      assert.ok(err instanceof ApiError);
+      assert.equal(err.status, 401);
+      return true;
+    });
+    assert.equal(unauthorizedCalls, 2, 'each 401 response fires the handler once — no adapter-lifetime suppression');
+    assert.equal(calls.length, 2);
     assert.ok(calls.every((url) => url.startsWith('/api/cloud')), 'no Local endpoint is ever called');
   } finally {
     globalThis.fetch = originalFetch;

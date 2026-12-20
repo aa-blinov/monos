@@ -25,13 +25,10 @@ export function createLocalAdapter({ capabilities = [] } = {}) {
 
   async function listNotes({ limit, offset = 0 } = {}) {
     requireCapability('notes.list');
-    // The board's own payload: the persisted order and tag narrow the list,
-    // and the total comes from the count endpoint, as loadHomeRecentNotes does.
+    // The recent request is authoritative and keeps the board's payload: the
+    // persisted order and tag narrow the list. Its failure rejects.
     const tag = getStore(boardTag);
-    const [recent, count] = await Promise.all([
-      get('/api/notes/recent', { limit, offset, sort: getStore(boardSort), tag: tag || undefined }),
-      get('/api/notes/recent/count', { tag: tag || undefined }),
-    ]);
+    const recent = await get('/api/notes/recent', { limit, offset, sort: getStore(boardSort), tag: tag || undefined });
     const cards = Array.isArray(recent) ? recent : [];
     const notes = cards.map((card) => localNoteRef(card?.path, {
       name: card?.name,
@@ -41,8 +38,20 @@ export function createLocalAdapter({ capabilities = [] } = {}) {
       tags: Array.isArray(card?.tags) ? card.tags : [],
       pinned: Boolean(card?.pinned),
     }));
-    const total = Number(count?.total) || 0;
-    return { notes, total, hasMore: offset + notes.length < total };
+    // The total is a first-page convenience only, as the dashboard loads it:
+    // append pages request no count and keep the caller's prior total, and a
+    // count failure never rejects the recent list.
+    let total = null;
+    if (offset === 0) {
+      try {
+        const count = await get('/api/notes/recent/count', { tag: tag || undefined });
+        total = Number(count?.total) || 0;
+      } catch {
+        total = null;
+      }
+    }
+    // The existing full-page heuristic, not a total-based policy.
+    return { notes, total, hasMore: notes.length === limit };
   }
 
   // The route key is a path without the notes/ prefix. No prefetch: the ref is

@@ -10,29 +10,28 @@ import {
 // Cloud identity is the note UUID and only the UUID: `path` is display-only and
 // never authorizes a request, so every ref-taking method refuses a path-only
 // ref with note_ref_required before any transport. Every request is same-origin
-// with credentials; a 401 invokes the injected onUnauthorized once and
-// rethrows. This adapter never constructs or calls the Local adapter — a Cloud
+// with credentials; each 401 response invokes the injected onUnauthorized once
+// and rethrows. This adapter never constructs or calls the Local adapter — a Cloud
 // failure stays a Cloud failure, with no silent fallback and no sync.
 
 const SAME_ORIGIN = { credentials: 'same-origin' };
 
 export function createCloudAdapter({ capabilities = [], onUnauthorized = null } = {}) {
   const granted = new Set(capabilities);
-  let unauthorizedNotified = false;
 
   function requireCapability(name) {
     if (!granted.has(name)) throw capabilityRequired(name);
   }
 
-  // One unauthorized notification per adapter: an expired session stays
-  // expired, and a burst of failing requests must not stack sign-out prompts.
   async function call(transport) {
     try {
       return await transport();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401 && !unauthorizedNotified) {
-        unauthorizedNotified = true;
-        if (typeof onUnauthorized === 'function') onUnauthorized();
+      // Once per 401 response, never suppressed across the adapter's lifetime:
+      // a later session expiry must still fire. Burst handling belongs to the
+      // injected reload/idempotent session gate (Task 4), not to this adapter.
+      if (err instanceof ApiError && err.status === 401 && typeof onUnauthorized === 'function') {
+        onUnauthorized();
       }
       throw err;
     }
