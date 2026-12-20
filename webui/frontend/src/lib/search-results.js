@@ -1,6 +1,8 @@
 import { get } from 'svelte/store';
 import { post } from './api/client.js';
 import { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching } from '../stores.js';
+import { hasCapability, requireCapability } from './vault/runtime.js';
+import { noteKey } from './dashboard.js';
 
 export const SEARCH_PAGE_SIZE = 50;
 let searchRequestId = 0;
@@ -19,6 +21,9 @@ function normalizePage(payload, offset = 0) {
 }
 
 export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset = 0 } = {}) {
+  // Fail closed before transport: without the search capability there is no
+  // search endpoint to call.
+  requireCapability('search');
   const payload = await post('/api/search', {
     query,
     search_content: true,
@@ -41,6 +46,11 @@ export function clearSearchResults() {
 export async function runSearch(query) {
   const cleanQuery = String(query || '').trim();
   if (!cleanQuery) {
+    clearSearchResults();
+    return;
+  }
+  // Without the capability the search surface clears and stays silent: no request.
+  if (!hasCapability('search')) {
     clearSearchResults();
     return;
   }
@@ -68,6 +78,7 @@ export async function runSearch(query) {
 
 /** Append the next page without letting an older request overwrite a newer search. */
 export async function loadMoreSearch() {
+  if (!hasCapability('search')) return;
   if (get(searchLoadingMore) || !get(searchHasMore)) return;
   const query = get(searchQuery).trim();
   if (!query) return;
@@ -78,8 +89,8 @@ export async function loadMoreSearch() {
   try {
     const page = await fetchSearchPage(query, { offset });
     if (requestId !== searchRequestId || get(searchQuery) !== query) return;
-    const seen = new Set(get(searchResults).map((note) => note.path));
-    searchResults.set([...get(searchResults), ...page.results.filter((note) => !seen.has(note.path))]);
+    const seen = new Set(get(searchResults).map(noteKey));
+    searchResults.set([...get(searchResults), ...page.results.filter((note) => !seen.has(noteKey(note)))]);
     searchHasMore.set(page.hasMore);
     searchTotal.set(page.total);
   } catch {

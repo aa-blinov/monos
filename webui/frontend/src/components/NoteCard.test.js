@@ -4,6 +4,7 @@ import NoteCard from './NoteCard.svelte';
 import { agentReview } from '../lib/agent-review.js';
 import { conflictedNotes } from '../lib/git-conflicts.js';
 import { locale } from '../lib/strings.js';
+import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
 
 beforeEach(() => {
   locale.set('en');
@@ -64,4 +65,37 @@ test('поиск, совпавший далеко в длинном назван
 test('короткое название при поиске остаётся целым', () => {
   const { container } = render(NoteCard, { note: { ...note, name: 'Short title', excerpt: 'text' }, query: 'short', highlight: true });
   expect(container.querySelector('.font-serif').textContent.trim()).toBe('Short title');
+});
+
+test('Cloud ref: карточка показывает имя, папку, теги и выдержку из ref-полей, без Local-меток', () => {
+  configureVaultRuntime(createCloudRuntime({
+    user: { id: 'user-1' },
+    vaultId: 'vault-1',
+    capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+  }));
+  const cloudRef = {
+    id: '123e4567-e89b-42d3-a456-426614174000',
+    path: 'notes/Work/Alpha.md',
+    portablePath: 'Work/Alpha.md',
+    name: 'Alpha',
+    isDir: false,
+    version: 'v1',
+    modified: '2026-12-19T10:00:00.000Z',
+    excerpt: 'alpha body',
+    category: 'Work',
+    tags: ['work'],
+    pinned: false,
+  };
+
+  const { container } = render(NoteCard, { note: cloudRef });
+
+  const card = screen.getByRole('button', { name: /Alpha/ });
+  expect(card.textContent).toContain('Alpha');
+  expect(card.textContent).toContain('Work', 'the display path gives the folder label');
+  expect(card.textContent).not.toContain('Work/Alpha.md');
+  expect(card.textContent).toContain('#work');
+  expect(card.textContent).toContain('alpha body');
+  expect(screen.queryByTestId('card-agent')).toBeNull();
+  expect(screen.queryByTestId('card-conflict')).toBeNull();
+  expect(container.querySelector('time')).not.toBeNull();
 });

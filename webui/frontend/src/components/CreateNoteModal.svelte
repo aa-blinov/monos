@@ -4,6 +4,7 @@
   import { fileNameProblem } from '../lib/file-name.js';
   import { createNoteRequest } from '../lib/sidebar-api.js';
   import { loadFileContent, restoreNoteRequest } from '../lib/editor-api.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { Button, Card, FieldControl, Modal, Portal } from '@monos/ui';
 
   export let open = false;
@@ -11,6 +12,16 @@
   export let onClose = () => {};
   export let onCreated = () => {};
   export let onPickTemplate = () => {};
+
+  // The runtime is installed before the app mounts and changes only across a
+  // full document reload. Templates are a capability; the 409 recovery shapes
+  // (body.path, code 'trashed') are Local backend contracts — a Cloud 409
+  // carries { detail, code } only, so the recovery UI stays Local and no Local
+  // request (loadFileContent, restoreNoteRequest) can fire in Cloud.
+  const vault = getVaultRuntime();
+  const localMode = vault.mode === 'local';
+  const can = (name) => vault.capabilities.includes(name);
+  const caps = { templates: can('templates') };
 
   let newNoteTitle = '';
   let newNoteCategory = category;
@@ -62,12 +73,12 @@
       onClose();
       onCreated(data, title);
     } catch (err) {
-      if (isTrashedClash(err)) {
+      if (localMode && isTrashedClash(err)) {
         // Today's note is in the Trash: the dialog stays and says so, instead of opening a note that is not there.
         newNoteTitle = title;
         trashedPath = err.body.path;
         createError = createFailureText(err);
-      } else if (err.status === 409 && err.body?.path) {
+      } else if (localMode && err.status === 409 && err.body?.path) {
         onClose();
         onCreated({ path: err.body.path, name: `${title}.md`, isDir: false }, title);
       } else {
@@ -108,8 +119,8 @@
       onCreated(data, title);
     } catch (err) {
       createError = createFailureText(err);
-      trashedPath = typed && isTrashedClash(err) ? err.body.path : '';
-      duplicatePath = typed && err.status === 409 && err.body?.path && !trashedPath ? err.body.path : '';
+      trashedPath = localMode && typed && isTrashedClash(err) ? err.body.path : '';
+      duplicatePath = localMode && typed && err.status === 409 && err.body?.path && !trashedPath ? err.body.path : '';
     } finally {
       isCreating = false;
     }
@@ -117,6 +128,7 @@
 
   // The name is taken: offer the note that has it, or the same name with a number after it.
   async function openExistingNote() {
+    if (!localMode) return;
     const title = newNoteTitle.trim();
     const path = duplicatePath;
     // A server that still counts a note in the Trash as holding the name answers 409 with its path; opening it
@@ -136,7 +148,7 @@
   }
 
   async function restoreTrashedNote() {
-    if (restoring || !trashedPath) return;
+    if (!localMode || restoring || !trashedPath) return;
     const path = trashedPath;
     try {
       restoring = true;
@@ -235,6 +247,7 @@
             <span class="block text-sm font-semibold">{$localizedText.sidebar.modals.todayNote}</span>
             <span class="mt-2 block text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.todayNoteHint}</span>
           </Card>
+          {#if caps.templates}
           <Card
             as="button"
             type="button"
@@ -246,6 +259,7 @@
             <span class="block text-sm font-semibold">{$localizedText.sidebar.modals.fromTemplate}</span>
             <span class="mt-2 block text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.fromTemplateHint}</span>
           </Card>
+          {/if}
         </div>
       </section>
       <div>

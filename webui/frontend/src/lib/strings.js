@@ -334,8 +334,11 @@ const enText = {
     welcome: {
       title: 'Where to start',
       lead: 'Monos keeps notes as plain Markdown files on this computer. No account; other devices sync through your own GitHub',
+      // The Cloud empty board never suggests a Local fallback (folder, import, sync).
+      cloudLead: 'Monos Cloud keeps your notes in your private vault. They save as you type',
       writeTitle: 'Start writing',
       writeText: 'A blank note, today’s note or one from a template. It saves itself as you type',
+      cloudWriteText: 'A blank note or today’s note. It saves itself as you type',
       writeAction: 'New note',
       haveTitle: 'I already have notes',
       haveText: 'Work in an existing folder of Markdown, such as an Obsidian vault, or bring in a ZIP archive',
@@ -380,12 +383,21 @@ const enText = {
       text: 'There is no page at this address. The link may be old or mistyped; your notes are untouched',
       home: 'Go to your notes',
     },
+    // A known screen the current vault does not carry (Cloud holds only the note
+    // capabilities): the address says so instead of rendering a Local screen.
+    unavailable: {
+      title: 'This part is not available',
+      text: 'It is not part of the current vault',
+      noteText: 'This note address cannot be opened here',
+    },
     board: {
       eyebrow: 'Notes',
       title: 'Notes',
       hint: 'Capture thoughts quickly. Find them by text, tags, or color',
       loadFailed: 'Your notes could not be loaded',
       loadFailedHint: 'Your files are still on disk. This is only a display problem',
+      // Cloud makes no Local claim: the notes live on the server, not on disk.
+      loadFailedHintCloud: 'This is only a display problem',
       retry: 'Try again',
       filter: 'Search notes',
       // The line under the board: the folder on disk, said where a person can see it without opening Settings.
@@ -1873,8 +1885,10 @@ const ruText = {
     welcome: {
       title: 'С чего начать',
       lead: 'Monos хранит заметки обычными текстовыми файлами (Markdown) на этом компьютере. Аккаунт не нужен, с другими устройствами заметки синхронизируются через ваш GitHub',
+      cloudLead: 'Monos Cloud хранит ваши заметки в вашем личном хранилище. Они сохраняются сами, пока вы печатаете',
       writeTitle: 'Начать писать',
       writeText: 'Пустая заметка, заметка на сегодня или по шаблону. Сохраняется сама, пока вы пишете',
+      cloudWriteText: 'Пустая заметка или заметка на сегодня. Сохраняется сама, пока вы пишете',
       writeAction: 'Новая заметка',
       haveTitle: 'У меня уже есть заметки',
       haveText: 'Работайте в готовой папке с заметками, например из Obsidian, или перенесите ZIP-архив',
@@ -1919,12 +1933,18 @@ const ruText = {
       text: 'По этому адресу страницы нет. Ссылка могла устареть или быть набрана с ошибкой; заметки на месте',
       home: 'К заметкам',
     },
+    unavailable: {
+      title: 'Этот раздел недоступен',
+      text: 'Он не входит в текущее хранилище',
+      noteText: 'Этот адрес заметки здесь нельзя открыть',
+    },
     board: {
       eyebrow: 'Заметки',
       title: 'Заметки',
       hint: 'Быстро фиксируйте мысли. Находите по тексту, тегам или цвету',
       loadFailed: 'Не удалось загрузить заметки',
       loadFailedHint: 'Файлы на диске в порядке. Это только проблема отображения',
+      loadFailedHintCloud: 'Это только проблема отображения',
       retry: 'Повторить',
       filter: 'Поиск по заметкам',
       newFolder: 'Новая папка',

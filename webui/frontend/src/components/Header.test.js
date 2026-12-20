@@ -5,6 +5,7 @@ import Header from './Header.svelte';
 import { locale, uiText } from '../lib/strings.js';
 import { HOVER_DELAY } from '../lib/tooltip.js';
 import { isSearching, searchQuery, searchResults, searchHasMore, searchTotal } from '../stores.js';
+import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
 
 function jsonResponse(data, ok = true) {
   return {
@@ -250,4 +251,28 @@ test('Header показывает действие закрытия панели
 
   await fireEvent.click(screen.getByRole('button', { name: uiText.header.closeSidebar }));
   expect(sidebarHandler).toHaveBeenCalledTimes(1);
+});
+
+// --- Cloud: only the granted note capabilities stay on screen -----------------
+
+test('Cloud: поиск, тег-подсказки, quick note и папка скрыты; новая заметка остаётся; запросов нет', async () => {
+  configureVaultRuntime(createCloudRuntime({
+    user: { id: 'user-1' },
+    vaultId: 'vault-1',
+    capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+  }));
+  const fetchMock = vi.fn(async () => jsonResponse([], true));
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  render(Header, { showBack: true, showSearch: true, newFolderInHeader: true, newNoteInHeader: true });
+
+  expect(screen.queryByPlaceholderText(uiText.header.search)).toBeNull(), 'no search field without the capability';
+  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard })).toBeNull(), 'quick note lives in the Local sidebar';
+  expect(screen.queryByRole('button', { name: uiText.header.back })).toBeTruthy(), 'navigation back stays';
+  expect(screen.queryByRole('button', { name: uiText.header.openSidebar })).toBeNull(), 'no sidebar to toggle';
+  expect(screen.queryByTestId('header-new-folder')).toBeNull();
+  expect(screen.getByTestId('header-new-note')).toBeTruthy(), 'note creation is a granted capability';
+  // Focus and input nowhere near a tag suggestion: no /api/tags, no /api/search.
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([]);
 });

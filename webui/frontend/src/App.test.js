@@ -5,8 +5,11 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { navigate } from 'svelte-routing';
 import { locale, uiText } from './lib/strings.js';
 import { activeTheme, themeMode, isSearching, noteSaveSignal, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, editorAction } from './stores.js';
-import { homeRecentNotes, homeRecentError, homeRecentLoading } from './lib/dashboard.js';
+import { homeRecentNotes, homeRecentError, homeRecentLoading, loadHomeRecentNotes } from './lib/dashboard.js';
 import NotePageStub from './components/__mocks__/NotePageStub.svelte';
+import CloudRoot from './components/CloudRoot.svelte';
+import { cloudSession, configureCloudSessionReload, consumeReturnTo } from './lib/cloud/session.js';
+import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from './lib/vault/runtime.js';
 
 // The board loads its notes when the app opens. A load already running ignores a second one and its answer
 // replaces the board, so a test acts on the board only after that first load has landed.
@@ -49,6 +52,7 @@ function createNoteButtons() {
 
 let appModulePromise;
 let App;
+let toNavRef;
 function loadApp() {
   // Keep the component mocks effective: a static import evaluates App before Vitest applies them.
   appModulePromise ||= import('./App.svelte');
@@ -56,7 +60,9 @@ function loadApp() {
 }
 
 beforeAll(async () => {
-  App = (await loadApp()).default;
+  const module = await loadApp();
+  App = module.default;
+  toNavRef = module.toNavRef;
 }, 30000);
 
 function jsonResponse(data, ok = true) {
@@ -137,6 +143,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   delete window.monosMenu;
+  // Session-module hygiene for the Cloud tests below: no verified session or
+  // reload handler leaks into the next test (setup.js reinstalls the Local
+  // runtime before every test).
+  cloudSession.set({ status: 'loading', user: null });
+  consumeReturnTo();
+  configureCloudSessionReload(() => {});
 });
 
 test('App открывает заметку, брошенную в окно', async () => {
@@ -415,6 +427,10 @@ test('App обновляет дашборд после фонового сохр
   noteView.set('board');
   render(App);
 
+  // The board may still show the previous test's notes: act only once this
+  // render's own first load has landed, or the save below can hit the
+  // loading guard and refresh nothing.
+  await boardLoaded();
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
   const boardScroll = document.querySelector('[data-board-scroll]');
   boardScroll.scrollTop = 420;
@@ -738,4 +754,212 @@ test('Настройки — экран того же окна: боковая �
   await waitFor(() => expect(screen.getByTestId('settings-stub')).toBeTruthy());
   expect(screen.getByTestId('sidebar-shell')).toBeTruthy();
   expect(screen.getByTestId('header-stub')).toBeTruthy();
+});
+
+// --- Task 5: the Cloud workspace ------------------------------------------------
+// The Cloud runtime carries only the four note capabilities plus cloud.session.
+// Everything Local-only must be absent or truthfully unavailable, and every
+// request must stay inside /api/cloud/.
+
+const CLOUD_CAPS = ['notes.list', 'notes.read', 'notes.create', 'notes.update'];
+const CLOUD_UUID_1 = '123e4567-e89b-42d3-a456-426614174001';
+const CLOUD_UUID_2 = '123e4567-e89b-42d3-a456-426614174002';
+const cloudUser = { id: 'user-1', email: 'owner@example.com', role: 'owner', verifiedAt: 1737000000000 };
+
+function installCloudRuntime(capabilities = CLOUD_CAPS) {
+  configureVaultRuntime(createCloudRuntime({ user: cloudUser, vaultId: 'vault-1', capabilities, onUnauthorized: vi.fn() }));
+}
+
+function cloudSummary(overrides = {}) {
+  return {
+    id: CLOUD_UUID_1,
+    path: 'Work/Alpha.md',
+    name: 'Alpha',
+    excerpt: 'alpha body',
+    category: 'Work',
+    tags: ['work'],
+    pinned: false,
+    version: 'v1',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-19T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function cloudListPage(notes, { total = notes.length, hasMore = false, offset = 0 } = {}) {
+  return jsonResponse({ notes, total, limit: 36, offset, hasMore });
+}
+
+// Routes keyed by "METHOD /url" (or bare url); every call is recorded so the
+// allow-list assertions name the exact requests that happened.
+function installCloudFetch(routes) {
+  const calls = [];
+  const mock = vi.fn(async (input, init = {}) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    const method = init.method || 'GET';
+    calls.push({ url, method, init });
+    const route = routes[`${method} ${url}`] ?? routes[url];
+    if (route === undefined) return jsonResponse({}, false);
+    return typeof route === 'function' ? route(init) : route;
+  });
+  globalThis.fetch = mock;
+  window.fetch = mock;
+  return { calls, mock };
+}
+
+test('toNavRef: Cloud отклоняет path-only событие до навигации, Local остаётся совместимым', () => {
+  expect(toNavRef({ path: 'notes/A.md', name: 'A' }, false)).toBeNull(), 'Cloud: no identity, no navigation';
+  expect(toNavRef({ path: 'notes/A.md', name: 'A' }, true)).toMatchObject({ id: 'notes/A.md', path: 'notes/A.md' });
+  expect(toNavRef({ id: CLOUD_UUID_1, path: 'notes/A.md' }, false)).toMatchObject({ id: CLOUD_UUID_1 });
+  expect(toNavRef(null, true)).toBeNull();
+  expect(toNavRef('notes/A.md', true)).toBeNull();
+});
+
+test('Cloud: доска показывает рефы через runtime, запросы только /api/cloud/*', async () => {
+  installCloudRuntime();
+  const { calls } = installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
+  });
+
+  render(App, { embedded: true });
+
+  await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
+  const urls = calls.map((call) => call.url);
+  expect(urls).toEqual(['/api/cloud/notes?limit=36&offset=0'], 'one list request, no count request in Cloud');
+  expect(calls[0].init.credentials).toBe('same-origin');
+  // Local-only UI is absent, not dead.
+  expect(screen.queryByTestId('sidebar-stub')).toBeNull(), 'no sidebar without tree.read';
+  expect(screen.queryByText('search visible')).toBeNull(), 'no search without the capability';
+  expect(document.querySelector('#board-sort')).toBeNull(), 'no Local order menu';
+  expect(screen.queryByTestId('board-new-folder')).toBeNull();
+  expect(screen.getByTestId('board-new-note')).toBeTruthy(), 'note creation is granted';
+});
+
+test('Cloud: создание возвращает UUID-ref и открывает его по identity', async () => {
+  installCloudRuntime();
+  const { calls } = installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([]),
+    'POST /api/cloud/notes': jsonResponse({ note: cloudSummary({ id: CLOUD_UUID_2, path: 'Idea.md', name: 'Idea' }) }),
+  });
+  render(App, { embedded: true });
+
+  // The empty Cloud board offers only writing, never a Local fallback.
+  await waitFor(() => expect(screen.getByText(uiText.app.welcome.cloudLead)).toBeTruthy());
+  expect(screen.queryByRole('button', { name: uiText.app.welcome.folderAction })).toBeNull();
+  expect(screen.queryByRole('button', { name: uiText.app.welcome.syncAction })).toBeNull();
+
+  await fireEvent.click(createNoteButtons()[0]);
+  const titleInput = await screen.findByLabelText(uiText.sidebar.modals.title);
+  expect(screen.queryByText(uiText.sidebar.modals.fromTemplate)).toBeNull(), 'no template choice in Cloud';
+  await fireEvent.input(titleInput, { target: { value: 'Idea' } });
+  await fireEvent.click(screen.getByRole('button', { name: uiText.sidebar.modals.create }));
+
+  await waitFor(() => expect(window.location.pathname).toBe(`/notes/${CLOUD_UUID_2}`), 'the created UUID ref opens by identity');
+  const create = calls.find((call) => call.method === 'POST');
+  expect(create.url).toBe('/api/cloud/notes');
+  const body = JSON.parse(create.init.body);
+  expect(body.path).toBe('Idea.md', 'the Cloud create names the portable path');
+  // The Cloud adapter writes the frontmatter through upsertFrontmatter, which quotes the title.
+  expect(body.content).toContain('title: "Idea"');
+  expect(calls.every((call) => call.url.startsWith('/api/cloud/'))).toBe(true);
+});
+
+test('Cloud: dedupe и hydration идут по id, а не по отображаемому пути', async () => {
+  installCloudRuntime();
+  const { calls } = installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 2, hasMore: true }),
+    'GET /api/cloud/notes?limit=36&offset=1': cloudListPage(
+      [cloudSummary({ path: 'Renamed/Alpha.md' }), cloudSummary({ id: CLOUD_UUID_2, path: 'Beta.md', name: 'Beta' })],
+      { total: 2, offset: 1 },
+    ),
+  });
+  render(App, { embedded: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
+
+  await loadHomeRecentNotes({ append: true });
+
+  const notes = get(homeRecentNotes);
+  expect(notes.map((note) => note.id)).toEqual([CLOUD_UUID_1, CLOUD_UUID_2], 'the renamed duplicate is dropped by id');
+  expect(notes[0].path).toBe('notes/Work/Alpha.md', 'the first answer keeps its display path');
+  expect(calls.every((call) => call.url.startsWith('/api/cloud/'))).toBe(true);
+  expect(calls.some((call) => call.url.includes('/api/file'))).toBe(false), 'no Local excerpt hydration in Cloud';
+});
+
+test('Cloud: startup грузит только список заметок — ни Local-запросов, ни bridge-вызовов', async () => {
+  const setLocale = vi.fn();
+  const setState = vi.fn();
+  const onCommand = vi.fn(() => () => {});
+  window.monosMenu = { setLocale, setState, onCommand, pathForFile: vi.fn(), openDroppedNote: vi.fn() };
+  installCloudRuntime();
+  const { calls } = installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
+  });
+
+  const { container } = render(App, { embedded: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
+
+  const urls = calls.map((call) => call.url);
+  expect(urls).toEqual(['/api/cloud/notes?limit=36&offset=0'], 'the note list is the only startup load');
+  for (const local of ['/api/notes/recent', '/api/file', '/api/git', '/api/settings', '/api/events', '/api/tags', '/api/directories', '/api/search', '/api/tree', '/api/templates', '/api/attachments']) {
+    expect(urls.some((url) => url.startsWith(local))).toBe(false), `no ${local} request`;
+  }
+  expect(setLocale).not.toHaveBeenCalled(), 'no Electron bridge call in Cloud';
+  expect(setState).not.toHaveBeenCalled();
+  expect(onCommand).not.toHaveBeenCalled();
+  // The embedded layout drops the desktop title bar and fills the host column.
+  expect(screen.queryByTestId('title-bar')).toBeNull();
+  const root = container.firstElementChild;
+  expect(root.className).toContain('flex-1');
+  expect(root.className).not.toContain('h-screen');
+});
+
+test('Cloud: неподдерживаемый прямой URL показывает правдивое недоступное состояние', async () => {
+  installCloudRuntime();
+  const { calls } = installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([]),
+  });
+  window.history.pushState({}, '', '/settings');
+
+  render(App, { embedded: true });
+
+  await waitFor(() => expect(screen.getByTestId('route-unavailable')).toBeTruthy());
+  expect(screen.getByTestId('route-unavailable').textContent).toContain(uiText.app.unavailable.title);
+  expect(screen.queryByTestId('settings-stub')).toBeNull(), 'the Local screen never mounts';
+  expect(calls.every((call) => call.url.startsWith('/api/cloud/'))).toBe(true);
+
+  await fireEvent.click(screen.getByTestId('route-unavailable-home'));
+  await waitFor(() => expect(window.location.pathname).toBe('/'));
+});
+
+test('real CloudRoot монтирует real App embedded после verified-сессии; всё остаётся в /api/cloud/*', async () => {
+  const reloadSpy = vi.fn(() => {});
+  configureCloudSessionReload(reloadSpy);
+  consumeReturnTo();
+  cloudSession.set({ status: 'loading', user: null });
+  const { calls } = installCloudFetch({
+    'GET /api/cloud/auth/me': jsonResponse({ user: cloudUser }),
+    'GET /api/cloud/vault': jsonResponse({ vault: { id: 'vault-1' }, capabilities: CLOUD_CAPS }),
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
+  });
+
+  render(CloudRoot, { reload: reloadSpy, loadApp: () => import('./App.svelte') });
+
+  await waitFor(() => expect(screen.getByTestId('cloud-session-bar')).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy(), { timeout: 10000 });
+
+  // The real embedded path: session bar above, real App board below, Cloud runtime installed.
+  expect(getVaultRuntime().mode).toBe('cloud');
+  expect(screen.getByTestId('cloud-account-email').textContent).toBe(cloudUser.email);
+  expect(screen.getByTestId('cloud-app-host')).toBeTruthy();
+  expect(screen.queryByTestId('title-bar')).toBeNull(), 'embedded: no desktop title bar';
+  expect(screen.queryByTestId('sidebar-stub')).toBeNull();
+  expect(screen.queryByText('search visible')).toBeNull();
+  expect(document.querySelector('#board-sort')).toBeNull();
+  // Every request through the whole real path stayed inside the Cloud API.
+  const urls = calls.map((call) => call.url);
+  expect(urls).toContain('/api/cloud/auth/me');
+  expect(urls).toContain('/api/cloud/vault');
+  expect(urls).toContain('/api/cloud/notes?limit=36&offset=0');
+  expect(urls.every((url) => url.startsWith('/api/cloud/'))).toBe(true), urls.join(', ');
+  expect(reloadSpy).not.toHaveBeenCalled();
 });
