@@ -207,6 +207,7 @@ Stage only Task 2 files and commit with `feat(cloud): expose personal vault note
 - Modify: `webui/frontend/src/lib/note-url.test.js`
 - Modify: `webui/frontend/src/main.js`
 - Modify: `webui/frontend/src/test/setup.js`
+- Modify: `docs/LIB.md`
 
 **Interfaces:**
 - Consumes: Task 2 HTTP DTOs and existing Local endpoints.
@@ -267,12 +268,13 @@ Keep `api/client.js` as the low-level transport; add only empty-response handlin
 
 - [ ] **Step 4: Implement both adapters**
 
-Local `readNote` preserves the current `/api/file` then `/api/file-info` sequence; create/update/list keep their current Local payloads. Local `openRoute` prefixes the route key with `notes/` and does not fetch; Local `createNoteAt` uses the existing explicit-create `POST /api/file?path=…&create=1` path and returns its ref. Cloud `readNote/openRoute` uses one Task 2 GET and builds every `NoteSnapshot.info` field above from the DTO/content. Cloud normal create applies the existing frontend `upsertFrontmatter` before `createNoteAt`; update sends `{ content, baseVersion }` by UUID. `main.js` configures `createLocalRuntime()` before mounting App, and `src/test/setup.js` installs the same explicit Local runtime in its existing async `beforeEach` for every component test. Node tests that exercise runtime-dependent wrappers install it in their own setup; there is no production or test-global silent Local fallback.
+Local `readNote` preserves the current `/api/file` then `/api/file-info` sequence; create/update/list keep their current Local payloads. Local `openRoute` prefixes the route key with `notes/` and does not fetch; Local `createNoteAt` uses the existing explicit-create `POST /api/file?path=…&create=1` path and returns its ref. Cloud `readNote/openRoute` uses one Task 2 GET and builds every `NoteSnapshot.info` field above from the DTO/content. Cloud normal create applies the existing frontend `upsertFrontmatter` before `createNoteAt`; update sends `{ content, baseVersion }` by UUID. `main.js` configures `createLocalRuntime()` before mounting App, and `src/test/setup.js` installs the same explicit Local runtime in its existing async `beforeEach` for every component test. Node tests that exercise runtime-dependent wrappers install it in their own setup; there is no production or test-global silent Local fallback. Add the four new vault modules and their sibling tests to `docs/LIB.md` in this same change, as `AGENTS.md` requires; Task 7 adds only later modules.
 
 - [ ] **Step 5: Run the tests and verify they pass**
 
 Run: `cd webui/frontend && node --test src/lib/vault/*.test.js src/lib/api/client.test.js src/lib/note-url.test.js`
-Expected: PASS, including all pre-existing Local transport/path cases.
+Run: `cd ../.. && npm run test:docs`
+Expected: PASS, including all pre-existing Local transport/path cases and the LIB map freshness check.
 
 - [ ] **Step 6: Commit**
 
