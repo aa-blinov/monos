@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import {
   loadFileContent,
   loadFileInfo,
+  loadCategoriesRequest,
   loadBacklinksRequest,
+  loadUnlinkedMentionsRequest,
+  loadNeighborsRequest,
+  linkMentionRequest,
+  loadBrokenLinksRequest,
   resolveWikiLink,
   loadTrashNotesRequest,
   touchNoteRequest,
@@ -367,4 +372,87 @@ test('Local: те же обёртки работают, capability есть', as
   assert.equal(lastCall.url, '/api/file/lock?path=notes%2Fx.md');
   await setPropertyRequest(localNoteRef('notes/x.md'), { key: 'k', value: 'v' });
   assert.equal(lastCall.method, 'PUT');
+});
+
+const rawEditorWrappers = [
+  ['tags.list', () => loadCategoriesRequest()],
+  ['links.resolve', () => loadBacklinksRequest('notes/a.md')],
+  ['links.resolve', () => loadUnlinkedMentionsRequest('notes/a.md')],
+  ['links.resolve', () => linkMentionRequest('notes/a.md', 'notes/b.md')],
+  ['links.resolve', () => loadBrokenLinksRequest()],
+  ['map', () => loadNeighborsRequest('notes/a.md')],
+];
+
+test('unconfigured runtime: reads refuse Local-looking and Cloud refs before fetch', () => {
+  configureVaultRuntime(null);
+  callCount = 0;
+  for (const ref of ['notes/foo.md', cloudRef()]) {
+    assert.throws(() => loadFileContent(ref), { code: 'vault_runtime_missing' });
+    assert.throws(() => loadFileInfo(ref), { code: 'vault_runtime_missing' });
+  }
+  assert.equal(callCount, 0, 'no read falls back to the Local transport');
+});
+
+test('unconfigured runtime: writes refuse Local-looking and Cloud refs before fetch', async () => {
+  configureVaultRuntime(null);
+  callCount = 0;
+  for (const ref of ['notes/foo.md', cloudRef()]) {
+    await assert.rejects(saveFileContent(ref, 'text', 'v1'), { code: 'vault_runtime_missing' });
+    await assert.rejects(saveFileMetadata(ref, { content: 'text', base_version: 'v1' }), { code: 'vault_runtime_missing' });
+    assert.throws(() => saveFileContentOnLeave(ref, 'text', 'v1'), { code: 'vault_runtime_missing' });
+  }
+  assert.equal(callCount, 0, 'no write falls back to the Local transport');
+});
+
+test('unconfigured runtime: raw editor wrappers refuse before fetch', async () => {
+  configureVaultRuntime(null);
+  for (const [, run] of rawEditorWrappers) {
+    callCount = 0;
+    await assert.rejects(run(), { code: 'vault_runtime_missing' });
+    assert.equal(callCount, 0);
+  }
+});
+
+test('Cloud: raw editor wrappers require their Local capabilities before fetch', async () => {
+  installCloudRuntime();
+  for (const [capability, run] of rawEditorWrappers) {
+    callCount = 0;
+    await assert.rejects(run(), (error) => {
+      assert.equal(error.code, 'capability_required');
+      assert.equal(error.message, `The vault runtime lacks the capability: ${capability}`);
+      return true;
+    });
+    assert.equal(callCount, 0, `${capability} refuses before transport`);
+  }
+});
+
+test('Local: raw editor wrappers refuse when their capability is absent', async () => {
+  const local = createLocalRuntime();
+  configureVaultRuntime({ ...local, capabilities: [] });
+  for (const [capability, run] of rawEditorWrappers) {
+    callCount = 0;
+    await assert.rejects(run(), (error) => {
+      assert.equal(error.code, 'capability_required');
+      assert.equal(error.message, `The vault runtime lacks the capability: ${capability}`);
+      return true;
+    });
+    assert.equal(callCount, 0, `${capability} is checked in Local mode too`);
+  }
+});
+
+test('Local: raw editor wrappers keep their request shapes with explicit capabilities', async () => {
+  await loadCategoriesRequest();
+  assert.equal(lastCall.url, '/api/categories');
+  await loadBacklinksRequest('notes/a.md');
+  assert.equal(lastCall.url, '/api/notes/backlinks?path=notes%2Fa.md');
+  await loadUnlinkedMentionsRequest('notes/a.md');
+  assert.equal(lastCall.url, '/api/notes/unlinked-mentions?path=notes%2Fa.md');
+  await linkMentionRequest('notes/a.md', 'notes/b.md');
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, '/api/notes/link-mention?path=notes%2Fa.md');
+  assert.deepEqual(JSON.parse(lastCall.body), { target: 'notes/b.md' });
+  await loadBrokenLinksRequest();
+  assert.equal(lastCall.url, '/api/notes/broken-links');
+  await loadNeighborsRequest('notes/a.md');
+  assert.equal(lastCall.url, '/api/notes/neighbors?path=notes%2Fa.md');
 });

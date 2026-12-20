@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replaceTabs, normalizeTabsSetting } from './tabs.js';
+import { configureVaultRuntime, createLocalRuntime } from './vault/runtime.js';
 
 test('replaceTabs: выключено — текст не меняется', () => {
   assert.equal(replaceTabs('\t- a', 'off'), '\t- a');
@@ -25,6 +26,7 @@ test('normalizeTabsSetting: неизвестное значение — выкл
 });
 
 test('saveFileContent: при включённой настройке в файл уходят пробелы', async () => {
+  configureVaultRuntime(createLocalRuntime());
   const { saveFileContent } = await import('./editor-api.js');
   const { tabsToSpaces } = await import('./tabs.js');
   const realFetch = globalThis.fetch;
@@ -40,6 +42,7 @@ test('saveFileContent: при включённой настройке в фай�
     await saveFileContent('a.md', '\t- x');
   } finally {
     globalThis.fetch = realFetch;
+    configureVaultRuntime(null);
   }
   assert.equal(bodies[0].content, '    - x');
   assert.equal(bodies[1].content, '\t- x');

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exportFileName, fetchNoteHtml, markdownToPlainText } from './note-export.js';
+import { exportFileName, fetchExportBundle, fetchNoteHtml, markdownToPlainText } from './note-export.js';
+import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
+
+// Local transport is explicit in these Node tests; refusal cases replace it per test.
+test.beforeEach(() => configureVaultRuntime(createLocalRuntime()));
+test.afterEach(() => configureVaultRuntime(null));
 
 const withFetch = async (impl, fn) => {
   const original = globalThis.fetch;
@@ -74,4 +79,60 @@ test('fetchNoteHtml reports the backend message when the note is missing', async
   }), async () => {
     await assert.rejects(() => fetchNoteHtml('notes/missing.md'), /Note not found/);
   });
+});
+
+const installCloudRuntime = () => configureVaultRuntime(createCloudRuntime({
+  vaultId: 'v1',
+  capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+}));
+const emptyOkResponse = () => ({ ok: true, status: 204, async text() { return ''; } });
+
+test('fetchExportBundle keeps its Local POST shape with explicit runtime', async () => {
+  let call;
+  const result = await withFetch(async (url, init) => {
+    call = { url, init };
+    return { ok: true, status: 204 };
+  }, () => fetchExportBundle('notes/a.md', 'a.zip', 'body', 'source'));
+  assert.equal(result, null);
+  assert.equal(call.url, '/api/print/bundle');
+  assert.equal(call.init.method, 'POST');
+  assert.deepEqual(JSON.parse(call.init.body), {
+    path: 'notes/a.md', fileName: 'a.zip', content: 'body', source: 'source',
+  });
+});
+
+test('fetchNoteHtml refuses Cloud before fetch', async () => {
+  installCloudRuntime();
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return emptyOkResponse(); }, async () => {
+    await assert.rejects(() => fetchNoteHtml('notes/a.md'), { code: 'capability_required' });
+  });
+  assert.equal(calls, 0);
+});
+
+test('fetchExportBundle refuses Cloud before fetch', async () => {
+  installCloudRuntime();
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return emptyOkResponse(); }, async () => {
+    await assert.rejects(() => fetchExportBundle('notes/a.md', 'a.zip', 'body'), { code: 'capability_required' });
+  });
+  assert.equal(calls, 0);
+});
+
+test('fetchNoteHtml refuses an unconfigured runtime before fetch', async () => {
+  configureVaultRuntime(null);
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return emptyOkResponse(); }, async () => {
+    await assert.rejects(() => fetchNoteHtml('notes/a.md'), { code: 'vault_runtime_missing' });
+  });
+  assert.equal(calls, 0);
+});
+
+test('fetchExportBundle refuses an unconfigured runtime before fetch', async () => {
+  configureVaultRuntime(null);
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return emptyOkResponse(); }, async () => {
+    await assert.rejects(() => fetchExportBundle('notes/a.md', 'a.zip', 'body'), { code: 'vault_runtime_missing' });
+  });
+  assert.equal(calls, 0);
 });

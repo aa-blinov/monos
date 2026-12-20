@@ -578,7 +578,7 @@
     baseFor: (p) => baseFor(p),
     saveFileMetadata: (path, payload) => saveFileMetadata(refForPath(path), payload),
     // A Cloud 409 note_changed never combines silently: the conflict boundary opens.
-    onNoteChanged: (error) => { void enterCloudConflict(refForPath(loadedFilePath || currentFile?.path), error); },
+    onNoteChanged: () => { void enterCloudConflict(refForPath(loadedFilePath || currentFile?.path)); },
     setTitle: (t) => { title = t; },
     setEditableTags: (t) => { editableTags = t; },
     setFileInfo: (f) => { fileInfo = f; },
@@ -1133,7 +1133,7 @@
       try {
         return await saveFileContent(ref, text, baseFor(filePath));
       } catch (error) {
-        if (isNoteChangedError(error)) void enterCloudConflict(ref, error);
+        if (isNoteChangedError(error)) void enterCloudConflict(ref);
         throw error;
       }
     }
@@ -1172,7 +1172,7 @@
     return Boolean(cloudConflict) && cloudConflict.ref === conflict.ref;
   }
 
-  async function enterCloudConflict(ref, error) {
+  async function enterCloudConflict(ref) {
     if (localMode || cloudConflict) return;
     saveLifecycle.cancelAutosave();
     saveLifecycle.cancelSavedMessageTimer();

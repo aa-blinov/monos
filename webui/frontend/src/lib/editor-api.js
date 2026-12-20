@@ -2,35 +2,16 @@ import { get as readStore } from 'svelte/store';
 import { replaceTabs, tabsToSpaces } from './tabs.js';
 import { get, post, put, del } from './api/client.js';
 import { getVaultRuntime } from './vault/runtime.js';
-import { baseVersionRequired, capabilityRequired, isCloudNoteId, vaultRuntimeMissing } from './vault/contract.js';
+import { baseVersionRequired, capabilityRequired } from './vault/contract.js';
 
-// The editor's transport wrappers. They are bimodal: the configured vault
-// runtime decides which store a call reaches, and the whole ref is the
-// identity — the notes/… path in Local (id === path), the note UUID in Cloud
-// (`path` is display-only there and never authorizes a request). The mode
-// check is load-bearing: Cloud shares the notes.* capability names, so a
-// capability check alone would let a Cloud runtime reach a Local URL.
-//
-// A configured runtime is always authoritative. Bare node tests written
-// against the pre-vault Local contract call these wrappers with no runtime
-// installed; with no runtime there is no Cloud to reach, and the Local
-// transport answers exactly as it always did — but a Cloud-identity (UUID)
-// ref under no runtime still fails closed rather than guessing a store.
-
-function runtimeOrNull() {
-  try {
-    return getVaultRuntime();
-  } catch {
-    return null;
-  }
-}
-
-function transportFor(ref) {
-  const runtime = runtimeOrNull();
-  if (runtime) return runtime;
-  if (isCloudNoteId(typeof ref === 'object' && ref !== null ? ref.id : undefined)) throw vaultRuntimeMissing();
-  return null;
-}
+// The editor's transport wrappers. The configured vault runtime decides which
+// store a call reaches, and the whole ref is the identity — the notes/… path in
+// Local (id === path), the note UUID in Cloud (`path` is display-only there and
+// never authorizes a request). The mode check is load-bearing: Cloud shares the
+// notes.* capability names, so a capability check alone would let a Cloud
+// runtime reach a Local URL. There is no unconfigured Local fallback: every
+// transport reads the explicit runtime at call time and fails before fetch when
+// it is absent.
 
 /** The Local transport path of a ref: a string passes through, a ref gives its display path. */
 function localPathOf(ref) {
@@ -54,7 +35,7 @@ function requireBaseVersion(baseVersion) {
 }
 
 export const loadFileContent = (ref) => {
-  const runtime = transportFor(ref);
+  const runtime = getVaultRuntime();
   if (runtime?.mode === 'cloud') {
     // One readNote answers content, version and info together.
     return runtime.adapter.readNote(ref).then((snapshot) => ({
@@ -66,21 +47,38 @@ export const loadFileContent = (ref) => {
 };
 
 export const loadFileInfo = (ref) => {
-  const runtime = transportFor(ref);
+  const runtime = getVaultRuntime();
   if (runtime?.mode === 'cloud') {
     return runtime.adapter.readNote(ref).then((snapshot) => snapshot?.info ?? null);
   }
   return get('/api/file-info', { path: localPathOf(ref) });
 };
 
-export const loadCategoriesRequest = () => get('/api/categories');
-export const loadBacklinksRequest = (filePath) => get('/api/notes/backlinks', { path: filePath });
-export const loadUnlinkedMentionsRequest = (filePath) => get('/api/notes/unlinked-mentions', { path: filePath });
-export const loadNeighborsRequest = (filePath) => get('/api/notes/neighbors', { path: filePath });
+export const loadCategoriesRequest = async () => {
+  requireLocalCapability('tags.list');
+  return get('/api/categories');
+};
+export const loadBacklinksRequest = async (filePath) => {
+  requireLocalCapability('links.resolve');
+  return get('/api/notes/backlinks', { path: filePath });
+};
+export const loadUnlinkedMentionsRequest = async (filePath) => {
+  requireLocalCapability('links.resolve');
+  return get('/api/notes/unlinked-mentions', { path: filePath });
+};
+export const loadNeighborsRequest = async (filePath) => {
+  requireLocalCapability('map');
+  return get('/api/notes/neighbors', { path: filePath });
+};
 // Turns the first plain mention of `targetPath` inside `sourcePath` into a link to it.
-export const linkMentionRequest = (sourcePath, targetPath) =>
-  post('/api/notes/link-mention', { target: targetPath }, { query: { path: sourcePath } });
-export const loadBrokenLinksRequest = () => get('/api/notes/broken-links');
+export const linkMentionRequest = async (sourcePath, targetPath) => {
+  requireLocalCapability('links.resolve');
+  return post('/api/notes/link-mention', { target: targetPath }, { query: { path: sourcePath } });
+};
+export const loadBrokenLinksRequest = async () => {
+  requireLocalCapability('links.resolve');
+  return get('/api/notes/broken-links');
+};
 // Locking (opt-in): a note is sealed with a passphrase and opened for the session with the same one.
 export const lockNoteRequest = async (ref, passphrase) => {
   requireLocalCapability('locks');
@@ -163,7 +161,7 @@ export const restoreNoteRequest = async (ref) => {
 export const saveFileContent = async (ref, rawContent, baseVersion = '') => {
   // "Tabs to spaces" (Settings → Editor): the file is written with spaces, outside fenced code.
   const content = replaceTabs(rawContent, readStore(tabsToSpaces));
-  const runtime = transportFor(ref);
+  const runtime = getVaultRuntime();
   if (runtime?.mode === 'cloud') {
     requireBaseVersion(baseVersion);
     return runtime.adapter.updateNote(ref, { content, baseVersion });
@@ -182,7 +180,7 @@ export const LEAVING_SAVE_LIMIT = 60 * 1024;
  */
 export function saveFileContentOnLeave(ref, rawContent, baseVersion = '') {
   const content = replaceTabs(rawContent, readStore(tabsToSpaces));
-  const runtime = transportFor(ref);
+  const runtime = getVaultRuntime();
   if (runtime?.mode === 'cloud') {
     requireBaseVersion(baseVersion);
     const body = JSON.stringify({ content, baseVersion });
@@ -210,7 +208,7 @@ export function saveFileContentOnLeave(ref, rawContent, baseVersion = '') {
 }
 
 export const saveFileMetadata = async (ref, payload) => {
-  const runtime = transportFor(ref);
+  const runtime = getVaultRuntime();
   if (runtime?.mode === 'cloud') {
     // The Local payload's base_version is the Cloud baseVersion; the frontmatter
     // the metadata saver already upserted into content carries title/tags.
