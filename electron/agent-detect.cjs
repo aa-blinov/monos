@@ -73,11 +73,13 @@ function findViaShell(commands, { shell, env, spawnImpl, timeoutMs }) {
       const lines = out.split('\n');
       resolve(lines.filter((line) => line.startsWith(MARK)).map((line) => line.slice(MARK.length).trim()));
     };
+    // This timer settles an awaited Promise, so it stays ref'ed until finish() clears it.
+    // Unref'ing it would let the event loop drain first and Node would cancel the pending
+    // answer: 'Promise resolution is still pending but the event loop has already resolved'.
     const timer = setTimeout(() => {
       finish();
       try { child.kill('SIGKILL'); } catch { /* already gone */ }
     }, timeoutMs);
-    timer.unref?.();
     child.stdout?.setEncoding?.('utf8');
     child.stdout?.on('data', (chunk) => {
       out += chunk;
