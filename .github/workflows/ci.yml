@@ -77,7 +77,9 @@ jobs:
 
   e2e:
     name: E2E (chromium)
-    runs-on: ubuntu-latest
+    # Installed Playwright 1.60.0 officially supports ubuntu-22.04 and ubuntu-24.04 only;
+    # ubuntu-latest is now 26.04, where `playwright install --with-deps chromium` fails before tests.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
