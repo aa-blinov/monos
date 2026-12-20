@@ -492,6 +492,10 @@ Stage only Task 6 files and commit with `fix(cloud): refuse stale note writes ex
 - Modify: `.github/workflows/ci.yml`
 - Modify: `webui/frontend/vite.config.js`
 - Modify: `webui/frontend/src/lib/cloud/session.test.js`
+- Modify: `webui/frontend/src/components/Header.svelte`
+- Modify: `webui/frontend/src/components/Header.test.js`
+- Modify: `webui/frontend/src/components/Editor.svelte`
+- Modify: `webui/frontend/src/components/Editor.test.js`
 - Modify: `cloud/api/README.md`
 - Modify: `docs/CLOUD-API.md`
 - Modify: `docs/architecture.md`
@@ -512,12 +516,15 @@ In `webui/frontend/src/lib/cloud/session.test.js`, assert the Cloud fallback pro
 
 Pin the parent contract in `scripts/cloud-dev.test.mjs`: the exact environment names and defaults below, distinct valid ports, the two exact loopback origins, validation before any listener, startup order API → outbox → Vite, readiness of all three, partial-startup cleanup, idempotent SIGINT/SIGTERM cleanup, and unexpected-child-exit cleanup. Pin the outbox HTTP surface to `GET /health` and `GET /messages` with optional exact `purpose`/`email` filters, an explicit-instance snapshot, and no mutation routes or other listeners.
 
+Acceptance exposed two earlier-frontend regressions that also need component RED before their production fixes. In `Header.test.js`, render the real Cloud combination `showSearch: false` + `newNoteInHeader: true`: the note button is visible and dispatches `newNote`, search/quick-note/folder stay absent, and no fetch occurs. In `Editor.test.js`, drive the actual original → copy `currentFile` transition with a deferred copy read: copy POST/GET and content adoption occur, no additional PUT targets the original, the modal stays closed, a late source 409 cannot reopen it, and route failure restores the explicit conflict without writing the source.
+
 - [ ] **Step 2: Run the tests and verify they fail**
 
 Run: `cd cloud/api && node --test support/dev-outbox-server.test.js`
 Run: `cd ../.. && node --test scripts/cloud-dev.test.mjs`
 Run: `cd webui/frontend && node --test src/lib/cloud/session.test.js`
-Expected: FAIL because the dev-only server and parent script do not exist, and the deterministic proxy/artifact boundary is not implemented.
+Run: `cd webui/frontend && node_modules/.bin/vitest run src/components/Header.test.js src/components/Editor.test.js`
+Expected: FAIL because the dev-only server and parent script do not exist, the deterministic proxy/artifact boundary is not implemented, and the two acceptance-discovered component regressions are present.
 
 - [ ] **Step 3: Implement the manual full-stack stand**
 
@@ -535,6 +542,10 @@ In `vite.config.js`, change the Cloud fallback proxy target from Task 4's tempor
 
 In `cloud-vertical-slice.spec.js`, bootstrap/login, create a note from the existing UI, see it on the board, open the existing editor, edit and save, reload, and prove the same Markdown/version returned by the Cloud API. Exercise a deep link, logout/login, 401 return to auth, and a 390px phone viewport. Intercept requests and fail on every Local API/Electron bridge attempt. In `cloud-auth-and-conflict.spec.js`, use the dev outbox for invite -> unverified denial -> verification, then prove reload, save-as-copy, and manual merge after a stale save; account switching never shows the previous account's notes. Run serially with `workers: 1` and `retries: 0`. Each spec file is a separate Playwright invocation with a fresh parent stand; tests within one file share that stand, so one-shot bootstrap state and the five-hit auth-route budget cannot leak between files. The frontend `test:e2e:cloud` script runs the two invocations sequentially. `playwright.cloud.config.js` includes only these two Cloud specs, starts the root parent with `reuseExistingServer: false`, and hands the known test token to both the parent and specs. Add exact exclusions for these two files to the existing `playwright.config.js`, so the Local and desktop-build suites never discover them; the release config's existing narrow `testMatch` needs no change.
 
+Before rerunning acceptance, fix the two exposed earlier-frontend regressions without narrowing their scenarios. In `Header.svelte` only, decouple the creation controls from the outer `showSearch` guard while preserving the existing inner search/capability guards and Local layout: Cloud with `showSearch: false` and `newNoteInHeader: true` shows note creation but no search, quick-note, or folder control. Do not add a `search` capability or change `App.svelte`/API routes.
+
+In `Editor.svelte` only, make save-as-copy a resolved-source transition rather than clearing the conflict before navigation. Cancel/source-suspend autosave, metadata, previous-note, destroy, and page-hide writes for the original throughout the handoff; the copy's successful POST and subsequent GET/adoption are the only original→copy writes/reads, and no PUT targets the original. Clear the transition and modal only when the copy snapshot is adopted, suppress a late source `note_changed`, and restore the explicit dirty conflict on route failure. Never automatically retry/update the original and do not change NotePage, save-lifecycle, save-writer, or adapters. Local save behavior and the existing whole-ref navigate event remain unchanged.
+
 - [ ] **Step 5: Run the browser acceptance and verify it passes**
 
 Run: `cd webui/frontend && npm run test:e2e:cloud`
@@ -546,6 +557,7 @@ Add root `build:cloud` as a delegation to the frontend script, and extend root `
 
 - [ ] **Step 7: Run every affected repository gate**
 
+Run from `webui/frontend`: `node_modules/.bin/vitest run src/components/Header.test.js src/components/Editor.test.js`.
 Run from `webui/frontend`: `node --test src/lib/cloud/session.test.js`, `npm test`, `npm run check`, `npm run build`, `npm run build:cloud`, and `npm run test:e2e:cloud`.
 Run from `webui/backend`: `npm test` and `node --check index.js search.js database.js`.
 Run from the root: `npm run test:cloud`, `npm run check:cloud`, `npm run test:electron`, `npm run test:docs`, `npm run test:release`, `npm run check:deps`, and `git diff --check`.
