@@ -203,3 +203,46 @@ test('RichEditor renders attachment image caption without file extension', () =>
   expect(html[2][1]['data-attachment-path']).toBe('notes/_attachments/image.webp');
   expect(html[3]).toEqual(['span', { class: 'editor-image-caption' }, 'image']);
 });
+
+test('RichEditor: wiki resolve/suggest не уходят в Local без links.resolve (Cloud runtime)', async () => {
+  const { configureVaultRuntime, createCloudRuntime, createLocalRuntime } = await import('../lib/vault/runtime.js');
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  const mock = vi.fn(async (url) => {
+    calls.push(String(url));
+    return { ok: true, status: 200, json: async () => ({}), text: async () => '{}' };
+  });
+  globalThis.fetch = mock;
+  window.fetch = mock;
+  const content = 'See [[Alpha]] and ![[Embed]] here';
+
+  async function drive() {
+    const input = screen.getByTestId('rich-editor-input');
+    await fireEvent.keyDown(input, { key: 'p' });
+    await fireEvent.input(input);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+
+  try {
+    // Control: the Local runtime grants links.resolve, so the wiki machinery is live.
+    configureVaultRuntime(createLocalRuntime());
+    const control = render(RichEditor, { content, onUpdate: () => {} });
+    await drive();
+    const controlCalls = [...calls];
+    control.unmount();
+
+    // Cloud: no links.resolve — no resolve-link or suggest request may fire.
+    calls.length = 0;
+    configureVaultRuntime(createCloudRuntime({ user: { id: 'u' }, vaultId: 'v', capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] }));
+    render(RichEditor, { content, onUpdate: () => {}, linksResolve: false });
+    await drive();
+    expect(calls.filter((url) => url.includes('/api/notes/resolve-link'))).toEqual([]);
+    expect(calls.filter((url) => url.includes('/api/notes/suggest'))).toEqual([]);
+    // The test is only meaningful if the control actually exercised the live resolve path.
+    expect(controlCalls.some((url) => url.includes('/api/notes/resolve-link'))).toBe(true);
+  } finally {
+    globalThis.fetch = realFetch;
+    window.fetch = realFetch;
+    configureVaultRuntime(createLocalRuntime());
+  }
+});

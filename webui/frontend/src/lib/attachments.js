@@ -1,3 +1,6 @@
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
 const IMAGE_MIME_PREFIX = 'image/';
 const WEBP_MIME = 'image/webp';
 const DEFAULT_MAX_DIMENSION = 2560;
@@ -311,8 +314,19 @@ export function formatAttachmentSize(bytes, locale = 'en') {
   return `${scaled >= 10 ? Math.round(scaled) : Math.round(scaled * 10) / 10} ${units[unit]}`;
 }
 
+// The attachment fetch wrappers are a Local-only surface: they fail closed
+// with capability_required BEFORE any fetch unless the runtime is Local and
+// grants attachments. The pure helpers above and below never read the runtime.
+function requireLocalCapability(name) {
+  const runtime = getVaultRuntime();
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
+    throw capabilityRequired(name);
+  }
+}
+
 /** Files under `_attachments` that no note points at. */
 export async function fetchOrphanAttachments() {
+  requireLocalCapability('attachments');
   const response = await fetch('/api/attachments/orphans');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
@@ -320,6 +334,7 @@ export async function fetchOrphanAttachments() {
 
 /** Every picture and PDF in the notes with the notes that use it: `{ items, lockedNotes }`. */
 export async function fetchAllAttachments() {
+  requireLocalCapability('attachments');
   const response = await fetch('/api/attachments/all');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
@@ -413,6 +428,7 @@ export function attachmentEmbed(item) {
 
 /** Moves unused files to the local trash; answers `{ batch, deleted, bytes, skipped }`. */
 export async function deleteAttachmentsRequest(paths) {
+  requireLocalCapability('attachments');
   const response = await fetch('/api/attachments/delete', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths }),
   });
@@ -423,6 +439,7 @@ export async function deleteAttachmentsRequest(paths) {
 
 /** Brings a batch back from the local trash, or only some of its files (`paths`, as listed by the trash). */
 export async function restoreAttachmentsRequest(batch, paths) {
+  requireLocalCapability('attachments');
   const response = await fetch('/api/attachments/restore', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(paths ? { batch, paths } : { batch }),
   });
@@ -433,6 +450,7 @@ export async function restoreAttachmentsRequest(batch, paths) {
 
 /** What the local trash holds: `{ batches: [{ batch, at, files: [{ path, name, size }] }], days }`. */
 export async function fetchAttachmentTrash() {
+  requireLocalCapability('attachments');
   const response = await fetch('/api/attachments/trash');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();

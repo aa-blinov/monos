@@ -1192,6 +1192,24 @@ const enText = {
   },
   editor: {
     pinDo: 'Pin',
+    // The Cloud stale-write boundary: a 409 note_changed never merges silently —
+    // the person chooses between reloading, saving a copy, or merging by hand.
+    cloudConflict: {
+      title: 'This note changed elsewhere',
+      hint: 'Your text is still here, unsaved. The note changed on the server since it was opened. Nothing was overwritten, and nothing merges by itself — choose what happens next',
+      reload: 'Load the latest version',
+      reloadHint: 'Your unsaved text is replaced by the version on the server',
+      saveAsCopy: 'Save my text as a copy',
+      saveAsCopyHint: 'A new note next to this one; the original stays untouched',
+      merge: 'Merge manually',
+      mergeHint: 'The latest version stays read-only beside your editable merged text',
+      latestLabel: 'Latest version (read-only)',
+      mergedLabel: 'Merged text',
+      submitMerge: 'Save the merged text',
+      loadLatestFailed: 'Could not load the latest version. Your text is still here, unsaved',
+      copyFailed: 'Could not save the copy',
+      mergeFailed: 'Could not save the merged text',
+    },
     lockMenu: 'Password protection…',
     pinUnpin: 'Unpin',
     // One word under each icon of the note's bottom bar on a phone, where the full labels do not fit.
@@ -2777,6 +2795,24 @@ const ruText = {
   },
   editor: {
     pinDo: 'Закрепить',
+    // Облачная граница устаревшей записи: 409 note_changed никогда не сливается
+    // молча — человек выбирает между загрузкой, копией и ручным слиянием.
+    cloudConflict: {
+      title: 'Заметка изменилась в другом месте',
+      hint: 'Ваш текст ещё здесь и не сохранён. Заметка изменилась на сервере с момента открытия. Ничего не перезаписано, и ничего не сливается само. Выберите, что сделать дальше',
+      reload: 'Загрузить последнюю версию',
+      reloadHint: 'Ваш несохранённый текст заменится версией с сервера',
+      saveAsCopy: 'Сохранить мой текст как копию',
+      saveAsCopyHint: 'Новая заметка рядом с этой; оригинал останется нетронутым',
+      merge: 'Слить вручную',
+      mergeHint: 'Последняя версия останется только для чтения рядом с вашим редактируемым текстом',
+      latestLabel: 'Последняя версия (только чтение)',
+      mergedLabel: 'Слитый текст',
+      submitMerge: 'Сохранить слитый текст',
+      loadLatestFailed: 'Не удалось загрузить последнюю версию. Ваш текст ещё здесь и не сохранён',
+      copyFailed: 'Не удалось сохранить копию',
+      mergeFailed: 'Не удалось сохранить слитый текст',
+    },
     lockMenu: 'Защита паролем…',
     pinUnpin: 'Открепить',
     // Одно слово под каждой иконкой нижней панели заметки на телефоне, где полные подписи не помещаются.

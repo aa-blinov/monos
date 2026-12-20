@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openLocalPath, openFailureText } from './local-file-open.js';
+import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
+
+// The wrapper reads the explicit vault runtime at call time: every test
+// installs the runtime it means to exercise.
+test.beforeEach(() => configureVaultRuntime(createLocalRuntime()));
+test.after(() => configureVaultRuntime(null));
 
 const words = { missing: 'Файл не найден', refused: 'Не удалось открыть', unavailable: 'Только в приложении' };
 
@@ -52,4 +58,16 @@ test('resolveLocalFilePath: свой путь остаётся своим, пу�
   assert.equal(resolveLocalFilePath('notes/Docs/Plan.md', 'file:///Users/me/a.pdf'), 'file:///Users/me/a.pdf');
   assert.equal(resolveLocalFilePath('notes/Docs/Plan.md', '_attachments/Trip.mp4'), 'notes/Docs/_attachments/Trip.mp4');
   assert.equal(resolveLocalFilePath('notes/Docs/Plan.md', ''), '');
+});
+
+test('Cloud: открытие локального файла отклоняется capability_required до оболочки и окна', async () => {
+  configureVaultRuntime(createCloudRuntime({ vaultId: 'v1', capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] }));
+  const asked = [];
+  const shell = { openPath: async (path) => { asked.push(path); return { ok: true, kind: 'file' }; } };
+  await assert.rejects(openLocalPath('notes/Trip.mp4', { shell }), { code: 'capability_required' });
+  assert.deepEqual(asked, [], 'the shell is never touched');
+  const opened = [];
+  const win = { open: (url) => { opened.push(url); return {}; } };
+  await assert.rejects(openLocalPath('notes/Docs/a.pdf', { shell: null, win }), { code: 'capability_required' });
+  assert.deepEqual(opened, [], 'the browser download fallback is not reached either');
 });

@@ -175,3 +175,39 @@ test('isAttachableFile: любая вещь, кроме самой заметк�
   assert.equal(firstAttachableFileFromDataTransfer(dataTransfer).name, 'Trip.mp4');
   assert.equal(firstAttachableFileFromDataTransfer({ files: [] }), null);
 });
+
+test('fetch-обёртки вложений fail closed без capability attachments, до fetch', async () => {
+  const {
+    fetchOrphanAttachments,
+    fetchAllAttachments,
+    deleteAttachmentsRequest,
+    restoreAttachmentsRequest,
+    fetchAttachmentTrash,
+  } = await import('./attachments.js');
+  const { configureVaultRuntime, createCloudRuntime, createLocalRuntime } = await import('./vault/runtime.js');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = () => { calls += 1; return Promise.resolve({ ok: true, json: async () => ({}) }); };
+  try {
+    configureVaultRuntime(createCloudRuntime({ vaultId: 'v1', capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] }));
+    for (const run of [
+      () => fetchOrphanAttachments(),
+      () => fetchAllAttachments(),
+      () => deleteAttachmentsRequest(['notes/_attachments/a.png']),
+      () => restoreAttachmentsRequest('batch-1'),
+      () => fetchAttachmentTrash(),
+    ]) {
+      calls = 0;
+      await assert.rejects(run(), { code: 'capability_required' });
+      assert.equal(calls, 0, 'the wrapper fails closed before any transport');
+    }
+    // Local: the capability is present and the request goes out as before.
+    configureVaultRuntime(createLocalRuntime());
+    calls = 0;
+    await fetchOrphanAttachments();
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    configureVaultRuntime(null);
+  }
+});

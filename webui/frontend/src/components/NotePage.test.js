@@ -8,6 +8,14 @@ import { createLocalAdapter } from '../lib/vault/local-adapter.js';
 import { locale, uiText } from '../lib/strings.js';
 import { tabsToSpaces } from '../lib/tabs.js';
 
+// The Local shell bridge, installed before module evaluation so terminalBridge
+// (a module-level const in lib/terminal.js) sees it, like the desktop shell
+// provides. The Cloud tests below prove a rendered Cloud editor still makes
+// zero Local requests with the bridge present.
+vi.hoisted(() => {
+  window.monosTerminal = { send: () => {}, onData: () => () => {} };
+});
+
 // The real Editor renders here (Task 6 owns its Cloud data load, so the
 // rendered flows below are Local); only its rich-text surface is stubbed, the
 // same seam Editor.test.js uses.
@@ -290,4 +298,95 @@ test('NotePage: пустой путь по-прежнему намеренно �
   component.$set({ path: '' });
   await waitFor(() => expect(screen.queryByTestId('rich-editor-input')).toBeNull());
   expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
+});
+
+// --- Rendered Cloud flows (Task 6: the Editor adopts the openRoute snapshot) ---
+
+const UUID_B = '123e4567-e89b-42d3-a456-426614174001';
+
+test('Local: с установленным monosTerminal кнопка терминала видна — мост действительно установлен', async () => {
+  configureVaultRuntime(createLocalRuntime());
+  installEditorFetch(editorRoutes('notes/Alpha.md'));
+  render(NotePage, { path: 'Alpha.md' });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  expect(screen.getByTestId('footer-terminal')).toBeTruthy('the hoisted monosTerminal bridge is really installed file-wide');
+});
+
+function installCloudFetch(handler) {
+  const calls = [];
+  const mock = vi.fn(async (input, init = {}) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    const method = init.method || 'GET';
+    calls.push({ url, method, init });
+    return handler(url, method, init);
+  });
+  globalThis.fetch = mock;
+  window.fetch = mock;
+  return { calls, mock };
+}
+
+test('NotePage Cloud: openRoute читает один раз, Editor принимает initialSnapshot без второго чтения, ни одного Local запроса даже с monosTerminal', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  const { calls } = installCloudFetch((url) => {
+    if (url === `/api/cloud/notes/${UUID}`) return jsonResponse(200, { note: cloudDetail({ content: 'Alpha body' }) });
+    return jsonResponse(404, { message: `Unhandled: ${url}` });
+  });
+
+  render(NotePage, { path: UUID });
+
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  const cloudReads = calls.filter((call) => call.url === `/api/cloud/notes/${UUID}` && call.method === 'GET');
+  expect(cloudReads.length).toBe(1, 'one readNote total: openRoute fetched it, the Editor adopted the snapshot without a second read');
+  expect(cloudReads[0].init.credentials).toBe('same-origin');
+  const localCalls = calls.filter((call) => !call.url.startsWith('/api/cloud/'));
+  expect(localCalls.map((call) => `${call.method} ${call.url}`)).toEqual([], 'zero Local requests, even with monosTerminal installed');
+  expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
+});
+
+test('NotePage Cloud: ошибка маршрута не уничтожает предыдущий Editor', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  const { calls } = installCloudFetch((url) => {
+    if (url === `/api/cloud/notes/${UUID}`) return jsonResponse(200, { note: cloudDetail({ content: 'Alpha body' }) });
+    return jsonResponse(404, { message: `Unhandled: ${url}` });
+  });
+
+  const { component } = render(NotePage, { path: UUID });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  const editorNodeBefore = screen.getByTestId('rich-editor-input');
+  const callsBefore = calls.length;
+
+  // A path-only Cloud key carries no identity: note_ref_required before any transport.
+  component.$set({ path: 'Work/Alpha.md' });
+
+  await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
+  expect(screen.getByTestId('note-route-unavailable').textContent).toContain(uiText.app.unavailable.noteText);
+  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore, 'the previous editor stays mounted on a route error');
+  expect(calls.length).toBe(callsBefore, 'the refused route made no request');
+});
+
+test('NotePage Cloud: устаревший ответ openRoute не затирает более новую заметку (openSeq)', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  let resolveA;
+  const gateA = new Promise((resolve) => { resolveA = resolve; });
+  const { calls } = installCloudFetch(async (url) => {
+    if (url === `/api/cloud/notes/${UUID}`) {
+      await gateA;
+      return jsonResponse(200, { note: cloudDetail({ content: 'A late body' }) });
+    }
+    if (url === `/api/cloud/notes/${UUID_B}`) {
+      return jsonResponse(200, { note: cloudDetail({ id: UUID_B, path: 'Work/Beta.md', name: 'Beta', content: 'B fresh body' }) });
+    }
+    return jsonResponse(404, { message: `Unhandled: ${url}` });
+  });
+
+  const { component } = render(NotePage, { path: UUID });
+  // B supersedes A while A's openRoute answer is still in flight.
+  component.$set({ path: UUID_B });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('B fresh body'));
+
+  resolveA();
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.getByTestId('rich-editor-input').value).toBe('B fresh body', 'the stale A answer never lands');
+  expect(calls.filter((call) => call.url === `/api/cloud/notes/${UUID_B}`).length).toBe(1);
 });

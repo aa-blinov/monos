@@ -1043,3 +1043,27 @@ test('real CloudRoot монтирует real App embedded после verified-с
   expect(urls.every((url) => url.startsWith('/api/cloud/'))).toBe(true), urls.join(', ');
   expect(reloadSpy).not.toHaveBeenCalled();
 });
+
+test('Cloud: syncBoardPins не переписывает Cloud refs из Local pin-состояния', async () => {
+  installCloudRuntime();
+  installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary({ pinned: false })], { total: 1 }),
+  });
+  render(App, { embedded: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
+  const before = get(homeRecentNotes).map((note) => ({ id: note.id, pinned: Boolean(note.pinned) }));
+  expect(before).toEqual([{ id: CLOUD_UUID_1, pinned: false }]);
+
+  // The persisted Local pin list arrives late and names the same display path as pinned.
+  const { pinnedNotes, pinsKnown } = await import('./lib/sidebar-pinned.js');
+  pinsKnown.set(true);
+  pinnedNotes.set([{ path: 'notes/Work/Alpha.md', name: 'Alpha' }]);
+  await tick();
+  await tick();
+
+  const after = get(homeRecentNotes).map((note) => ({ id: note.id, pinned: Boolean(note.pinned) }));
+  expect(after).toEqual(before, 'persisted Local pins never rewrite Cloud board refs');
+  // Cleanup so a later Local test does not inherit the pin state.
+  pinsKnown.set(false);
+  pinnedNotes.set([]);
+});

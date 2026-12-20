@@ -831,7 +831,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     }));
   }
   // Also when the board's own list arrives: an answer that was in flight during a pin carries the old marks.
-  $: if ($pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
+  // Gated by localMode: persisted Local pins must never rewrite Cloud board refs.
+  $: if (localMode && $pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
 
   function promoteRecentNote(note) {
     // Identity keyed by the ref id; a Local path-only event (quick note)

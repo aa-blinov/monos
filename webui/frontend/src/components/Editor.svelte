@@ -32,8 +32,10 @@
   import { askAgentAboutNote, terminalBridge, terminalOpen, toggleTerminal } from '../lib/terminal.js';
   import { agentCommand, loadAgentCommand } from '../lib/agents.js';
   import AgentIcon from './AgentIcon.svelte';
-  // The agent's own mark (not a generic robot) stands for it in the menu and the bottom bar.
-  if (terminalBridge) void loadAgentCommand();
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { capabilityRequired, localNoteRef, portablePathOf } from '../lib/vault/contract.js';
+  import { copyPathCandidates, isNoteChangedError, isNoteExistsError } from '../lib/vault/conflict.js';
+  import CloudNoteConflictModal from './CloudNoteConflictModal.svelte';
   import { agentReviewOpen, agentTouched } from '../lib/agent-review.js';
   import { layoutLocalGraph } from '../lib/local-graph.js';
   import { dueLabel, dueStatus, parseFrontmatter, replaceFrontmatterBody, setFrontmatterKey, splitFrontmatter } from '../lib/frontmatter.js';
@@ -95,6 +97,52 @@
   export let currentFile;
   // A command from the native menu: focus mode and the structure column live here, not in the app.
   export let editorCommand = null;
+  // Task 6: the Cloud openRoute already fetched the note; the first load adopts
+  // this snapshot once instead of reading it again, then ordinary readNote
+  // loads resume. Local always passes null and keeps its own load sequence.
+  export let initialSnapshot = null;
+
+  // The vault runtime decides the transport and which surfaces exist. It is
+  // installed before App mounts (main.js, or the Cloud session after
+  // verification), so one snapshot per editor is the truth: Local keeps every
+  // existing behavior, Cloud holds only the four note capabilities.
+  const vault = getVaultRuntime();
+  const localMode = vault.mode === 'local';
+  const can = (name) => vault.capabilities.includes(name);
+  // The agent command is a Local shell setting; the module-scope load moved
+  // here so a Cloud editor never reads /api/settings, even with monosTerminal present.
+  onMount(() => {
+    if (localMode && terminalBridge) void loadAgentCommand();
+    return undefined;
+  });
+
+  // Transport always receives the whole ref; display and equality state keeps
+  // comparing paths. A Cloud path-only ref fails closed (note_ref_required)
+  // inside the wrapper rather than reaching a Local URL.
+  let loadedRef = null;
+  function pathOfRef(ref) {
+    return typeof ref === 'string' ? ref : String(ref?.path ?? ref?.id ?? '');
+  }
+  function refForPath(path) {
+    if (!path) return path;
+    if (loadedRef && (loadedRef.path === path || loadedRef.id === path)) return loadedRef;
+    const current = currentFile?.ref ?? currentFile;
+    if (current && (current.path === path || current.id === path || currentFile?.path === path)) return current;
+    return localMode ? localNoteRef(path) : { path };
+  }
+
+  // The one-time adoption of the openRoute snapshot: consumed only for the note
+  // it belongs to, once, before ordinary readNote loads resume.
+  let consumedSnapshot = null;
+  function takeInitialSnapshot(noteRef) {
+    const snapshot = initialSnapshot;
+    if (!snapshot || snapshot === consumedSnapshot) return null;
+    const id = noteRef?.id ?? noteRef?.path ?? null;
+    const snapshotId = snapshot.ref?.id ?? snapshot.ref?.path ?? null;
+    if (id && snapshotId && id !== snapshotId) return null;
+    consumedSnapshot = snapshot;
+    return snapshot;
+  }
   let lastEditorCommandId = null;
 
   let content = '';
@@ -196,6 +244,10 @@
 
   // The «…» menu's grouping and conditions live in the tested builder
   // (lib/editor-footer-menu.js); picking an item stays below, with the actions it calls.
+  // Cloud keeps only the actions its capabilities truthfully support: pin (frontmatter),
+  // source mode, text-only and copy-path. Everything Local-only is filtered out here and
+  // its wrapper fails closed before fetch as well.
+  const CLOUD_MENU_ALLOWED = new Set(['pin', 'raw', 'focus', 'copy-path']);
   $: footerMenuItems = buildFooterMenuItems({
     text: $localizedText.editor,
     propertiesTitle: $localizedText.properties.title,
@@ -210,11 +262,11 @@
     rawMode,
     focusMode,
     phone: footerPhone,
-    canReveal: typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal),
+    canReveal: localMode && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal),
     relatedCount,
-    hasTerminal: Boolean(terminalBridge),
+    hasTerminal: localMode && Boolean(terminalBridge),
     agentCommand: $agentCommand,
-  });
+  }).filter((item) => (localMode ? true : !item.separator && CLOUD_MENU_ALLOWED.has(item.value)));
 
   async function copyFilePath() {
     if (!loadedFilePath) return;
@@ -233,17 +285,17 @@
       closeMenu: () => { footerMoreOpen = false; },
       togglePinned,
       toggleFavorite,
-      toggleTerminal,
-      askAgent: () => askAgentAboutNote(loadedFilePath),
+      toggleTerminal: () => { if (localMode && terminalBridge) toggleTerminal(); },
+      askAgent: () => { if (localMode && terminalBridge) askAgentAboutNote(loadedFilePath); },
       anchorPanel: (name) => { propertyTriggers[name] = document.querySelector('[data-testid="editor-more"]'); },
       togglePanel: togglePropertyPanel,
       toggleFocus: () => setFocusMode(!focusMode),
       flushEditor: flushEditorMarkdown,
       toggleRaw: () => chooseRawMode(!rawMode),
-      showHistory: () => { showHistory = true; historyNote = visibleFile; },
+      showHistory: () => { if (can('history')) { showHistory = true; historyNote = visibleFile; } },
       copyPath: () => void copyFilePath(),
-      revealFile: () => window.monosMenu?.reveal?.(loadedFilePath),
-      trash: () => void deleteFile(),
+      revealFile: () => { if (localMode) window.monosMenu?.reveal?.(loadedFilePath); },
+      trash: () => { if (can('trash')) void deleteFile(); },
     });
   }
   // Свойства открываются окошками над нижней панелью. Открыто не больше одного:
@@ -276,8 +328,9 @@
     { id: 'pdf', label: $localizedText.editor.exportPdf, extension: 'pdf' },
   ];
   // Подтверждение, что правка ушла в репозиторий, нужно в самой заметке, а не в настройках.
-  $: gitLine = gitStateTooltip($gitState, $localizedText.settings, (value) => interfaceDateTime(new Date(value), $locale));
-  $: gitKind = $gitState.kind;
+  // Git — Local-поверхность: в Cloud её нет, и строка не должна врать о репозитории.
+  $: gitLine = can('localGit') ? gitStateTooltip($gitState, $localizedText.settings, (value) => interfaceDateTime(new Date(value), $locale)) : '';
+  $: gitKind = can('localGit') ? $gitState.kind : '';
   $: gitTone = gitKind === 'conflict'
     ? 'text-[var(--red-text)]'
     : gitKind === 'dirty'
@@ -285,6 +338,7 @@
       : 'text-[var(--text-secondary)]';
   let gitSyncing = false;
   async function syncFromFooter() {
+    if (!can('localGit')) return;
     if (gitSyncing) return;
     gitSyncing = true;
     try {
@@ -299,7 +353,7 @@
       void refreshGitState();
     }
   }
-  onMount(() => { void refreshGitState(); });
+  onMount(() => { if (can('localGit')) void refreshGitState(); });
   $: headingCount = extractOutline(splitFrontmatter(editedContent).body).length;
   // Asked for on this note with the button: shown even with few headings, until the next note opens.
   let outlineRevealed = false;
@@ -316,6 +370,9 @@
   let isDeleting = false;
   let wordCharStats = '';
   let conflictCount = 0;
+  // The Cloud stale-write boundary: a 409 note_changed suspends saving and opens
+  // the explicit conflict modal. Nothing merges, retries or autosaves while open.
+  let cloudConflict = null;
   /** The version of the text on disk this editor started from; sent with every save (see saveFileContent). */
   let diskVersion = '';
   /** Who wrote each side of this note's conflict, and when; null until known. */
@@ -327,13 +384,15 @@
   let lockedConflictEntry = null;
   /** The note last loaded while the conflict list already named it: a later arrival of that list reloads once. */
   let conflictCheckedFor = null;
-  // In conflict either way: markers in the text, a deletion against a change, or a sealed note.
-  $: inConflict = conflictCount > 0 || Boolean(deletedConflict) || Boolean(lockedConflictEntry);
+  // In conflict either way: markers in the text, a deletion against a change, a sealed note,
+  // or an open Cloud stale-write conflict (nothing saves while its modal is open).
+  $: inConflict = conflictCount > 0 || Boolean(deletedConflict) || Boolean(lockedConflictEntry) || Boolean(cloudConflict);
 
   // The conflict list loads after the app starts and after every sync; a note opened before it arrived
   // (straight from a link, or just as a sync finished) is read again once it names that note, so a locked
   // or deleted note in conflict gets its conflict screen instead of an ordinary one.
-  $: {
+  // The list is a Local git surface: Cloud never reads it.
+  $: if (can('localGit')) {
     const openPath = loadedFilePath || lockedFilePath;
     if (openPath && $conflictedNotes.has(openPath) && conflictCheckedFor !== openPath && !isLoading && !isSaving && !hasUnsavedChanges()) {
       conflictCheckedFor = openPath;
@@ -412,8 +471,9 @@
     inConflict: () => inConflict,
     flushEditor: flushEditorMarkdown,
     normalizeTabs: (text) => replaceTabs(text, get(tabsToSpaces)),
-    write: saveOrCombine,
-    markFileSaved,
+    // Transport hooks receive the whole ref; the writer's display state keeps paths.
+    write: (path, text) => saveOrCombine(refForPath(path), text),
+    markFileSaved: (path, saved) => markFileSaved(refForPath(path), saved),
     beginSave: () => { saveFailed = false; saveMessage = $localizedText.editor.saving; },
     showSaved: () => { saveMessage = $localizedText.editor.saved; },
     showFailure: (error) => { saveMessage = saveFailureMessage(error); saveFailed = true; },
@@ -423,8 +483,8 @@
     scheduleAutosave,
     logError: (message, error) => console.error(message, error),
     flushPending: flushPendingEdits,
-    renameAttachment,
-    loadFileContent,
+    renameAttachment: (path, imagePath, newName) => renameAttachment(refForPath(path), imagePath, newName),
+    loadFileContent: (path) => loadFileContent(refForPath(path)),
     replaceImagePath: replaceMarkdownImagePath,
     setDiskVersion: (version) => { diskVersion = version; },
     showInEditor: (text) => { if (richEditor) richEditor.setMarkdown(richEditorBody(text)); },
@@ -443,7 +503,20 @@
   const loadLifecycle = createLoadLifecycle({
     getCurrentFile: () => currentFile,
     getLoadedFilePath: () => loadedFilePath,
-    isConflicted: (p) => $conflictedNotes.has(p),
+    isConflicted: (p) => can('localGit') && $conflictedNotes.has(p),
+    // Cloud loads one readNote snapshot (adopting the openRoute snapshot once);
+    // Local keeps the established loadFileContent/loadFileInfo sequence below.
+    readNote: localMode ? undefined : (noteRef) => {
+      const snapshot = takeInitialSnapshot(noteRef);
+      if (snapshot) {
+        loadedRef = snapshot.ref ?? noteRef;
+        return Promise.resolve(snapshot);
+      }
+      return vault.adapter.readNote(noteRef).then((answer) => {
+        loadedRef = answer?.ref ?? noteRef;
+        return answer;
+      });
+    },
     hasDisplayedFile: () => Boolean(displayedFile),
     getRawModeState: () => ({ rawMode, rawForHtml, rawModeBeforeHtml }),
     setLoadingFilePath: (p) => { loadingFilePath = p; },
@@ -452,7 +525,10 @@
     setLockedConflictEntry: (e) => { lockedConflictEntry = e; },
     setConflictCheckedFor: (p) => { conflictCheckedFor = p; },
     setLockedFilePath: (p) => { lockedFilePath = p; },
-    setLoadedFilePath: (p) => { loadedFilePath = p; },
+    setLoadedFilePath: (p) => {
+      loadedFilePath = p;
+      if (localMode) loadedRef = p ? localNoteRef(p) : null;
+    },
     setDisplayedFile: (f) => { displayedFile = f; },
     setContent: (t) => { content = t; },
     setEditedContent: (t) => { editedContent = t; },
@@ -483,8 +559,8 @@
     logError: (message, error) => console.error(message, error),
     savePendingLoadedFile,
     fetchConflictEntry,
-    loadFileContent,
-    loadFileInfo,
+    loadFileContent: (path) => loadFileContent(refForPath(path)),
+    loadFileInfo: (path) => loadFileInfo(refForPath(path)),
     fetchBacklinks,
     fetchConnections,
   });
@@ -500,14 +576,16 @@
     getEditableTags: () => editableTags,
     getPinned: () => noteIsPinned(),
     baseFor: (p) => baseFor(p),
-    saveFileMetadata,
+    saveFileMetadata: (path, payload) => saveFileMetadata(refForPath(path), payload),
+    // A Cloud 409 note_changed never combines silently: the conflict boundary opens.
+    onNoteChanged: (error) => { void enterCloudConflict(refForPath(loadedFilePath || currentFile?.path), error); },
     setTitle: (t) => { title = t; },
     setEditableTags: (t) => { editableTags = t; },
     setFileInfo: (f) => { fileInfo = f; },
     setContent: (t) => { content = t; },
     setDiskVersion: (v) => { diskVersion = v; },
-    saveOrCombine,
-    markFileSaved,
+    saveOrCombine: (path, text) => saveOrCombine(refForPath(path), text),
+    markFileSaved: (path, saved) => markFileSaved(refForPath(path), saved),
     logError: (message, error) => console.error(message, error),
   });
   // Conflict fetch/resolve sequencing (entry lookup, the three resolutions, send-out) lives in the
@@ -520,8 +598,11 @@
     setResolving: (value) => { resolvingDeleted = value; },
     setLockedConflictEntry: (e) => { lockedConflictEntry = e; },
     setDeletedConflict: (v) => { deletedConflict = v; },
-    fetchJson: (url) => fetch(url).then((response) => response.json()),
+    // Every hook below serves the Local sync-conflict surface. In Cloud they
+    // fail closed with capability_required instead of reaching a Local URL.
+    fetchJson: (url) => (can('localGit') ? fetch(url).then((response) => response.json()) : Promise.reject(capabilityRequired('localGit'))),
     postJson: async (url, payload) => {
+      if (!can('localGit')) throw capabilityRequired('localGit');
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -530,15 +611,16 @@
       return { ok: response.ok, status: response.status, body: await response.json().catch(() => ({})) };
     },
     syncNow: async () => {
+      if (!can('localGit')) throw capabilityRequired('localGit');
       const response = await fetch('/api/git/sync', { method: 'POST' });
       return { ok: response.ok, body: await response.json().catch(() => ({})) };
     },
-    refreshConflicts: () => refreshConflicts(),
+    refreshConflicts: () => (can('localGit') ? refreshConflicts() : Promise.resolve()),
     conflictsLeft: () => $conflictedNotes.size + $conflictedFiles.size,
-    uploadsChanges,
+    uploadsChanges: (...args) => (can('localGit') ? uploadsChanges(...args) : Promise.resolve(false)),
     reloadAfterPull,
     reloadNote: loadFile,
-    saveText: (p, t) => saveFileContent(p, t),
+    saveText: (p, t) => (can('localGit') ? saveFileContent(refForPath(p), t) : Promise.reject(capabilityRequired('localGit'))),
     getEditedContent: () => editedContent,
     setEditedContent: (t) => { editedContent = t; },
     setContent: (t) => { content = t; },
@@ -555,16 +637,16 @@
     getLoadedFilePath: () => loadedFilePath,
     hasUnsavedChanges,
     isSaving: () => isSaving,
-    loadFileContent,
+    loadFileContent: (path) => loadFileContent(refForPath(path)),
     getDiskVersion: () => diskVersion,
     setContent: (t) => { content = t; },
     setEditedContent: (t) => { editedContent = t; },
     setDiskVersion: (v) => { diskVersion = v; },
     setConflictCount: (n) => { conflictCount = n; },
-    isConflicted: (p) => $conflictedNotes.has(p),
+    isConflicted: (p) => can('localGit') && $conflictedNotes.has(p),
     fetchConflictEntry,
     applyEntry: applyConflictEntry,
-    loadFileInfo,
+    loadFileInfo: (path) => loadFileInfo(refForPath(path)),
     setFileInfo: (f) => { fileInfo = f; },
     setEditableTags: (t) => { editableTags = t; },
     setEditableCategory: (c) => { editableCategory = c; },
@@ -573,7 +655,8 @@
     goHome: () => dispatch('goHome'),
   });
   // The review names notes as `notes/…`; the open note may be named with or without that prefix.
-  $: agentChangedHere = Boolean(currentFile?.path) && $agentTouched.has(`notes/${String(currentFile.path).replace(/^notes\//, '')}`);
+  // Agent review is a Local shell surface: Cloud never reads its store.
+  $: agentChangedHere = localMode && Boolean(currentFile?.path) && $agentTouched.has(`notes/${String(currentFile.path).replace(/^notes\//, '')}`);
   let loadingFilePath = null;
   let displayedFile = null;
   let visibleFile = null;
@@ -648,6 +731,10 @@
   // Окошко свойств открыто одно. Ввод, который ещё не принят (тег, срок), принимается
   // при закрытии, а не пропадает вместе с окошком.
   function togglePropertyPanel(panel) {
+    // Panels whose surface is Local-only never open without their capability.
+    const required = { lock: 'locks', properties: 'notes.properties', export: 'export', color: 'notes.color', related: 'links.resolve', category: null };
+    if (panel in required && required[panel] && !can(required[panel])) return;
+    if (panel === 'category' && !localMode) return;
     const wasOpen = propertyPanels.current;
     propertyPanels.toggle(panel);
     if (wasOpen !== panel) {
@@ -696,6 +783,7 @@
   // Экспорт сначала отдаёт правки редактора и дожидается сохранения: HTML и PDF
   // собирает сервер из файла на диске, поэтому им нужна сохранённая версия.
   async function exportNote(format) {
+    if (!can('export')) return;
     if (!currentFile?.path || exporting) return;
     exporting = true;
     exportError = '';
@@ -826,9 +914,13 @@
       editedTitle = next;
       await saveMetadataFields();
       await flushPendingEdits();
-      const data = await renameItemRequest(filePath, `${next}.md`);
-      announceNoteLinksUpdated(data);
-      dispatch('renamed', { path: data.path, name: data.name, isDir: false });
+      // Renaming the file is a Local surface (notes.rename); in Cloud the title
+      // lives in the frontmatter the metadata save just wrote.
+      if (localMode) {
+        const data = await renameItemRequest(filePath, `${next}.md`);
+        announceNoteLinksUpdated(data);
+        dispatch('renamed', { path: data.path, name: data.name, isDir: false });
+      }
     } catch (error) {
       saveMessage = isTrashedNameClash(error)
         ? $localizedText.sidebar.errors.trashedName
@@ -846,8 +938,9 @@
 
   // A link that leads nowhere creates its note, as Obsidian does: in the folder the link names, or at the top.
   // A note of that name made meanwhile is opened instead of a copy.
+  // Wiki resolve/create controls require links.resolve; hidden in this Cloud slice.
   async function createLinkedNote({ title, category }) {
-    if (!title) return;
+    if (!title || !can('links.resolve')) return;
     try {
       const note = await createNoteRequest({ title, category, tags: [], content: '', openIfExists: true });
       openLinkedNote({ path: note.path, name: note.name || title });
@@ -889,7 +982,7 @@
 
   // Links the mention in another note to this note. The lists are read again either way.
   async function linkMention(item) {
-    if (!item?.path || !loadedFilePath) return;
+    if (!item?.path || !loadedFilePath || !can('links.resolve')) return;
     linkMentionFailed = false;
     try {
       announceNoteLinksUpdated(await linkMentionRequest(item.path, loadedFilePath));
@@ -918,19 +1011,23 @@
     return resolveMarkdownImagePath(visibleFile?.path, src);
   }
 
-  function markFileSaved(filePath, response = {}) {
+  function markFileSaved(ref, response = {}) {
+    const filePath = pathOfRef(ref);
     const modified = response?.modified || new Date().toISOString();
     if (loadedFilePath === filePath) {
       fileInfo = fileInfo ? { ...fileInfo, modified } : fileInfo;
       if (response?.version) diskVersion = response.version;
     }
     const detail = { path: filePath, modified, savedAt: Date.now() };
-    announceNoteContentChanged(filePath);
+    // The rename-coordination announcement is a Local surface; the save signal
+    // and the event stay mode-neutral.
+    if (localMode) announceNoteContentChanged(filePath);
     noteSaveSignal.set(detail);
     dispatch('fileSaved', detail);
   }
 
   async function handleImageFile(file) {
+    if (!can('attachments')) return null;
     const filePath = visibleFile?.path || currentFile?.path;
     if (!filePath) return null;
     try {
@@ -947,6 +1044,7 @@
   }
 
   function openImageRename(event) {
+    if (!can('attachments')) return;
     if (!event.detail?.path) return;
     imageRename = event.detail;
     attachmentNewName = event.detail.path.split('/').pop() || '';
@@ -954,6 +1052,7 @@
 
   // A PDF is attached as it is (no picture conversion), next to the note.
   async function handleDocumentFile(file) {
+    if (!can('attachments')) return null;
     const filePath = visibleFile?.path || currentFile?.path;
     if (!filePath) return null;
     try {
@@ -995,6 +1094,8 @@
   }
 
   function scheduleAutosave() {
+    // While the Cloud conflict modal is open nothing autosaves: the person chooses first.
+    if (cloudConflict) return;
     saveLifecycle.scheduleAutosave();
   }
 
@@ -1021,10 +1122,23 @@
    * Save, and when a sync changed the file since this editor read it, combine the two instead of writing
    * over the other device's edit: parts changed on one side are taken, parts changed on both become a
    * conflict to resolve. `content` is the text the edit started from.
+   *
+   * Cloud never takes that merge branch: a 409 note_changed is refused explicitly — the save
+   * lifecycle suspends and the conflict modal opens (enterCloudConflict). No automatic retry,
+   * last-write-wins or silent merge exists there.
    */
-  async function saveOrCombine(filePath, text) {
+  async function saveOrCombine(ref, text) {
+    const filePath = pathOfRef(ref);
+    if (!localMode) {
+      try {
+        return await saveFileContent(ref, text, baseFor(filePath));
+      } catch (error) {
+        if (isNoteChangedError(error)) void enterCloudConflict(ref, error);
+        throw error;
+      }
+    }
     try {
-      return await saveFileContent(filePath, text, baseFor(filePath));
+      return await saveFileContent(ref, text, baseFor(filePath));
     } catch (error) {
       if (error?.status !== 409 || !error.body?.changed) throw error;
       // The marker lines carry the device names too, so the file itself says whose each side is.
@@ -1033,7 +1147,7 @@
         ours: sides?.ours?.device || 'this device',
         theirs: sides?.theirs?.device || 'synced',
       });
-      const saved = await saveFileContent(filePath, merged.text, error.body.version);
+      const saved = await saveFileContent(ref, merged.text, error.body.version);
       if (loadedFilePath === filePath) {
         content = merged.text;
         // Typing that arrived while the save was out is not dropped: it is applied on top only if nothing else changed.
@@ -1046,6 +1160,129 @@
       }
       void refreshConflicts();
       return saved;
+    }
+  }
+
+  // --- The Cloud stale-write boundary ----------------------------------------
+  // A 409 note_changed never merges, retries or autosaves silently: the save
+  // lifecycle suspends (inConflict covers the open modal) and the person chooses
+  // between reloading the latest, saving a copy, or merging by hand.
+
+  function cloudConflictIsCurrent(conflict) {
+    return Boolean(cloudConflict) && cloudConflict.ref === conflict.ref;
+  }
+
+  async function enterCloudConflict(ref, error) {
+    if (localMode || cloudConflict) return;
+    saveLifecycle.cancelAutosave();
+    saveLifecycle.cancelSavedMessageTimer();
+    const conflict = { ref, localText: editedContent, latestContent: '', latestVersion: '', error: '', busy: true };
+    cloudConflict = conflict;
+    try {
+      const snapshot = await vault.adapter.readNote(ref);
+      if (!cloudConflictIsCurrent(conflict)) return;
+      cloudConflict = {
+        ...conflict,
+        busy: false,
+        latestContent: snapshot?.content ?? '',
+        latestVersion: snapshot?.version ?? snapshot?.ref?.version ?? '',
+      };
+    } catch (fetchError) {
+      // The dirty text stays on screen; the failure is said plainly, localized.
+      if (!cloudConflictIsCurrent(conflict)) return;
+      cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.loadLatestFailed };
+    }
+  }
+
+  function adoptCloudSnapshot(snapshot) {
+    const nextContent = snapshot?.content ?? '';
+    content = nextContent;
+    editedContent = nextContent;
+    diskVersion = snapshot?.version ?? snapshot?.ref?.version ?? '';
+    if (snapshot?.info) fileInfo = snapshot.info;
+    conflictCount = summarizeConflicts(nextContent).count;
+    if (snapshot?.ref) loadedRef = snapshot.ref;
+  }
+
+  async function cloudConflictReload() {
+    const conflict = cloudConflict;
+    if (!conflict || conflict.busy) return;
+    cloudConflict = { ...conflict, busy: true, error: '' };
+    try {
+      // Re-read at confirmation time: the server may have moved on since the modal opened.
+      const snapshot = await vault.adapter.readNote(conflict.ref);
+      if (!cloudConflictIsCurrent(conflict)) return;
+      adoptCloudSnapshot(snapshot);
+      cloudConflict = null;
+    } catch (error) {
+      if (!cloudConflictIsCurrent(conflict)) return;
+      cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.loadLatestFailed };
+    }
+  }
+
+  async function cloudConflictSaveAsCopy() {
+    const conflict = cloudConflict;
+    if (!conflict || conflict.busy) return;
+    cloudConflict = { ...conflict, busy: true, error: '' };
+    const portablePath = conflict.ref?.portablePath || portablePathOf(pathOfRef(conflict.ref));
+    for (const candidate of copyPathCandidates(portablePath, 100)) {
+      try {
+        // A new UUID next to the original; the original is never written.
+        const createdRef = await vault.adapter.createNoteAt({ portablePath: candidate, content: conflict.localText });
+        if (!cloudConflictIsCurrent(conflict)) return;
+        cloudConflict = null;
+        // The whole new ref rides the existing navigate event.
+        dispatch('navigate', createdRef);
+        return;
+      } catch (error) {
+        if (isNoteExistsError(error)) continue;
+        if (cloudConflictIsCurrent(conflict)) {
+          cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.copyFailed };
+        }
+        return;
+      }
+    }
+    if (cloudConflictIsCurrent(conflict)) {
+      cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.copyFailed };
+    }
+  }
+
+  async function refreshCloudConflictLatest(conflict) {
+    try {
+      const snapshot = await vault.adapter.readNote(conflict.ref);
+      if (!cloudConflictIsCurrent(conflict)) return;
+      cloudConflict = {
+        ...conflict,
+        busy: false,
+        latestContent: snapshot?.content ?? '',
+        latestVersion: snapshot?.version ?? snapshot?.ref?.version ?? '',
+      };
+    } catch (error) {
+      if (!cloudConflictIsCurrent(conflict)) return;
+      cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.loadLatestFailed };
+    }
+  }
+
+  async function cloudConflictMergeSubmit(event) {
+    const conflict = cloudConflict;
+    if (!conflict || conflict.busy) return;
+    const mergedText = event.detail?.content ?? '';
+    cloudConflict = { ...conflict, busy: true, error: '' };
+    try {
+      // The original updates only on this explicit submit, against the latest version.
+      const saved = await vault.adapter.updateNote(conflict.ref, { content: mergedText, baseVersion: conflict.latestVersion });
+      if (!cloudConflictIsCurrent(conflict)) return;
+      adoptCloudSnapshot({ content: mergedText, version: saved?.version ?? conflict.latestVersion, ref: saved?.ref ?? conflict.ref, info: null });
+      markFileSaved(conflict.ref, saved);
+      cloudConflict = null;
+    } catch (error) {
+      if (!cloudConflictIsCurrent(conflict)) return;
+      if (isNoteChangedError(error)) {
+        // A second 409: refresh the latest and leave the modal open.
+        await refreshCloudConflictLatest(conflict);
+        return;
+      }
+      cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.mergeFailed };
     }
   }
 
@@ -1129,12 +1366,13 @@
       knownTags = [];
     }
   }
-  $: if (propertyPanel === 'tags') void loadKnownTags();
+  $: if (propertyPanel === 'tags' && can('tags.list')) void loadKnownTags();
 
   function togglePinned() {
     const pinning = !noteIsPinned();
     editedContent = setFrontmatterKey(editedContent, 'pinned', pinning ? 'true' : '');
-    markPinned(currentFile?.path, pinning, editedTitle);
+    // The sidebar pin list is a Local store; in Cloud the frontmatter write above is the whole effect.
+    if (localMode) markPinned(currentFile?.path, pinning, editedTitle);
     void saveMetadataFields();
     // The effect is on the board and in the sidebar, not here: say where to look.
     showToast(pinning ? $localizedText.editor.pinnedToast : $localizedText.editor.unpinnedToast);
@@ -1174,6 +1412,8 @@
   }
 
   async function moveToFolder(event) {
+    // Folder moving is a Local surface (notes.move); Cloud has no such capability.
+    if (!localMode) return;
     const filePath = loadedFilePath || currentFile?.path;
     const typed = String(event.detail || '').trim();
     if (!filePath || !typed) return;
@@ -1197,6 +1437,8 @@
   }
 
   async function loadCategorySuggestions() {
+    // Category suggestions are a Local endpoint; Cloud keeps the free-text field only.
+    if (!localMode) { categorySuggestions = []; return; }
     try {
       categorySuggestions = await loadCategoriesRequest();
     } catch (error) {
@@ -1221,6 +1463,7 @@
 
   // The note goes to the trash at once: the move is reversible, and the app's notice offers to undo it.
   async function deleteFile() {
+    if (!can('trash')) return;
     const filePath = currentFile?.path;
     if (!filePath || isDeleting) return;
     const note = trashedNote(filePath, currentFile?.name);
@@ -1251,6 +1494,7 @@
   }
 
   async function setNoteColor(color) {
+    if (!can('notes.color')) return;
     if (!currentFile?.path || isColorSaving) return;
     const filePath = currentFile.path;
     const nextColor = color || '';
@@ -1282,7 +1526,10 @@
   // electron/main.cjs. Components are not destroyed on window close, so this hook
   // is the only chance to save then.
   onMount(() => {
-    window.monosFlushPendingEdits = flushPendingEdits;
+    // The desktop shell asks the page to flush before it closes the window; see
+    // electron/main.cjs. Components are not destroyed on window close, so this hook
+    // is the only chance to save then. A Local shell bridge only.
+    if (localMode) window.monosFlushPendingEdits = flushPendingEdits;
     // In a browser, leaving the page with unsaved text asks first. The desktop shell
     // saves before it closes, and a prompt there would keep the window from closing.
     const inDesktopShell = /Electron\//.test(navigator.userAgent);
@@ -1299,7 +1546,13 @@
       if (!filePath || inConflict) return;
       flushEditorMarkdown();
       if (!hasUnsavedChanges()) return;
-      saveFileContentOnLeave(filePath, editedContent, baseFor(filePath));
+      try {
+        // The whole ref travels: Cloud sends UUID + baseVersion keepalive.
+        saveFileContentOnLeave(refForPath(filePath), editedContent, baseFor(filePath));
+      } catch {
+        // Cloud refuses an unversioned leave-save client-side (base_version_required);
+        // the before-unload warning still asks before the page goes.
+      }
     };
     const saveWhenHidden = () => {
       if (document.visibilityState === 'hidden' && hasUnsavedChanges() && !isSaving && !inConflict) void flushPendingEdits();
@@ -1321,7 +1574,9 @@
 
   // Rename coordination (lib/note-refresh.js): save before the sidebar renames a file,
   // and reload when the server rewrote links in the note that is open.
+  // These events are Local shell surfaces; Cloud never subscribes to them.
   onMount(() => {
+    if (!localMode) return undefined;
     const flushOnRequest = (event) => event.detail.pending.push(flushPendingEdits());
     const reloadIfRewritten = (event) => {
       if (loadedFilePath && event.detail.updatedPaths.includes(loadedFilePath)) loadFile();
@@ -1378,12 +1633,16 @@
     if (fileInfo?.metadata) fileInfo = { ...fileInfo, metadata: { ...fileInfo.metadata, pinned: event.pinned } };
   }
   // A subscription, not a `$:` statement: the note's own reactive marks must run after the change, not in the same pass.
-  onMount(() => pinEvents.subscribe(followPinEvent));
+  // Pin events are a Local store; Cloud pins live in the frontmatter alone.
+  onMount(() => {
+    if (!localMode) return undefined;
+    return pinEvents.subscribe(followPinEvent);
+  });
 
   // A favourite is a property of the note (lib/favorites.js); the list of them is its own page.
   $: favoriteNow = isFavoriteProperties(fileInfo?.properties);
   async function toggleFavorite() {
-    if (!loadedFilePath || inConflict) return;
+    if (!loadedFilePath || inConflict || !can('notes.properties')) return;
     const on = !favoriteNow;
     try {
       if (!(await flushOpenNote())) return;
@@ -1449,7 +1708,7 @@
     bind:editedTitle
     currentFile={visibleFile}
     {fileInfo}
-    syncInfo={$syncState}
+    syncInfo={can('localGit') ? $syncState : null}
     {wordCharStats}
     {taskProgress}
     outlineOpen={wideWindow ? outlineColumnShown : outlineOpen}
@@ -1565,6 +1824,9 @@
           focus={focusMode}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
           notePath={visibleFile?.path}
+          linksResolve={can('links.resolve')}
+          attachmentsEnabled={can('attachments')}
+          localFilesEnabled={localMode}
           onImageFile={handleImageFile}
           onDocumentFile={handleDocumentFile}
           resolveImageSrc={resolveEditorImageSrc}
@@ -1623,17 +1885,22 @@
       menuItems={footerMenuItems}
       bind:moreOpen={footerMoreOpen}
       onMenuPick={footerMenuPick}
+      terminalAvailable={localMode && Boolean(terminalBridge)}
+      folderAvailable={localMode}
     >
-      <CategoryPanel
-        slot="category"
-        value={currentFolderLabel}
-        suggestions={folderOptions}
-        panelClass={panelClass}
-        labelClass={panelLabelClass}
-        focusAction={focusFirstControl}
-        on:open={loadFolderOptions}
-        on:commit={moveToFolder}
-      />
+      <svelte:fragment slot="category">
+        {#if localMode}
+        <CategoryPanel
+          value={currentFolderLabel}
+          suggestions={folderOptions}
+          panelClass={panelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:open={loadFolderOptions}
+          on:commit={moveToFolder}
+        />
+        {/if}
+      </svelte:fragment>
       <NoteTagsPanel
         slot="tags"
         bind:tags={editableTags}
@@ -1657,62 +1924,90 @@
         on:clear={clearDue}
         on:pick={(event) => setDueIso(event.detail)}
       />
-      <RelatedPanel
-        slot="related"
-        items={relatedList}
-        missing={neighborhood.missing}
-        graph={graphLayout}
-        mentions={unlinkedMentions}
-        mentionFailed={linkMentionFailed}
-        panelClass={panelClass}
-        labelClass={panelLabelClass}
-        focusAction={focusFirstControl}
-        on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
-        on:linkmention={(event) => linkMention(event.detail)}
-        on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
-      />
-      <ColorPanel
-        slot="color"
-        value={currentNoteColor}
-        options={colorOptions}
-        saving={isColorSaving}
-        panelClass={panelClass}
-        labelClass={panelLabelClass}
-        focusAction={focusFirstControl}
-        on:pick={(event) => setNoteColor(event.detail)}
-      />
-      <LockPanel
-        slot="lock"
-        filePath={loadedFilePath}
-        locked={Boolean(fileInfo?.locked)}
-        unlocked={Boolean(fileInfo?.unlocked)}
-        panelClass={panelClass}
-        focusAction={focusFirstControl}
-        on:changed={() => loadFile()}
-      />
-      <PropertiesPanel
-        slot="properties"
-        filePath={loadedFilePath}
-        properties={customProperties}
-        panelClass={panelClass}
-        labelClass={panelLabelClass}
-        focusAction={focusFirstControl}
-        on:changed={() => { propertiesChanged.update((n) => n + 1); loadFile(); }}
-      />
-      <ExportPanel
-        slot="export"
-        formats={exportFormats}
-        exporting={exporting}
-        error={exportError}
-        panelClass={panelClass}
-        labelClass={panelLabelClass}
-        focusAction={focusFirstControl}
-        on:pick={(event) => exportNote(event.detail)}
-      />
+      <svelte:fragment slot="related">
+        {#if can('links.resolve')}
+        <RelatedPanel
+          items={relatedList}
+          missing={neighborhood.missing}
+          graph={graphLayout}
+          mentions={unlinkedMentions}
+          mentionFailed={linkMentionFailed}
+          panelClass={panelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
+          on:linkmention={(event) => linkMention(event.detail)}
+          on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
+        />
+        {/if}
+      </svelte:fragment>
+      <svelte:fragment slot="color">
+        {#if can('notes.color')}
+        <ColorPanel
+          value={currentNoteColor}
+          options={colorOptions}
+          saving={isColorSaving}
+          panelClass={panelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:pick={(event) => setNoteColor(event.detail)}
+        />
+        {/if}
+      </svelte:fragment>
+      <svelte:fragment slot="lock">
+        {#if can('locks')}
+        <LockPanel
+          filePath={loadedFilePath}
+          locked={Boolean(fileInfo?.locked)}
+          unlocked={Boolean(fileInfo?.unlocked)}
+          panelClass={panelClass}
+          focusAction={focusFirstControl}
+          on:changed={() => loadFile()}
+        />
+        {/if}
+      </svelte:fragment>
+      <svelte:fragment slot="properties">
+        {#if can('notes.properties')}
+        <PropertiesPanel
+          filePath={loadedFilePath}
+          properties={customProperties}
+          panelClass={panelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:changed={() => { propertiesChanged.update((n) => n + 1); loadFile(); }}
+        />
+        {/if}
+      </svelte:fragment>
+      <svelte:fragment slot="export">
+        {#if can('export')}
+        <ExportPanel
+          formats={exportFormats}
+          exporting={exporting}
+          error={exportError}
+          panelClass={panelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:pick={(event) => exportNote(event.detail)}
+        />
+        {/if}
+      </svelte:fragment>
     </NoteFooter>
   {/if}
 </div>
 
+
+{#if cloudConflict}
+  <CloudNoteConflictModal
+    open={true}
+    busy={cloudConflict.busy}
+    error={cloudConflict.error}
+    latestContent={cloudConflict.latestContent}
+    localText={cloudConflict.localText}
+    on:reload={cloudConflictReload}
+    on:saveAsCopy={cloudConflictSaveAsCopy}
+    on:merge={cloudConflictMergeSubmit}
+  />
+{/if}
 
 {#if imageRename}
   <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.editor.renameImageTitle} widthClass="w-[90%] lg:w-[30rem]" closeOnEscape={true} on:close={() => imageRename = null}>

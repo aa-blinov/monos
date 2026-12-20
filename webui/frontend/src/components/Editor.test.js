@@ -6,6 +6,7 @@ import { editorAction, outlineHidden, menuState, quietMode } from '../stores.js'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Editor from './Editor.svelte';
 import { locale, uiText } from '../lib/strings.js';
+import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
 
 vi.mock('./RichEditor.svelte', async () => ({
   default: (await import('./__mocks__/RichEditorStub.svelte')).default,
@@ -1091,4 +1092,307 @@ test('Editor называет 403 по коду ответа, а не винит
   const label = screen.getByRole('status').textContent;
   expect(label).toContain(uiText.editor.saveFailedReason(403, 'origin'));
   expect(label).not.toContain(uiText.editor.saveFailedReason(403));
+});
+
+// --- Cloud: the vault contract and the explicit stale-write boundary (Task 6) ---
+
+const CLOUD_UUID = '123e4567-e89b-42d3-a456-426614174000';
+const CLOUD_UUID_COPY = '123e4567-e89b-42d3-a456-426614174099';
+const CLOUD_CAPS = ['notes.list', 'notes.read', 'notes.create', 'notes.update'];
+
+function cloudNote(overrides = {}) {
+  return {
+    id: CLOUD_UUID,
+    path: 'Work/Alpha.md',
+    name: 'Alpha',
+    version: 'v1',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-19T10:00:00.000Z',
+    content: 'Alpha body',
+    ...overrides,
+  };
+}
+
+function cloudCurrentFile() {
+  return {
+    path: 'notes/Work/Alpha.md',
+    name: 'Alpha.md',
+    isDir: false,
+    id: CLOUD_UUID,
+    portablePath: 'Work/Alpha.md',
+    ref: { id: CLOUD_UUID, path: 'notes/Work/Alpha.md', portablePath: 'Work/Alpha.md', name: 'Alpha', version: 'v1' },
+  };
+}
+
+function installCloudFetch(handler) {
+  const calls = [];
+  const mock = vi.fn(async (input, init = {}) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    const method = init.method || 'GET';
+    calls.push({ url, method, init, body: init?.body });
+    return handler(url, method, init);
+  });
+  globalThis.fetch = mock;
+  window.fetch = mock;
+  return { calls, mock };
+}
+
+function installCloudRuntime() {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPS }));
+}
+
+test('Cloud: открытие — ровно один readNote по UUID, ни одного Local запроса', async () => {
+  installCloudRuntime();
+  const { calls } = installCloudFetch((url) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}`) return jsonResponse({ note: cloudNote() });
+    return jsonResponse({ message: `Unhandled: ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+
+  const reads = calls.filter((call) => call.url === `/api/cloud/notes/${CLOUD_UUID}` && call.method === 'GET');
+  expect(reads.length).toBe(1, 'one readNote snapshot');
+  expect(reads[0].init.credentials).toBe('same-origin');
+  const local = calls.filter((call) => !call.url.startsWith('/api/cloud/'));
+  expect(local.map((call) => `${call.method} ${call.url}`)).toEqual([], 'no backlinks/connections/Git/lock/settings request in Cloud');
+});
+
+test('Cloud: 409 note_changed открывает модал конфликта, latest читается, без автослияния и autosave пока он открыт', async () => {
+  installCloudRuntime();
+  let puts = 0;
+  let gets = 0;
+  const { calls } = installCloudFetch((url, method) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: gets === 1 ? cloudNote() : cloudNote({ content: 'Latest server text', version: 'v2' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      puts += 1;
+      return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  // The first load read v1; the latest fetch inside the conflict reads v2.
+  const readsBefore = calls.filter((call) => call.method === 'GET').length;
+
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-reload').disabled).toBe(false));
+  expect(calls.filter((call) => call.method === 'GET').length).toBe(readsBefore + 1, 'the latest snapshot was fetched once');
+  expect(puts).toBe(1, 'exactly one refused write, no automatic retry');
+
+  // While the modal is open nothing autosaves: the dirty text stays, no new PUT fires.
+  await new Promise((resolve) => setTimeout(resolve, 1600));
+  expect(puts).toBe(1, 'no autosave while the conflict modal is open');
+  expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft', 'the dirty text is still on screen');
+  expect(screen.queryByText(/=======/)).toBeNull();
+});
+
+test('Cloud: reload применяет latest только после явного подтверждения', async () => {
+  installCloudRuntime();
+  let gets = 0;
+  installCloudFetch((url, method) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: gets === 1 ? cloudNote() : cloudNote({ content: 'Latest server text', version: 'v2' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-reload').disabled).toBe(false));
+
+  // Before confirming, the dirty text is still the editor's own.
+  expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft');
+  await fireEvent.click(screen.getByTestId('conflict-reload'));
+  await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull());
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Latest server text'));
+});
+
+test('Cloud: save-as-copy перебирает copyPathCandidates при note_exists, создаёт новый UUID и открывает копию', async () => {
+  installCloudRuntime();
+  const posts = [];
+  let gets = 0;
+  installCloudFetch((url, method, init) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: gets === 1 ? cloudNote() : cloudNote({ content: 'Latest server text', version: 'v2' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+    }
+    if (url === '/api/cloud/notes' && method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      posts.push(body);
+      if (body.path === 'Work/Alpha (conflict copy).md') {
+        return jsonResponse({ code: 'note_exists' }, false, 409);
+      }
+      return jsonResponse({ note: cloudNote({ id: CLOUD_UUID_COPY, path: body.path, name: 'Alpha (conflict copy 2)', content: body.content }) });
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
+  const navigated = [];
+  component.$on('navigate', (event) => navigated.push(event.detail));
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+
+  await fireEvent.click(screen.getByTestId('conflict-save-copy'));
+  await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
+
+  expect(posts.map((body) => body.path)).toEqual([
+    'Work/Alpha (conflict copy).md',
+    'Work/Alpha (conflict copy 2).md',
+  ], 'note_exists walks to the next candidate');
+  expect(posts[1].content).toBe('Alpha draft', 'the copy carries the local dirty text');
+  expect(navigated[0].id).toBe(CLOUD_UUID_COPY, 'the whole new ref rides the navigate event');
+  expect(navigated[0].path).toBe('notes/Work/Alpha (conflict copy 2).md');
+});
+
+test('Cloud: ручное слияние пишет оригинал только по submit с baseVersion = latest.version', async () => {
+  installCloudRuntime();
+  const puts = [];
+  let gets = 0;
+  installCloudFetch((url, method, init) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: gets === 1 ? cloudNote() : cloudNote({ content: 'Latest server text', version: 'v2' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      const body = JSON.parse(String(init.body));
+      if (puts.length === 0) {
+        puts.push(body);
+        return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+      }
+      puts.push(body);
+      return jsonResponse({ note: cloudNote({ content: body.content, version: 'v3' }) });
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
+
+  await fireEvent.click(screen.getByTestId('conflict-merge'));
+  const latest = screen.getByTestId('conflict-latest');
+  expect(latest.textContent).toBe('Latest server text');
+  const merged = screen.getByTestId('conflict-merged-text');
+  expect(merged.value).toBe('Alpha draft', 'the merged text starts from the local text');
+  await fireEvent.input(merged, { target: { value: 'Merged by hand' } });
+  expect(puts.length).toBe(1, 'nothing is written while editing the merge');
+
+  await fireEvent.click(screen.getByTestId('conflict-submit-merge'));
+  await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), { timeout: 4000 });
+  expect(puts.length).toBe(2);
+  expect(puts[1].content).toBe('Merged by hand');
+  expect(puts[1].baseVersion).toBe('v2', 'the merge submits against the latest version');
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Merged by hand'));
+});
+
+test('Cloud: второй 409 на submit обновляет latest и оставляет модал открытым', async () => {
+  installCloudRuntime();
+  let gets = 0;
+  let puts = 0;
+  installCloudFetch((url, method, init) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      return jsonResponse({ note: cloudNote({ content: gets === 1 ? 'Alpha body' : 'Newest server text', version: gets === 1 ? 'v1' : 'v5' }) });
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      puts += 1;
+      return jsonResponse({ code: 'note_changed', currentVersion: 'v5' }, false, 409);
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
+
+  await fireEvent.click(screen.getByTestId('conflict-merge'));
+  await fireEvent.input(screen.getByTestId('conflict-merged-text'), { target: { value: 'Merged by hand' } });
+  await fireEvent.click(screen.getByTestId('conflict-submit-merge'));
+
+  await waitFor(() => expect(screen.getByTestId('conflict-latest').textContent).toBe('Newest server text'), { timeout: 4000 });
+  expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy();
+  expect(puts).toBe(2, 'the refused submit and the first save, nothing automatic beyond that');
+});
+
+test('Cloud: неудавшийся latest fetch оставляет грязный текст и показывает локализованную ошибку', async () => {
+  installCloudRuntime();
+  let gets = 0;
+  installCloudFetch((url, method) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
+      gets += 1;
+      if (gets === 1) return jsonResponse({ note: cloudNote() });
+      return jsonResponse({ message: 'down' }, false, 500);
+    }
+    if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
+      return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+    }
+    return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
+
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-error')).toBeTruthy(), { timeout: 4000 });
+  expect(screen.getByTestId('cloud-conflict-error').textContent).toContain(uiText.editor.cloudConflict.loadLatestFailed);
+  expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft', 'the dirty text is kept');
+});
+
+test('Cloud: raw-HTML заметка открывается в source-режиме тем же санитизированным путём', async () => {
+  installCloudRuntime();
+  const html = '<div class="note">hello</div>\n<script>alert(1)</script>';
+  installCloudFetch((url) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}`) return jsonResponse({ note: cloudNote({ content: html }) });
+    return jsonResponse({ message: `Unhandled: ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  const raw = await screen.findByTestId('raw-source');
+  expect(raw.value).toContain('<script>alert(1)</script>', 'the HTML stays inert text in the source view');
+  expect(screen.getByTestId('raw-html-notice')).toBeTruthy();
+  expect(document.querySelector('#editor-shell script, [data-testid="editor-shell"] script')).toBeNull(), 'no note-derived script sink';
+});
+
+test('Cloud: окошко тегов не делает Local запроса подсказок', async () => {
+  installCloudRuntime();
+  const { calls } = installCloudFetch((url) => {
+    if (url === `/api/cloud/notes/${CLOUD_UUID}`) return jsonResponse({ note: cloudNote() });
+    return jsonResponse({ message: `Unhandled: ${url}` }, false, 404);
+  });
+
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  await fireEvent.click(screen.getByTestId('property-tags-button'));
+  expect(screen.getByTestId('property-panel').getAttribute('data-panel')).toBe('tags');
+  expect(calls.filter((call) => call.url.includes('/api/tags')).length).toBe(0);
+  expect(calls.filter((call) => !call.url.startsWith('/api/cloud/')).map((call) => call.url)).toEqual([]);
 });

@@ -3,6 +3,12 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import NoteFooter from './NoteFooter.svelte';
 import { locale, uiText } from '../lib/strings.js';
 
+// The Local shell bridge, installed before module evaluation so terminalBridge
+// (a module-level const in lib/terminal.js) sees it.
+vi.hoisted(() => {
+  window.monosTerminal = { send: () => {}, onData: () => () => {} };
+});
+
 beforeEach(() => {
   locale.set('en');
 });
@@ -78,4 +84,12 @@ test('меню «…» выбирает пункт наружу', async () => {
   await fireEvent.click(screen.getByTestId('editor-more'));
   await fireEvent.click(screen.getByRole('menuitem', { name: 'Export' }));
   expect(calls.menuPick).toEqual(['export']);
+});
+
+test('кнопка терминала следует terminalAvailable при установленном мосте', () => {
+  const first = mount();
+  expect(screen.getByTestId('footer-terminal')).toBeTruthy();
+  first.unmount();
+  mount({ terminalAvailable: false });
+  expect(screen.queryByTestId('footer-terminal')).toBeNull();
 });

@@ -83,8 +83,8 @@
 
   $: open(path);
 
-  // The Editor declares no initialSnapshot yet (Task 6 adopts it); the spread
-  // hands it over only when a Cloud open produced one.
+  // The Editor adopts a Cloud initialSnapshot once (Task 6); the spread hands it
+  // over only when a Cloud open produced one. Local always passes null.
   $: editorSnapshot = initialSnapshot ? { initialSnapshot } : {};
 </script>
 
