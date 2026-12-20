@@ -358,7 +358,7 @@ test('A→B→A content history still rejects the original base version because 
   );
 });
 
-test('updateNote on a missing note answers note_not_found and writes no object', async () => {
+test('updateNote on a missing note answers 404 not_found and writes no object', async () => {
   const h = createHarness();
   let puts = 0;
   const basePut = h.objects.putVersion.bind(h.objects);
@@ -374,16 +374,16 @@ test('updateNote on a missing note answers note_not_found and writes no object',
         content: 'B',
         baseVersion: '10000000-0000-4000-8000-000000000001',
       }),
-    isCloudError(404, 'note_not_found'),
+    isCloudError(404, 'not_found'),
   );
   assert.equal(puts, 0, 'no object is written for a missing note');
 });
 
-test('readNote on a missing note answers note_not_found', async () => {
+test('readNote on a missing note answers 404 not_found', async () => {
   const h = createHarness();
   await assert.rejects(
     () => h.service.readNote({ userId: USER_A, noteId: '00000000-0000-4000-8000-000000000999' }),
-    isCloudError(404, 'note_not_found'),
+    isCloudError(404, 'not_found'),
   );
 });
 
@@ -534,14 +534,43 @@ test('notes are tenant-scoped: another user cannot read, list, or update them', 
   const h = createHarness();
   const created = await h.service.createNote({ userId: USER_A, path: 'a.md', content: 'A' });
 
-  await assert.rejects(() => h.service.readNote({ userId: USER_B, noteId: created.id }), isCloudError(404, 'note_not_found'));
+  await assert.rejects(() => h.service.readNote({ userId: USER_B, noteId: created.id }), isCloudError(404, 'not_found'));
   await assert.rejects(
     () => h.service.updateNote({ userId: USER_B, noteId: created.id, content: 'B', baseVersion: created.version }),
-    isCloudError(404, 'note_not_found'),
+    isCloudError(404, 'not_found'),
   );
   assert.deepEqual(await h.service.listNotes({ userId: USER_B, limit: 36, offset: 0 }), { notes: [], total: 0 });
   // USER_A is unaffected.
   assert.equal((await h.service.readNote({ userId: USER_A, noteId: created.id })).content, 'A');
+});
+
+test('createNote is tenant-scoped: the same path in a second user vault creates an independent note', async () => {
+  const h = createHarness();
+  const createdA = await h.service.createNote({ userId: USER_A, path: 'a.md', content: 'A' });
+  const createdB = await h.service.createNote({ userId: USER_B, path: 'a.md', content: 'B' });
+
+  // Vault-scoped path uniqueness: the same path succeeds in both vaults with
+  // distinct note ids and distinct content.
+  assert.notEqual(createdB.id, createdA.id);
+  assert.equal(createdA.path, createdB.path);
+  assert.equal(createdA.content, 'A');
+  assert.equal(createdB.content, 'B');
+
+  // No cross-tenant effect: each user reads and lists only their own note.
+  assert.equal((await h.service.readNote({ userId: USER_A, noteId: createdA.id })).content, 'A');
+  assert.equal((await h.service.readNote({ userId: USER_B, noteId: createdB.id })).content, 'B');
+  await assert.rejects(() => h.service.readNote({ userId: USER_B, noteId: createdA.id }), isCloudError(404, 'not_found'));
+  await assert.rejects(() => h.service.readNote({ userId: USER_A, noteId: createdB.id }), isCloudError(404, 'not_found'));
+  const listA = await h.service.listNotes({ userId: USER_A, limit: 36, offset: 0 });
+  const listB = await h.service.listNotes({ userId: USER_B, limit: 36, offset: 0 });
+  assert.equal(listA.total, 1);
+  assert.equal(listB.total, 1);
+  assert.equal(listA.notes[0].id, createdA.id);
+  assert.equal(listB.notes[0].id, createdB.id);
+
+  // Path uniqueness stays per vault: a duplicate inside each vault conflicts.
+  await assert.rejects(() => h.service.createNote({ userId: USER_A, path: 'a.md', content: 'A2' }), isCloudError(409, 'note_exists'));
+  await assert.rejects(() => h.service.createNote({ userId: USER_B, path: 'a.md', content: 'B2' }), isCloudError(409, 'note_exists'));
 });
 
 test('an invalid clock fails closed with invalid_epoch before any write', async () => {

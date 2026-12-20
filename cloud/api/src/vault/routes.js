@@ -41,7 +41,7 @@ function invalidRequestQuery() {
 }
 
 function noteNotFound() {
-  return new CloudError(404, 'note_not_found', 'Note not found');
+  return new CloudError(404, 'not_found', 'Note not found');
 }
 
 // Express 5 forwards rejected async handlers, but this wrapper keeps the

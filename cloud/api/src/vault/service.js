@@ -40,7 +40,7 @@ export class NoteChangedError extends Error {
 const MAX_LIST_LIMIT = 100;
 
 function noteNotFound() {
-  return new CloudError(404, 'note_not_found', 'Note not found');
+  return new CloudError(404, 'not_found', 'Note not found');
 }
 
 function noteObjectMissing() {

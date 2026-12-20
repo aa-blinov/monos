@@ -170,30 +170,55 @@ test('two users are isolated on every route', async (t) => {
   const userB = await createVerifiedSession(fixture, 'b@example.com');
   const note = await createNote(fixture, userA.headers, 'a.md', 'A');
 
+  // GET /vault: each user has their own vault.
   const vaultA = await call(fixture, 'GET', '/vault', { headers: userA.headers });
   const vaultB = await call(fixture, 'GET', '/vault', { headers: userB.headers });
   assert.equal(vaultA.status, 200);
   assert.equal(vaultB.status, 200);
   assert.notEqual(vaultB.body.vault.id, vaultA.body.vault.id, 'each user has their own vault');
 
+  // GET /notes: user B's vault starts empty.
   const listB = await call(fixture, 'GET', '/notes', { headers: userB.headers });
   assert.deepEqual(listB.body, { notes: [], total: 0, limit: 36, offset: 0, hasMore: false });
 
+  // GET /notes/:id: user B cannot read user A's note.
   const readB = await call(fixture, 'GET', `/notes/${note.id}`, { headers: userB.headers });
   assert.equal(readB.status, 404);
-  assert.deepEqual(readB.body, { detail: 'Note not found', code: 'note_not_found' });
+  assert.deepEqual(readB.body, { detail: 'Note not found', code: 'not_found' });
 
+  // PUT /notes/:id: user B cannot update user A's note.
   const updateB = await call(fixture, 'PUT', `/notes/${note.id}`, {
     body: { content: 'B', baseVersion: note.version },
     headers: userB.headers,
   });
   assert.equal(updateB.status, 404);
-  assert.deepEqual(updateB.body, { detail: 'Note not found', code: 'note_not_found' });
+  assert.deepEqual(updateB.body, { detail: 'Note not found', code: 'not_found' });
 
-  // USER_A is unaffected.
-  const readA = await call(fixture, 'GET', `/notes/${note.id}`, { headers: userA.headers });
-  assert.equal(readA.status, 200);
-  assert.equal(readA.body.note.content, 'A');
+  // POST /notes: the same path in user B's vault is an independent create —
+  // path uniqueness is vault-scoped, with distinct note ids and content.
+  const createB = await call(fixture, 'POST', '/notes', {
+    body: { path: 'a.md', content: 'B' },
+    headers: userB.headers,
+  });
+  assert.equal(createB.status, 201, 'the same path creates independently in another vault');
+  assert.notEqual(createB.body.note.id, note.id, 'distinct note ids across vaults');
+  assert.equal(createB.body.note.path, 'a.md');
+  assert.equal(createB.body.note.content, 'B');
+
+  // No cross-tenant effect from user B's create.
+  const readAAfter = await call(fixture, 'GET', `/notes/${note.id}`, { headers: userA.headers });
+  assert.equal(readAAfter.status, 200);
+  assert.equal(readAAfter.body.note.content, 'A', "user A's note content is unchanged");
+  assert.equal(readAAfter.body.note.version, note.version, "user A's note version is unchanged");
+  const listAAfter = await call(fixture, 'GET', '/notes', { headers: userA.headers });
+  assert.equal(listAAfter.body.total, 1, "user A's list still holds only their own note");
+  assert.equal(listAAfter.body.notes[0].id, note.id);
+  const listBAfter = await call(fixture, 'GET', '/notes', { headers: userB.headers });
+  assert.equal(listBAfter.body.total, 1, "user B's list holds only their own note");
+  assert.equal(listBAfter.body.notes[0].id, createB.body.note.id);
+  const readBAfter = await call(fixture, 'GET', `/notes/${note.id}`, { headers: userB.headers });
+  assert.equal(readBAfter.status, 404, "user B still cannot read user A's note id");
+  assert.deepEqual(readBAfter.body, { detail: 'Note not found', code: 'not_found' });
 });
 
 test('mutations require an allowed Origin; reads do not', async (t) => {
@@ -225,6 +250,20 @@ test('mutations require an allowed Origin; reads do not', async (t) => {
   });
   assert.equal(putNoOrigin.status, 403);
   assert.deepEqual(putNoOrigin.body, { detail: 'Origin is not allowed', code: 'origin' });
+
+  const putForeignOrigin = await call(fixture, 'PUT', `/notes/${note.id}`, {
+    body: { content: 'C', baseVersion: note.version },
+    headers: { ...cookie, origin: FOREIGN_ORIGIN },
+    origin: false,
+  });
+  assert.equal(putForeignOrigin.status, 403);
+  assert.deepEqual(putForeignOrigin.body, { detail: 'Origin is not allowed', code: 'origin' });
+
+  // Every refused mutation changed nothing: content and version are untouched.
+  const afterRefusals = await call(fixture, 'GET', `/notes/${note.id}`, { headers });
+  assert.equal(afterRefusals.status, 200);
+  assert.equal(afterRefusals.body.note.content, 'A', 'refused mutations leave the content unchanged');
+  assert.equal(afterRefusals.body.note.version, note.version, 'refused mutations leave the version unchanged');
 
   // Reads carry no Origin requirement.
   const vault = await call(fixture, 'GET', '/vault', { headers: cookie, origin: false });
@@ -306,27 +345,47 @@ test('the list query is strict and paginates with defaults 36/0', async (t) => {
   assert.equal(defaults.body.hasMore, false);
 });
 
-test('malformed and unknown note UUIDs answer the same 404 note_not_found', async (t) => {
+test('malformed, unknown, and foreign note UUIDs answer the identical 404 not_found body', async (t) => {
   const fixture = await createFixture(t);
-  const { headers } = await createVerifiedSession(fixture);
-  const note = await createNote(fixture, headers, 'a.md', 'A');
+  const userA = await createVerifiedSession(fixture, 'a@example.com');
+  const userB = await createVerifiedSession(fixture, 'b@example.com');
+  const note = await createNote(fixture, userA.headers, 'a.md', 'A');
 
+  const bodies = [];
   for (const id of ['not-a-uuid', '12345', 'zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz']) {
-    const read = await call(fixture, 'GET', `/notes/${id}`, { headers });
+    const read = await call(fixture, 'GET', `/notes/${id}`, { headers: userA.headers });
     assert.equal(read.status, 404, `malformed id ${id}`);
-    assert.deepEqual(read.body, { detail: 'Note not found', code: 'note_not_found' });
+    bodies.push(read.body);
     const update = await call(fixture, 'PUT', `/notes/${id}`, {
       body: { content: 'C', baseVersion: note.version },
-      headers,
+      headers: userA.headers,
     });
     assert.equal(update.status, 404, `malformed id ${id} on PUT`);
-    assert.deepEqual(update.body, { detail: 'Note not found', code: 'note_not_found' });
+    bodies.push(update.body);
   }
 
+  // Unknown UUID: well-formed but absent from the vault.
   const unknownId = '00000000-0000-4000-8000-000000000999';
-  const read = await call(fixture, 'GET', `/notes/${unknownId}`, { headers });
-  assert.equal(read.status, 404);
-  assert.deepEqual(read.body, { detail: 'Note not found', code: 'note_not_found' });
+  const unknownRead = await call(fixture, 'GET', `/notes/${unknownId}`, { headers: userA.headers });
+  assert.equal(unknownRead.status, 404);
+  bodies.push(unknownRead.body);
+
+  // Foreign UUID: exists, but belongs to another user's vault.
+  const foreignRead = await call(fixture, 'GET', `/notes/${note.id}`, { headers: userB.headers });
+  assert.equal(foreignRead.status, 404);
+  bodies.push(foreignRead.body);
+  const foreignUpdate = await call(fixture, 'PUT', `/notes/${note.id}`, {
+    body: { content: 'C', baseVersion: note.version },
+    headers: userB.headers,
+  });
+  assert.equal(foreignUpdate.status, 404);
+  bodies.push(foreignUpdate.body);
+
+  // One fixed, non-echoing body for every case — malformed, unknown, and
+  // foreign are indistinguishable at the boundary.
+  for (const body of bodies) {
+    assert.deepEqual(body, { detail: 'Note not found', code: 'not_found' });
+  }
 });
 
 test('a duplicate path answers 409 note_exists with the fixed detail', async (t) => {
