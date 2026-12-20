@@ -390,3 +390,97 @@ test('NotePage Cloud: устаревший ответ openRoute не затир�
   expect(screen.getByTestId('rich-editor-input').value).toBe('B fresh body', 'the stale A answer never lands');
   expect(calls.filter((call) => call.url === `/api/cloud/notes/${UUID_B}`).length).toBe(1);
 });
+
+const UUID_COPY = '123e4567-e89b-42d3-a456-426614174002';
+
+test('NotePage Cloud: copy openRoute failure restores the explicit dirty conflict in the still-mounted Editor', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  let sourceGets = 0;
+  let sourcePuts = 0;
+  let copyGets = 0;
+  let resolveCopyRead;
+  const copyRead = new Promise((resolve) => { resolveCopyRead = resolve; });
+  const posts = [];
+  const { calls } = installCloudFetch((url, method, init) => {
+    if (url === `/api/cloud/notes/${UUID}` && method === 'GET') {
+      sourceGets += 1;
+      return jsonResponse(200, {
+        note: cloudDetail({
+          content: sourceGets === 1 ? 'Alpha body' : 'Latest server text',
+          version: sourceGets === 1 ? 'v1' : 'v2',
+        }),
+      });
+    }
+    if (url === `/api/cloud/notes/${UUID}` && method === 'PUT') {
+      sourcePuts += 1;
+      return jsonResponse(409, { detail: 'The note changed on the server', code: 'note_changed', currentVersion: 'v2' });
+    }
+    if (url === '/api/cloud/notes' && method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      posts.push(body);
+      return jsonResponse(201, {
+        note: cloudDetail({
+          id: UUID_COPY,
+          path: body.path,
+          name: 'Alpha (conflict copy)',
+          content: body.content,
+          version: 'v3',
+        }),
+      });
+    }
+    if (url === `/api/cloud/notes/${UUID_COPY}` && method === 'GET') {
+      copyGets += 1;
+      return copyRead;
+    }
+    return jsonResponse(404, { message: `Unhandled: ${method} ${url}` });
+  });
+
+  const { component } = render(NotePage, { path: UUID });
+  const navigated = [];
+  component.$on('navigate', (event) => navigated.push(event.detail));
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+  const editorNodeBefore = screen.getByTestId('rich-editor-input');
+
+  await fireEvent.input(editorNodeBefore, { target: { value: 'Alpha draft' } });
+  await fireEvent.keyDown(editorNodeBefore, { key: 's', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
+  expect(sourcePuts).toBe(1, 'the only source PUT is the explicitly attempted, refused stale save');
+
+  await fireEvent.click(screen.getByTestId('conflict-save-copy'));
+  await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
+  expect(posts).toEqual([{ path: 'Work/Alpha (conflict copy).md', content: 'Alpha draft' }]);
+  expect(navigated[0].id).toBe(UUID_COPY, 'the whole copy ref rides the existing navigate event');
+  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull();
+
+  // App would route the whole ref to this UUID. The copy GET now belongs to
+  // NotePage.openRoute, before currentFile can swap away from the source.
+  component.$set({ path: UUID_COPY });
+  await waitFor(() => expect(copyGets).toBe(1));
+  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore);
+  expect(screen.queryByTestId('cloud-conflict-modal'), 'a normal pending copy GET does not restore early').toBeNull();
+  expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
+
+  // The surface still looks editable during the handoff. A new edit and an
+  // explicit save attempt must remain suspended, not write the source.
+  await fireEvent.input(editorNodeBefore, { target: { value: 'Alpha draft while copy opens' } });
+  await fireEvent.keyDown(editorNodeBefore, { key: 's', ctrlKey: true });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sourcePuts).toBe(1);
+
+  resolveCopyRead(jsonResponse(500, { detail: 'Copy read failed', code: 'read_failed' }));
+  await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
+  await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
+  await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
+
+  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore, 'the source Editor was never destroyed');
+  expect(editorNodeBefore.value).toBe('Alpha draft while copy opens', 'the latest dirty text remains on screen');
+  expect(sourcePuts).toBe(1, 'route failure never retries or automatically writes the source');
+  expect(posts.length).toBe(1, 'route failure never retries the copy POST automatically');
+
+  // The restored modal owns write suspension and its explicit actions remain usable.
+  await fireEvent.click(screen.getByTestId('conflict-merge'));
+  expect(screen.getByTestId('conflict-latest').textContent).toBe('Latest server text');
+  expect(screen.getByTestId('conflict-merged-text').value).toBe('Alpha draft while copy opens');
+  expect(calls.filter((call) => call.method === 'PUT' && call.url === `/api/cloud/notes/${UUID}`).length).toBe(1);
+});

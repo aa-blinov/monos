@@ -100,6 +100,8 @@
       <Editor
         {currentFile}
         {editorCommand}
+        {routeError}
+        requestedRouteKey={path}
         {...editorSnapshot}
         on:navigate={(e) => dispatch('navigate', e.detail)}
         on:goHome={() => dispatch('goHome')}

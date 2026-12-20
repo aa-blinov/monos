@@ -101,6 +101,10 @@
   // this snapshot once instead of reading it again, then ordinary readNote
   // loads resume. Local always passes null and keeps its own load sequence.
   export let initialSnapshot = null;
+  // NotePage owns openRoute and keeps the previous currentFile on failure.
+  // These explicit signals let a failed copy route reach that still-mounted Editor.
+  export let routeError = null;
+  export let requestedRouteKey = '';
 
   // The vault runtime decides the transport and which surfaces exist. It is
   // installed before App mounts (main.js, or the Cloud session after
@@ -1297,19 +1301,28 @@
     cloudResolvedSource = { path: cloudCopyHandoff.sourcePath, id: cloudCopyHandoff.sourceRef?.id ?? null };
     cloudCopyHandoff = null;
   }
-  // Route failure: the copy could not be loaded. Restore the explicit dirty conflict rather
-  // than writing the source; the dirty text stays exactly where the person left it.
-  $: if (cloudCopyHandoff && failedLoadPath && (currentFile?.path === cloudCopyHandoff.copyPath || currentFile?.id === cloudCopyHandoff.copyId) && (failedLoadPath === cloudCopyHandoff.copyPath || (currentFile?.path === failedLoadPath && loadedFilePath === cloudCopyHandoff.sourcePath))) {
-    const handoff = cloudCopyHandoff;
+  function restoreCloudCopyConflict(handoff) {
     cloudCopyHandoff = null;
     cloudConflict = {
       ref: handoff.sourceRef,
-      localText: handoff.localText,
+      // The surface stays editable while the copy route is pending; keep its latest text.
+      localText: editedContent,
       latestContent: handoff.latestContent,
       latestVersion: handoff.latestVersion,
       busy: false,
       error: '',
     };
+  }
+  // NotePage route failure: openRoute rejected before currentFile could swap to the copy.
+  // Only the explicit error for the active handoff's requested UUID may restore the modal;
+  // a normal pending copy GET has routeError = null and leaves the handoff untouched.
+  $: if (cloudCopyHandoff && routeError && requestedRouteKey && (requestedRouteKey === cloudCopyHandoff.copyId || requestedRouteKey === cloudCopyHandoff.copyRef?.id)) {
+    restoreCloudCopyConflict(cloudCopyHandoff);
+  }
+  // Editor-level route failure: the copy became current, but its own read failed. Restore
+  // the explicit dirty conflict rather than writing the source.
+  $: if (cloudCopyHandoff && failedLoadPath && (currentFile?.path === cloudCopyHandoff.copyPath || currentFile?.id === cloudCopyHandoff.copyId) && (failedLoadPath === cloudCopyHandoff.copyPath || (currentFile?.path === failedLoadPath && loadedFilePath === cloudCopyHandoff.sourcePath))) {
+    restoreCloudCopyConflict(cloudCopyHandoff);
   }
   // The person moved on to another note mid-handoff, or returned to the source once the copy
   // was current: the copy POST already carries the dirty text, so the suspension simply ends.
