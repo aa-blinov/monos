@@ -51,8 +51,10 @@ jobs:
       # suite alone (see vite.config.js), and its shell is covered by e2e.
       - run: node --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=78 --test-coverage-functions=60 --test 'webui/frontend/src/lib/**/*.test.js' 'webui/frontend/src/stores.test.js'
       - run: node scripts/precompile-test-kit.mjs
-      - run: npm --prefix webui/frontend exec vitest run --coverage ./src/components/*.test.js
-      - run: npm --prefix webui/frontend exec vitest run ./src/App.test.js
+      - run: npm exec -- vitest run --coverage src/components/*.test.js
+        working-directory: webui/frontend
+      - run: npm exec -- vitest run src/App.test.js
+        working-directory: webui/frontend
       - run: node --experimental-test-coverage --test-coverage-lines=88 --test-coverage-branches=76 --test-coverage-functions=90 --test webui/backend/*.test.js webui/backend/routes/*.test.js
       - run: npm run check:frontend
       - run: npm run build:frontend

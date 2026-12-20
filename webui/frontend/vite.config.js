@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { coverageConfigDefaults } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -169,13 +170,46 @@ export default defineConfig(({ mode }) => {
       // coverage instrumentation (see .github/workflows/ci.yml).
       coverage: {
         provider: "v8",
+        // The Cloud build writes dist-cloud, which Vitest's default dist exclude
+        // does not cover. Generated bundles must not make source coverage depend
+        // on whether a build happened before the test run.
+        exclude: [...coverageConfigDefaults.exclude, "**/dist-cloud/**"],
         thresholds: { lines: 60, branches: 50, functions: 38, statements: 60 },
       },
     },
-    // Modules that are only imported when a feature is first used (the terminal, the map) are bundled at start. Left to
-    // be found on first use, the dev server bundles them then and reloads the page, which drops what was on screen.
+    // Dynamic routes in Svelte markup are invisible to the dependency scanner.
+    // Their packages belong in this hashed include list: first-use discovery
+    // reloads the page, and changing the list's membership invalidates warm Vite metadata.
+    // Add every new lazy-route package here rather than relying on entries,
+    // which Vite does not include in that hash.
     optimizeDeps: {
-      include: ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-search', '@xterm/addon-web-links', 'd3-force'],
+      include: [
+        '@xterm/xterm',
+        '@xterm/addon-fit',
+        '@xterm/addon-search',
+        '@xterm/addon-web-links',
+        'd3-force',
+        '@tiptap/core',
+        '@tiptap/extension-code-block-lowlight',
+        '@tiptap/extension-image',
+        '@tiptap/extension-paragraph',
+        '@tiptap/extension-placeholder',
+        '@tiptap/extension-table',
+        '@tiptap/extension-task-item',
+        '@tiptap/extension-task-list',
+        '@tiptap/extension-underline',
+        '@tiptap/pm/model',
+        '@tiptap/pm/state',
+        '@tiptap/pm/view',
+        '@tiptap/starter-kit',
+        'katex',
+        'lowlight',
+        'mermaid',
+        'prosemirror-markdown',
+        'prosemirror-search',
+        'qrcode-generator',
+        'tiptap-markdown',
+      ],
       // The kit ships Svelte source; the Svelte plugin compiles it, so Vite must
       // not pre-bundle it as plain JavaScript.
       exclude: ['@monos/ui'],
