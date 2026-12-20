@@ -1,0 +1,305 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { get as getStore } from 'svelte/store';
+import { createLocalAdapter } from './local-adapter.js';
+import { localNoteRef } from './contract.js';
+import { boardSort, boardTag } from '../dashboard.js';
+
+const ALL_NOTE_CAPABILITIES = ['notes.list', 'notes.read', 'notes.create', 'notes.update'];
+
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+// A fetch double that records every request and answers from a routing table.
+// Returns { calls, restore }.
+function installFetch(router) {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const record = { url: String(url), method: init.method || 'GET', init };
+    calls.push(record);
+    const answer = router(record);
+    if (!answer) throw new Error(`unexpected request: ${record.method} ${record.url}`);
+    return jsonResponse(answer.status ?? 200, answer.body);
+  };
+  return { calls, restore: () => { globalThis.fetch = originalFetch; } };
+}
+
+function withBoardState(sort, tag, fn) {
+  const previousSort = getStore(boardSort);
+  const previousTag = getStore(boardTag);
+  boardSort.set(sort);
+  boardTag.set(tag);
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      boardSort.set(previousSort);
+      boardTag.set(previousTag);
+    });
+}
+
+test('listNotes keeps the current Local payload and maps cards to path-identified refs', async () => {
+  const card = {
+    path: 'notes/Folder/A.md', name: 'A', excerpt: 'ex', color: 'red', category: 'Work',
+    tags: ['x'], modified: '2026-12-19T10:00:00.000Z', lastOpened: null, boardOrder: null,
+    pinned: true, trashedAt: null, locked: false, conflict: false,
+  };
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/notes/recent/count')) return { body: { total: 40 } };
+    if (record.url.startsWith('/api/notes/recent')) return { body: [card] };
+    return null;
+  });
+  try {
+    await withBoardState('modified', '', async () => {
+      const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+      const page = await adapter.listNotes({ limit: 36, offset: 0 });
+
+      const recent = calls.find((call) => call.url.startsWith('/api/notes/recent?'));
+      assert.ok(recent, 'the recent list was requested');
+      assert.equal(recent.method, 'GET');
+      assert.equal(recent.url, '/api/notes/recent?limit=36&offset=0&sort=modified');
+      const count = calls.find((call) => call.url.startsWith('/api/notes/recent/count'));
+      assert.ok(count, 'the total was requested');
+      assert.equal(count.url, '/api/notes/recent/count');
+
+      assert.equal(page.total, 40);
+      assert.equal(page.hasMore, true, '0 + 1 < 40');
+      assert.equal(page.notes.length, 1);
+      const ref = page.notes[0];
+      assert.equal(ref.id, 'notes/Folder/A.md', 'Local identity is the path');
+      assert.equal(ref.path, 'notes/Folder/A.md');
+      assert.equal(ref.portablePath, 'Folder/A.md');
+      assert.equal(ref.name, 'A');
+      assert.equal(ref.isDir, false);
+      assert.equal(ref.version, null, 'the list DTO carries no version: null, not fetched');
+      assert.equal(ref.modified, '2026-12-19T10:00:00.000Z');
+      assert.equal(ref.excerpt, 'ex');
+      assert.equal(ref.category, 'Work');
+      assert.deepEqual(ref.tags, ['x']);
+      assert.equal(ref.pinned, true);
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('listNotes sends the persisted Local sort and tag, and hasMore false on the last page', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/notes/recent/count')) return { body: { total: 1 } };
+    if (record.url.startsWith('/api/notes/recent')) return { body: [{ path: 'notes/A.md', name: 'A' }] };
+    return null;
+  });
+  try {
+    await withBoardState('title', 'work', async () => {
+      const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+      const page = await adapter.listNotes({ limit: 36, offset: 0 });
+      const recent = calls.find((call) => call.url.startsWith('/api/notes/recent?'));
+      assert.equal(recent.url, '/api/notes/recent?limit=36&offset=0&sort=title&tag=work');
+      const count = calls.find((call) => call.url.startsWith('/api/notes/recent/count'));
+      assert.equal(count.url, '/api/notes/recent/count?tag=work');
+      assert.equal(page.total, 1);
+      assert.equal(page.hasMore, false, '0 + 1 is not < 1');
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('readNote keeps the /api/file then /api/file-info sequence and maps the snapshot', async () => {
+  const content = '---\ntitle: "A"\n---\n\nBody';
+  const info = {
+    path: 'notes/Folder/A.md', name: 'A.md', is_dir: false, icon: null, color: 'red',
+    size: 42, size_human: '42 B', modified: '2026-12-19T10:00:00.000Z', created: '2026-12-01T00:00:00.000Z',
+    metadata: { title: 'A', date: '2026-12-01', category: 'Work', tags: ['x'] },
+    properties: [{ key: 'status', type: 'text', value: 'open' }],
+    locked: false, unlocked: true,
+  };
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/file-info')) return { body: info };
+    if (record.url.startsWith('/api/file')) return { body: { path: 'notes/Folder/A.md', content, version: 'v1' } };
+    return null;
+  });
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    const snapshot = await adapter.readNote(localNoteRef('notes/Folder/A.md'));
+
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].url.startsWith('/api/file?'), 'the content is read first');
+    assert.ok(calls[1].url.startsWith('/api/file-info?'), 'the info follows');
+    assert.equal(calls[0].url, '/api/file?path=notes%2FFolder%2FA.md');
+    assert.equal(calls[1].url, '/api/file-info?path=notes%2FFolder%2FA.md');
+
+    assert.equal(snapshot.content, content);
+    assert.equal(snapshot.ref.id, 'notes/Folder/A.md');
+    assert.equal(snapshot.ref.version, 'v1');
+    assert.equal(snapshot.ref.name, 'A', 'the frontmatter title names the ref');
+    assert.equal(snapshot.info.path, 'notes/Folder/A.md');
+    assert.equal(snapshot.info.name, 'A.md', 'the file-info name passes through');
+    assert.equal(snapshot.info.color, 'red');
+    assert.equal(snapshot.info.modified, '2026-12-19T10:00:00.000Z');
+    assert.equal(snapshot.info.created, '2026-12-01T00:00:00.000Z');
+    assert.deepEqual(snapshot.info.metadata, { title: 'A', date: '2026-12-01', category: 'Work', tags: ['x'] });
+    assert.equal('pinned' in snapshot.info.metadata, false, 'Local omitted pinned: it stays absent');
+    assert.deepEqual(snapshot.info.properties, [{ key: 'status', type: 'text', value: 'open' }]);
+    assert.equal(snapshot.info.locked, false);
+    assert.equal(snapshot.info.unlocked, true);
+    assert.equal(snapshot.info.is_dir, false, 'additional Local DTO fields are retained');
+    assert.equal(snapshot.info.size, 42);
+  } finally {
+    restore();
+  }
+});
+
+test('readNote passes a null metadata through and defaults locked/unlocked to false', async () => {
+  const { restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/file-info')) {
+      return {
+        body: {
+          path: 'notes/A.md', name: 'A.md', is_dir: false, icon: null, color: null, size: 1, size_human: '1 B',
+          modified: 'm', created: 'c', metadata: null, properties: [], locked: false, unlocked: false,
+        },
+      };
+    }
+    if (record.url.startsWith('/api/file')) return { body: { path: 'notes/A.md', content: 'x', version: 'v1' } };
+    return null;
+  });
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    const snapshot = await adapter.readNote(localNoteRef('notes/A.md'));
+    assert.equal(snapshot.info.metadata, null);
+    assert.equal(snapshot.info.locked, false);
+    assert.equal(snapshot.info.unlocked, false);
+    assert.deepEqual(snapshot.info.properties, []);
+    assert.equal(snapshot.info.color, null);
+  } finally {
+    restore();
+  }
+});
+
+test('openRoute returns a ref without prefetching anything', async () => {
+  const { calls, restore } = installFetch(() => null);
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    const result = await adapter.openRoute('Folder/A.md');
+    assert.equal(calls.length, 0, 'no request is made');
+    assert.equal(result.snapshot, undefined);
+    assert.equal(result.ref.id, 'notes/Folder/A.md');
+    assert.equal(result.ref.path, 'notes/Folder/A.md');
+    assert.equal(result.ref.portablePath, 'Folder/A.md');
+    assert.equal(result.ref.name, 'A');
+    assert.equal(result.ref.isDir, false);
+  } finally {
+    restore();
+  }
+});
+
+test('createNote keeps the current /api/notes/create payload', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url === '/api/notes/create') {
+      return { body: { path: 'notes/Work/A.md', name: 'A.md', isDir: false } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    const ref = await adapter.createNote({ title: 'A', category: 'Work', tags: ['x'], content: 'Body' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].url, '/api/notes/create');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { title: 'A', category: 'Work', tags: ['x'], content: 'Body' });
+    assert.equal(ref.id, 'notes/Work/A.md');
+    assert.equal(ref.path, 'notes/Work/A.md');
+    assert.equal(ref.portablePath, 'Work/A.md');
+    assert.equal(ref.name, 'A');
+    assert.equal(ref.isDir, false);
+  } finally {
+    restore();
+  }
+});
+
+test('createNoteAt uses the explicit-create POST /api/file?path=…&create=1 path', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/file?')) {
+      return {
+        body: {
+          path: 'notes/Folder/Copy.md', name: 'Copy.md', isDir: false, message: 'Saved',
+          modified: '2026-12-19T11:00:00.000Z', version: 'v9',
+        },
+      };
+    }
+    return null;
+  });
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    const ref = await adapter.createNoteAt({ portablePath: 'Folder/Copy.md', content: 'copy body' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].url, '/api/file?path=notes%2FFolder%2FCopy.md&create=1');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { content: 'copy body' });
+    assert.equal(ref.id, 'notes/Folder/Copy.md');
+    assert.equal(ref.portablePath, 'Folder/Copy.md');
+    assert.equal(ref.name, 'Copy');
+    assert.equal(ref.version, 'v9');
+    assert.equal(ref.modified, '2026-12-19T11:00:00.000Z');
+  } finally {
+    restore();
+  }
+});
+
+test('updateNote keeps the current save payload with and without a base version', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/file?')) {
+      return { body: { message: 'Saved', modified: '2026-12-19T12:00:00.000Z', version: 'v2' } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createLocalAdapter({ capabilities: ALL_NOTE_CAPABILITIES });
+    const ref = localNoteRef('notes/Folder/A.md', { version: 'v1' });
+    const saved = await adapter.updateNote(ref, { content: 'new text', baseVersion: 'v1' });
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].url, '/api/file?path=notes%2FFolder%2FA.md');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { content: 'new text', base_version: 'v1' });
+    assert.equal(saved.version, 'v2');
+    assert.equal(saved.modified, '2026-12-19T12:00:00.000Z');
+    assert.equal(saved.ref.id, 'notes/Folder/A.md');
+    assert.equal(saved.ref.version, 'v2');
+    assert.equal(saved.ref.modified, '2026-12-19T12:00:00.000Z');
+
+    await adapter.updateNote(ref, { content: 'no base' });
+    assert.deepEqual(JSON.parse(calls[1].init.body), { content: 'no base' }, 'no base_version key without a base');
+
+    await adapter.updateNote(ref, { content: 'leave', baseVersion: 'v1', keepalive: true });
+    assert.equal(calls[2].init.keepalive, true, 'the keepalive flag reaches the transport');
+  } finally {
+    restore();
+  }
+});
+
+test('a capability the adapter was not granted fails closed before transport', async () => {
+  const { calls, restore } = installFetch(() => null);
+  try {
+    const adapter = createLocalAdapter({ capabilities: ['notes.list'] });
+    await assert.rejects(
+      adapter.readNote(localNoteRef('notes/A.md')),
+      (err) => err.code === 'capability_required',
+    );
+    await assert.rejects(
+      adapter.createNote({ title: 'A' }),
+      (err) => err.code === 'capability_required',
+    );
+    await assert.rejects(
+      adapter.updateNote(localNoteRef('notes/A.md'), { content: 'x' }),
+      (err) => err.code === 'capability_required',
+    );
+    assert.equal(calls.length, 0, 'no transport call happens without the capability');
+  } finally {
+    restore();
+  }
+});

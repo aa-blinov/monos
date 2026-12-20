@@ -15,6 +15,19 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `shell-settings.js` | Load/save the shell-level settings JSON (theme, git config, sync interval) |
 | `shell-settings.test.js` | Round-trip + corrupt-input behavior |
 
+## Vault runtime
+
+| Module | Purpose |
+|--------|---------|
+| `vault/contract.js` | The shared vault contract: the exact capability vocabulary, NoteRef identity rules (Local path vs Cloud UUID, `path` display-only), the display/portable path split, and the vault error codes (`vault_runtime_missing`, `capability_required`, `note_ref_required`) |
+| `vault/contract.test.js` | Vocabulary freeze, error codes, UUID and path helpers, ref identity, and Local/Cloud ref independence over the same portable path |
+| `vault/runtime.js` | The explicit vault runtime: `configureVaultRuntime` / `getVaultRuntime` (throws `vault_runtime_missing` when unconfigured, no silent Local default), `hasCapability` / `requireCapability`, `createLocalRuntime` / `createCloudRuntime` |
+| `vault/runtime.test.js` | Unconfigured refusal, Local capability enumeration with bridge gating, Cloud capability filtering, fail-closed before transport, entry-point and test-setup wiring |
+| `vault/local-adapter.js` | The Local `VaultAdapter` over the existing endpoints: the board's persisted sort/tag list payloads, the `/api/file` then `/api/file-info` read sequence, and the current create/update payloads |
+| `vault/local-adapter.test.js` | Local request preservation, DTO mapping, the read sequence, `openRoute` without prefetch, capability fail-closed |
+| `vault/cloud-adapter.js` | The Cloud `VaultAdapter` over `/api/cloud`: UUID-only request URLs, `credentials: 'same-origin'`, 401 invokes `onUnauthorized` once and rethrows, never falls back to Local |
+| `vault/cloud-adapter.test.js` | UUID-only URLs, snapshot mapping from the Task 2 DTO, `note_ref_required` refusals, 401/network isolation, capability gating before transport |
+
 ## State and stores
 
 | Module | Purpose |

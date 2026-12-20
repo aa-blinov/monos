@@ -63,10 +63,11 @@ function withBody(method, body, options = {}) {
 /**
  * Single point that talks to fetch. Defaults to GET, normalises errors
  * into ApiError, and parses JSON for both success and failure bodies.
+ * A 204 or empty success body resolves to null.
  *
  * @param {string} path - URL or path (proxy-aware)
  * @param {RequestInit} [init]
- * @returns {Promise<*>} parsed JSON
+ * @returns {Promise<*>} parsed JSON, or null when the success body is empty
  */
 export async function request(path, init = {}) {
   const finalInit = { method: 'GET', ...init };
@@ -87,7 +88,14 @@ export async function request(path, init = {}) {
     throw new ApiError(response.status, body, `HTTP ${response.status}`);
   }
 
-  return response.json();
+  // A 204 or an empty success body carries nothing to parse: resolve to null
+  // instead of throwing. Responses that only implement json() (as many existing
+  // test doubles do) keep the exact previous behavior.
+  if (response.status === 204) return null;
+  if (typeof response.text !== 'function') return response.json();
+  const text = await response.text();
+  if (!text) return null;
+  return JSON.parse(text);
 }
 
 /** GET with optional query params. */

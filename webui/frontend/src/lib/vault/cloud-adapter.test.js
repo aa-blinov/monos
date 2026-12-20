@@ -1,0 +1,348 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createCloudAdapter } from './cloud-adapter.js';
+import { ApiError } from '../api/client.js';
+
+const UUID = '123e4567-e89b-42d3-a456-426614174000';
+const ALL_CLOUD_CAPABILITIES = ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'cloud.session'];
+
+const SUMMARY = {
+  id: UUID,
+  path: 'Folder/A.md',
+  name: 'A',
+  excerpt: 'ex',
+  category: 'Work',
+  tags: ['x'],
+  pinned: true,
+  version: 'v1',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-19T10:00:00.000Z',
+};
+
+const CONTENT = '---\ntitle: "A"\ncategory: "Work"\ntags: ["x"]\npinned: true\n---\n\nBody';
+const DETAIL = { ...SUMMARY, content: CONTENT };
+
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+function installFetch(router) {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const record = { url: String(url), method: init.method || 'GET', init };
+    calls.push(record);
+    const answer = router(record);
+    if (!answer) throw new Error(`unexpected request: ${record.method} ${record.url}`);
+    return jsonResponse(answer.status ?? 200, answer.body);
+  };
+  return { calls, restore: () => { globalThis.fetch = originalFetch; } };
+}
+
+test('listNotes requests only limit and offset with same-origin credentials and maps the DTO', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/cloud/notes')) {
+      return { body: { notes: [SUMMARY], total: 7, limit: 36, offset: 0, hasMore: true } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const page = await adapter.listNotes({ limit: 36, offset: 0 });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'GET');
+    assert.equal(calls[0].url, '/api/cloud/notes?limit=36&offset=0');
+    assert.equal(calls[0].url.includes('sort'), false, 'no persisted Local sort leaks into a Cloud request');
+    assert.equal(calls[0].url.includes('tag'), false, 'no persisted Local tag leaks into a Cloud request');
+    assert.equal(calls[0].init.credentials, 'same-origin');
+
+    assert.equal(page.total, 7);
+    assert.equal(page.hasMore, true);
+    const ref = page.notes[0];
+    assert.equal(ref.id, UUID, 'Cloud identity is the UUID');
+    assert.equal(ref.path, 'notes/Folder/A.md', 'the display path carries the notes/ prefix');
+    assert.equal(ref.portablePath, 'Folder/A.md');
+    assert.equal(ref.name, 'A');
+    assert.equal(ref.isDir, false);
+    assert.equal(ref.version, 'v1');
+    assert.equal(ref.modified, '2026-12-19T10:00:00.000Z');
+    assert.equal(ref.excerpt, 'ex');
+    assert.equal(ref.category, 'Work');
+    assert.deepEqual(ref.tags, ['x']);
+    assert.equal(ref.pinned, true);
+  } finally {
+    restore();
+  }
+});
+
+test('readNote builds the whole snapshot from one GET whose URL carries the UUID, not the path', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/cloud/notes/')) return { body: { note: DETAIL } };
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const snapshot = await adapter.readNote({ id: UUID, path: 'notes/Folder/A.md', portablePath: 'Folder/A.md' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'GET');
+    assert.equal(calls[0].url, `/api/cloud/notes/${UUID}`);
+    assert.equal(calls[0].url.includes('Folder'), false, 'the portable path never authorizes a Cloud request');
+    assert.equal(calls[0].url.includes('A.md'), false);
+    assert.equal(calls[0].init.credentials, 'same-origin');
+
+    assert.equal(snapshot.content, CONTENT);
+    assert.equal(snapshot.ref.id, UUID);
+    assert.equal(snapshot.ref.path, 'notes/Folder/A.md');
+    assert.equal(snapshot.ref.version, 'v1');
+    assert.equal(snapshot.info.path, 'notes/Folder/A.md');
+    assert.equal(snapshot.info.name, 'A');
+    assert.equal(snapshot.info.color, null, 'unsupported in Cloud: null, not fetched');
+    assert.equal(snapshot.info.modified, '2026-12-19T10:00:00.000Z');
+    assert.equal(snapshot.info.created, '2026-12-01T00:00:00.000Z');
+    assert.deepEqual(snapshot.info.metadata, { title: 'A', date: null, category: 'Work', tags: ['x'], pinned: true });
+    assert.deepEqual(snapshot.info.properties, [], 'unsupported in Cloud: empty, not fetched');
+    assert.equal(snapshot.info.locked, false);
+    assert.equal(snapshot.info.unlocked, false);
+  } finally {
+    restore();
+  }
+});
+
+test('readNote refuses a path-only ref with note_ref_required before any transport', async () => {
+  const { calls, restore } = installFetch(() => null);
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    for (const ref of [
+      { id: 'notes/Folder/A.md', path: 'notes/Folder/A.md', portablePath: 'Folder/A.md' },
+      { path: 'notes/Folder/A.md', portablePath: 'Folder/A.md' },
+      'notes/Folder/A.md',
+      {},
+    ]) {
+      await assert.rejects(adapter.readNote(ref), (err) => err.code === 'note_ref_required');
+    }
+    assert.equal(calls.length, 0, 'a path-only ref never reaches the transport');
+  } finally {
+    restore();
+  }
+});
+
+test('openRoute answers ref + snapshot from one GET for a UUID and refuses a path route key', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/cloud/notes/')) return { body: { note: DETAIL } };
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const result = await adapter.openRoute(UUID);
+    assert.equal(calls.length, 1, 'exactly one GET builds both the ref and the snapshot');
+    assert.equal(calls[0].url, `/api/cloud/notes/${UUID}`);
+    assert.equal(result.ref.id, UUID);
+    assert.ok(result.snapshot, 'the snapshot comes with the ref');
+    assert.equal(result.snapshot.content, CONTENT);
+    assert.equal(result.snapshot.ref.id, UUID);
+
+    calls.length = 0;
+    await assert.rejects(adapter.openRoute('Folder/A.md'), (err) => err.code === 'note_ref_required');
+    assert.equal(calls.length, 0, 'a path route key never reaches the transport');
+  } finally {
+    restore();
+  }
+});
+
+test('createNote applies the frontend upsertFrontmatter before creating at the derived path', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url === '/api/cloud/notes' && record.method === 'POST') {
+      return { status: 201, body: { note: DETAIL } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const ref = await adapter.createNote({ title: 'A', category: 'Work', tags: ['x'], content: 'Body' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].url, '/api/cloud/notes');
+    assert.equal(calls[0].init.credentials, 'same-origin');
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      path: 'Work/A.md',
+      content: '---\ntitle: "A"\ncategory: "Work"\ntags: ["x"]\n---\n\nBody',
+    });
+    assert.equal(ref.id, UUID);
+    assert.equal(ref.path, 'notes/Folder/A.md');
+
+    await adapter.createNote({ title: 'Loose', category: '', tags: [], content: '' });
+    assert.deepEqual(JSON.parse(calls[1].init.body), {
+      path: 'Loose.md',
+      content: '---\ntitle: "Loose"\ntags: []\n---\n\n',
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('createNoteAt posts the portable path and content for conflict copies', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url === '/api/cloud/notes' && record.method === 'POST') {
+      return { status: 201, body: { note: { ...DETAIL, id: '223e4567-e89b-42d3-a456-426614174000', path: 'Folder/Copy.md' } } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const ref = await adapter.createNoteAt({ portablePath: 'Folder/Copy.md', content: 'copy body' });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(JSON.parse(calls[0].init.body), { path: 'Folder/Copy.md', content: 'copy body' });
+    assert.equal(ref.id, '223e4567-e89b-42d3-a456-426614174000');
+    assert.equal(ref.portablePath, 'Folder/Copy.md');
+    assert.equal(ref.path, 'notes/Folder/Copy.md');
+  } finally {
+    restore();
+  }
+});
+
+test('updateNote sends { content, baseVersion } by UUID and returns the new version', async () => {
+  const updated = { ...DETAIL, version: 'v2', updatedAt: '2026-12-19T12:00:00.000Z' };
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/cloud/notes/')) return { body: { note: updated } };
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const result = await adapter.updateNote(
+      { id: UUID, path: 'notes/Folder/A.md', portablePath: 'Folder/A.md', version: 'v1' },
+      { content: 'new text', baseVersion: 'v1' },
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'PUT');
+    assert.equal(calls[0].url, `/api/cloud/notes/${UUID}`);
+    assert.equal(calls[0].url.includes('Folder'), false);
+    assert.equal(calls[0].init.credentials, 'same-origin');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { content: 'new text', baseVersion: 'v1' });
+    assert.equal(result.version, 'v2');
+    assert.equal(result.modified, '2026-12-19T12:00:00.000Z');
+    assert.equal(result.ref.id, UUID);
+    assert.equal(result.ref.version, 'v2');
+
+    await adapter.updateNote({ id: UUID, path: 'notes/Folder/A.md' }, { content: 'x', baseVersion: 'v2', keepalive: true });
+    assert.equal(calls[1].init.keepalive, true, 'the keepalive flag reaches the transport');
+
+    calls.length = 0;
+    await assert.rejects(
+      adapter.updateNote({ id: 'notes/Folder/A.md', path: 'notes/Folder/A.md' }, { content: 'x', baseVersion: 'v1' }),
+      (err) => err.code === 'note_ref_required',
+    );
+    assert.equal(calls.length, 0);
+  } finally {
+    restore();
+  }
+});
+
+test('a Cloud 401 invokes onUnauthorized once and rethrows, and never falls back to Local', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  let unauthorizedCalls = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push(String(url));
+    return jsonResponse(401, { detail: 'Unauthorized', code: 'unauthorized' });
+  };
+  try {
+    const adapter = createCloudAdapter({
+      capabilities: ALL_CLOUD_CAPABILITIES,
+      onUnauthorized: () => { unauthorizedCalls += 1; },
+    });
+    await assert.rejects(adapter.listNotes({ limit: 36, offset: 0 }), (err) => {
+      assert.ok(err instanceof ApiError);
+      assert.equal(err.status, 401);
+      return true;
+    });
+    await assert.rejects(adapter.listNotes({ limit: 36, offset: 0 }), (err) => err.status === 401);
+    assert.equal(unauthorizedCalls, 1, 'the handler fires once, not once per request');
+    assert.ok(calls.length > 0);
+    assert.ok(calls.every((url) => url.startsWith('/api/cloud')), 'no Local endpoint is ever called');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a network failure rethrows without onUnauthorized and without any Local fallback', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  let unauthorizedCalls = 0;
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    throw new TypeError('NetworkError: fetch failed');
+  };
+  try {
+    const adapter = createCloudAdapter({
+      capabilities: ALL_CLOUD_CAPABILITIES,
+      onUnauthorized: () => { unauthorizedCalls += 1; },
+    });
+    await assert.rejects(adapter.listNotes({ limit: 36, offset: 0 }), (err) => {
+      assert.ok(err instanceof ApiError);
+      assert.equal(err.status, 0);
+      return true;
+    });
+    assert.equal(unauthorizedCalls, 0, 'only a 401 invites the unauthorized handler');
+    assert.ok(calls.every((url) => url.startsWith('/api/cloud')));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a capability the server did not return fails closed before transport', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url.startsWith('/api/cloud/notes')) {
+      return { body: { notes: [], total: 0, limit: 36, offset: 0, hasMore: false } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ['notes.list', 'cloud.session'] });
+    const page = await adapter.listNotes({ limit: 36, offset: 0 });
+    assert.equal(page.notes.length, 0);
+    await assert.rejects(
+      adapter.readNote({ id: UUID, path: 'notes/A.md' }),
+      (err) => err.code === 'capability_required',
+    );
+    await assert.rejects(
+      adapter.createNote({ title: 'A' }),
+      (err) => err.code === 'capability_required',
+    );
+    await assert.rejects(
+      adapter.updateNote({ id: UUID, path: 'notes/A.md' }, { content: 'x', baseVersion: 'v1' }),
+      (err) => err.code === 'capability_required',
+    );
+    assert.equal(calls.length, 1, 'only the granted list call reached the transport');
+  } finally {
+    restore();
+  }
+});
+
+test('every Cloud adapter request stays inside /api/cloud', async () => {
+  const { calls, restore } = installFetch((record) => {
+    if (record.url === '/api/cloud/notes' && record.method === 'POST') return { status: 201, body: { note: DETAIL } };
+    if (record.url.startsWith('/api/cloud/notes/')) return { body: { note: DETAIL } };
+    if (record.url.startsWith('/api/cloud/notes')) {
+      return { body: { notes: [SUMMARY], total: 1, limit: 36, offset: 0, hasMore: false } };
+    }
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    await adapter.listNotes({ limit: 36, offset: 0 });
+    await adapter.readNote({ id: UUID, path: 'notes/Folder/A.md' });
+    await adapter.openRoute(UUID);
+    await adapter.createNote({ title: 'A', category: 'Work', tags: ['x'], content: 'Body' });
+    await adapter.createNoteAt({ portablePath: 'Folder/Copy.md', content: 'x' });
+    await adapter.updateNote({ id: UUID, path: 'notes/Folder/A.md' }, { content: 'x', baseVersion: 'v1' });
+    assert.ok(calls.length >= 6);
+    assert.ok(calls.every((call) => call.url.startsWith('/api/cloud')), 'no Local endpoint is ever called');
+  } finally {
+    restore();
+  }
+});

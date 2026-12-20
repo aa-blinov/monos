@@ -4,6 +4,11 @@ import './app.css'
 import { shouldRegisterServiceWorker } from './lib/service-worker.js'
 import { installTooltips } from './lib/tooltip.js'
 import { watchKeyboard } from './lib/keyboard-state.js'
+import { configureVaultRuntime, createLocalRuntime } from './lib/vault/runtime.js'
+
+// Runtime configuration is explicit: the Local runtime is installed before the
+// app mounts. There is no silent Local default anywhere in the codebase.
+configureVaultRuntime(createLocalRuntime())
 
 const app = new App({
   target: document.getElementById('app'),
