@@ -24,6 +24,7 @@ import {
 } from './session.js';
 import { ApiError } from '../api/client.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
+import * as sessionApi from './session.js';
 
 // The Cloud session module over the identity routes at /api/cloud/auth and the
 // vault answer at /api/cloud/vault. Every request is same-origin JSON with
@@ -492,4 +493,235 @@ test('build: the embedded layout prop is declared by App and passed by CloudRoot
   assert.match(app, /export let embedded = false/, 'App declares the embedded prop with the Local default');
   const root = readFileSync(new URL('src/components/CloudRoot.svelte', frontendRoot), 'utf8');
   assert.match(root, /embedded=\{true\}/, 'CloudRoot mounts the loaded App embedded');
+});
+
+// --- Pre-review controller clarification: foreground revalidation -------------
+// Revalidate /me on visibilitychange/focus with shared in-flight dedupe and
+// stale-response protection, so an older boot/revalidation answer cannot mount
+// or swap an account after a newer one. A same verified user stays mounted (no
+// loading state, no reload, no runtime clear); 401 / no user / unverified /
+// different user id clears and reloads through the gate without any vault
+// request; network/server failure preserves the session and rethrows. Listener
+// cleanup is covered in CloudRoot.test.js. These tests call the module through
+// the namespace import so the RED run fails behaviorally (missing export),
+// not at import time.
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function bootVerifiedUser(user = verifiedUser) {
+  installFetch({
+    [ME]: jsonResponse(200, { user }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const result = await bootstrapCloudSession();
+  assert.equal(result.status, 'verified');
+  return result;
+}
+
+test('revalidation: a same verified user stays mounted — no loading state, no reload, no runtime clear, no vault request', async () => {
+  await bootVerifiedUser();
+  const runtimeBefore = getVaultRuntime();
+  const statuses = [];
+  const unsubscribe = cloudSession.subscribe((s) => statuses.push(s.status));
+  const calls = installFetch({ [ME]: jsonResponse(200, { user: verifiedUser }) });
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  const result = await sessionApi.revalidateCloudSession();
+
+  assert.equal(result.status, 'verified');
+  assert.deepEqual(result.user, verifiedUser);
+  assert.deepEqual(calls.map((c) => c.url), [ME], 'revalidation reads /me only, never the vault');
+  assert.equal(calls[0].init.credentials, 'same-origin');
+  assert.deepEqual(reloads, [], 'a same-user answer never reloads');
+  assert.equal(getVaultRuntime(), runtimeBefore, 'the mounted runtime object is untouched');
+  assert.equal(getVaultRuntime().mode, 'cloud');
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.ok(!statuses.includes('loading'), `revalidation must not enter a loading state: ${statuses.join(',')}`);
+  unsubscribe();
+});
+
+test('revalidation: a different valid user id fires the gate, clears, and never fetches the vault as that user', async () => {
+  await bootVerifiedUser();
+  const calls = installFetch({ [ME]: jsonResponse(200, { user: otherUser }) });
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  const result = await sessionApi.revalidateCloudSession();
+
+  assert.equal(result.status, 'reloading');
+  assert.deepEqual(calls.map((c) => c.url), [ME], 'no vault request is issued as the new account');
+  assert.deepEqual(reloads, ['reload']);
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('revalidation: a 401 fires the gate and clears the mounted session', async () => {
+  await bootVerifiedUser();
+  installFetch({ [ME]: jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }) });
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  const result = await sessionApi.revalidateCloudSession();
+
+  assert.equal(result.status, 'reloading');
+  assert.deepEqual(reloads, ['reload']);
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('revalidation: a missing user or an unverified answer fires the gate instead of establishing in place', async () => {
+  await bootVerifiedUser();
+  let reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+  installFetch({ [ME]: jsonResponse(200, {}) });
+  let result = await sessionApi.revalidateCloudSession();
+  assert.equal(result.status, 'reloading', 'a 200 without a user is treated as logged out');
+  assert.deepEqual(reloads, ['reload']);
+
+  await bootVerifiedUser();
+  reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+  installFetch({ [ME]: jsonResponse(200, { user: unverifiedUser }) });
+  result = await sessionApi.revalidateCloudSession();
+  assert.equal(result.status, 'reloading', 'an unverified answer clears and reloads rather than swapping in place');
+  assert.deepEqual(reloads, ['reload']);
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('revalidation: a network failure preserves the session and runtime, rethrows, and never fires the gate', async () => {
+  await bootVerifiedUser();
+  const runtimeBefore = getVaultRuntime();
+  installFetch({ [ME]: new Error('network down') });
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  await assert.rejects(sessionApi.revalidateCloudSession(), (err) => err instanceof ApiError && err.status === 0);
+
+  assert.deepEqual(reloads, [], 'a network failure never fires the account-change gate');
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.equal(getVaultRuntime(), runtimeBefore);
+});
+
+test('revalidation: a server failure (500) also preserves everything and rethrows', async () => {
+  await bootVerifiedUser();
+  installFetch({ [ME]: jsonResponse(500, { detail: 'Internal', code: 'internal' }) });
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  await assert.rejects(sessionApi.revalidateCloudSession(), (err) => err instanceof ApiError && err.status === 500);
+
+  assert.deepEqual(reloads, []);
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.equal(getVaultRuntime().mode, 'cloud');
+});
+
+test('revalidation: concurrent calls share one in-flight request, and a later call starts a fresh one', async () => {
+  await bootVerifiedUser();
+  const me = deferred();
+  const calls = installFetch({ [ME]: me.promise });
+
+  const first = sessionApi.revalidateCloudSession();
+  const second = sessionApi.revalidateCloudSession();
+  assert.equal(calls.filter((c) => c.url === ME).length, 1, 'concurrent revalidations share one /me request');
+  me.resolve(jsonResponse(200, { user: verifiedUser }));
+  const [r1, r2] = await Promise.all([first, second]);
+  assert.equal(r1.status, 'verified');
+  assert.equal(r2.status, 'verified');
+
+  installFetch({ [ME]: jsonResponse(200, { user: verifiedUser }) });
+  const third = await sessionApi.revalidateCloudSession();
+  assert.equal(third.status, 'verified', 'after settling, a new event starts a fresh revalidation');
+});
+
+test('revalidation: an older boot answer cannot mount or swap an account after a newer revalidation answer', async () => {
+  await bootVerifiedUser();
+  const bootMe = deferred();
+  const revalMe = deferred();
+  // One mutable route table so every request shares a single call log.
+  const routes = { [ME]: bootMe.promise, [VAULT]: jsonResponse(200, vaultAnswer) };
+  const calls = installFetch(routes);
+  // A re-boot starts (older epoch), then a foreground revalidation starts (newer).
+  const bootPromise = bootstrapCloudSession();
+  routes[ME] = revalMe.promise;
+  const revalPromise = sessionApi.revalidateCloudSession();
+
+  // The newer revalidation answers first with the same mounted user.
+  revalMe.resolve(jsonResponse(200, { user: verifiedUser }));
+  const revalResult = await revalPromise;
+  assert.equal(revalResult.status, 'verified');
+
+  // The older boot answer arrives afterwards with a different account: it must be
+  // discarded as stale — no mount, no swap, no gate, no vault request.
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+  bootMe.resolve(jsonResponse(200, { user: otherUser }));
+  const bootResult = await bootPromise;
+
+  assert.equal(bootResult.status, 'stale');
+  assert.deepEqual(reloads, [], 'a stale boot answer never fires the gate');
+  assert.equal(getVaultRuntime().user.id, verifiedUser.id, 'the mounted account is unchanged');
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    [ME, ME],
+    'exactly the two /me reads happened; the stale boot issued no vault request',
+  );
+});
+
+test('revalidation: a gate firing mid-flight makes the in-flight answer stale', async () => {
+  await bootVerifiedUser();
+  const me = deferred();
+  installFetch({ [ME]: me.promise });
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  const pending = sessionApi.revalidateCloudSession();
+  // The adapter's 401 gate fires while the revalidation is in flight.
+  cloudSessionGate();
+  me.resolve(jsonResponse(200, { user: verifiedUser }));
+  const result = await pending;
+
+  assert.equal(result.status, 'stale', 'the answer that lands after the gate is discarded');
+  assert.deepEqual(reloads, ['reload'], 'the gate reloaded exactly once');
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+});
+
+test('revalidation: logout invalidates an in-flight revalidation answer', async () => {
+  await bootVerifiedUser();
+  const me = deferred();
+  installFetch({ [ME]: me.promise, '/api/cloud/auth/logout': emptyResponse(204) });
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  const pending = sessionApi.revalidateCloudSession();
+  const logoutPromise = logout();
+  me.resolve(jsonResponse(200, { user: verifiedUser }));
+  const [result] = await Promise.all([pending, logoutPromise]);
+
+  assert.equal(result.status, 'stale');
+  assert.deepEqual(reloads, ['reload'], 'only the logout reload fires');
+  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null });
+});
+
+test('revalidation: with no mounted Cloud runtime it is an idle no-op — no request, no state change, no reload', async () => {
+  const calls = installFetch({});
+  const reloads = [];
+  configureCloudSessionReload(() => reloads.push('reload'));
+
+  const result = await sessionApi.revalidateCloudSession();
+
+  assert.equal(result.status, 'idle');
+  assert.deepEqual(calls, [], 'no /me request is issued when nothing is mounted');
+  assert.deepEqual(reloads, []);
+  assert.deepEqual(get(cloudSession), { status: 'loading', user: null });
 });

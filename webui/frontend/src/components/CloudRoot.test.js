@@ -23,6 +23,7 @@ const VAULT = '/api/cloud/vault';
 const NOTE_UUID = '123e4567-e89b-42d3-a456-426614174999';
 const verifiedUser = { id: 'user-1', email: 'owner@example.com', role: 'owner', verifiedAt: 1737000000000 };
 const unverifiedUser = { id: 'user-2', email: 'member@example.com', role: 'member', verifiedAt: null };
+const otherUser = { id: 'user-3', email: 'other@example.com', role: 'member', verifiedAt: 1737000000000 };
 const vaultAnswer = { vault: { id: 'vault-1' }, capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] };
 
 function jsonResponse(status, body) {
@@ -224,4 +225,137 @@ test('a production build never renders the bootstrap form: /bootstrap falls back
   mount();
   await waitFor(() => expect(screen.getByTestId('cloud-login-form')).toBeTruthy());
   expect(screen.queryByTestId('cloud-bootstrap-form')).toBeNull();
+});
+
+// --- Pre-review controller clarification: foreground revalidation -------------
+// /me is revalidated on visibilitychange (when visible) and on focus while a
+// verified session is mounted, with shared in-flight dedupe, listener cleanup,
+// and stale-answer protection in the session module. A same user stays mounted;
+// 401 / different user clears and reloads through the gate; a network failure
+// preserves the mounted state and is only reported.
+
+function fireFocus() {
+  window.dispatchEvent(new Event('focus'));
+}
+
+function fireVisibility() {
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+async function settle(ms = 30) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test('focus revalidates /me while mounted and keeps the same user mounted without reload or re-import', async () => {
+  const { calls } = verifiedRoutes();
+  mount();
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+  expect(calls.filter((c) => c.url === ME)).toHaveLength(1);
+
+  fireFocus();
+
+  await waitFor(() => expect(calls.filter((c) => c.url === ME)).toHaveLength(2));
+  await settle();
+  expect(reloadSpy).not.toHaveBeenCalled();
+  expect(loadAppSpy).toHaveBeenCalledTimes(1), 'the same-user answer never re-imports App';
+  expect(screen.getByTestId('not-found')).toBeTruthy(), 'App stays mounted';
+  expect(screen.queryByTestId('cloud-loading')).toBeNull(), 'no loading splash appears';
+  expect(get(cloudSession).status).toBe('verified');
+  expect(getVaultRuntime().mode).toBe('cloud');
+});
+
+test('visibilitychange to visible revalidates /me while mounted', async () => {
+  const { calls } = verifiedRoutes();
+  mount();
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+
+  fireVisibility();
+
+  await waitFor(() => expect(calls.filter((c) => c.url === ME)).toHaveLength(2));
+  expect(reloadSpy).not.toHaveBeenCalled();
+});
+
+test('focus and visibilitychange together share one in-flight revalidation', async () => {
+  const { calls } = verifiedRoutes();
+  mount();
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+
+  fireFocus();
+  fireVisibility();
+
+  await settle();
+  expect(calls.filter((c) => c.url === ME)).toHaveLength(2), 'boot plus exactly one shared revalidation';
+});
+
+test('a different valid user on revalidation clears, reloads once, and never fetches the vault as that user', async () => {
+  verifiedRoutes();
+  mount();
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+
+  const { calls } = installFetch({ [ME]: jsonResponse(200, { user: otherUser }) });
+  fireFocus();
+
+  await waitFor(() => expect(reloadSpy).toHaveBeenCalledTimes(1));
+  expect(calls.map((c) => c.url)).toEqual([ME]), 'no vault request as the new account';
+  expect(get(cloudSession).status).toBe('anonymous');
+  expect(() => getVaultRuntime()).toThrowError(/vault_runtime_missing|not configured/i);
+  await waitFor(() => expect(screen.getByTestId('cloud-login-form')).toBeTruthy());
+  expect(screen.queryByTestId('not-found')).toBeNull();
+});
+
+test('a 401 on revalidation clears and reloads once', async () => {
+  verifiedRoutes();
+  mount();
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+
+  installFetch({ [ME]: jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }) });
+  fireFocus();
+
+  await waitFor(() => expect(reloadSpy).toHaveBeenCalledTimes(1));
+  expect(get(cloudSession).status).toBe('anonymous');
+  await waitFor(() => expect(screen.getByTestId('cloud-login-form')).toBeTruthy());
+});
+
+test('a network failure on revalidation preserves the mounted session and only reports', async () => {
+  verifiedRoutes();
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  mount();
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+
+  installFetch({ [ME]: new Error('network down') });
+  fireFocus();
+
+  await waitFor(() => expect(errorSpy).toHaveBeenCalled());
+  expect(reloadSpy).not.toHaveBeenCalled();
+  expect(screen.getByTestId('not-found')).toBeTruthy(), 'App stays mounted';
+  expect(get(cloudSession).status).toBe('verified');
+  expect(getVaultRuntime().mode).toBe('cloud');
+});
+
+test('revalidation listeners are removed on unmount', async () => {
+  verifiedRoutes();
+  const { unmount } = mount();
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+
+  unmount();
+  const { calls } = installFetch({ [ME]: jsonResponse(200, { user: verifiedUser }) });
+  fireFocus();
+  fireVisibility();
+  await settle();
+
+  expect(calls).toHaveLength(0), 'no listener fires after unmount';
+});
+
+test('an anonymous tab does not revalidate on focus or visibilitychange — no reload loop', async () => {
+  const { calls } = installFetch({ [ME]: jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }) });
+  mount();
+  await waitFor(() => expect(screen.getByTestId('cloud-login-form')).toBeTruthy());
+  expect(calls).toHaveLength(1);
+
+  fireFocus();
+  fireVisibility();
+  await settle();
+
+  expect(calls).toHaveLength(1), 'no revalidation request while anonymous';
+  expect(reloadSpy).not.toHaveBeenCalled();
 });

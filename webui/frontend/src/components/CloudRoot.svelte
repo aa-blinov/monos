@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { get } from 'svelte/store';
   import CloudAuthView from './CloudAuthView.svelte';
   import CloudSessionBar from './CloudSessionBar.svelte';
   import { localizedText } from '../lib/strings.js';
@@ -9,6 +10,7 @@
     cloudSession,
     configureCloudSessionReload,
     consumeReturnTo,
+    revalidateCloudSession,
   } from '../lib/cloud/session.js';
 
   // The Cloud root gate. It boots the session, shows the auth surfaces while
@@ -82,7 +84,32 @@
       captureReturnTo(path, authOptions());
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+
+    // Account isolation (pre-review ruling): when the document returns to the
+    // foreground, revalidate /me against the mounted session so a session that
+    // changed in another tab cannot keep showing the previous account's data.
+    // Only while verified — an anonymous tab has no mounted account data, and
+    // revalidating there would reload-loop on every focus. The session module
+    // dedupes concurrent revalidations and discards stale answers; a network
+    // or server failure rethrows with the mounted state preserved and is only
+    // reported here, never gated.
+    const revalidate = () => {
+      if (get(cloudSession).status !== 'verified') return;
+      revalidateCloudSession().catch((err) => {
+        console.error('Cloud session revalidation failed:', err);
+      });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') revalidate();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', revalidate);
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', revalidate);
+    };
   });
 </script>
 

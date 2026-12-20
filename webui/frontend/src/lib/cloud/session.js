@@ -30,6 +30,19 @@ export const cloudSession = writable({ status: 'loading', user: null });
 let reloadPage = () => {};
 let gateFired = false;
 
+// Race protection for background answers. Every boot and revalidation stamps
+// the epoch at start; an answer that lands after a newer stamp is stale and is
+// discarded, so an older boot/revalidation answer can never mount or swap an
+// account after a newer one. The gate and logout bump the epoch too, which
+// invalidates any answer still in flight when they fire.
+let epoch = 0;
+let revalidationFlight = null;
+
+function nextEpoch() {
+  epoch += 1;
+  return epoch;
+}
+
 export function configureCloudSessionReload(reload) {
   reloadPage = typeof reload === 'function' ? reload : () => {};
   gateFired = false;
@@ -47,10 +60,13 @@ function clearSessionState() {
 // The injected Cloud session gate, wired as the runtime's onUnauthorized and
 // fired on an account change. It clears the sensitive state and reloads the
 // whole document, idempotently: a burst of 401s reloads once, and no runtime —
-// Cloud or Local — survives the call.
+// Cloud or Local — survives the call. The epoch bump invalidates any boot or
+// revalidation answer still in flight, so none can re-establish state after
+// the clear.
 export function cloudSessionGate() {
   if (gateFired) return;
   gateFired = true;
+  epoch += 1;
   clearSessionState();
   reloadPage();
 }
@@ -118,8 +134,11 @@ function installedCloudUserId() {
 // whose runtime is mounted fires the gate instead of swapping in place, so no
 // in-memory notes cross accounts. An unverified account stops at the auth
 // surfaces without a vault request. A verified account fetches the vault
-// answer and only then installs the Cloud runtime.
-async function establishSession(user) {
+// answer and only then installs the Cloud runtime. When called with an epoch
+// stamp (boot), an answer that has gone stale meanwhile is discarded before
+// anything mounts or swaps.
+async function establishSession(user, myEpoch = null) {
+  if (myEpoch !== null && myEpoch !== epoch) return { status: 'stale' };
   if (!user || typeof user.id !== 'string') {
     clearSessionState();
     return { status: 'anonymous' };
@@ -150,6 +169,7 @@ async function establishSession(user) {
     }
     throw err;
   }
+  if (myEpoch !== null && myEpoch !== epoch) return { status: 'stale' };
   const vaultId = vault?.vault?.id ?? null;
   const capabilities = Array.isArray(vault?.capabilities) ? vault.capabilities : [];
   configureVaultRuntime(createCloudRuntime({ user, vaultId, capabilities, onUnauthorized: cloudSessionGate }));
@@ -160,20 +180,25 @@ async function establishSession(user) {
 // --- the session calls --------------------------------------------------------
 
 // Boots the session from the cookie. A 401 proves anonymity; a network or
-// server failure rethrows with the state left unresolved.
+// server failure rethrows with the state left unresolved. The epoch stamp makes
+// a boot answer that has been superseded by a newer boot or revalidation
+// discard itself instead of mounting or swapping an account.
 export async function bootstrapCloudSession() {
+  const myEpoch = nextEpoch();
   setSession('loading', null);
   let answer;
   try {
     answer = await get(`${AUTH}/me`, undefined, SAME_ORIGIN);
   } catch (err) {
+    if (myEpoch !== epoch) return { status: 'stale' };
     if (err instanceof ApiError && err.status === 401) {
       clearSessionState();
       return { status: 'anonymous' };
     }
     throw err;
   }
-  return establishSession(answer?.user);
+  if (myEpoch !== epoch) return { status: 'stale' };
+  return establishSession(answer?.user, myEpoch);
 }
 
 export async function login({ email, password } = {}) {
@@ -221,8 +246,11 @@ export async function invite({ email } = {}) {
 // Logout revokes the session and then reloads the whole document, so nothing
 // in memory survives into the next session. The route clears the cookie on
 // 401/403 as well, so those still clear and reload; a network failure rethrows
-// before anything clears, because the revoke did not happen.
+// before anything clears, because the revoke did not happen. The epoch bump at
+// the start invalidates any revalidation answer still in flight, so none can
+// re-establish state after the clear.
 export async function logout() {
+  epoch += 1;
   try {
     await post(`${AUTH}/logout`, undefined, SAME_ORIGIN);
   } catch (err) {
@@ -231,4 +259,61 @@ export async function logout() {
   }
   clearSessionState();
   reloadPage();
+}
+
+// Foreground revalidation (pre-review ruling): re-read /me when the document
+// returns to the foreground, so a session that changed in another tab cannot
+// keep showing the previous account's mounted data. Called by CloudRoot on
+// visibilitychange (when visible) and on focus, only while a verified session
+// is mounted.
+//
+// - Concurrent calls share one in-flight request (dedupe); after it settles a
+//   new event starts a fresh revalidation.
+// - Every answer is epoch-stamped: one that lands after a newer boot,
+//   revalidation, gate, or logout is stale and is discarded with no side
+//   effects, so an older answer can never mount or swap an account after a
+//   newer one.
+// - A same verified user stays mounted: only the store's user is refreshed —
+//   no loading state, no reload, no runtime clear, no vault request.
+// - A 401, a missing/malformed user, an unverified answer, or a different user
+//   id than the mounted runtime clears session and runtime and fires the
+//   injected full-document reload through the gate. The new account is never
+//   established in place and no vault request is ever issued for it.
+// - A network or server failure rethrows with the session, runtime, and
+//   mounted state fully preserved; the gate is never fired and Local is never
+//   mounted. The caller reports the error through the existing error path.
+// - With no mounted Cloud runtime there is nothing to revalidate: an idle
+//   no-op with no request, so an anonymous tab can never reload-loop.
+export function revalidateCloudSession() {
+  if (revalidationFlight) return revalidationFlight;
+  if (!installedCloudUserId()) return Promise.resolve({ status: 'idle' });
+  const myEpoch = nextEpoch();
+  const flight = (async () => {
+    let answer;
+    try {
+      answer = await get(`${AUTH}/me`, undefined, SAME_ORIGIN);
+    } catch (err) {
+      if (myEpoch !== epoch) return { status: 'stale' };
+      if (err instanceof ApiError && err.status === 401) {
+        cloudSessionGate();
+        return { status: 'reloading' };
+      }
+      throw err;
+    }
+    if (myEpoch !== epoch) return { status: 'stale' };
+    const user = answer?.user;
+    const mountedId = installedCloudUserId();
+    if (!user || typeof user.id !== 'string' || !Number.isInteger(user.verifiedAt) || !mountedId || mountedId !== user.id) {
+      cloudSessionGate();
+      return { status: 'reloading' };
+    }
+    setSession('verified', user);
+    return { status: 'verified', user };
+  })();
+  revalidationFlight = flight;
+  const release = () => {
+    if (revalidationFlight === flight) revalidationFlight = null;
+  };
+  flight.then(release, release);
+  return flight;
 }
