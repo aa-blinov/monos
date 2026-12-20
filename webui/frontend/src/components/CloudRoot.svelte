@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
+  import { Button } from '@monos/ui';
   import CloudAuthView from './CloudAuthView.svelte';
   import CloudSessionBar from './CloudSessionBar.svelte';
   import { localizedText } from '../lib/strings.js';
@@ -119,6 +120,16 @@
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp() then appModule}
         <svelte:component this={appModule.default} embedded={true} />
+      {:catch}
+        <!-- The App chunk failed to load (network drop or stale deploy between
+             session verification and the chunk fetch). The session stays
+             verified and the bar stays mounted; the host tells the truth with
+             the existing localized network error and offers the injected full
+             reload. No parallel error system, no Local mount. -->
+        <div class="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-8" data-testid="cloud-app-load-error">
+          <p role="alert" class="text-sm text-[var(--red-text)]">{$localizedText.cloud.errors.network}</p>
+          <Button variant="secondary" size="sm" on:click={reload}>{$localizedText.cloud.retry}</Button>
+        </div>
       {/await}
     </div>
   </div>

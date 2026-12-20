@@ -359,3 +359,45 @@ test('an anonymous tab does not revalidate on focus or visibilitychange — no r
   expect(calls).toHaveLength(1), 'no revalidation request while anonymous';
   expect(reloadSpy).not.toHaveBeenCalled();
 });
+
+// --- Fix round 1 (reviewer Important): the App chunk import can reject --------
+// A chunk-load failure (network drop or stale deploy between session
+// verification and the App chunk fetch) must not leave the session bar over a
+// silent blank host with an unhandled rejection. The host renders the existing
+// localized network error with a retry wired to the injected full reload; the
+// verified session, the session bar, and the Cloud runtime are preserved, and
+// nothing Local is constructed.
+
+test('a rejected App import renders the localized network error with retry, preserves the session, and constructs nothing Local', async () => {
+  const { calls } = installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const loadAppReject = vi.fn(async () => {
+    throw new Error('chunk load failed');
+  });
+  render(CloudRoot, { reload: reloadSpy, loadApp: loadAppReject });
+
+  // The host tells the truth instead of staying silently blank.
+  await waitFor(() => expect(screen.getByTestId('cloud-app-load-error')).toBeTruthy());
+  const host = screen.getByTestId('cloud-app-host');
+  const alert = host.querySelector('[role="alert"]');
+  expect(alert).toBeTruthy();
+  expect(alert.textContent).toBe(uiText.cloud.errors.network);
+
+  // The session bar and the verified session are preserved.
+  expect(screen.getByTestId('cloud-session-bar')).toBeTruthy();
+  expect(screen.getByTestId('cloud-account-email').textContent).toBe(verifiedUser.email);
+  expect(get(cloudSession).status).toBe('verified');
+  expect(getVaultRuntime().mode).toBe('cloud');
+
+  // Nothing Local was constructed: every request went to the Cloud API only.
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.every((c) => c.url.startsWith('/api/cloud/'))).toBe(true);
+
+  // Retry performs the injected full-document reload, exactly once per click.
+  const retryButton = screen.getByRole('button', { name: uiText.cloud.retry });
+  expect(host.contains(retryButton)).toBe(true); // the retry lives in the App host
+  await fireEvent.click(retryButton);
+  expect(reloadSpy).toHaveBeenCalledTimes(1);
+});
