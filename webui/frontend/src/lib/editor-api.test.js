@@ -17,9 +17,19 @@ import {
   saveFileContentOnLeave,
   saveFileMetadata,
   setItemColorRequest,
+  loadLanAccessRequest,
+  setLanAccessRequest,
+  regenerateLanTokenRequest,
   loadMcpRequest,
   setMcpEnabledRequest,
   regenerateMcpTokenRequest,
+  loadStorageRequest,
+  chooseNotesFolderRequest,
+  forgetNotesFolderRequest,
+  loadMaintenanceRequest,
+  saveSettingsRequest,
+  duplicateNoteRequest,
+  bulkTagRequest,
   loadConflictCopyPreview,
   applyConflictCopyMerge,
   uploadAttachment,
@@ -455,4 +465,69 @@ test('Local: raw editor wrappers keep their request shapes with explicit capabil
   assert.equal(lastCall.url, '/api/notes/broken-links');
   await loadNeighborsRequest('notes/a.md');
   assert.equal(lastCall.url, '/api/notes/neighbors?path=notes%2Fa.md');
+});
+
+const localOnlyAdminWrappers = [
+  ['lan', () => loadLanAccessRequest()],
+  ['lan', () => setLanAccessRequest(true)],
+  ['lan', () => regenerateLanTokenRequest()],
+  ['mcp', () => loadMcpRequest()],
+  ['mcp', () => setMcpEnabledRequest(true)],
+  ['mcp', () => regenerateMcpTokenRequest()],
+  ['settings.sync', () => loadStorageRequest()],
+  ['settings.sync', () => chooseNotesFolderRequest()],
+  ['settings.sync', () => forgetNotesFolderRequest()],
+  ['settings.sync', () => loadMaintenanceRequest()],
+  ['settings.sync', () => saveSettingsRequest({ theme: 'gruvbox' })],
+  ['notes.create', () => duplicateNoteRequest('notes/a.md', 'copy')],
+  ['tags.list', () => bulkTagRequest(['notes/a.md'], 'work')],
+];
+
+test('unconfigured runtime: remaining Local-only wrappers refuse before fetch', async () => {
+  configureVaultRuntime(null);
+  for (const [, run] of localOnlyAdminWrappers) {
+    callCount = 0;
+    await assert.rejects(run(), { code: 'vault_runtime_missing' });
+    assert.equal(callCount, 0);
+  }
+});
+
+test('Cloud: remaining Local-only wrappers require their Local capabilities before fetch', async () => {
+  installCloudRuntime();
+  for (const [capability, run] of localOnlyAdminWrappers) {
+    callCount = 0;
+    await assert.rejects(run(), (error) => {
+      assert.equal(error.code, 'capability_required');
+      assert.equal(error.message, `The vault runtime lacks the capability: ${capability}`);
+      return true;
+    });
+    assert.equal(callCount, 0, `${capability} refuses before transport`);
+  }
+});
+
+test('Local: remaining Local-only wrappers keep their request shapes with explicit capabilities', async () => {
+  await loadLanAccessRequest();
+  assert.equal(lastCall.url, '/api/lan');
+  await setLanAccessRequest(true);
+  assert.equal(lastCall.method, 'PUT');
+  assert.equal(lastCall.url, '/api/lan');
+  await regenerateLanTokenRequest();
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, '/api/lan/token');
+  await loadStorageRequest();
+  assert.equal(lastCall.url, '/api/storage');
+  await chooseNotesFolderRequest();
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, '/api/storage/folder');
+  await forgetNotesFolderRequest();
+  assert.equal(lastCall.method, 'DELETE');
+  assert.equal(lastCall.url, '/api/storage/folder');
+  await loadMaintenanceRequest();
+  assert.equal(lastCall.url, '/api/notes/maintenance');
+  await saveSettingsRequest({ theme: 'gruvbox' });
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, '/api/settings');
+  await bulkTagRequest(['notes/a.md'], 'work');
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, '/api/notes/bulk-tag');
 });

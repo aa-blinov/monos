@@ -1305,7 +1305,7 @@
   }
   function restoreCloudCopyConflict(handoff) {
     cloudCopyHandoff = null;
-    cloudConflict = {
+    const conflict = {
       ref: handoff.sourceRef,
       // The surface is read-only during the handoff, so the handoff's own snapshot is the
       // authoritative pre-handoff dirty text: a source snapshot adopted during navigation
@@ -1316,6 +1316,25 @@
       busy: false,
       error: '',
     };
+    cloudConflict = conflict;
+    void refreshRestoredCloudConflictLatest(conflict);
+  }
+  async function refreshRestoredCloudConflictLatest(conflict) {
+    try {
+      const snapshot = await vault.adapter.readNote(conflict.ref);
+      // Guard on exact object identity: any reload, copy, merge or navigation replaces
+      // cloudConflict, so a late restore refresh cannot overwrite newer state or clear busy.
+      if (cloudConflict !== conflict) return;
+      cloudConflict = {
+        ...conflict,
+        busy: false,
+        latestContent: snapshot?.content ?? '',
+        latestVersion: snapshot?.version ?? snapshot?.ref?.version ?? '',
+      };
+    } catch {
+      if (cloudConflict !== conflict) return;
+      cloudConflict = { ...conflict, error: $localizedText.editor.cloudConflict.loadLatestFailed };
+    }
   }
   // NotePage route failure: openRoute rejected before currentFile could swap to the copy.
   // Only the explicit error for the active handoff's requested UUID may restore the modal;

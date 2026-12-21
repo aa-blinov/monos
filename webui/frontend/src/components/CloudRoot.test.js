@@ -128,14 +128,14 @@ test('a /notes/<uuid> deep link is kept in memory through the anonymous boot and
   mount();
   await waitFor(() => expect(screen.getByTestId('cloud-login-form')).toBeTruthy());
   expect(loadAppSpy).not.toHaveBeenCalled();
-  expect(window.location.pathname).toBe(`/notes/${NOTE_UUID}`, 'the address is untouched while anonymous');
+  expect(window.location.pathname, 'the address is untouched while anonymous').toBe(`/notes/${NOTE_UUID}`);
 
   await fireEvent.input(screen.getByLabelText(uiText.cloud.login.email), { target: { value: 'owner@example.com' } });
   await fireEvent.input(screen.getByLabelText(uiText.cloud.login.password), { target: { value: 'secret' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.login.submit }));
 
   await waitFor(() => expect(loadAppSpy).toHaveBeenCalledTimes(1));
-  expect(window.location.pathname).toBe(`/notes/${NOTE_UUID}`, 'the deep link is restored before App mounts');
+  expect(window.location.pathname, 'the deep link is restored before App mounts').toBe(`/notes/${NOTE_UUID}`);
   await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
   const loginCall = calls.find((c) => c.url === '/api/cloud/auth/login');
   expect(loginCall.init.credentials).toBe('same-origin');
@@ -190,7 +190,7 @@ test('a boot network failure shows a localized error with a retry and mounts not
   await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
   expect(screen.getByRole('alert').textContent).toContain(uiText.cloud.errors.network);
   expect(loadAppSpy).not.toHaveBeenCalled();
-  expect(get(cloudSession).status).toBe('loading', 'a network failure resolves nothing');
+  expect(get(cloudSession).status, 'a network failure resolves nothing').toBe('loading');
   expect(() => getVaultRuntime()).toThrowError(/vault_runtime_missing|not configured/i);
 
   // The retry re-runs the boot; a 401 now lands on the login view.
@@ -257,9 +257,9 @@ test('focus revalidates /me while mounted and keeps the same user mounted withou
   await waitFor(() => expect(calls.filter((c) => c.url === ME)).toHaveLength(2));
   await settle();
   expect(reloadSpy).not.toHaveBeenCalled();
-  expect(loadAppSpy).toHaveBeenCalledTimes(1), 'the same-user answer never re-imports App';
-  expect(screen.getByTestId('not-found')).toBeTruthy(), 'App stays mounted';
-  expect(screen.queryByTestId('cloud-loading')).toBeNull(), 'no loading splash appears';
+  expect(loadAppSpy, 'the same-user answer never re-imports App').toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('not-found'), 'App stays mounted').toBeTruthy();
+  expect(screen.queryByTestId('cloud-loading'), 'no loading splash appears').toBeNull();
   expect(get(cloudSession).status).toBe('verified');
   expect(getVaultRuntime().mode).toBe('cloud');
 });
@@ -284,7 +284,7 @@ test('focus and visibilitychange together share one in-flight revalidation', asy
   fireVisibility();
 
   await settle();
-  expect(calls.filter((c) => c.url === ME)).toHaveLength(2), 'boot plus exactly one shared revalidation';
+  expect(calls.filter((c) => c.url === ME), 'boot plus exactly one shared revalidation').toHaveLength(2);
 });
 
 test('a different valid user on revalidation clears, reloads once, and never fetches the vault as that user', async () => {
@@ -296,7 +296,7 @@ test('a different valid user on revalidation clears, reloads once, and never fet
   fireFocus();
 
   await waitFor(() => expect(reloadSpy).toHaveBeenCalledTimes(1));
-  expect(calls.map((c) => c.url)).toEqual([ME]), 'no vault request as the new account';
+  expect(calls.map((c) => c.url), 'no vault request as the new account').toEqual([ME]);
   expect(get(cloudSession).status).toBe('anonymous');
   expect(() => getVaultRuntime()).toThrowError(/vault_runtime_missing|not configured/i);
   await waitFor(() => expect(screen.getByTestId('cloud-login-form')).toBeTruthy());
@@ -327,7 +327,7 @@ test('a network failure on revalidation preserves the mounted session and only r
 
   await waitFor(() => expect(errorSpy).toHaveBeenCalled());
   expect(reloadSpy).not.toHaveBeenCalled();
-  expect(screen.getByTestId('not-found')).toBeTruthy(), 'App stays mounted';
+  expect(screen.getByTestId('not-found'), 'App stays mounted').toBeTruthy();
   expect(get(cloudSession).status).toBe('verified');
   expect(getVaultRuntime().mode).toBe('cloud');
 });
@@ -343,7 +343,7 @@ test('revalidation listeners are removed on unmount', async () => {
   fireVisibility();
   await settle();
 
-  expect(calls).toHaveLength(0), 'no listener fires after unmount';
+  expect(calls, 'no listener fires after unmount').toHaveLength(0);
 });
 
 test('an anonymous tab does not revalidate on focus or visibilitychange — no reload loop', async () => {
@@ -356,7 +356,7 @@ test('an anonymous tab does not revalidate on focus or visibilitychange — no r
   fireVisibility();
   await settle();
 
-  expect(calls).toHaveLength(1), 'no revalidation request while anonymous';
+  expect(calls, 'no revalidation request while anonymous').toHaveLength(1);
   expect(reloadSpy).not.toHaveBeenCalled();
 });
 
@@ -400,4 +400,20 @@ test('a rejected App import renders the localized network error with retry, pres
   expect(host.contains(retryButton)).toBe(true); // the retry lives in the App host
   await fireEvent.click(retryButton);
   expect(reloadSpy).toHaveBeenCalledTimes(1);
+});
+
+test('a pending App import shows a localized loading indicator inside the host until resolved', async () => {
+  verifiedRoutes();
+  let resolveApp;
+  const pendingLoadApp = vi.fn(() => new Promise((resolve) => { resolveApp = resolve; }));
+  mount({ loadApp: pendingLoadApp });
+
+  await waitFor(() => expect(screen.getByTestId('cloud-app-loading')).toBeTruthy());
+  expect(screen.getByTestId('cloud-session-bar')).toBeTruthy();
+  expect(screen.getByTestId('cloud-app-loading').textContent.trim()).toBe(uiText.cloud.loading);
+  expect(screen.queryByTestId('cloud-loading')).toBeNull();
+
+  resolveApp({ default: NotFound });
+  await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
+  expect(screen.queryByTestId('cloud-app-loading')).toBeNull();
 });

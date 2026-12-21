@@ -118,7 +118,11 @@
   <div class="flex h-screen flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]" data-testid="cloud-root">
     <CloudSessionBar user={$cloudSession.user} verified={true} />
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
-      {#await loadApp() then appModule}
+      {#await loadApp()}
+        <div class="flex flex-1 items-center justify-center px-4 py-8" data-testid="cloud-app-loading">
+          <p class="text-sm text-[var(--text-tertiary)]">{$localizedText.cloud.loading}</p>
+        </div>
+      {:then appModule}
         <svelte:component this={appModule.default} embedded={true} />
       {:catch}
         <!-- The App chunk failed to load (network drop or stale deploy between

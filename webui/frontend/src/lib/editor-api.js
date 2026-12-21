@@ -101,16 +101,46 @@ export const publishSiteRequest = async (target, folder = '') => {
   requireLocalCapability('localPublish');
   return post('/api/publish', { target, folder });
 };
-export const loadLanAccessRequest = () => get('/api/lan');
-export const setLanAccessRequest = (enabled) => put('/api/lan', { enabled });
-export const regenerateLanTokenRequest = () => post('/api/lan/token', null);
-export const loadMcpRequest = () => get('/api/mcp');
-export const setMcpEnabledRequest = (enabled) => put('/api/mcp', { enabled });
-export const regenerateMcpTokenRequest = () => post('/api/mcp/token', null);
-export const loadStorageRequest = () => get('/api/storage');
-export const chooseNotesFolderRequest = () => post('/api/storage/folder', {});
-export const forgetNotesFolderRequest = () => del('/api/storage/folder');
-export const loadMaintenanceRequest = () => get('/api/notes/maintenance');
+export const loadLanAccessRequest = async () => {
+  requireLocalCapability('lan');
+  return get('/api/lan');
+};
+export const setLanAccessRequest = async (enabled) => {
+  requireLocalCapability('lan');
+  return put('/api/lan', { enabled });
+};
+export const regenerateLanTokenRequest = async () => {
+  requireLocalCapability('lan');
+  return post('/api/lan/token', null);
+};
+export const loadMcpRequest = async () => {
+  requireLocalCapability('mcp');
+  return get('/api/mcp');
+};
+export const setMcpEnabledRequest = async (enabled) => {
+  requireLocalCapability('mcp');
+  return put('/api/mcp', { enabled });
+};
+export const regenerateMcpTokenRequest = async () => {
+  requireLocalCapability('mcp');
+  return post('/api/mcp/token', null);
+};
+export const loadStorageRequest = async () => {
+  requireLocalCapability('settings.sync');
+  return get('/api/storage');
+};
+export const chooseNotesFolderRequest = async () => {
+  requireLocalCapability('settings.sync');
+  return post('/api/storage/folder', {});
+};
+export const forgetNotesFolderRequest = async () => {
+  requireLocalCapability('settings.sync');
+  return del('/api/storage/folder');
+};
+export const loadMaintenanceRequest = async () => {
+  requireLocalCapability('settings.sync');
+  return get('/api/notes/maintenance');
+};
 export const loadConflictCopyPreview = async (ref) => {
   requireLocalCapability('history');
   return get('/api/notes/conflict-copy', { path: localPathOf(ref) });
@@ -252,18 +282,25 @@ export const renameAttachment = async (noteRef, attachmentPath, newName) => {
   return post('/api/attachments/rename', { notePath: localPathOf(noteRef), path: attachmentPath, newName });
 };
 
-export const saveSettingsRequest = (payload) => post('/api/settings', payload);
+export const saveSettingsRequest = async (payload) => {
+  requireLocalCapability('settings.sync');
+  return post('/api/settings', payload);
+};
 
 /**
  * Копия заметки рядом с оригиналом. `suffix` — слово в имени копии на языке интерфейса («copy» / «копия»):
  * без него сервер берёт нейтральное английское.
  */
-export const duplicateNoteRequest = (filePath, suffix = '') =>
-  post('/api/notes/duplicate', suffix ? { suffix } : null, { query: { path: filePath } });
+export const duplicateNoteRequest = async (filePath, suffix = '') => {
+  requireLocalCapability('notes.create');
+  return post('/api/notes/duplicate', suffix ? { suffix } : null, { query: { path: filePath } });
+};
 
 /**
  * Массовое действие над тегами: добавить или снять тег у списка заметок.
  * Бэкенд переписывает только ключ `tags`, остальные строки шапки остаются.
  */
-export const bulkTagRequest = (paths, tag, remove = false) =>
-  post('/api/notes/bulk-tag', { paths, tag, remove });
+export const bulkTagRequest = async (paths, tag, remove = false) => {
+  requireLocalCapability('tags.list');
+  return post('/api/notes/bulk-tag', { paths, tag, remove });
+};
