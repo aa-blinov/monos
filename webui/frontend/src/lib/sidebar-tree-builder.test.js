@@ -110,6 +110,14 @@ test('keeps previously visible root rows when earlier rows are inserted', async 
   assert.equal(result.tree.children_has_more, true);
   assert.equal(result.tree.children_raw_count, 4);
   assert.equal(result.tree.children_cursor, '4');
+  assert.equal(Object.hasOwn(result.tree, 'next_cursor'), false, 'raw next_cursor is not kept on the built node');
+});
+
+test('built tree nodes drop raw next_cursor when exhausted', async () => {
+  const h = harness({ notes: [note('notes/A.md', 1)] }, { pageSize: 5 });
+  const result = await buildSidebarTree({ loadPage: h.loadPage, pageSize: 5 });
+  assert.equal(result.tree.children_cursor, null);
+  assert.equal(Object.hasOwn(result.tree, 'next_cursor'), false, 'exhausted node carries only children_cursor');
 });
 
 test('keeps previously visible nested rows through a pagination shift', async () => {

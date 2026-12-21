@@ -97,10 +97,11 @@ export async function buildSidebarTree({
         children.push(child);
       }
     }
-    Object.assign(state.node, page, { children });
+    const { next_cursor: nextCursor, ...pageFields } = page;
+    Object.assign(state.node, pageFields, { children });
     state.rawCount += page.children.length;
     state.exhausted = !page.children_has_more;
-    state.cursor = state.exhausted ? null : (page.next_cursor ?? null);
+    state.cursor = state.exhausted ? null : (nextCursor ?? null);
     state.pages += 1;
     Object.assign(state.node, {
       children_loaded: true,
