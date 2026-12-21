@@ -11,6 +11,17 @@ All notable changes to monos. Versions are ordered newest first.
   works on the code next.
 -->
 
+## Unreleased
+
+### Added
+
+- **Development-only Cloud identity foundation and personal web vertical slice.** A verified account can sign in on the loopback development stand and list, create, open, and edit Markdown notes in an isolated personal Cloud vault while Local and Cloud stay completely independent (no automatic sync, import, merge, or silent Local fallback). Stale writes open an explicit conflict dialog to reload, save a copy, or merge by hand, and copy handoff keeps editing paused until the copy opens or restores the conflict. This slice is not a production deployment and uses loopback development adapters.
+
+### Fixed
+
+- **Sidebar tree refreshes now commit atomically.** Expanded folders, rows, selection, and authoritative pins land together through a single mutation queue and parent-bound keyset cursors, so overlapping refreshes and stale responses cannot overwrite a newer selection or leave partial tree state behind.
+- **Electron agent-detection tests no longer cancel on Node 22.** The timeout that settles the probe stays referenced while the promise is pending.
+
 ## 1.28.0 — 2026-12-13
 
 ### Added

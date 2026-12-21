@@ -6,6 +6,7 @@ import { conflictedNotes } from '../lib/git-conflicts.js';
 import { locale, uiText } from '../lib/strings.js';
 import { boardSort } from '../lib/dashboard.js';
 import { boardColumns, boardGroupByColor, boardGroupByFolder } from '../stores.js';
+import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
 
 function jsonResponse(data, ok = true) {
   return {
@@ -339,4 +340,78 @@ test('NoteBoard выбирает порядок тематическим мен�
     { timeout: 3000 },
   );
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+
+// --- The Cloud board: refs in, Local-only controls and requests out ----------
+
+const CLOUD_CAPABILITIES = ['notes.list', 'notes.read', 'notes.create', 'notes.update'];
+const CLOUD_UUID_1 = '123e4567-e89b-42d3-a456-426614174001';
+const CLOUD_UUID_2 = '123e4567-e89b-42d3-a456-426614174002';
+
+function cloudRef(overrides = {}) {
+  return {
+    id: CLOUD_UUID_1,
+    path: 'notes/Work/Alpha.md',
+    portablePath: 'Work/Alpha.md',
+    name: 'Alpha',
+    isDir: false,
+    version: 'v1',
+    modified: '2026-12-19T10:00:00.000Z',
+    excerpt: 'alpha body',
+    category: 'Work',
+    tags: ['work'],
+    pinned: false,
+    ...overrides,
+  };
+}
+
+function installCloudRuntime() {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+}
+
+test('Cloud: доска скрывает Local-only контролы и не делает ни одного Local-запроса', async () => {
+  installCloudRuntime();
+  const fetchMock = vi.fn(async () => jsonResponse({}, false));
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  render(NoteBoard, {
+    notes: [
+      cloudRef(),
+      cloudRef({ id: CLOUD_UUID_2, path: 'notes/Beta.md', portablePath: 'Beta.md', name: 'Beta', excerpt: '' }),
+    ],
+    showCreateCard: true,
+  });
+
+  // Order, grouping and tag filters are Local mechanics: absent, not dead.
+  expect(document.querySelector('#board-sort')).toBeNull();
+  expect(screen.queryByTestId('board-group-color')).toBeNull();
+  expect(screen.queryByTestId('board-group-folder')).toBeNull();
+  expect(screen.queryByTestId('board-group-select')).toBeNull();
+  // Folder creation belongs to the tree; note creation is a granted capability.
+  expect(screen.queryByTestId('board-new-folder')).toBeNull();
+  expect(screen.getByTestId('board-new-note')).toBeTruthy();
+  expect(screen.getByTestId('board-create-card')).toBeTruthy();
+  // Drag-drop and context actions are Local surfaces.
+  expect(screen.getByRole('button', { name: /Alpha/ }).draggable).toBe(false);
+  await fireEvent.contextMenu(screen.getByRole('button', { name: /Alpha/ }), { clientX: 20, clientY: 30 });
+  expect(screen.queryByRole('menu')).toBeNull();
+  // No tag-stats load, no /api/file excerpt hydration: the Cloud DTO carries the excerpt.
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([]);
+});
+
+test('Cloud: доска показывает ref-поля и группу закреплённых из данных', () => {
+  installCloudRuntime();
+  globalThis.fetch = vi.fn(async () => jsonResponse({}, false));
+  window.fetch = globalThis.fetch;
+
+  render(NoteBoard, { notes: [cloudRef({ pinned: true })] });
+
+  const card = screen.getByRole('button', { name: /Alpha/ });
+  expect(card.textContent).toContain('Alpha');
+  expect(card.textContent).toContain('Work');
+  expect(card.textContent).toContain('#work');
+  expect(card.textContent).toContain('alpha body');
+  // The group heading and the card's own pin label both read "Pinned": assert presence, not uniqueness.
+  expect(screen.getAllByText(uiText.app.board.pinnedGroup).length).toBeGreaterThan(0);
 });

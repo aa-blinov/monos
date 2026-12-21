@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { expect, test, vi } from 'vitest';
 import { translations } from '../lib/strings.js';
+import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
 import FirstRunWelcome from './FirstRunWelcome.svelte';
 
 const text = translations.en.app.welcome;
@@ -28,4 +29,24 @@ test('телефон, открывший заметки компьютера: т
   expect(screen.queryByRole('button', { name: text.folderAction })).toBeNull();
   expect(screen.queryByRole('button', { name: text.syncAction })).toBeNull();
   expect(screen.queryByText(text.tipAgent)).toBeNull();
+});
+
+test('Cloud: пустая доска предлагает только создание заметки и никогда Local-фолбэк', () => {
+  configureVaultRuntime(createCloudRuntime({
+    user: { id: 'user-1' },
+    vaultId: 'vault-1',
+    capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+  }));
+
+  render(FirstRunWelcome, { thisComputer: true, terminal: false });
+
+  expect(screen.getByRole('button', { name: text.writeAction })).toBeTruthy();
+  expect(screen.getByText(text.cloudLead), 'the Cloud lead names the vault, not the disk').toBeTruthy();
+  expect(screen.queryByText(text.lead), 'the Local lead (files on this computer, GitHub) is not shown').toBeNull();
+  expect(screen.getByText(text.cloudWriteText)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: text.folderAction })).toBeNull();
+  expect(screen.queryByRole('button', { name: text.importAction })).toBeNull();
+  expect(screen.queryByRole('button', { name: text.syncAction })).toBeNull();
+  expect(screen.queryByRole('button', { name: text.help }), 'no help screen in the Cloud capability set').toBeNull();
+  expect(screen.queryByText(text.tipSearch), 'no search tip without the search capability').toBeNull();
 });

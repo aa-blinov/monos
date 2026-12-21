@@ -24,7 +24,7 @@
     fileExtension,
     replacePathPrefix,
   } from '../lib/sidebar-utils.js';
-  import { pinnedNotes, isPinned, pinNote, unpinNote, forgetPin, pinSyncMark, setPinnedFromTree, setPinnedFromList, migrateLegacyPins } from '../lib/sidebar-pinned.js';
+  import { pinnedNotes, isPinned, pinNote, unpinNote, forgetPin, pinSyncMark, setPinnedFromList, migrateLegacyPins } from '../lib/sidebar-pinned.js';
   import { isFavoriteProperties, setFavoriteRequest } from '../lib/favorites.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
@@ -54,6 +54,7 @@
     loadTagsRequest,
     loadTreeData,
     loadTreeChildrenRequest,
+    TREE_CHILDREN_PAGE,
     moveItemRequest,
     renameItemRequest,
     setItemIconRequest,
@@ -77,6 +78,8 @@
   import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { Icon } from '../lib/tree-icons.js';
+  import { buildSidebarTree } from '../lib/sidebar-tree-builder.js';
+  import { createSidebarMutationQueue } from '../lib/sidebar-mutation-queue.js';
 
   const dispatch = createEventDispatcher();
 
@@ -131,9 +134,12 @@
   let showTagSuggestions = false;
   let tagFilter = '';
 
+  let tagsLoadId = 0;
   async function loadTags() {
+    const requestId = ++tagsLoadId;
     try {
-      allTags = await loadTagsRequest();
+      const tags = await loadTagsRequest();
+      if (requestId === tagsLoadId) allTags = tags;
     } catch {}
   }
 
@@ -141,12 +147,16 @@
   // properties appear once the first one exists; until then each stays one Ctrl/⌘+K away. A failed check
   // shows the link rather than hide a tool that has content.
   let hasProperties = false;
+  let propertyPresenceLoadId = 0;
   async function loadPropertyPresence() {
+    const requestId = ++propertyPresenceLoadId;
     try {
       const table = await getRequest('/api/notes/table', { limit: 1 });
-      hasProperties = Array.isArray(table?.keys) && table.keys.length > 0;
+      if (requestId === propertyPresenceLoadId) {
+        hasProperties = Array.isArray(table?.keys) && table.keys.length > 0;
+      }
     } catch {
-      hasProperties = true;
+      if (requestId === propertyPresenceLoadId) hasProperties = true;
     }
   }
   $: if ($propertiesChanged > 0) void loadPropertyPresence();
@@ -408,8 +418,19 @@
   }
 
   let pendingSelectedPath = null;
-  let treeLoadId = 0;
   let expandedPaths = new Set();
+  let selectionIntentSeq = 0;
+  let latestSelectionIntent = null;
+  let appliedSelectionIntentId = 0;
+
+  function recordSelectionIntent(path) {
+    const intent = { id: ++selectionIntentSeq, path };
+    latestSelectionIntent = intent;
+    pendingSelectedPath = path;
+    // Callers do not all await setSelected. The intent and its version therefore exist before the queue turn.
+    treeQueue.invalidate();
+    return intent;
+  }
 
   function findNode(node, targetPath) {
     if (!node || !targetPath) return null;
@@ -441,20 +462,27 @@
     return findNode(tree, folderPath);
   }
 
-  async function loadChildren(folderPath, { append = false, force = false } = {}) {
-    if (!folderPath || folderPath === 'notes' && !append && !force) return;
+  function loadChildren(folderPath, options = {}) {
+    return treeQueue.enqueue(() => loadChildrenUnlocked(folderPath, options));
+  }
+
+  async function loadChildrenUnlocked(folderPath, { append = false, force = false } = {}) {
+    if (!folderPath || folderPath === 'notes' && !append && !force) return false;
     const current = findNode(tree, folderPath);
-    if (!current || !current.is_dir || current.children_loading) return;
-    if (current.children_loaded && !append && !force) return;
+    if (!current || !current.is_dir || current.children_loading) return false;
+    if (current.children_loaded && !append && !force) return true;
 
     const pinMark = pinSyncMark();
+    const cursor = append ? current.children_cursor : undefined;
+    const offset = append && !cursor ? (current.children_raw_count ?? current.children.length) : 0;
     patchTreeFolder(folderPath, (node) => ({ ...node, children_loading: true }));
     try {
-      const offset = append ? current.children.length : 0;
-      const page = await loadTreeChildrenRequest(folderPath, { offset });
+      const page = await loadTreeChildrenRequest(folderPath, { offset, cursor, limit: TREE_CHILDREN_PAGE });
+      if (treeQueue.isDestroyed()) return false;
       const target = findNode(tree, folderPath);
-      if (!target) return;
+      if (!target) return false;
       const seen = new Set(target.children.map((child) => child.path));
+      const rawCount = (append ? (target.children_raw_count ?? target.children.length) : 0) + page.children.length;
       patchTreeFolder(folderPath, (node) => ({
         ...node,
         children: append
@@ -462,79 +490,113 @@
           : page.children,
         children_loaded: true,
         children_loading: false,
-        children_has_more: page.children_has_more,
+        children_has_more: Boolean(page.children_has_more),
         children_total: page.children_total,
+        children_cursor: page.next_cursor ?? null,
+        children_raw_count: rawCount,
         ...(folderPath === 'notes' ? { total_notes: page.total_notes } : {}),
       }));
       if (folderPath === 'notes' && Array.isArray(page.pinned)) setPinnedFromList(page.pinned, pinMark);
+      return true;
     } catch (err) {
+      if (treeQueue.isDestroyed()) return false;
       patchTreeFolder(folderPath, (node) => ({ ...node, children_loading: false }));
       error = $localizedText.sidebar.errors.loadTree(err.message);
+      return false;
     }
   }
 
-  async function ensureFolderLoaded(folderPath) {
-    let node = findNode(tree, folderPath);
-    let attempts = 0;
-    while (!node) {
-      const parent = folderPath === 'notes' ? '' : parentPath(folderPath);
-      const parentNode = findNode(tree, parent || 'notes');
-      if (!parentNode?.children_has_more) return false;
-      const before = parentNode.children?.length ?? 0;
-      await loadChildren(parent || 'notes', { append: true });
-      node = findNode(tree, folderPath);
-      // A page that adds nothing (the folder shifted under an outside write and dedupe ate the page)
-      // would re-request the same page forever; no progress is an answer, not a reason to spin.
-      attempts += 1;
-      if (!node && attempts > 10000) return false;
-      if (!node && (findNode(tree, parent || 'notes')?.children?.length ?? 0) <= before) return false;
-    }
-    if (!node.children_loaded) await loadChildren(folderPath);
-    return true;
-  }
-
-  async function ensurePathLoaded(targetPath) {
-    if (!targetPath || !targetPath.startsWith('notes/')) return;
+  async function ensurePathLoadedUnlocked(targetPath) {
+    if (!targetPath || !targetPath.startsWith('notes/')) return false;
     const parts = targetPath.split('/');
-    const folders = [];
-    for (let index = 1; index < parts.length - 1; index += 1) folders.push(parts.slice(0, index + 1).join('/'));
-    for (const folder of folders) {
-      if (!await ensureFolderLoaded(folder)) break;
+    let parent = 'notes';
+    for (let index = 1; index < parts.length; index += 1) {
+      const childPath = parts.slice(0, index + 1).join('/');
+      let node = findNode(tree, childPath);
+      let attempts = 0;
+      while (!node) {
+        const parentNode = findNode(tree, parent);
+        if (!parentNode?.children_has_more) return false;
+        const beforeRaw = parentNode.children_raw_count ?? parentNode.children.length;
+        if (!await loadChildrenUnlocked(parent, { append: true }) || treeQueue.isDestroyed()) return false;
+        node = findNode(tree, childPath);
+        attempts += 1;
+        const afterRaw = findNode(tree, parent)?.children_raw_count ?? findNode(tree, parent)?.children.length ?? 0;
+        // Raw progress, not deduped row count, is what proves that another page was consumed.
+        if (!node && (attempts > 10000 || afterRaw <= beforeRaw)) return false;
+      }
+      if (index === parts.length - 1) return true;
+      if (!node.is_dir) return false;
+      if (!node.children_loaded && !await loadChildrenUnlocked(childPath)) return false;
+      parent = childPath;
     }
+    return false;
   }
 
-  export async function loadTree() {
-    const requestId = ++treeLoadId;
-    try {
-      if (!tree) isLoading = true;
-      error = '';
-      const expandedBefore = [...expandedPaths].sort((a, b) => a.split('/').length - b.split('/').length);
-      // A pin changed while the tree is on its way is newer than the tree: the mark says which changes those are.
-      const pinMark = pinSyncMark();
-      const root = await loadTreeChildrenRequest('notes');
-      if (requestId !== treeLoadId) return;
-      tree = root;
-      await loadTags();
-      void loadPropertyPresence();
-      // The lazy root carries pins separately, including pins inside folders not opened yet.
-      if (Array.isArray(root.pinned)) setPinnedFromList(root.pinned, pinMark);
-      else setPinnedFromTree(root, pinMark);
-      for (const folder of expandedBefore) {
-        if (folder !== 'notes' && !await ensureFolderLoaded(folder)) {
-          expandedPaths.delete(folder);
-        }
-      }
-      if (pendingSelectedPath) {
-        selectedPath = pendingSelectedPath;
-        expandToPath(tree, pendingSelectedPath, { replace: false });
-        pendingSelectedPath = null;
-        await ensurePathLoaded(selectedPath);
-      }
-    } catch (err) {
-      error = $localizedText.sidebar.errors.loadTree(err.message);
-    } finally {
-      if (requestId === treeLoadId) isLoading = false;
+  function captureTreeSnapshot() {
+    if (!tree) isLoading = true;
+    error = '';
+    const selectionIntent = latestSelectionIntent && appliedSelectionIntentId !== latestSelectionIntent.id
+      ? { ...latestSelectionIntent }
+      : null;
+    return {
+      tree,
+      expandedPaths: new Set(expandedPaths),
+      targetPath: selectionIntent ? selectionIntent.path : (pendingSelectedPath || selectedPath),
+      selectionIntent,
+      // A pin changed after this mark is newer than every page in the draft and wins in the pin store.
+      pinMark: pinSyncMark(),
+    };
+  }
+
+  function buildTreeSnapshot(snapshot) {
+    return buildSidebarTree({
+      currentTree: snapshot.tree,
+      expandedPaths: snapshot.expandedPaths,
+      pendingPath: snapshot.targetPath,
+      loadPage: (path, options) => loadTreeChildrenRequest(path, options),
+      pageSize: TREE_CHILDREN_PAGE,
+      isCancelled: () => treeQueue.isDestroyed(),
+    });
+  }
+
+  function commitTreeSnapshot(result, snapshot) {
+    // The only visible tree write in the refresh path: tree, expansion, selection and authoritative pins land together.
+    tree = result.tree;
+    expandedPaths = result.expandedPaths;
+    const intent = snapshot.selectionIntent;
+    if (intent) {
+      appliedSelectionIntentId = intent.id;
+      if (latestSelectionIntent?.id === intent.id) pendingSelectedPath = null;
+      // The queued apply becomes a no-op after this commit, so the same clear must happen here, not only there.
+      selectedPaths = new Set();
+      selectedPath = result.targetMissing ? null : result.targetPath;
+    } else if (snapshot.targetPath && result.targetMissing && selectedPath === snapshot.targetPath) {
+      selectedPath = null;
     }
+    // A partial tree cannot reconstruct pins inside unopened folders. The root list is the authoritative source.
+    if (Array.isArray(result.pinned)) setPinnedFromList(result.pinned, snapshot.pinMark);
+    isLoading = false;
+    void loadTags();
+    void loadPropertyPresence();
+  }
+
+  const treeQueue = createSidebarMutationQueue({
+    capture: captureTreeSnapshot,
+    build: buildTreeSnapshot,
+    commit: commitTreeSnapshot,
+    onError: (err) => {
+      error = $localizedText.sidebar.errors.loadTree(err?.message || String(err));
+      isLoading = false;
+    },
+  });
+
+  export function loadTree() {
+    return treeQueue.refresh();
+  }
+
+  function loadTreeUnlocked() {
+    return treeQueue.refreshUnlocked();
   }
 
   function expandToPath(_node, targetPath, { replace = true } = {}) {
@@ -567,15 +629,29 @@
     showCreateFolderModal = true;
   }
 
-  export async function setSelected(path) {
-    clearSelectedNotes();
-    expandToPath(tree, path, { replace: false });
-    selectedPath = path;
-    await ensurePathLoaded(path);
+  export function setSelected(path) {
+    const intent = recordSelectionIntent(path);
+    return treeQueue.enqueue(() => applySelectionIntent(intent));
   }
 
-  async function handleToggleExpand(event) {
-    const { path, expanded } = event.detail;
+  async function applySelectionIntent(intent) {
+    if (treeQueue.isDestroyed() || latestSelectionIntent?.id !== intent.id || appliedSelectionIntentId === intent.id) {
+      return false;
+    }
+    clearSelectedNotesUnlocked();
+    expandToPath(tree, intent.path, { replace: false });
+    selectedPath = intent.path;
+    appliedSelectionIntentId = intent.id;
+    if (latestSelectionIntent?.id === intent.id && pendingSelectedPath === intent.path) pendingSelectedPath = null;
+    return ensurePathLoadedUnlocked(intent.path);
+  }
+
+  function handleToggleExpand(event) {
+    const detail = event.detail;
+    return treeQueue.enqueue(() => handleToggleExpandUnlocked(detail));
+  }
+
+  async function handleToggleExpandUnlocked({ path, expanded }) {
     if (!path) return;
     const next = new Set(expandedPaths);
     if (expanded) next.add(path);
@@ -585,17 +661,17 @@
       }
     }
     expandedPaths = next;
-    if (expanded) await loadChildren(path);
+    if (expanded) await loadChildrenUnlocked(path);
   }
 
-  function keepParentsExpanded(paths) {
+  function keepParentsExpandedUnlocked(paths) {
     for (const itemPath of paths) {
       const parent = parentPath(itemPath);
       if (parent && parent !== 'notes') expandToPath(tree, parent, { replace: false });
     }
   }
 
-  function removeExpandedDescendants(paths) {
+  function removeExpandedDescendantsUnlocked(paths) {
     const next = new Set(expandedPaths);
     for (const itemPath of paths) {
       for (const expandedPath of [...next]) {
@@ -606,11 +682,19 @@
   }
 
   function clearSelectedNotes() {
+    return treeQueue.enqueue(() => clearSelectedNotesUnlocked());
+  }
+
+  function clearSelectedNotesUnlocked() {
     if (selectedPaths.size === 0) return;
     selectedPaths = new Set();
   }
 
   function toggleSelectedNote(path) {
+    return treeQueue.enqueue(() => toggleSelectedNoteUnlocked(path));
+  }
+
+  function toggleSelectedNoteUnlocked(path) {
     const next = new Set(selectedPaths);
     if (next.has(path)) next.delete(path);
     else next.add(path);
@@ -656,11 +740,14 @@
     applyTemplateDefaults(template);
   }
 
+  let directoriesLoadId = 0;
   async function loadDirectories() {
+    const requestId = ++directoriesLoadId;
     try {
-      directoryList = await loadDirectoriesRequest();
+      const directories = await loadDirectoriesRequest();
+      if (requestId === directoriesLoadId) directoryList = directories;
     } catch (err) {
-      console.error('Failed to load directories:', err);
+      if (requestId === directoriesLoadId) console.error('Failed to load directories:', err);
     }
   }
 
@@ -1059,32 +1146,42 @@
 
   async function deleteItems(paths) {
     const uniquePaths = [...new Set(paths.filter(Boolean))];
-    if (uniquePaths.length === 0) return;
+    if (uniquePaths.length === 0) return false;
+    const outcome = await treeQueue.enqueue(() => deleteItemsUnlocked(uniquePaths));
+    if (outcome?.done) {
+      // Board and editor notifications stay outside the refresh turn and fire once for the committed deletion.
+      dispatch('itemsDeleted', uniquePaths);
+      if (outcome.clearActive) dispatch('fileDeleted');
+    }
+    return outcome?.done === true;
+  }
+
+  async function deleteItemsUnlocked(uniquePaths) {
+    const selectionIntentId = latestSelectionIntent?.id ?? 0;
     try {
       const deletedActivePath = selectedPath && uniquePaths.some((path) => isSameOrDescendant(selectedPath, path));
-      keepParentsExpanded(uniquePaths);
+      keepParentsExpandedUnlocked(uniquePaths);
       for (const path of uniquePaths) {
         await deleteItemRequest(path);
+        if (treeQueue.isDestroyed()) return { done: false, cancelled: true };
         forgetPin(path);
       }
-      removeExpandedDescendants(uniquePaths);
+      removeExpandedDescendantsUnlocked(uniquePaths);
       selectedPaths = new Set([...selectedPaths].filter((path) => !uniquePaths.includes(path)));
-      await loadTree();
+      const refreshed = await loadTreeUnlocked();
+      if (refreshed?.cancelled || treeQueue.isDestroyed()) return { done: false, cancelled: true };
       await loadDirectories();
-      // Every way of deleting ends here (one note, a selection, a folder): the board drops these cards at once.
-      dispatch('itemsDeleted', uniquePaths);
-      if (deletedActivePath) {
+      const clearActive = Boolean(deletedActivePath) && (latestSelectionIntent?.id ?? 0) === selectionIntentId;
+      if (clearActive) {
         selectedPath = null;
-        dispatch('fileDeleted');
+        pendingSelectedPath = null;
       }
-      return true;
+      return { done: true, clearActive };
     } catch (err) {
-      // A delete that failed part-way may already have moved some items: the tree must say so, not keep
-      // showing them until the next manual reload. The message is set after the reload — loadTree clears
-      // `error` as it starts, so setting it first (as before) erased the very reason shown to the person.
-      await loadTree();
-      error = $localizedText.sidebar.errors.delete(err.message);
-      return false;
+      // A partial delete is still real: refresh before naming the failure, because the refresh clears old errors.
+      await loadTreeUnlocked();
+      if (!treeQueue.isDestroyed()) error = $localizedText.sidebar.errors.delete(err.message);
+      return { done: false };
     }
   }
 
@@ -1092,26 +1189,41 @@
     const { sourcePath, sourcePaths = [], targetPath } = event.detail;
     const movePaths = [...new Set((sourcePaths.length ? sourcePaths : [sourcePath]).filter(Boolean))]
       .filter((path) => path !== targetPath && !isSameOrDescendant(targetPath, path));
-    if (movePaths.length === 0) return;
+    if (movePaths.length === 0) return null;
+    const outcome = await treeQueue.enqueue(() => handleMoveFileUnlocked(movePaths, targetPath));
+    if (outcome?.navigation && latestSelectionIntent?.id === outcome.intentId) {
+      dispatch('navigate', outcome.navigation);
+    }
+    return outcome;
+  }
+
+  async function handleMoveFileUnlocked(movePaths, targetPath) {
     try {
       const movedPaths = [];
       const activeMoveIndex = selectedPath ? movePaths.indexOf(selectedPath) : -1;
       for (const path of movePaths) {
         const newSourcePath = movedPath(path, targetPath);
         await moveItemRequest(path, targetPath);
+        if (treeQueue.isDestroyed()) return { cancelled: true };
         movedPaths.push(newSourcePath);
       }
       selectedPaths = new Set(movedPaths);
-      pendingSelectedPath = movedPaths.length === 1 ? movedPaths[0] : null;
-      await loadTree();
+      const navigationPath = activeMoveIndex >= 0
+        ? movedPaths[activeMoveIndex]
+        : movedPaths.length === 1 ? movedPaths[0] : null;
+      const intent = navigationPath ? recordSelectionIntent(navigationPath) : null;
+      const refreshed = await loadTreeUnlocked();
+      if (refreshed?.cancelled || treeQueue.isDestroyed()) return { cancelled: true };
       await loadDirectories();
-      if (activeMoveIndex >= 0) navigateToPath(movedPaths[activeMoveIndex], false);
-      else if (movedPaths.length === 1) navigateToPath(movedPaths[0], false);
+      return {
+        intentId: intent?.id ?? null,
+        navigation: navigationPath ? { path: navigationPath, name: basename(navigationPath), isDir: false } : null,
+      };
     } catch (err) {
       const message = isTrashedNameClash(err) ? $localizedText.sidebar.errors.trashedName : $localizedText.sidebar.errors.move(err.message);
-      // After the reload, for the same reason as in deleteItems: loadTree clears `error` on entry.
-      await loadTree();
-      error = message;
+      await loadTreeUnlocked();
+      if (!treeQueue.isDestroyed()) error = message;
+      return { done: false };
     }
   }
 
@@ -1206,7 +1318,7 @@
     try {
       const result = await bulkTagRequest(bulkTagPaths, tag);
       showBulkTagPrompt = false;
-      selectedPaths = new Set();
+      await clearSelectedNotes();
       await loadTree();
       dispatch('bulkTagged', { tag, changed: result?.changed?.length ?? 0, missing: result?.missing?.length ?? 0 });
     } catch (error) {
@@ -1233,7 +1345,7 @@
     }
   }
 
-  onMount(async () => {
+  onMount(() => {
     // Пины из прежнего localStorage переезжают в файлы один раз.
     migrateLegacyPins().catch(() => {});
     loadTree();
@@ -1243,6 +1355,10 @@
     window.addEventListener('click', closeContextMenu);
     window.addEventListener('dragend', resetDragOver);
     return () => {
+      treeQueue.destroy();
+      tagsLoadId += 1;
+      propertyPresenceLoadId += 1;
+      directoriesLoadId += 1;
       window.removeEventListener('click', closeContextMenu);
       window.removeEventListener('dragend', resetDragOver);
     };

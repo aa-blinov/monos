@@ -252,6 +252,37 @@ test('FileTree не ставит цвет в стиль, когда node.color �
   expect(style).not.toContain('background:');
 });
 
+test('FileTree shows the loading placeholder only for an empty loading folder', () => {
+  render(FileTree, {
+    expanded: true,
+    node: {
+      path: 'notes/Empty',
+      name: 'Empty',
+      is_dir: true,
+      children: [],
+      children_loading: true,
+    },
+  });
+
+  expect(screen.getByRole('status')).toBeTruthy();
+});
+
+test('FileTree keeps existing rows visible while a nonempty folder reloads', () => {
+  render(FileTree, {
+    expanded: true,
+    node: {
+      path: 'notes/Work',
+      name: 'Work',
+      is_dir: true,
+      children_loading: true,
+      children: [{ path: 'notes/Work/Alpha.md', name: 'Alpha.md', is_dir: false, children: [] }],
+    },
+  });
+
+  expect(screen.getByRole('button', { name: 'Alpha' })).toBeTruthy();
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
 test('FileTree не использует вертикальную полоску слева', () => {
   render(FileTree, {
     selectedPath: 'notes/Colored.md',

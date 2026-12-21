@@ -7,9 +7,9 @@
  * git, and vanished with the browser data — and nothing told the person why.
  * The note is the product, so the pin is part of the note.
  *
- * The list itself is derived from the tree the sidebar already loads, which
- * means a pin survives a rename or a move for free: the flag travels inside the
- * file that was renamed.
+ * The list itself comes from the lazy tree root response, so a pin in an
+ * unopened folder is still known and survives a rename or a move for free: the
+ * flag travels inside the file that was renamed.
  */
 
 import { writable, get } from 'svelte/store';
@@ -30,25 +30,6 @@ export function isPinned(path, list) {
   return (list || get(pinnedNotes)).some((note) => samePath(note.path, path));
 }
 
-/** Collect pinned notes from a tree node in tree order. */
-export function collectPinned(tree) {
-  const found = [];
-  const walk = (node) => {
-    if (!node) return;
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    if (typeof node !== 'object') return;
-    if (!node.is_dir && node.metadata?.pinned) {
-      found.push({ path: node.path, name: displayNoteName(node.metadata.title || node.name) });
-    }
-    walk(node.children);
-  };
-  walk(tree);
-  return found;
-}
-
 /**
  * One mechanism, three readers (the sidebar's list, the board's marks, the open note's button).
  *
@@ -67,14 +48,9 @@ const keyOf = (path) => String(path || '').replace(/^notes\//, '');
 /** Announces the last change: `{ path, pinned, seq }`. The open note listens and follows. */
 export const pinEvents = writable(null);
 
-/** Call before requesting the tree; pass the result to `setPinnedFromTree`. */
+/** Call before requesting the tree; pass the result to `setPinnedFromList`. */
 export function pinSyncMark() {
   return writeSeq;
-}
-
-/** Rebuild the store after the tree loads. `since` is the mark taken before the tree was requested. */
-export function setPinnedFromTree(tree, since = writeSeq) {
-  setPinnedFromList(collectPinned(tree), since);
 }
 
 /** The lazy root carries pins separately, so a pin in an unopened folder is still known. */

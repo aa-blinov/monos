@@ -8,6 +8,7 @@
   import { conflictedNotes } from '../lib/git-conflicts.js';
   import { hasConflictMarkers } from '../lib/conflict-markers.js';
   import { agentTouched } from '../lib/agent-review.js';
+  import { noteKey } from '../lib/dashboard.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
 
   export let note;
@@ -69,8 +70,9 @@
   }
 
   // The list says it (`conflict`), the sync's own list says it, and an excerpt that still carries the markers says it:
-  // raw `<<<<<<<` lines are never shown as the note's text.
-  $: inConflict = (Boolean(note?.path) && $conflictedNotes.has(note.path)) || note?.conflict === true || hasConflictMarkers(note?.excerpt);
+  // raw `<<<<<<<` lines are never shown as the note's text. The stores key by the
+  // note identity (the ref id; in Local that is the path itself).
+  $: inConflict = (Boolean(noteKey(note)) && $conflictedNotes.has(noteKey(note))) || note?.conflict === true || hasConflictMarkers(note?.excerpt);
   $: accent = note?.color || 'var(--border-subtle)';
   $: tags = Array.isArray(note?.tags) ? note.tags : [];
   $: compactTags = tags.slice(0, 2);
@@ -196,7 +198,7 @@
         {/if}
       {/if}
       </span>
-      {#if openedDate || $agentTouched.has(note?.path) || inConflict}
+      {#if openedDate || $agentTouched.has(noteKey(note)) || inConflict}
         <!-- The day and the marks sit on one line: a mark above the day would take a row of its own and push
              the text around whenever the agent touched a note. -->
         <span class="flex min-h-4 min-w-0 items-center justify-between gap-2">
@@ -212,7 +214,7 @@
             <span class="min-w-0"></span>
           {/if}
           <span class="flex shrink-0 items-center gap-2">
-            {#if $agentTouched.has(note?.path)}
+            {#if $agentTouched.has(noteKey(note))}
               <!-- Changed by the agent and not reviewed yet: kept or reverted in the terminal's Agent changes. -->
               <span class="text-[length:var(--text-whisper)] uppercase text-[var(--blue)] tracking-[0.12em]" data-testid="card-agent" title={$localizedText.agentReview.badgeHint}>{$localizedText.agentReview.badge}</span>
             {/if}

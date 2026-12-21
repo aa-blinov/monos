@@ -33,3 +33,31 @@ test('safeDecode never throws', () => {
   assert.equal(safeDecode('100%%20done'), '100%%20done');
   assert.equal(safeDecode('a%20b'), 'a b');
 });
+
+test('noteRoute gives a Local ref the same encoded path as the legacy string form', () => {
+  // Ref objects carry the same id the string form always took; every existing
+  // encoded-path case must come out byte-identical.
+  assert.equal(noteRoute({ id: 'notes/C# notes.md' }), '/notes/C%23%20notes.md');
+  assert.equal(noteRoute({ id: 'notes/100% done.md' }), '/notes/100%25%20done.md');
+  assert.equal(noteRoute({ id: 'notes/Work/what? yes.md' }), '/notes/Work/what%3F%20yes.md');
+  assert.equal(noteRoute({ id: 'notes/a%2Fb.md' }), '/notes/a%252Fb.md');
+  assert.equal(noteRoute({ id: 'notes/x&y.md' }), '/notes/x%26y.md');
+  assert.equal(noteRoute({ id: 'notes/#hash start.md' }), '/notes/%23hash%20start.md');
+  assert.equal(noteRoute({ id: 'Folder/A.md' }), '/notes/Folder/A.md', 'a bare portable id gains the notes/ prefix');
+});
+
+test('noteRoute uses the UUID for a Cloud ref, never its display path', () => {
+  const uuid = '123e4567-e89b-42d3-a456-426614174000';
+  const ref = { id: uuid, path: 'notes/Folder/A.md', portablePath: 'Folder/A.md' };
+  assert.equal(noteRoute(ref), `/notes/${uuid}`);
+});
+
+test('noteRoute refuses a path-only ref with note_ref_required', () => {
+  // A ref that carries only a display path has no identity to route by; building
+  // a path route from it would silently turn a Cloud request into a Local one.
+  assert.throws(
+    () => noteRoute({ path: 'notes/Folder/A.md', portablePath: 'Folder/A.md' }),
+    (err) => err.code === 'note_ref_required',
+  );
+  assert.throws(() => noteRoute({}), (err) => err.code === 'note_ref_required');
+});

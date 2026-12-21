@@ -11,8 +11,14 @@ class MemoryStorage {
 
 global.localStorage = new MemoryStorage();
 
-const { runSearch, loadMoreSearch, clearSearchResults } = await import('./search-results.js');
+const { runSearch, loadMoreSearch, clearSearchResults, fetchSearchPage } = await import('./search-results.js');
 const { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching } = await import('../stores.js');
+const { configureVaultRuntime, createLocalRuntime, createCloudRuntime } = await import('./vault/runtime.js');
+
+// Search reads the vault runtime, so every test installs the runtime it means
+// before asserting. Local keeps the exact request shapes; without the search
+// capability the state clears and no request is made.
+const CLOUD_CAPABILITIES = ['notes.list', 'notes.read', 'notes.create', 'notes.update'];
 
 function jsonResponse(status, body) {
   return {
@@ -29,6 +35,7 @@ function page(results, { hasMore = false, total = results.length, offset = 0 } =
 }
 
 test.beforeEach(() => {
+  configureVaultRuntime(createLocalRuntime());
   clearSearchResults();
   searchQuery.set('');
 });
@@ -156,4 +163,44 @@ test('runSearch обрабатывает network error без crash', async () =
   await runSearch('test');
 
   assert.deepEqual(get(searchResults), []);
+});
+
+// --- Cloud guards: without the search capability the state clears and no request is made ---
+
+test('Cloud: runSearch очищает состояние и не делает ни одного запроса', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return jsonResponse(200, page([{ path: 'a.md' }])); };
+  searchResults.set([{ path: 'notes/old.md', name: 'Old' }]);
+  searchTotal.set(4);
+  searchQuery.set('test');
+
+  await runSearch('test');
+
+  assert.equal(calls, 0, 'no transport call without the search capability');
+  assert.deepEqual(get(searchResults), [], 'the stale results are cleared');
+  assert.equal(get(searchTotal), 0);
+  assert.equal(get(isSearching), false);
+});
+
+test('Cloud: loadMoreSearch не делает запроса без capability', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return jsonResponse(200, page([])); };
+  searchResults.set([{ path: 'notes/a.md' }]);
+  searchHasMore.set(true);
+  searchQuery.set('test');
+
+  await loadMoreSearch();
+
+  assert.equal(calls, 0);
+});
+
+test('Cloud: fetchSearchPage отклоняется с capability_required до транспорта', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return jsonResponse(200, page([])); };
+
+  await assert.rejects(async () => fetchSearchPage('test'), (err) => err?.code === 'capability_required');
+  assert.equal(calls, 0, 'the wrapper fails closed before any fetch');
 });

@@ -1,0 +1,342 @@
+# Monos Cloud API
+
+The exact HTTP contract of the Cloud service (`cloud/api`): the identity foundation plus the personal-vault
+notes vertical slice, as implemented and tested in Tasks 1–7 of the approved plans. Attachments, parity
+operations (tree, search, folders/tags, rename/move, delete/trash, templates, saved searches, locks,
+version history), export/import, PWA clients, the offline replica, and production providers are later
+plans and do not exist. Any `/api` route not listed here answers `404 not_found`. For local startup, the
+loopback dev stand, adapter boundaries, and startup refusal codes, see
+[cloud/api/README.md](../cloud/api/README.md).
+
+Every error answer has the same JSON shape: `{ "detail": string, "code": string }` (the 409 `note_changed`
+answer additionally carries `currentVersion`). Unexpected failures never expose stacks, secrets, or local
+paths.
+
+## Composition and configuration
+
+- `createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock })` composes only
+  explicit adapters and only a config produced by `loadConfig(env)`; omitted, forged, or tampered configs
+  fail `invalid_config`.
+- Every repo, mailer, and rate-limit adapter declares a boolean `isMemoryAdapter`. Unmarked or non-boolean
+  adapters fail `invalid_adapter_contract` in every environment; production accepts only explicit `false`
+  and refuses memory adapters with `development_adapters_forbidden` before any listener opens.
+- `loadConfig` reads `NODE_ENV` (development, test, production), `CLOUD_ALLOWED_ORIGINS` (comma-separated
+  exact origins, no wildcards), and `CLOUD_BOOTSTRAP_TOKEN`. Production refuses missing origins or bootstrap
+  secret (`missing_production_config`) and non-HTTPS origins (`invalid_allowed_origins`).
+- `src/server.js` is the explicit entry point: `startServer` for programmatic composition (explicit
+  adapters, `createApp` before `listen`, loopback only) and a CLI `main` that selects the development
+  memory/outbox adapters only after exactly `CLOUD_ALLOW_DEV_ADAPTERS=1` in a non-production environment.
+  Production CLI startup refuses before listen (`production_entry_point_unavailable`); no provider or
+  silent fallback exists.
+
+## Route summary
+
+All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST requires an exact allowed
+`Origin` header unless noted otherwise.
+
+| Method | Path | Body / auth | Success |
+| --- | --- | --- | --- |
+| GET | `/api/cloud/health` | none | `200 { "status": "ok" }` |
+| POST | `/api/cloud/auth/bootstrap` | `{ bootstrapToken, email, password }` + Origin + rate limit | `201 { user }` + session cookie |
+| POST | `/api/cloud/auth/invitations` | `{ email }` + owner session + Origin + rate limit | `204` empty |
+| POST | `/api/cloud/auth/accept-invite` | `{ code, password }` + Origin + rate limit | `204` empty (no session) |
+| POST | `/api/cloud/auth/verify-email` | `{ code }` + Origin + rate limit | `200 { user }` + session cookie |
+| POST | `/api/cloud/auth/verification/request` | `{ email }` + Origin + rate limit | `204` empty, always generic |
+| POST | `/api/cloud/auth/login` | `{ email, password }` + Origin + rate limit | `200 { user }` + session cookie |
+| POST | `/api/cloud/auth/logout` | session + Origin; no rate limit | `204` empty + cleared cookie |
+| GET | `/api/cloud/auth/me` | session; no Origin, no rate limit | `200 { user }` |
+| POST | `/api/cloud/auth/recovery/request` | `{ email }` + Origin + rate limit | `204` empty, always generic |
+| POST | `/api/cloud/auth/recovery/confirm` | `{ code, password }` + Origin + rate limit | `204` empty (no session) |
+| GET | `/api/cloud/vault` | session + verified | `200 { vault, capabilities }` |
+| GET | `/api/cloud/notes` | session + verified; query `limit` (1–100, default 36), `offset` (≥0, default 0) | `200 { notes, total, limit, offset, hasMore }` |
+| POST | `/api/cloud/notes` | `{ path, content }` strict + session + verified + Origin | `201 { note }` |
+| GET | `/api/cloud/notes/:id` | session + verified; `:id` must be a UUID | `200 { note }` |
+| PUT | `/api/cloud/notes/:id` | `{ content, baseVersion }` strict + session + verified + Origin; `:id` must be a UUID | `200 { note }` |
+
+`{ user }` is always exactly the public DTO `{ id, email, role, verifiedAt }`. Password hashes, raw
+invite/verification/recovery codes, session tokens, and token hashes never appear in any response body.
+
+## Guards
+
+- **Origin.** Cookie-authenticated mutations require an `Origin` header that exactly matches one entry of
+  `CLOUD_ALLOWED_ORIGINS` (plain string membership; no wildcards, normalization, or forwarded-header
+  trust). A missing, non-string, or foreign Origin fails `403 origin`. `GET /api/cloud/auth/me` and
+  `GET /api/cloud/health` do not require an Origin.
+- **Session.** `requireSession` parses only the `monos_cloud_session` cookie from the raw `Cookie` header
+  (no cookie-parser), hashes the token with SHA-256 before any repository lookup, and attaches
+  `req.auth = { session, user }` only after both records exist. Missing, malformed, duplicate, empty,
+  unknown, expired, or revoked tokens all fail the same `401 unauthorized`.
+- **Verified.** `requireVerified` fails closed with `401 unauthorized` when auth is absent, then rejects a
+  non-integer `verifiedAt` with `403 email_not_verified`. An invited but unverified account can use only
+  the authentication, verification, and recovery routes.
+- **Owner.** `requireOwner` fails closed with `401 unauthorized` when auth is absent, then rejects any role
+  other than exact `owner` with `403 owner_required`.
+- **Invitations chain.** `POST /api/cloud/auth/invitations` composes requireSession → requireVerified →
+  requireOwner → Origin → rate limit, and passes `req.auth.user` as the actor.
+
+## Request body validation (strict structural zod)
+
+Every body-bearing route validates a strict structural zod object schema: wrong types, missing fields, and
+unknown keys fail closed. The schemas deliberately add no email-format, password-length, or code-format
+refinements; the domain service remains the authority for those rules and their error codes.
+
+Structural failure mappings are fixed and leak-free (zod issue details are never forwarded):
+
+- `bootstrap`, `invitations`, `accept-invite`, `verify-email`, `recovery/confirm`: `400` with
+  `{ "detail": "Invalid request body", "code": "invalid_request" }`.
+- `login`: the same generic `401` as a credential failure —
+  `{ "detail": "Invalid email or password", "code": "invalid_credentials" }`.
+- `verification/request` and `recovery/request`: every structural failure (wrong types, missing fields,
+  unknown keys, malformed email values) collapses to the same empty `204` as an unknown account, so
+  structural probes cannot become an account-enumeration oracle.
+
+Body-parser errors are separate from zod mappings: malformed JSON and strict primitive (non-object) bodies
+answer `400 { "detail": "Request body must be valid JSON", "code": "invalid_json" }`; bodies over the 10 kb
+identity limit answer `413 { "detail": "Request body is too large", "code": "payload_too_large" }`.
+
+**Parser precedence (final-fix M-6).** The global `express.json()` body parser runs before the route-level
+Origin and zod middleware, so a malformed JSON body can answer `400 invalid_json` before an Origin failure
+(`403 origin`) would otherwise apply. The Origin requirement describes which requests reach the route
+handler, not a guarantee that Origin is always evaluated first; the parsers are not reordered.
+
+## Generic 204 behavior
+
+- `verification/request` and `recovery/request` always answer an empty `204` for known, unknown, malformed,
+  and structurally invalid email input; mail is sent only when an account actually needs it. Recovery
+  includes unverified users (recovery is how they regain access); verification request does not mail
+  already-verified users.
+- **Uniform failure semantics (final-fix I-2).** The entire lookup/create/delivery operation is generic:
+  known, unknown, malformed, already-verified, and operational adapter/mailer-failure paths all produce the
+  same empty `204` at the HTTP boundary, so a provider or persistence failure cannot become an account
+  oracle. Operational failures emit only a fixed, server-side diagnostic code (never the error object,
+  message, stack, submitted email, raw code, or local path). If a code was persisted but delivery failed,
+  the code is consumed as best-effort compensation so no usable-but-undelivered code is left behind; if the
+  repository itself is failing, compensation may also fail — that limit is documented and a durable
+  transactional outbox remains later infrastructure. Server misconfiguration is **not** swallowed into a
+  silent success: the service clock is validated before the operational catch boundary, so a malformed clock
+  fails closed with `500 invalid_clock` rather than answering `204`.
+- `invitations`, `accept-invite`, `recovery/confirm`, and `logout` answer an empty `204` on success. Their
+  non-generic error behavior (for example `409 email_already_exists` on accept-invite) is unchanged and is
+  not swallowed by the generic request handling.
+- `accept-invite` creates an unverified member and mails a verification code; it deliberately creates no
+  session. `recovery/confirm` issues no session either — the user must log in again.
+
+**Timing residual (final-fix I-3, accepted).** Argon2id work-factor equalization on login and the generic
+`204` bodies do **not** eliminate timing side channels. A known unverified user's verification request and a
+known user's recovery request await code creation and mail delivery, while unknown users return early, so a
+delayed mailer or repository produces a measurable latency difference. This verification/recovery mail-timing
+residual is formally accepted for this foundation (equivalent to the long-accepted recovery-mail timing
+residual) because a durable queued issuer/provider is outside the approved slice; it is conditional on the
+I-1 canonical limiter and the I-2 uniform status/error behavior, and is mitigated by rate limiting and
+operational monitoring. It is not claimed that timing cannot reveal account existence.
+
+## Route semantics
+
+- **bootstrap.** One-time first-owner initialization protected by `CLOUD_BOOTSTRAP_TOKEN` (compared as
+  fixed-length SHA-256 digests with a timing-safe equality). The atomic repository operation
+  `createFirstOwner` enforces the single-owner invariant; once an owner exists, every later attempt fails
+  `403 bootstrap_closed` (an invalid token fails `403 invalid_bootstrap_token` while bootstrap is open).
+  **Final-fix M-2:** an empty or whitespace configured token and an empty or whitespace supplied token are
+  refused with `403 invalid_bootstrap_token` in every environment, so two empty strings can never create an
+  owner (their SHA-256 digests would otherwise match). `loadConfig({})` still yields an empty token for
+  non-production health/test composition; this use boundary is what disables bootstrap until a real token is
+  configured. Success creates a session and answers `201 { user }` + cookie.
+- **invitations.** Owner-only. Creates a 7-day invite code record and sends it through the mailer; returns
+  no code.
+- **accept-invite.** Consumes a valid invite code atomically, then creates the unverified member. Inputs
+  are validated before consumption so a weak password never burns a valid invite; if user creation fails
+  afterwards (for example a duplicate email, `409 email_already_exists`), the invite is consumed and a new
+  one is required. Replayed, expired, or wrong-purpose codes fail `400 invalid_code`.
+- **verify-email.** Uses the single atomic repository transition
+  `verifyUserAndRevokeCodes({ codeHash, now })` (final-fix I-6): it validates the presented 15-minute
+  verification code and expiry, requires the addressed user to exist and still have exactly
+  `verifiedAt === null`, sets integer `verifiedAt = now`, consumes the presented code, and revokes every
+  other outstanding verification code for that same user — all in one indivisible step. There is no
+  non-atomic consume+mark fallback. Missing, wrong-purpose, expired, replayed, missing-user, and
+  already-verified/malformed-user codes all fail the generic `400 invalid_code` and never issue a session,
+  so a sibling code cannot mint a fresh session after logout. Success creates a session: `200 { user }` +
+  cookie.
+- **login.** One generic `401 invalid_credentials` for unknown email, malformed input, wrong password, and
+  malformed stored hash. The unknown-email path performs an awaited Argon2id verify against a fixed valid
+  dummy hash with identical cost parameters; this equalizes the Argon2id work factor but does not eliminate
+  other timing residuals (see the timing residual note above). Credentials are verified before the
+  verification check. **Final-fix I-4:** after credential verification, `verifiedAt` must be an integer —
+  `null`, `undefined`, strings, fractions, and `NaN` all fail closed with `403 email_not_verified` and create
+  no session (integer `0`/negative/future values remain accepted per the prior ruling). The full public user
+  shape is validated before any session is issued; a malformed adapter record fails closed with
+  `500 invalid_user_record`. Success returns the user plus a fresh session: `200 { user }` + cookie.
+- **logout.** After requireSession, the handler revokes exactly `req.auth.session.tokenHash` directly
+  through the repository (no second validation). It answers `204` and clears the session cookie on success
+  and on `401`/`403` failures alike, while the JSON error body stays unchanged. No rate limit applies.
+- **me.** Returns the public DTO of `req.auth.user`: `200 { user }`. No Origin check and no rate limit.
+- **recovery/request.** Always generic `204` (see above); sends a 15-minute recovery code only for an
+  existing user.
+- **recovery/confirm.** Validates inputs, hashes the new password, then calls the single atomic repository
+  operation `resetPasswordAndRevokeAccess({ codeHash, passwordHash, now })`: it consumes the presented
+  recovery code, updates the password, revokes every session of the user, revokes every other outstanding
+  recovery code for that user, and — per the final-fix I-6 amendment — revokes every outstanding
+  verification code for that same user in one indivisible step. Missing, wrong-purpose, expired, replayed,
+  and missing-user codes return the generic `400 invalid_code` with no partial writes; other users' records
+  are never touched. An unverified user must request a fresh verification code after a successful recovery.
+  Hashing before code validation means invalid attempts incur Argon2 cost; the route rate limit is the
+  mandatory mitigation.
+
+## Personal vault notes (vertical slice)
+
+Five routes mount at `/api/cloud` (see the route summary). Every one chains `requireSession` →
+`requireVerified`; the mutations (`POST`/`PUT`) then chain `requireOrigin`. The five-attempt auth limiter
+is deliberately NOT applied here: note autosaves are high-frequency and this slice is loopback-only.
+Tenancy is per session user: every route reads and writes only `req.auth.user`'s own vault, and a
+malformed or foreign `:id` is the same `404 not_found` as an unknown one, so the boundary never becomes
+an oracle for which ids exist.
+
+**DTOs.** `NoteSummary = { id, path, name, excerpt, category, tags, pinned, version, createdAt, updatedAt }`;
+`NoteDetail = NoteSummary & { content }`. `id` and `version` are UUIDs; `path` is the portable relative
+Markdown path — display-only, never authorizing a request (identity is the UUID alone). `name` is the
+frontmatter title or the filename without the canonical lowercase `.md` suffix; `excerpt`, `category`,
+`tags`, and `pinned` are derived from the content with the same pure presentation helpers the Local
+frontend uses (`parseFrontmatter`, `cardExcerpt` — the only approved frontend imports). List answers never
+include `content`. The content itself passes through byte-for-byte: wiki links and relative attachment
+references are never rewritten, and no UUID is ever injected into it.
+
+- **GET /vault** answers `{ vault: { id }, capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] }`,
+  creating the caller's vault atomically on first use (one vault per user).
+- **GET /notes** pages the caller's notes newest-first (`updatedAt` DESC, `id` ASC). The query is strict:
+  only `limit` and `offset`, each a plain decimal integer; `limit` defaults to 36 and is bounded to 1–100,
+  `offset` defaults to 0. Unknown keys, repeats, signs, fractions, or out-of-range values fail
+  `400 invalid_request`. The answer is `{ notes, total, limit, offset, hasMore }`.
+- **POST /notes** creates a note from `{ path, content }` (strict body; unknown keys fail
+  `400 invalid_request`). The path is validated as a portable relative Markdown path (`400 invalid_path`,
+  fixed detail that never echoes the input). A duplicate path fails `409 note_exists`; the object-first
+  write protocol below leaves the existing note untouched.
+- **GET /notes/:id** answers `{ note: NoteDetail }`. A malformed `:id` (not a UUID) is the same
+  `404 not_found` as an unknown id.
+- **PUT /notes/:id** compare-and-swaps `{ content, baseVersion }` (strict body). `baseVersion` must be the
+  caller's current version UUID; a stale base fails `409 note_changed` with
+  `{ detail: 'The note changed on the server', code: 'note_changed', currentVersion }` — there is no
+  automatic retry and no last-write-wins; the client chooses explicitly (reload, save-as-copy, or manual
+  merge in the web client).
+
+**Object-first write protocol.** Create and update alike generate a fresh note/version UUID for every
+revision, write the new content object FIRST, then insert or compare-and-swap the metadata pointer. On a
+duplicate path, stale base, missing note, or pointer error, only that new object is best-effort deleted
+and the original conflict/error is preserved — a failed write never damages the old version, which stays
+readable. Older version objects are retained for the later history/retention plan. Every read DTO is
+derived from the current canonical object, so a missing object is the fixed `500 note_object_missing`,
+never an empty note. Task 1 repository collisions (`409 vault_id_conflict`, `409 note_id_conflict`)
+propagate unchanged: the service never retries ID generation or rebinds an id.
+
+## Session cookie
+
+- Name: `monos_cloud_session`. Host-only: no `Domain` attribute is ever emitted.
+- Set on bootstrap, verify-email, and login success: `Path=/`, `HttpOnly`, `SameSite=Lax`,
+  `Expires=<UTC date>` (sessions live 30 days), and `Secure` exactly when the config is production. The
+  token value is URI-encoded; session tokens never appear in URLs or persistent browser storage.
+- Cleared on logout (success and `401`/`403`): empty value with `Path=/`, `HttpOnly`, `SameSite=Lax`,
+  `Expires=Thu, 01 Jan 1970 00:00:00 GMT`, `Max-Age=0`, and `Secure` exactly when production.
+- Both cookie helpers require an explicit boolean `isProduction`; production refuses a non-Secure cookie
+  with the server error `insecure_production_cookie`.
+
+## Rate limiting
+
+Eight routes are limited — bootstrap, invitations, accept-invite, verify-email, verification/request,
+login, recovery/request, recovery/confirm. Logout, `GET /me`, and the personal-vault note routes are
+unlimited (note autosaves are high-frequency and this slice is loopback-only). Each limited route
+constructs exactly one limiter with a fixed 15-minute window and max 5 hits; hit 6 and later answer
+`429 { "detail": "Too many requests", "code": "too_many_requests" }` with a `Retry-After` header derived
+from the window reset (whole seconds, minimum 1).
+
+The bucket key is `JSON.stringify([ip, method, pathname])`: the IP from `req.ip` (socket address fallback,
+then `unknown`), the method, and the canonical request pathname. Case, query-string, fragment, and
+trailing-slash variants of the same route therefore share one bucket, while distinct canonical paths and
+methods stay separate. Canonicalization applies only to the key: Express routing is unchanged,
+percent-encoding is never decoded, and forwarded headers are never read directly.
+
+**Request-target canonicalization (final-fix I-1).** The pathname is derived from the raw request-target
+(`req.originalUrl`, falling back to `req.url`) by a parser that mirrors how Express/parseurl routes the same
+target, so different request-target forms of one Express resource always share a bucket:
+
+- **Origin-form** (`/api/cloud/auth/login?x=1#f`) and **absolute-form**
+  (`http://host:port/api/cloud/auth/login?x=1#f`) both yield the literal path `/api/cloud/auth/login`.
+  For absolute-form only the path is kept: the scheme and authority never add cardinality, the `Host`
+  header is never read, and the authority is never resolved.
+- The query (`?`) and fragment (`#`) are stripped, matching Express routing. Percent-encoding is preserved
+  (never decoded) and dot-segments are not normalized, because Express routes both literally.
+- The result is lowercased and trailing slashes are removed (root `/` preserved), as before.
+- **Malformed or unsupported request-target forms** — an empty target, authority-form (`host:port`,
+  CONNECT), asterisk-form (`*`), a non-http(s) scheme, or an empty authority — fail closed with a fixed,
+  leak-free `400 invalid_request_target` rather than receiving an arbitrary fresh bucket. (Node's own HTTP
+  parser rejects some malformed targets, such as authority-form, before Express; the limiter's fail-closed
+  path covers the rest, e.g. a non-http(s) absolute-form that Express still routes.)
+
+The limiter clock and store are injectable; the store contract is
+`hit(key, now, windowMs) -> { count, resetAt }`, and malformed clock or store results fail closed rather
+than allowing by default. Clock values must be nonnegative safe-integer epoch milliseconds (see the epoch
+contract below).
+
+## Error codes
+
+This table is **non-exhaustive** (final-fix M-5): it lists the stable per-request and guard codes, but
+unrecognized body-parser errors and any future codes are answered fail-closed and leak-free through the same
+`{ detail, code }` shape. A later plan may add an optional `415` mapping for unsupported media types.
+
+| Status | Code | Detail |
+| --- | --- | --- |
+| 400 | `invalid_request` | `Invalid request body` |
+| 400 | `invalid_json` | `Request body must be valid JSON` |
+| 400 | `invalid_request_target` | `Request target is malformed or unsupported` |
+| 400 | `invalid_email` | `Email must be a valid email address` |
+| 400 | `weak_password` | `Password must be 12-128 characters long` |
+| 400 | `invalid_code` | `Code is invalid, expired, or already used` |
+| 400 | `invalid_path` | `Invalid note path` |
+| 400 | `invalid_pagination` | `Invalid pagination` |
+| 401 | `invalid_credentials` | `Invalid email or password` |
+| 401 | `unauthorized` | `Authentication required` |
+| 403 | `origin` | `Origin is not allowed` |
+| 403 | `bootstrap_closed` | `Bootstrap is closed` |
+| 403 | `invalid_bootstrap_token` | `Invalid bootstrap token` |
+| 403 | `email_not_verified` | `Email address is not verified` |
+| 403 | `owner_required` | `Owner role required` |
+| 404 | `not_found` | `Not found` |
+| 409 | `email_already_exists` | `Email already exists` |
+| 409 | `note_exists` | `A note with this path already exists` |
+| 409 | `note_changed` | `The note changed on the server` (the body also carries `currentVersion`) |
+| 409 | `vault_id_conflict` | `Vault id already belongs to another user` |
+| 409 | `note_id_conflict` | `Note id already exists in this vault` |
+| 413 | `payload_too_large` | `Request body is too large` |
+| 429 | `too_many_requests` | `Too many requests` |
+| 500 | `internal_error` | `Internal server error` |
+| 500 | `invalid_user_record` | `User record is malformed` |
+| 500 | `invalid_epoch` | `Epoch milliseconds must be a nonnegative safe integer` |
+| 500 | `invalid_clock` | `Clock must return a nonnegative safe-integer epoch` |
+| 500 | `invalid_session_clock` | `Session clock must return a nonnegative safe-integer epoch` |
+| 500 | `invalid_rate_limit_clock` | `Rate-limit clock must return a nonnegative safe-integer epoch` |
+| 500 | `invalid_rate_limit_result` | `Rate-limit store returned a malformed result` |
+| 500 | `invalid_rate_limit_config` | rate-limit composition is invalid |
+| 500 | `invalid_session_cookie` | session-cookie input is invalid |
+| 500 | `insecure_production_cookie` | `Production session cookies must set Secure` |
+| 500 | `invalid_code_purpose` | `Invalid code purpose` |
+| 500 | `note_object_missing` | `Note content object is missing` |
+
+Server-composition codes (`invalid_config`, `invalid_adapter_contract`, `development_adapters_forbidden`,
+`missing_production_config`, `invalid_allowed_origins`, and the entry-point refusal codes) are startup
+failures documented in [cloud/api/README.md](../cloud/api/README.md), not per-request responses.
+
+**Epoch contract (final-fix I-5).** Every `now` and `expiresAt` value crossing the service, repository, and
+primitive boundaries must be a finite, nonnegative safe-integer number of milliseconds since the Unix epoch.
+Boundaries validate injected clocks and stored expiry values before any comparison or write; an invalid
+input throws a fixed `invalid_epoch`/`invalid_clock`/`invalid_session_clock`/`invalid_rate_limit_clock`
+error and a malformed stored record returns no match, so an expired session or code can never appear valid
+and no partial password/session/code write occurs. Cookie expiry is validated as a safe, valid date.
+
+**Public user shape (final-fix I-4).** `{ user }` is validated at the DTO boundary and before any session is
+issued: `id`/`email`/`role` must be strings and `verifiedAt` must be `null` or an integer. A malformed
+adapter record fails closed with `500 invalid_user_record` — never a partial DTO (JSON would otherwise drop
+an `undefined` `verifiedAt` or serialize `NaN` as `null`).
+
+## Expiry summary
+
+- Passwords: 12–128 characters, hashed with Argon2id.
+- Invite codes: 7 days. Verification and recovery codes: 15 minutes. Sessions: 30 days.
+- Codes are random one-time secrets submitted in JSON bodies (never links or URL query parameters); only
+  SHA-256 code hashes are stored, and codes are single-use.

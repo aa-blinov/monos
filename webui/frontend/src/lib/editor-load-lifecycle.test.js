@@ -361,6 +361,20 @@ test('metadata save: 409 с changed объединяется через обыч
   assert.deepEqual(failed.state.calls.find(([n]) => n === 'logError'), ['logError', 'Metadata save failed:', boom]);
 });
 
+test('metadata save: Cloud 409 note_changed зовёт onNoteChanged до Local-ветки объединения', async () => {
+  const noteChanged = Object.assign(new Error('conflict'), { status: 409, body: { code: 'note_changed', currentVersion: 'v9' } });
+  const seen = [];
+  const { saver, state } = makeSaver({
+    saveFileMetadata: async () => { throw noteChanged; },
+    onNoteChanged: (error) => { seen.push(error); },
+  });
+  await saver.save();
+  assert.deepEqual(seen, [noteChanged], 'the editor is told about the stale write');
+  assert.ok(!state.calls.some(([n]) => n === 'saveOrCombine'), 'no automatic merge in Cloud');
+  assert.ok(!state.calls.some(([n]) => n === 'markFileSaved'));
+  assert.ok(!state.calls.some(([n]) => n === 'logError'));
+});
+
 function makeReload(overrides = {}) {
   const state = {
     loadedPath: 'notes/a.md',
@@ -494,4 +508,143 @@ test('reloadAfterPull при не-404 ошибке чтения молча вы�
   });
   await reloadAfterPull();
   assert.deepEqual(state.calls, []);
+});
+
+// --- Cloud: one readNote snapshot, adopted together, no Local follow-up requests ---
+
+function makeCloudLoad(overrides = {}) {
+  const state = {
+    currentFile: { path: 'notes/a.md', name: 'a.md', isDir: false, ref: { id: 'uuid-1', path: 'notes/a.md' } },
+    loadedPath: 'notes/old.md',
+    content: '',
+    editedContent: '',
+    title: '',
+    editedTitle: '',
+    fileInfo: null,
+    color: 'unset',
+    tags: null,
+    category: null,
+    backlinks: null,
+    mentions: null,
+    graph: null,
+    isLoading: false,
+    failed: null,
+    lockedPath: 'unset',
+    displayed: null,
+    calls: [],
+  };
+  const record = (name) => (...args) => state.calls.push([name, ...args]);
+  const lifecycle = createLoadLifecycle({
+    getCurrentFile: () => state.currentFile,
+    getLoadedFilePath: () => state.loadedPath,
+    isConflicted: () => false,
+    hasDisplayedFile: () => Boolean(state.displayed),
+    getRawModeState: () => ({ rawMode: false, rawForHtml: false, rawModeBeforeHtml: false }),
+    setLoadingFilePath: record('setLoadingFilePath'),
+    setFailedLoadPath: (p) => { state.failed = p; },
+    setIsLoading: (v) => { state.isLoading = v; },
+    setLockedConflictEntry: record('setLockedConflictEntry'),
+    setConflictCheckedFor: record('setConflictCheckedFor'),
+    setLockedFilePath: (p) => { state.lockedPath = p; },
+    setLoadedFilePath: (p) => { state.loadedPath = p; },
+    setDisplayedFile: (f) => { state.displayed = f; },
+    setContent: (t) => { state.content = t; },
+    setEditedContent: (t) => { state.editedContent = t; },
+    setTitle: (t) => { state.title = t; },
+    setEditedTitle: (t) => { state.editedTitle = t; },
+    setDiskVersion: record('setDiskVersion'),
+    setRawModeState: record('setRawModeState'),
+    setConflictCount: record('setConflictCount'),
+    setDeletedConflict: record('setDeletedConflict'),
+    applyConflictEntry: record('applyConflictEntry'),
+    setFileInfo: (f) => { state.fileInfo = f; },
+    setCurrentNoteColor: (c) => { state.color = c; },
+    setEditableTags: (t) => { state.tags = t; },
+    setEditableCategory: (c) => { state.category = c; },
+    setBacklinks: (b) => { state.backlinks = b; },
+    setUnlinkedMentions: (m) => { state.mentions = m; },
+    setNeighborhood: (g) => { state.graph = g; },
+    setLinkMentionFailed: record('setLinkMentionFailed'),
+    dispatchOpened: record('dispatchOpened'),
+    dispatchDeleted: record('dispatchDeleted'),
+    focusNoteBodyIf: record('focusNoteBodyIf'),
+    logError: record('logError'),
+    savePendingLoadedFile: async (p) => { state.calls.push(['savePending', p]); return true; },
+    fetchConflictEntry: async (p) => { state.calls.push(['fetchConflictEntry', p]); return null; },
+    loadFileContent: async (p) => { state.calls.push(['loadFileContent', p]); return { content: 'local', version: 'v1' }; },
+    loadFileInfo: async (p) => { state.calls.push(['loadFileInfo', p]); return { metadata: {} }; },
+    fetchBacklinks: async (p) => { state.calls.push(['fetchBacklinks', p]); return []; },
+    fetchConnections: async (p) => { state.calls.push(['fetchConnections', p]); return { mentions: [], graph: { nodes: [] } }; },
+    readNote: async (noteRef) => {
+      state.calls.push(['readNote', noteRef]);
+      return {
+        ref: { id: 'uuid-1', path: 'notes/a.md', version: 'v7' },
+        content: 'cloud body',
+        info: { color: null, metadata: { title: 'Cloud A', tags: ['c'], category: 'Work', pinned: false } },
+      };
+    },
+    ...overrides,
+  });
+  return { lifecycle, state };
+}
+
+const cloudNames = (state) => state.calls.map(([n]) => n);
+
+test('Cloud load: один readNote целым ref, content/version/info приняты вместе', async () => {
+  const { lifecycle, state } = makeCloudLoad();
+  await lifecycle.load();
+  const readCalls = state.calls.filter(([n]) => n === 'readNote');
+  assert.equal(readCalls.length, 1, 'exactly one readNote');
+  assert.deepEqual(readCalls[0][1], { id: 'uuid-1', path: 'notes/a.md' }, 'the whole ref is the identity');
+  assert.equal(state.content, 'cloud body');
+  assert.equal(state.editedContent, 'cloud body');
+  assert.deepEqual(state.calls.find(([n]) => n === 'setDiskVersion'), ['setDiskVersion', 'v7']);
+  assert.equal(state.fileInfo.metadata.title, 'Cloud A');
+  assert.equal(state.title, 'Cloud A');
+  assert.equal(state.editedTitle, 'Cloud A');
+  assert.deepEqual(state.tags, ['c']);
+  assert.equal(state.category, 'Work');
+  assert.equal(state.loadedPath, 'notes/a.md');
+  assert.equal(state.lockedPath, null);
+  assert.ok(cloudNames(state).includes('dispatchOpened'));
+  assert.equal(state.isLoading, false);
+});
+
+test('Cloud load: прежняя заметка сохраняется первой, как в Local', async () => {
+  const { lifecycle, state } = makeCloudLoad();
+  await lifecycle.load();
+  const names = cloudNames(state);
+  assert.ok(names.indexOf('savePending') < names.indexOf('readNote'));
+  assert.deepEqual(state.calls.find(([n]) => n === 'savePending'), ['savePending', 'notes/old.md']);
+});
+
+test('Cloud load: ни backlinks/connections/conflict/lock запросов, коллекции пустые', async () => {
+  const { lifecycle, state } = makeCloudLoad();
+  await lifecycle.load();
+  for (const forbidden of ['loadFileContent', 'loadFileInfo', 'fetchBacklinks', 'fetchConnections', 'fetchConflictEntry']) {
+    assert.ok(!cloudNames(state).includes(forbidden), `${forbidden} must not run in Cloud`);
+  }
+  assert.deepEqual(state.backlinks, []);
+  assert.deepEqual(state.mentions, []);
+  assert.deepEqual(state.graph, { nodes: [], edges: [] });
+});
+
+test('Cloud load: устаревший ответ не принимается, ошибка readNote ведёт тем же хвостом', async () => {
+  const stale = makeCloudLoad({
+    readNote: async () => {
+      staleState.currentFile = { path: 'notes/b.md', name: 'b.md', isDir: false, ref: { id: 'uuid-2', path: 'notes/b.md' } };
+      return { ref: { id: 'uuid-1', version: 'v7' }, content: 'stale', info: { metadata: {} } };
+    },
+  });
+  const staleState = stale.state;
+  await stale.lifecycle.load();
+  assert.equal(staleState.content, '', 'a stale answer never lands');
+
+  const boom = new Error('gone');
+  const failed = makeCloudLoad({ readNote: async () => { throw boom; } });
+  await failed.lifecycle.load();
+  assert.equal(failed.state.failed, 'notes/a.md');
+  assert.ok(cloudNames(failed.state).includes('dispatchDeleted'));
+  assert.ok(cloudNames(failed.state).some((n) => n === 'logError'));
+  assert.ok(!cloudNames(failed.state).includes('loadFileContent'), 'no Local fallback on a Cloud failure');
 });

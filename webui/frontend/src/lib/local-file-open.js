@@ -9,6 +9,13 @@
 // address already does; a folder or a path of the person's own is out of reach, and the page says so.
 
 import { rawAttachmentUrl, resolveMarkdownImagePath } from './attachments.js';
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
+// Cloud has no local filesystem: the open-local-file action is absent from the
+// UI there, and the wrapper refuses before touching the shell or the window.
+// Read the runtime directly: an unconfigured runtime is an error, never a
+// silent fallback to Local shell or browser behavior.
 
 /**
  * The app path a path written in a note means: an absolute path, a home path and a `file://` address are
@@ -32,6 +39,7 @@ export function resolveLocalFilePath(notePath, raw) {
  * @returns {Promise<{ ok: boolean, kind?: string, code?: string }>}
  */
 export async function openLocalPath(appPath, { shell = globalThis.window?.monosMenu, win = globalThis.window } = {}) {
+  if (getVaultRuntime().mode === 'cloud') throw capabilityRequired('localFiles');
   const path = String(appPath || '').trim();
   if (!path) return { ok: false, code: 'invalid' };
   if (!shell?.openPath) {

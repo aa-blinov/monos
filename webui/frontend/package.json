@@ -6,12 +6,15 @@
   "description": "Web UI for Monos",
   "scripts": {
     "dev": "vite",
+    "dev:cloud": "vite --mode cloud",
     "build": "vite build",
+    "build:cloud": "vite build --mode cloud",
     "preview": "vite preview",
     "check": "svelte-check",
     "lint": "svelte-check",
     "test": "node ../../scripts/precompile-test-kit.mjs && node --test './src/lib/**/*.test.js' './src/stores.test.js' && vitest run ./src/App.test.js ./src/components/*.test.js",
     "test:e2e": "playwright test",
+    "test:e2e:cloud": "playwright test --config playwright.cloud.config.js e2e/cloud-vertical-slice.spec.js && playwright test --config playwright.cloud.config.js e2e/cloud-auth-and-conflict.spec.js",
     "test:e2e:prod": "playwright test --config playwright.release.config.js",
     "test:e2e:headed": "playwright test --headed",
     "screenshots": "node e2e/capture-responsive-screenshots.mjs"

@@ -269,3 +269,52 @@ test('post с FormData и query', async () => {
   assert.ok(captured.init.body instanceof FormData);
   assert.ok(!('Content-Type' in (captured.init.headers || {})));
 });
+
+test('request resolves a 204 No Content to null', async () => {
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 204,
+    json: async () => { throw new Error('a 204 has no body to parse'); },
+    text: async () => '',
+  });
+
+  const data = await request('/api/cloud/notes/123e4567-e89b-42d3-a456-426614174000', { method: 'DELETE' });
+
+  assert.equal(data, null);
+});
+
+test('request resolves an empty success body to null', async () => {
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => { throw new Error('an empty body is not JSON'); },
+    text: async () => '',
+  });
+
+  const data = await request('/api/file?path=notes/a.md');
+
+  assert.equal(data, null);
+});
+
+test('request keeps parsing a JSON success body through the text path', async () => {
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, value: 42 }),
+    text: async () => '{"ok":true,"value":42}',
+  });
+
+  assert.deepEqual(await request('/api/notes'), { ok: true, value: 42 });
+});
+
+test('request still serves a json-only response through response.json()', async () => {
+  // Many component tests mock fetch with only json(); the empty-response handling
+  // must not demand a text() those mocks do not have.
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ path: 'notes/a.md' }),
+  });
+
+  assert.deepEqual(await request('/api/file?path=notes/a.md'), { path: 'notes/a.md' });
+});

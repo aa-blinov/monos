@@ -15,6 +15,23 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `shell-settings.js` | Load/save the shell-level settings JSON (theme, git config, sync interval) |
 | `shell-settings.test.js` | Round-trip + corrupt-input behavior |
 
+## Vault runtime
+
+| Module | Purpose |
+|--------|---------|
+| `vault/contract.js` | The shared vault contract: the exact capability vocabulary, NoteRef identity rules (Local path vs Cloud UUID, `path` display-only), the display/portable path split, and the vault error codes (`vault_runtime_missing`, `capability_required`, `note_ref_required`) |
+| `vault/contract.test.js` | Vocabulary freeze, error codes, UUID and path helpers, ref identity, and Local/Cloud ref independence over the same portable path |
+| `vault/runtime.js` | The explicit vault runtime: `configureVaultRuntime` / `getVaultRuntime` (throws `vault_runtime_missing` when unconfigured, no silent Local default), `hasCapability` / `requireCapability`, `createLocalRuntime` / `createCloudRuntime` |
+| `vault/runtime.test.js` | Unconfigured refusal, Local capability enumeration with bridge gating, Cloud capability filtering, fail-closed before transport, entry-point and test-setup wiring |
+| `vault/local-adapter.js` | The Local `VaultAdapter` over the existing endpoints: the board's persisted sort/tag list payloads, the `/api/file` then `/api/file-info` read sequence, and the current create/update payloads |
+| `vault/local-adapter.test.js` | Local request preservation, DTO mapping, the read sequence, `openRoute` without prefetch, capability fail-closed |
+| `vault/cloud-adapter.js` | The Cloud `VaultAdapter` over `/api/cloud`: UUID-only request URLs, `credentials: 'same-origin'`, 401 invokes `onUnauthorized` once and rethrows, never falls back to Local |
+| `vault/cloud-adapter.test.js` | UUID-only URLs, snapshot mapping from the Task 2 DTO, `note_ref_required` refusals, 401/network isolation, capability gating before transport |
+| `vault/conflict.js` | The Cloud stale-write boundary as pure helpers: `copyPathCandidates(portablePath, limit = 100)` (`Name (conflict copy).md`, then numbered 2..100, folder and extension preserved), `isNoteChangedError` (409 `note_changed`), `isNoteExistsError` (409 `note_exists`). No transport, no runtime, no store |
+| `vault/conflict.test.js` | Candidate naming order/limit/folder+extension preservation, and the exact 409 code shapes that are (and are not) a Cloud note_changed / note_exists |
+| `cloud/session.js` | The non-persisted Cloud web session over `/api/cloud/auth` and `/api/cloud/vault`: `cloudSession` state (`loading`/`anonymous`/`unverified`/`verified`), `bootstrapCloudSession`/`login`/`logout`/`bootstrapOwner`/`verifyEmail` and the invite/verification/recovery calls as same-origin JSON with explicit credentials, the injected idempotent full-reload gate for 401 and account change, in-memory `returnTo` deep links, and server `code` → localized error mapping. No token is persisted and no Local fallback exists |
+| `cloud/session.test.js` | `/me` 401 → anonymous, verified → vault bootstrap and runtime install, unverified → auth-only, network failure rethrows unresolved, login/logout/invite/recovery 204 and error handling, bootstrap success and closed refusal, error-code mapping, no vault or Local request before verification, deep-link return, logout revoke-then-reload order, the 401/account-change gate, foreground revalidation (same-user stays mounted, 401/account-change gates, stale-answer discard, idle no-op), and the build-level guards: cloud.html, the mode-aware Vite config, production bootstrap absence, the deterministic Cloud proxy target `http://127.0.0.1:8001` with Local unchanged, and the Cloud-only artifact boundary (`removeCloudPwaArtifacts` removes `sw.js`/`manifest.webmanifest` from a Cloud output directory while every other public file and font survives byte-for-byte, wired only into the Cloud build) |
+
 ## State and stores
 
 | Module | Purpose |
@@ -193,13 +210,17 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `sidebar.test.js` | Width clamping and store defaults |
 | `sidebar-utils.js` | Tree manipulation helpers: sort, filter, find-by-path |
 | `sidebar-utils.test.js` | Tree shape edge cases |
-| `sidebar-pinned.js` | `pinnedNotes` store + `pinNote` / `unpinNote` / `updatePinnedPath` actions |
-| `sidebar-pinned.test.js` | Pin/unpin flow, reordering, stale-path repair after rename |
+| `sidebar-pinned.js` | Frontmatter-backed pins: `pinnedNotes` / `pinsKnown` / `pinEvents` stores + `isPinned` / `pinNote` / `unpinNote` / `markPinned` / `forgetPin` / `pinSyncMark` / `setPinnedFromList` / `migrateLegacyPins` |
+| `sidebar-pinned.test.js` | Authoritative list sync, race protection with `pinSyncMark`, optimistic pin/unpin rollback, `pinEvents`, and legacy localStorage migration |
 | `tooltip.js` | `installTooltips(document)`, `tooltipClass`, `placeTooltip`, `hintOf` — the app's one tooltip: every `title=`/`data-tooltip` shows in the kit tooltip look after the same delay, beside or under its element, kept on screen |
 | `tooltip.test.js` | Label vs sentence look, placement below/above/right and inside the window, where the hint comes from |
 | `tree-icons.js` | Named lucide icons used by the tree and sidebar, exported as one `Icon` object (no namespace import, so unused icons are tree-shaken) |
 | `tree-icons.test.js` | Every imported icon is exported by `lucide-svelte` |
 | `sidebar-api.js` | Wrappers for the sidebar's HTTP endpoints (see also API wrappers above) |
+| `sidebar-tree-builder.js` | Builds a fresh lazy tree off-side through keyset pages; previous loaded paths are requirements to find again, raw cursors stay separate from deduped children, and absence is accepted only after exhaustion |
+| `sidebar-tree-builder.test.js` | Nested expansion, root/nested pagination shifts, pending targets, proven absence versus request failure, dedupe/raw-count progress, repeated cursors and cancellation |
+| `sidebar-mutation-queue.js` | One FIFO for tree append/expand/select/refresh, single-flight refresh with one coalesced rerun, synchronous intent invalidation, unlocked internal refresh and destruction guards |
+| `sidebar-mutation-queue.test.js` | Mutation ordering, overlapping refresh coalescing, newest-intent wins, failure without commit, self-deadlock refusal, destroy and burst stress |
 | `context-menu-position.js` | `computeContextMenuPosition(rect, menuSize, viewport)` — keeps the right-click menu inside the viewport; `availableMenuHeight` and the `fitMenuHeight` action keep a dropdown above the window's bottom edge |
 | `context-menu-position.test.js` | Bottom overflow, left overflow, exact fit |
 | `menu-style.js` | `menuPanelClass`, `menuItemClass`, `menuDangerClass`, `menuSeparatorClass` — one look for every menu the app draws itself (panel, left-aligned sentence-case rows, destructive row, separator), the same as the kit's `Menu` |

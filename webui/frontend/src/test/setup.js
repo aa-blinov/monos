@@ -82,6 +82,11 @@ beforeEach(async () => {
   storage.setItem('contentWidthDefaultMedium', 'true');
   storage.setItem('editorFontSize', 'md');
 
+  // Every component test gets the explicit Local runtime, the same install
+  // main.js performs before mounting App. No test-global silent default.
+  const vaultRuntime = await import('../lib/vault/runtime.js');
+  vaultRuntime.configureVaultRuntime(vaultRuntime.createLocalRuntime());
+
   const fetchMock = vi.fn();
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;

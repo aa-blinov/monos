@@ -11,6 +11,7 @@
 import { parseFrontmatter, upsertFrontmatter } from './frontmatter.js';
 import { hasRawHtml } from './raw-html.js';
 import { summarizeConflicts } from './conflict-markers.js';
+import { isNoteChangedError } from './vault/conflict.js';
 
 export const METADATA_DELAY = 1200;
 
@@ -78,6 +79,44 @@ export function createLoadLifecycle(deps) {
         deps.setIsLoading(true);
         deps.setLockedConflictEntry(null);
         deps.setConflictCheckedFor(deps.isConflicted(filePath) ? filePath : null);
+
+        // Cloud: one readNote snapshot — content, version and info adopted
+        // together — and no backlinks/connections/conflict/lock request follows
+        // it. The whole ref is the identity; the optional collections stay empty
+        // because this vault grants no capability that could fill them.
+        if (typeof deps.readNote === 'function') {
+          const snapshot = await deps.readNote(current.ref ?? current);
+          if (!isCurrentLoad(requestId, filePath)) return;
+          const nextContent = snapshot?.content ?? '';
+          const nextFileInfo = snapshot?.info ?? null;
+          deps.setContent(nextContent);
+          deps.setEditedContent(nextContent);
+          deps.setRawModeState(rawModeTransition({
+            hasHtml: hasRawHtml(nextContent),
+            ...deps.getRawModeState(),
+          }));
+          deps.setDiskVersion(snapshot?.version ?? snapshot?.ref?.version ?? '');
+          deps.setConflictCount(summarizeConflicts(nextContent).count);
+          deps.applyConflictEntry(null);
+          deps.setFileInfo(nextFileInfo);
+          deps.setCurrentNoteColor(nextFileInfo?.color || '');
+          const nextTitle = nextFileInfo?.metadata?.title || fileName.replace('.md', '');
+          deps.setTitle(nextTitle);
+          deps.setEditedTitle(nextTitle);
+          deps.setEditableTags(nextFileInfo?.metadata?.tags || []);
+          deps.setEditableCategory(nextFileInfo?.metadata?.category || '');
+          deps.setBacklinks([]);
+          deps.setUnlinkedMentions([]);
+          deps.setNeighborhood({ nodes: [], edges: [] });
+          deps.setLinkMentionFailed(false);
+          deps.setLoadedFilePath(filePath);
+          deps.setLockedFilePath(null);
+          deps.setDisplayedFile({ ...deps.getCurrentFile() });
+          deps.dispatchOpened(filePath);
+          deps.focusNoteBodyIf(filePath);
+          return;
+        }
+
         // A locked note in conflict is not opened with its own passphrase screen: that would show
         // this device's version alone and let it be edited, while the other one waits unseen.
         if (deps.isConflicted(filePath)) {
@@ -270,6 +309,14 @@ export function createMetadataSaver(deps) {
       }
       if (meta.version) deps.setDiskVersion(meta.version);
     } catch (error) {
+      // Cloud stale write: the note changed elsewhere. Never merged silently —
+      // the editor suspends the save lifecycle and asks the person. This branch
+      // runs before the Local combine, whose 409 shape (body.changed) is a
+      // different conflict entirely.
+      if (typeof deps.onNoteChanged === 'function' && isNoteChangedError(error)) {
+        deps.onNoteChanged(error);
+        return;
+      }
       // A sync changed the note since it was read: the property change is combined with it like any edit.
       if (error?.status === 409 && error.body?.changed) {
         try {

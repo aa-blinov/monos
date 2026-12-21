@@ -9,6 +9,17 @@
 
 import { themes } from './themes.js';
 import { lineHeightOptions } from './fonts.js';
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
+// Printing and PDF export are Local-only effects. The guard lives beside the
+// fetch/window.open call so Cloud and unconfigured runtimes fail before either.
+function requireLocalExport() {
+  const runtime = getVaultRuntime();
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes('export')) {
+    throw capabilityRequired('export');
+  }
+}
 
 const PRINT_COLOR_KEYS = [
   '--bg-primary', '--bg-secondary', '--bg-tertiary',
@@ -50,6 +61,7 @@ function appearanceQuery(appearance, hasQuery) {
 }
 
 async function postPdf({ scope, path = '' }) {
+  requireLocalExport();
   const appearance = capturePrintAppearance();
   const response = await fetch('/api/print/pdf', {
     method: 'POST',
@@ -79,6 +91,7 @@ export function printTreeToPdf(folderPath = '') {
 
 /** Open the rendered document in the browser's own print dialog. */
 export function openPrintView({ scope = 'note', path = '' } = {}) {
+  requireLocalExport();
   const endpoint = scope === 'tree' ? '/api/print/tree' : '/api/print/note';
   const hasQuery = scope === 'note' || Boolean(path);
   const query = scope === 'note'

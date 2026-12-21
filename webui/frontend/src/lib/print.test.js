@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
+
+// Local transport is explicit in these Node tests; refusal cases replace it per test.
+test.beforeEach(() => configureVaultRuntime(createLocalRuntime()));
+test.afterEach(() => configureVaultRuntime(null));
 
 const jsonResponse = (data, ok = true) => ({ ok, async json() { return data; } });
 
@@ -159,4 +164,77 @@ test('openPrintView собирает корректный адрес для об
     assert.equal(seen[1], '/api/print/tree?path=base%2FTopic');
     assert.equal(seen[2], '/api/print/tree');
   });
+});
+
+const installCloudRuntime = () => configureVaultRuntime(createCloudRuntime({
+  vaultId: 'v1',
+  capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+}));
+
+test('printNoteToPdf refuses Cloud before fetch', async () => {
+  installCloudRuntime();
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return jsonResponse({}); }, async () => {
+    const { printNoteToPdf } = await import('./print.js');
+    await assert.rejects(() => printNoteToPdf('notes/a.md'), { code: 'capability_required' });
+  });
+  assert.equal(calls, 0);
+});
+
+test('printTreeToPdf refuses Cloud before fetch', async () => {
+  installCloudRuntime();
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return jsonResponse({}); }, async () => {
+    const { printTreeToPdf } = await import('./print.js');
+    await assert.rejects(() => printTreeToPdf(''), { code: 'capability_required' });
+  });
+  assert.equal(calls, 0);
+});
+
+test('printNoteToPdf refuses an unconfigured runtime before fetch', async () => {
+  configureVaultRuntime(null);
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return jsonResponse({}); }, async () => {
+    const { printNoteToPdf } = await import('./print.js');
+    await assert.rejects(() => printNoteToPdf('notes/a.md'), { code: 'vault_runtime_missing' });
+  });
+  assert.equal(calls, 0);
+});
+
+test('printTreeToPdf refuses an unconfigured runtime before fetch', async () => {
+  configureVaultRuntime(null);
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return jsonResponse({}); }, async () => {
+    const { printTreeToPdf } = await import('./print.js');
+    await assert.rejects(() => printTreeToPdf(''), { code: 'vault_runtime_missing' });
+  });
+  assert.equal(calls, 0);
+});
+
+test('openPrintView refuses Cloud before window.open', async () => {
+  installCloudRuntime();
+  const { openPrintView } = await import('./print.js');
+  const originalWindow = globalThis.window;
+  let opened = 0;
+  globalThis.window = { open: () => { opened += 1; return {}; } };
+  try {
+    assert.throws(() => openPrintView({ scope: 'note', path: 'notes/a.md' }), { code: 'capability_required' });
+    assert.equal(opened, 0);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test('openPrintView refuses an unconfigured runtime before window.open', async () => {
+  configureVaultRuntime(null);
+  const { openPrintView } = await import('./print.js');
+  const originalWindow = globalThis.window;
+  let opened = 0;
+  globalThis.window = { open: () => { opened += 1; return {}; } };
+  try {
+    assert.throws(() => openPrintView({ scope: 'note', path: 'notes/a.md' }), { code: 'vault_runtime_missing' });
+    assert.equal(opened, 0);
+  } finally {
+    globalThis.window = originalWindow;
+  }
 });

@@ -42,6 +42,12 @@
   export let resolveImagePath = () => '';
   export let notePath = '';
   export let editable = true;
+  // Capability gates from the editor. Wiki resolve/suggest/open/create need
+  // links.resolve; uploads need attachments; opening a local file is a Local
+  // surface. Defaults keep every existing Local usage unchanged.
+  export let linksResolve = true;
+  export let attachmentsEnabled = true;
+  export let localFilesEnabled = true;
 
   const dispatch = createEventDispatcher();
 
@@ -273,12 +279,14 @@
   let wikiBarEl;
   const wikiBar = createWikiBarController({
     readLink: (ed) => {
+      // Without links.resolve there is no wiki bar: no resolve, open or create control.
+      if (!linksResolve) return null;
       const state = wikiLinksKey.getState(ed.state);
       return state ? wikiLinkAt(state.links, ed.state.selection.from) : null;
     },
     readExternal: (ed, caret) => externalLinkAt(ed.state, caret),
     statusOf: (ed, target) => ed?.storage.wikiLinks?.statuses.get(wikiLinkKey(target)) || { kind: 'pending' },
-    resolveStatus: async (target) => wikiLinkStatus(await resolveWikiLink(target)),
+    resolveStatus: async (target) => (linksResolve ? wikiLinkStatus(await resolveWikiLink(target)) : { kind: 'missing' }),
     focusAmbiguous: (ed, target) => {
       const link = (wikiLinksKey.getState(ed.state)?.links || []).find((item) => wikiLinkKey(item.target) === wikiLinkKey(target));
       if (link) ed.chain().focus().setTextSelection(link.from + 2).run();
@@ -293,8 +301,8 @@
         barWidth: Math.min(wikiBarEl?.offsetWidth || 288, rect.width - 16),
       };
     },
-    onOpen: (note) => dispatch('openNote', { path: note.path, name: note.name }),
-    onCreate: (target) => dispatch('createLinkedNote', { target, ...newNoteForWikiLink(target) }),
+    onOpen: (note) => { if (linksResolve) dispatch('openNote', { path: note.path, name: note.name }); },
+    onCreate: (target) => { if (linksResolve) dispatch('createLinkedNote', { target, ...newNoteForWikiLink(target) }); },
   });
   $: wikiLinkHere = $wikiBar.link;
   $: wikiBarPosition = $wikiBar.position;
@@ -341,7 +349,14 @@
   }
 
   async function openLocalFile(appPath) {
-    const result = await openLocalPath(appPath);
+    // Local-file opening is absent without the capability; the wrapper also refuses in Cloud.
+    if (!localFilesEnabled) return;
+    let result;
+    try {
+      result = await openLocalPath(appPath);
+    } catch {
+      return;
+    }
     if (result?.ok && result.kind === 'script') {
       dispatch('openFailed', { text: $localizedText.richEditor.fileScriptRevealed, code: 'script' });
       return;
@@ -436,6 +451,7 @@
   // Paste/drop mechanics live in lib/rich-editor-clipboard.js (tested there); these keep the editor's
   // own surface: the exported inserters other components call, and the capture handlers on the surface.
   export async function insertImageFile(file) {
+    if (!attachmentsEnabled) return undefined;
     return insertImageFileInto(editor, file, onImageFile);
   }
 
@@ -444,7 +460,10 @@
   }
 
   async function handlePaste(event) {
-    await pasteIntoEditor(editor, event, { onImageFile, onDocumentFile });
+    await pasteIntoEditor(editor, event, {
+      onImageFile: attachmentsEnabled ? onImageFile : null,
+      onDocumentFile: attachmentsEnabled ? onDocumentFile : null,
+    });
   }
 
   function handleDragOver(event) {
@@ -457,8 +476,8 @@
 
   async function handleDrop(event) {
     await dropIntoEditor(editor, event, {
-      onImageFile,
-      onDocumentFile,
+      onImageFile: attachmentsEnabled ? onImageFile : null,
+      onDocumentFile: attachmentsEnabled ? onDocumentFile : null,
       setDragging: (value) => { isImageDragging = value; },
       // Only the shell knows where a dropped file lies; a browser has no such answer.
       pathForFile: (file) => window.monosMenu?.pathForFile?.(file) || '',
@@ -466,6 +485,9 @@
   }
 
   function handleClick(event) {
+    // The picture remains note content without attachments, but clicking it must not
+    // emit the attachment rename action.
+    if (!attachmentsEnabled) return;
     const image = event.target.closest('img[data-attachment-path]');
     if (!image) return;
     dispatch('imageClick', {
@@ -488,6 +510,8 @@
   // The fetch itself is latest-only (lib/rich-editor-suggestions.js): a superseded response
   // resolves null and leaves the state alone, exactly as the request-id guard did inline.
   const fetchWikiSuggestions = createLatestSuggestionFetcher(async (query) => {
+    // Wiki suggestions need links.resolve; without it no /api/notes/suggest request fires.
+    if (!linksResolve) return [];
     const params = new URLSearchParams({
       query: query.trim(),
       limit: String(WIKI_SUGGESTION_LIMIT),
@@ -498,6 +522,7 @@
   });
 
   async function updateWikiSuggestions() {
+    if (!linksResolve) return;
     const context = wikiLinkContext();
     const began = wikiSuggestionsCtl.begin(context);
     if (!began) return;

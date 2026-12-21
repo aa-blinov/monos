@@ -4,9 +4,16 @@
   import { searchQuery, searchResults, searchHasMore, searchTotal, isSearching } from '../stores.js';
   import { fetchSearchPage } from '../lib/search-results.js';
   import { localizedText } from '../lib/strings.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, Plus } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
+
+  // The runtime is installed before the app mounts and changes only across a
+  // full document reload, so one capability snapshot per mount is the truth.
+  const vault = getVaultRuntime();
+  const can = (name) => vault.capabilities.includes(name);
+  const caps = { search: can('search'), tags: can('tags.list'), tree: can('tree.read'), create: can('notes.create') };
 
   export let showBack = false;
   export let showSearch = true;
@@ -22,6 +29,8 @@
   let allTags = [];
 
   async function loadTags() {
+    // Tag suggestions are a Local listing: without the capability no request is made.
+    if (!caps.tags) return;
     try {
       const r = await fetch('/api/tags');
       if (r.ok) allTags = await r.json();
@@ -33,6 +42,7 @@
   $: showTagSuggestions = $searchQuery.startsWith('#') && filteredTags.length > 0;
 
   async function doSearch() {
+    if (!caps.search) return;
     const query = $searchQuery;
     const requestId = ++searchRequestId;
 
@@ -94,7 +104,7 @@
   function newNote() { dispatch('newNote'); }
   $: sidebarToggleLabel = sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
   export function openSearch() {
-    if (!showSearch) return;
+    if (!showSearch || !caps.search) return;
     searchInputEl?.focus();
   }
 </script>
@@ -112,6 +122,7 @@
     >
       <ArrowLeft class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
+    {#if caps.tree}
     <IconButton
       bare
       on:click={toggleSidebar}
@@ -121,7 +132,9 @@
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
       <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
+    {/if}
   {:else}
+    {#if caps.tree}
     <IconButton
       bare
       on:click={toggleSidebar}
@@ -131,9 +144,11 @@
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
       <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
+    {/if}
   {/if}
 
   {#if showSearch}
+  {#if caps.search}
   <div class="relative min-w-0 flex-1">
     <SearchField
       bind:value={$searchQuery}
@@ -184,7 +199,13 @@
       </div>
     {/if}
   </div>
-  {#if newFolderInHeader}
+  {:else}
+  <div class="flex-1"></div>
+  {/if}
+{:else}
+  <div class="flex-1"></div>
+{/if}
+  {#if newFolderInHeader && caps.tree}
     <Button
       variant="secondary"
       size="sm"
@@ -199,7 +220,7 @@
       <span class="sr-only">{$localizedText.app.board.newFolderAria}</span>
     </Button>
   {/if}
-  {#if newNoteInHeader}
+  {#if newNoteInHeader && caps.create}
     <!-- A square, not a labelled pill: the word took a third of the row, and the search beside it was squeezed to a
          strip. The name is still there for a screen reader and for a hover, and the plus is the shape every phone
          reading this already knows. -->
@@ -217,6 +238,7 @@
       <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
     </Button>
   {/if}
+  {#if showSearch && caps.tree}
   <IconButton
     bare
     data-testid="header-quick-note"
@@ -226,7 +248,5 @@
   >
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
   </IconButton>
-  {:else}
-    <div class="flex-1"></div>
   {/if}
 </header>

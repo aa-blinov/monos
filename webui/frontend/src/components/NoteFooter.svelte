@@ -39,6 +39,10 @@
   /** Two-way with the editor, which closes the menu from several places (Escape, panel toggles). */
   export let moreOpen = false;
   export let onMenuPick;
+  /** The terminal button is a Local shell surface; the editor hides it without the capability. */
+  export let terminalAvailable = true;
+  /** The folder trigger moves the note between folders — a Local surface (notes.move). */
+  export let folderAvailable = true;
 
   // Below sm a footer action is a 44px column: its glyph over one short word, because a phone has no tooltip to
   // name it and eight bare icons are eight guesses. min-w-0 lets truncate shrink the word instead of letting
@@ -54,7 +58,7 @@
        On a phone each property wrapper takes an equal share (flex-1 basis-0, as the «…» wrapper below
        already did): shrink-to-content left the folder cell 44px wide, and its word ran over the tag icon. -->
   <div class="flex min-w-0 flex-1 items-center gap-2 transition-opacity max-sm:gap-1" class:opacity-40={inConflict} data-testid="note-properties" inert={loading || inConflict} title={inConflict ? $localizedText.editor.conflictPropertiesLocked : undefined}>
-    <div class="relative min-w-0 max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11 sm:flex-1" data-panel-anchor="category">
+    <div class="relative min-w-0 max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11 sm:flex-1" data-panel-anchor="category" class:hidden={!folderAvailable}>
       <Button
         variant="text"
         size="sm"
@@ -202,7 +206,7 @@
     {/if}
 
     <!-- The terminal next to the note it works on (⌘J does the same). Desktop app only. -->
-    {#if terminalBridge}
+    {#if terminalAvailable && terminalBridge}
       <IconButton
         bare
         type="button"

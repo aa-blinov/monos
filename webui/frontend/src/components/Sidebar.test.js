@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test, expect, vi } from 'vitest';
 import Sidebar from './Sidebar.svelte';
 import { locale, translations, uiText } from '../lib/strings.js';
 import { editorState } from '../stores.js';
+import { markPinned } from '../lib/sidebar-pinned.js';
 
 
 
@@ -118,7 +119,7 @@ function treePage(tree, parentPath) {
   return page;
 }
 
-function createFetchMock() {
+function createFetchMock(external = null) {
   let treeVersion = 0;
   let currentTree = null;
   let alphaPath = 'notes/Work/Alpha.md';
@@ -145,7 +146,7 @@ function createFetchMock() {
       tree.children[0].children[0].path = alphaPath;
       tree.children[0].children[0].name = alphaName;
     }
-    if (deletedAlpha) tree.children[0].children = [];
+    if (external?.deletedAlpha ?? deletedAlpha) tree.children[0].children = [];
     if (treeVersion > 0) {
       tree.children[0].children.push({
         path: 'notes/Inbox.md',
@@ -719,6 +720,56 @@ test('Sidebar после перемещения заметки открывае�
   await waitFor(() => expect(screen.getByText('Alpha').closest('button').getAttribute('aria-current')).toBe('page'));
 });
 
+test('Sidebar newest selection intent during a move refresh suppresses stale move navigation', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let releaseRoot;
+  const rootGate = new Promise((resolve) => { releaseRoot = resolve; });
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children')) {
+      const parentPath = new URL(url, 'http://localhost').searchParams.get('path') || 'notes';
+      if (parentPath === 'notes') {
+        rootCalls += 1;
+        if (rootCalls === 2) await rootGate;
+      }
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  const navigateHandler = vi.fn();
+  component.$on('navigate', navigateHandler);
+  await treeLoaded();
+  await fireEvent.click(screen.getByText('Work').closest('button'));
+  const alpha = await screen.findByText('Alpha');
+  const dataTransfer = {
+    getData: vi.fn(() => 'notes/Work/Alpha.md'),
+    setData: vi.fn(),
+    effectAllowed: '',
+    dropEffect: '',
+  };
+
+  await fireEvent.dragStart(alpha.closest('button'), { dataTransfer });
+  await fireEvent.dragOver(screen.getByTestId('tree-drop-zone'), { dataTransfer });
+  await fireEvent.drop(screen.getByTestId('tree-drop-zone'), { dataTransfer });
+  await waitFor(() => expect(rootCalls).toBe(2));
+
+  // The old row is still usable while the move draft is in flight. This click is the newer intent and already
+  // owns the one navigation; the older move must not navigate again when its request settles.
+  await fireEvent.click(screen.getByText('Alpha').closest('button'));
+  expect(navigateHandler).toHaveBeenCalledTimes(1);
+  expect(navigateHandler.mock.calls[0][0].detail.path).toBe('notes/Work/Alpha.md');
+  releaseRoot();
+
+  await waitFor(() => expect(rootCalls).toBeGreaterThan(2));
+  await flushPromises();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(navigateHandler).toHaveBeenCalledTimes(1);
+});
+
 test('Sidebar при открытии заметки не пересоздаёт дерево', async () => {
   const fetchMock = createFetchMock();
   globalThis.fetch = fetchMock;
@@ -750,6 +801,277 @@ test('Sidebar при открытии заметки не пересоздаёт
   expect(screen.getByText('Nested')).toBe(nestedBefore);
 });
 
+test('Sidebar refresh keeps expanded children visible while their fresh page is in flight', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let folderCalls = 0;
+  let releaseRoot;
+  let releaseFolder;
+  const rootGate = new Promise((resolve) => { releaseRoot = resolve; });
+  const folderGate = new Promise((resolve) => { releaseFolder = resolve; });
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children')) {
+      const parentPath = new URL(url, 'http://localhost').searchParams.get('path') || 'notes';
+      if (parentPath === 'notes') {
+        rootCalls += 1;
+        if (rootCalls === 2) await rootGate;
+      }
+      if (parentPath === 'notes/Work') {
+        folderCalls += 1;
+        if (folderCalls === 2) await folderGate;
+      }
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  const work = await screen.findByText('Work');
+  await fireEvent.click(work.closest('button'));
+  expect(await screen.findByText('Alpha')).toBeTruthy();
+
+  const workRow = work.closest('button');
+  const alphaRow = screen.getByText('Alpha').closest('button');
+  const refresh = component.loadTree();
+  await waitFor(() => expect(rootCalls).toBe(2));
+  releaseRoot();
+  await waitFor(() => expect(folderCalls).toBe(2));
+  try {
+    // The old rows remain usable while the replacement page is in flight.
+    expect(screen.getByText('Alpha')).toBeTruthy();
+  } finally {
+    releaseFolder();
+  }
+
+  // Keeping the old rows must not turn the refresh into a stale-only cache.
+  await refresh;
+  expect(await screen.findByText('Inbox')).toBeTruthy();
+  expect(screen.getByText('Work').closest('button')).toBe(workRow);
+  expect(screen.getByText('Alpha').closest('button')).toBe(alphaRow);
+});
+
+test('Sidebar a nested refresh failure commits neither the fresh root nor a partial folder', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let folderCalls = 0;
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children')) {
+      const parentPath = new URL(url, 'http://localhost').searchParams.get('path') || 'notes';
+      if (parentPath === 'notes') {
+        rootCalls += 1;
+        const response = await baseFetch(input, init);
+        if (rootCalls === 2) {
+          const page = await response.json();
+          return jsonResponse({
+            ...page,
+            children: [...page.children, {
+              path: 'notes/Fresh.md', name: 'Fresh.md', is_dir: false, children: [], metadata: { title: 'Fresh', tags: [] },
+            }],
+          });
+        }
+        return response;
+      }
+      if (parentPath === 'notes/Work') {
+        folderCalls += 1;
+        if (folderCalls === 2) {
+          return { ok: false, status: 500, json: async () => ({ detail: 'boom', code: 'internal' }) };
+        }
+      }
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  await fireEvent.click(screen.getByText('Work').closest('button'));
+  const alpha = await screen.findByText('Alpha');
+  const workRow = screen.getByText('Work').closest('button');
+  const alphaRow = alpha.closest('button');
+
+  const result = await component.loadTree();
+
+  expect(result.ok).toBe(false);
+  expect(screen.queryByText('Fresh')).toBeNull();
+  expect(screen.getByText('Alpha').closest('button')).toBe(alphaRow);
+  expect(screen.getByText('Work').closest('button')).toBe(workRow);
+  expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+test('Sidebar overlapping loadTree calls share one queued rerun', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let active = 0;
+  let maxActive = 0;
+  let releaseRoot;
+  const rootGate = new Promise((resolve) => { releaseRoot = resolve; });
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children') && (new URL(url, 'http://localhost').searchParams.get('path') || 'notes') === 'notes') {
+      rootCalls += 1;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      if (rootCalls === 2) await rootGate;
+      const response = await baseFetch(input, init);
+      active -= 1;
+      return response;
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  const first = component.loadTree();
+  await waitFor(() => expect(rootCalls).toBe(2));
+  const second = component.loadTree();
+  const third = component.loadTree();
+  expect(third).toBe(second);
+  releaseRoot();
+  await Promise.all([first, second, third]);
+
+  expect(rootCalls).toBe(3);
+  expect(maxActive).toBe(1);
+});
+
+test('Sidebar load more uses the raw next cursor without an offset', async () => {
+  const baseFetch = createFetchMock();
+  let initialRoot = true;
+  const appends = [];
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children')) {
+      const requestUrl = new URL(url, 'http://localhost');
+      const parentPath = requestUrl.searchParams.get('path') || 'notes';
+      const cursor = requestUrl.searchParams.get('cursor');
+      if (parentPath === 'notes' && initialRoot && !cursor) {
+        initialRoot = false;
+        const response = await baseFetch(input, init);
+        const page = await response.json();
+        return jsonResponse({ ...page, children_has_more: true, children_total: 2, next_cursor: 'cursor-1' });
+      }
+      if (parentPath === 'notes' && cursor) {
+        appends.push(requestUrl);
+        const response = await baseFetch(input, init);
+        const page = await response.json();
+        return jsonResponse({
+          ...page,
+          children: [{ path: 'notes/RootNote.md', name: 'RootNote.md', is_dir: false, children: [], metadata: { title: 'RootNote', tags: [] } }],
+          children_has_more: false,
+          children_total: 2,
+          next_cursor: null,
+          total_notes: 2,
+          pinned: [],
+        });
+      }
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  render(Sidebar);
+  await treeLoaded();
+  const more = await waitFor(() => screen.getByTestId('tree-root-more'));
+  await fireEvent.click(more);
+  await waitFor(() => expect(screen.getByText('RootNote')).toBeTruthy());
+
+  expect(appends).toHaveLength(1);
+  expect(appends[0].searchParams.get('cursor')).toBe('cursor-1');
+  expect(appends[0].searchParams.get('offset')).toBeNull();
+});
+
+test('Sidebar setSelected pages a root target beyond the first page into view', async () => {
+  const baseFetch = createFetchMock();
+  const requests = [];
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children')) {
+      const requestUrl = new URL(url, 'http://localhost');
+      if ((requestUrl.searchParams.get('path') || 'notes') === 'notes') {
+        requests.push(requestUrl);
+        const response = await baseFetch(input, init);
+        const page = await response.json();
+        if (requests.length === 1) {
+          return jsonResponse({
+            ...page,
+            children: [{ path: 'notes/First.md', name: 'First.md', is_dir: false, children: [], metadata: { title: 'First', tags: [] } }],
+            children_has_more: true,
+            children_total: 2,
+            next_cursor: 'target-cursor',
+            pinned: [],
+          });
+        }
+        return jsonResponse({
+          ...page,
+          children: [{ path: 'notes/Target.md', name: 'Target.md', is_dir: false, children: [], metadata: { title: 'Target', tags: [] } }],
+          children_has_more: false,
+          children_total: 2,
+          next_cursor: null,
+          pinned: [],
+        });
+      }
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  expect(screen.getByTestId('tree-root-more')).toBeTruthy();
+  const selected = await component.setSelected('notes/Target.md');
+  expect(selected).toBe(true);
+
+  expect(requests).toHaveLength(2);
+  expect(requests[1].searchParams.get('cursor')).toBe('target-cursor');
+  expect(requests[1].searchParams.get('offset')).toBeNull();
+  expect(screen.getByText('Target').closest('button').getAttribute('aria-current')).toBe('page');
+});
+
+test('Sidebar destruction cancels the draft before another nested page', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let folderCalls = 0;
+  let releaseRoot;
+  const rootGate = new Promise((resolve) => { releaseRoot = resolve; });
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children')) {
+      const parentPath = new URL(url, 'http://localhost').searchParams.get('path') || 'notes';
+      if (parentPath === 'notes') {
+        rootCalls += 1;
+        if (rootCalls === 2) await rootGate;
+      }
+      if (parentPath === 'notes/Work') folderCalls += 1;
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component, unmount } = render(Sidebar);
+  await treeLoaded();
+  await fireEvent.click(screen.getByText('Work').closest('button'));
+  await screen.findByText('Alpha');
+  expect(folderCalls).toBe(1);
+
+  const refresh = component.loadTree();
+  await waitFor(() => expect(rootCalls).toBe(2));
+  unmount();
+  releaseRoot();
+  const result = await refresh;
+
+  expect(result.cancelled).toBe(true);
+  expect(folderCalls).toBe(1);
+});
+
 test('Sidebar называет упавшую фоновую синхронизацию', async () => {
   const fetchMock = createFetchMock();
   globalThis.fetch = fetchMock;
@@ -765,6 +1087,188 @@ test('Sidebar называет упавшую фоновую синхрониз�
   // The reason waits in the tooltip: the row itself stays short.
   await fireEvent.mouseEnter(row);
   await waitFor(() => expect(screen.getByText(uiText.settings.gitReasons['token-rejected'])).toBeTruthy());
+});
+
+test('Sidebar refresh commit clears multi-select when it applies the selection intent', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let releaseRoot;
+  const rootGate = new Promise((resolve) => { releaseRoot = resolve; });
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children') && (new URL(url, 'http://localhost').searchParams.get('path') || 'notes') === 'notes') {
+      rootCalls += 1;
+      if (rootCalls === 2) await rootGate;
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  await fireEvent.click(screen.getByText('Work').closest('button'));
+  const alpha = await screen.findByText('Alpha');
+  await fireEvent.click(alpha.closest('button'), { ctrlKey: true });
+  const selectedText = () => screen.queryByText((_, node) => node?.textContent === uiText.sidebar.selectedNotes(1));
+  await waitFor(() => expect(selectedText()).toBeTruthy());
+
+  const refresh = component.loadTree();
+  await waitFor(() => expect(rootCalls).toBe(2));
+  const selection = component.setSelected('notes/Work/Alpha.md');
+  releaseRoot();
+  await Promise.all([refresh, selection]);
+
+  expect(selectedText()).toBeNull();
+});
+
+test('Sidebar a pin changed during the build wins over the older root list', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let releaseRoot;
+  const rootGate = new Promise((resolve) => { releaseRoot = resolve; });
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children') && (new URL(url, 'http://localhost').searchParams.get('path') || 'notes') === 'notes') {
+      rootCalls += 1;
+      if (rootCalls === 2) await rootGate;
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+  markPinned('notes/Work/Alpha.md', false, 'Alpha');
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  const refresh = component.loadTree();
+  await waitFor(() => expect(rootCalls).toBe(2));
+  markPinned('notes/Work/Alpha.md', true, 'Alpha');
+  releaseRoot();
+
+  try {
+    await refresh;
+    expect(screen.getByText(uiText.sidebar.pinned)).toBeTruthy();
+    expect(screen.getByText('Alpha')).toBeTruthy();
+  } finally {
+    markPinned('notes/Work/Alpha.md', false, 'Alpha');
+  }
+});
+
+test('Sidebar expand during a refresh starts loading only after the fresh root commits', async () => {
+  const baseFetch = createFetchMock();
+  let rootCalls = 0;
+  let folderCalls = 0;
+  let releaseRoot;
+  const rootGate = new Promise((resolve) => { releaseRoot = resolve; });
+  const events = [];
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree/children')) {
+      const parentPath = new URL(url, 'http://localhost').searchParams.get('path') || 'notes';
+      if (parentPath === 'notes') {
+        rootCalls += 1;
+        if (rootCalls === 2) await rootGate;
+        const response = await baseFetch(input, init);
+        if (rootCalls === 2) events.push('root-response');
+        return response;
+      }
+      if (parentPath === 'notes/Work') {
+        folderCalls += 1;
+        events.push('folder-request');
+      }
+    }
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  const refresh = component.loadTree();
+  await waitFor(() => expect(rootCalls).toBe(2));
+  await fireEvent.click(screen.getByText('Work').closest('button'));
+  expect(folderCalls).toBe(0);
+  releaseRoot();
+
+  await refresh;
+  expect(await screen.findByText('Alpha')).toBeTruthy();
+  expect(await screen.findByText('Inbox')).toBeTruthy();
+  expect(folderCalls).toBe(1);
+  expect(events).toEqual(['root-response', 'folder-request']);
+  expect(screen.getByText('Work').closest('button').getAttribute('aria-expanded')).toBe('true');
+});
+
+test('Sidebar a deleted selection stays cleared when the same path reappears', async () => {
+  const external = { deletedAlpha: false };
+  const fetchMock = createFetchMock(external);
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar);
+  await treeLoaded();
+  await fireEvent.click(screen.getByText('Work').closest('button'));
+  const treeZone = () => within(screen.getByTestId('tree-drop-zone'));
+  await treeZone().findByText('Alpha');
+  await component.setSelected('notes/Work/Alpha.md');
+  await waitFor(() => expect(treeZone().getByText('Alpha').closest('button').getAttribute('aria-current')).toBe('page'));
+
+  external.deletedAlpha = true;
+  await component.loadTree();
+  await waitFor(() => expect(treeZone().queryByText('Alpha')).toBeNull());
+
+  external.deletedAlpha = false;
+  await component.loadTree();
+  const recreated = await treeZone().findByText('Alpha');
+  expect(recreated.closest('button').getAttribute('aria-current')).not.toBe('page');
+});
+
+test('Sidebar an older tags answer cannot overwrite the newest tags state', async () => {
+  const baseFetch = createFetchMock();
+  const tagRequests = [];
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url === '/api/tags') return new Promise((resolve) => tagRequests.push(resolve));
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  render(Sidebar, { mobile: true });
+  await treeLoaded();
+  await waitFor(() => expect(tagRequests).toHaveLength(2));
+  tagRequests[1](jsonResponse(['new']));
+  await flushPromises();
+  tagRequests[0](jsonResponse([]));
+  await flushPromises();
+
+  await fireEvent.click(screen.getByTestId('open-more'));
+  expect(screen.getByTestId('open-tags')).toBeTruthy();
+});
+
+test('Sidebar an older property-presence answer cannot resurrect a hidden section', async () => {
+  const baseFetch = createFetchMock();
+  const propertyRequests = [];
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/notes/table')) return new Promise((resolve) => propertyRequests.push(resolve));
+    return baseFetch(input, init);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const { component } = render(Sidebar, { mobile: true });
+  await waitFor(() => expect(propertyRequests).toHaveLength(1));
+  const refresh = component.loadTree();
+  await waitFor(() => expect(propertyRequests).toHaveLength(2));
+  await refresh;
+  propertyRequests[1](jsonResponse({ keys: [] }));
+  await flushPromises();
+  propertyRequests[0](jsonResponse({ keys: ['stale'] }));
+  await flushPromises();
+
+  await fireEvent.click(screen.getByTestId('open-more'));
+  expect(screen.queryByTestId('open-properties')).toBeNull();
 });
 
 test('Sidebar не держит справку внизу: она живёт последним разделом в настройках', async () => {

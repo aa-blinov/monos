@@ -1,8 +1,18 @@
 import { writable, get } from 'svelte/store';
 import { ApiError, get as apiGet } from './api/client.js';
 import { persisted } from './stores/persisted.js';
+import { getVaultRuntime, hasCapability } from './vault/runtime.js';
 
 export const BOARD_PAGE_SIZE = 36;
+
+/**
+ * The identity a board row keys by — dedupe, hydration, each-blocks. The ref id
+ * wins; a legacy path-only Local object falls back to its path, which in Local
+ * IS the identity (id === path). Never the display name.
+ */
+export function noteKey(note) {
+  return note?.id ?? note?.path ?? '';
+}
 
 export const homeRecentNotes = writable([]);
 export const homeRecentHasMore = writable(true);
@@ -17,22 +27,18 @@ export const homeTags = writable([]);
 
 /** Every tag with its count, busiest first: the strip shows the top few and the list behind "more" all of them. Failing to load them only hides the strip. */
 export async function loadHomeTags() {
+  // Tag statistics are a Local listing with no adapter method: the capability
+  // gate is the fail-closed mechanism, so a Cloud runtime never reaches fetch.
+  if (!hasCapability('tags.list')) {
+    homeTags.set([]);
+    return;
+  }
   try {
     const stats = await apiGet('/api/tags/stats');
     const list = Array.isArray(stats) ? stats : stats?.tags;
     homeTags.set(Array.isArray(list) ? list : []);
   } catch {
     homeTags.set([]);
-  }
-}
-
-async function loadHomeRecentTotal(tag) {
-  try {
-    const result = await apiGet('/api/notes/recent/count', { tag: tag || undefined });
-    // A tag chosen meanwhile makes this answer stale.
-    if (get(boardTag) === tag) homeRecentTotal.set(Number(result?.total) || 0);
-  } catch {
-    homeRecentTotal.set(null);
   }
 }
 
@@ -46,27 +52,30 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
   }
   const current = get(homeRecentNotes);
   const offset = append ? current.length : 0;
-  const tag = get(boardTag);
   homeRecentLoading.set(true);
-  if (!append) void loadHomeRecentTotal(tag);
   try {
-    const recent = await apiGet('/api/notes/recent', {
-      limit: BOARD_PAGE_SIZE,
-      offset,
-      sort: get(boardSort),
-      tag: tag || undefined,
-    });
-    const nextNotes = Array.isArray(recent) ? recent : [];
+    // The runtime adapter owns the request and its semantics. Local keeps the
+    // recent+count pair with the persisted sort/tag (count only on the first
+    // page, a count failure answering total null without rejecting the list,
+    // append skipping the count); Cloud sends only limit/offset to
+    // /api/cloud/notes — the persisted Local sort and tag never leak across.
+    const page = await getVaultRuntime().adapter.listNotes({ limit: BOARD_PAGE_SIZE, offset });
+    const nextNotes = Array.isArray(page?.notes) ? page.notes : [];
     if (append) {
-      const seen = new Set(current.map((note) => note.path));
+      // Dedupe by the ref identity, never the display path or name.
+      const seen = new Set(current.map(noteKey));
       homeRecentNotes.set([
         ...current,
-        ...nextNotes.filter((note) => note?.path && !seen.has(note.path)),
+        ...nextNotes.filter((note) => noteKey(note) && !seen.has(noteKey(note))),
       ]);
+      // An append answer carries no total of its own (Local skips the count):
+      // the caller keeps its prior total unless the page answered one.
+      if (typeof page?.total === 'number') homeRecentTotal.set(page.total);
     } else {
       homeRecentNotes.set(nextNotes);
+      homeRecentTotal.set(typeof page?.total === 'number' ? page.total : null);
     }
-    homeRecentHasMore.set(nextNotes.length === BOARD_PAGE_SIZE);
+    homeRecentHasMore.set(Boolean(page?.hasMore));
     homeRecentError.set(null);
   } catch (err) {
     if (err instanceof ApiError) {

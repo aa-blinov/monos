@@ -18,11 +18,11 @@ Three things follow from that answer:
 - The audience is not assumed to live in Markdown and Git. Wiki links, frontmatter and repository-backed sync have to read as ordinary things an app does rather than as machinery for people who already know the tools.
 - The same behaviour on every shipped platform is part of the experience, not a packaging detail.
 
-There is no second audience. No team, no shared vault and no enterprise edition is described anywhere in the repository, and there is nothing to count: the app is distributed through GitHub Releases, with no download numbers, no accounts and no testimonials.
+There is no second audience. No team, no shared vault and no enterprise edition is described anywhere in the repository, and there is nothing to count: the app is distributed through GitHub Releases, with no download numbers, no accounts and no testimonials. This describes the shipped local app; the separate Cloud surface recorded below has its own invite-only accounts and is still in development.
 
 ## Product Purpose
 
-Monos is a local-first desktop notes app. A person writes notes, links them to each other, finds them again later, and can still read every one of them in a plain text editor years afterwards, without an account, a subscription, or a service that may change its mind about the data.
+Monos is a local-first desktop notes app. A person writes notes, links them to each other, finds them again later, and can still read every one of them in a plain text editor years afterwards, without an account, a subscription, or a service that may change its mind about the data. This purpose governs the local app; the approved Cloud direction is a separate, explicitly account-based world recorded below, not a change to this one.
 
 Success for the user is a note that is still there, still readable and still in the same place next year. Success for the product is that the Markdown file on disk is the only copy, and that the index beside it can be thrown away and rebuilt at any time.
 
@@ -34,9 +34,17 @@ Three differences a neighbour could not copy without changing what it is:
 
 - **The file is the only copy.** SQLite is a rebuildable cache. Deleting `notes.db` costs a reindex and nothing else.
 - **The folder can leave.** `notes/` can be opened in any editor, put under any other version control, or copied somewhere else. Monos never moves notes between folders and never writes to a folder it did not open.
-- **Sync is the person's own repository.** The notes folder is the git repository. There is no Monos account, no Monos server and no Monos copy of anything.
+- **Sync is the person's own repository.** The notes folder is the git repository. In the local product there is no Monos account, no Monos server and no Monos copy of anything; the approved Cloud direction would introduce an explicit, separate Monos Cloud service, recorded below as in development rather than shipped.
 
 The public site states it as: "A calm notes app that does not trap your knowledge."
+
+## Cloud (in development)
+
+The approved design ([docs/superpowers/specs/2026-12-19-local-cloud-pwa-design.md](docs/superpowers/specs/2026-12-19-local-cloud-pwa-design.md)) adds a separate, account-based Cloud world beside the local app: independent identities and storage, no automatic synchronization, and explicit export/import as the only transfer between them. Local remains the shipped desktop default and keeps its current local-first behavior.
+
+What exists today is the **Cloud identity foundation and a loopback Cloud web vertical slice**, both in development: invite-only email/password accounts with verified email, Argon2id password hashing, server-side sessions, recovery, rate-limited HTTP routes, an explicit loopback-only development entry point in `cloud/api/`, and a browser client that lists, creates, reads, and updates personal vault notes through the real full-stack loopback stand (`npm run dev:cloud`). The route contract is documented in [docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in [docs/architecture.md](docs/architecture.md).
+
+This foundation explicitly does **not** ship PWA or offline clients, the offline replica, a desktop Cloud client, full parity operations, Local ↔ Cloud transfer (export/import), or any production provider. No production repository, mailer, or rate-limit provider is selected; the production **CLI** startup refuses until real adapters and an HTTPS deployment exist (programmatic loopback composition is only a non-deployment test mechanic). The full approved Cloud scope is not complete and is not claimed here. Login equalizes the Argon2id work factor and the generic request routes return uniform bodies, but these do not eliminate timing side channels — verification/recovery mail timing can still differ between known and unknown accounts, an accepted residual mitigated by rate limiting rather than a claim that timing cannot reveal account existence.
 
 ## Operating Context
 
@@ -79,7 +87,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 
 **Privacy**
 
-- No accounts, no analytics, no telemetry. The ordinary local interface needs no login; optional phone access and MCP use separate bearer tokens, and MCP is loopback-only.
+- No accounts in the local product, no analytics, no telemetry. The ordinary local interface needs no login; optional phone access and MCP use separate bearer tokens, and MCP is loopback-only. The in-development Cloud foundation adds invite-only accounts as an independent surface and adds no analytics or telemetry either.
 - The interface opens no network connection of its own. Medeo (Mono, Sans and Pixel) is shipped in the repository rather than fetched from a CDN, and a remote font or asset would break that property.
 - The repository carries no personal notes. The `notes/` directory is runtime data.
 
@@ -133,7 +141,7 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 - **Voice:** calm and plain. The headline is "A calm notes app that does not trap your knowledge." Restraint carries the personality: no exclamation marks, no urgency, no marketing voice.
 - **Owned assets:** the application icon in `build/`, generated by `scripts/generate-app-icons.mjs`, and the landing page with its eight screenshots in `site/`.
 - **No fabricated proof.** There are no testimonials, user counts, benchmarks or prices in the project, and none may be invented for an About page or a trust section.
-- **No monetization scaffolding.** No accounts, billing or subscription surfaces exist, and the product record does not anticipate any.
+- **No monetization scaffolding.** No billing or subscription surfaces exist, and the product record does not anticipate any. Accounts exist only in the in-development Cloud foundation above, not in the shipped local app.
 
 ## Evidence on Hand
 

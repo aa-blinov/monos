@@ -1,0 +1,299 @@
+import express from 'express';
+import { z } from 'zod';
+import { CloudError } from '../errors.js';
+import { assertPublicUserShape } from './user-record.js';
+import {
+  clearSessionCookie,
+  rateLimit,
+  requireOrigin,
+  requireOwner,
+  requireSession,
+  requireVerified,
+  sessionCookie,
+} from './middleware.js';
+
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MAX = 5;
+const INVALID_REQUEST_DETAIL = 'Invalid request body';
+const INVALID_CREDENTIALS_DETAIL = 'Invalid email or password';
+
+// These schemas deliberately describe structure only. In particular, they do
+// not impose email format, password length, or code format rules: service.js
+// remains the authority for those domain decisions and their error codes.
+const bootstrapBody = z
+  .object({
+    bootstrapToken: z.string(),
+    email: z.string(),
+    password: z.string(),
+  })
+  .strict();
+const emailBody = z.object({ email: z.string() }).strict();
+const acceptInviteBody = z
+  .object({
+    code: z.string(),
+    password: z.string(),
+  })
+  .strict();
+const verifyEmailBody = z.object({ code: z.string() }).strict();
+const loginBody = z
+  .object({
+    email: z.string(),
+    password: z.string(),
+  })
+  .strict();
+const recoveryConfirmBody = z
+  .object({
+    code: z.string(),
+    password: z.string(),
+  })
+  .strict();
+
+function invalidRequestError() {
+  return new CloudError(400, 'invalid_request', INVALID_REQUEST_DETAIL);
+}
+
+function invalidCredentialsError() {
+  // Keep this byte-for-byte aligned with service.js's generic login failure.
+  return new CloudError(401, 'invalid_credentials', INVALID_CREDENTIALS_DETAIL);
+}
+
+// Express 5 forwards rejected async handlers, but this small wrapper makes the
+// boundary explicit and also keeps the route behavior identical on Express
+// versions with different async error handling.
+function asyncRoute(handler) {
+  return async (req, res, next) => {
+    try {
+      await handler(req, res, next);
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+function validateBody(schema, errorFactory = invalidRequestError) {
+  return (req, res, next) => {
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      // Zod issue messages can contain submitted values. Never forward them:
+      // clients receive only the fixed CloudError selected by this route.
+      next(errorFactory());
+      return;
+    }
+    req.body = parsed.data;
+    next();
+  };
+}
+
+function validateGenericEmailBody(schema) {
+  return (req, res, next) => {
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      // Verification/recovery requests intentionally collapse wrong types,
+      // missing fields, unknown keys, and malformed email values to the same
+      // empty 204 as unknown accounts. This prevents structural probes from
+      // becoming an account-enumeration oracle. Malformed JSON and oversized
+      // bodies never reach this middleware; the app's body-parser error
+      // handler separately returns invalid_json or payload_too_large.
+      res.status(204).end();
+      return;
+    }
+    req.body = parsed.data;
+    next();
+  };
+}
+
+// The only JSON representation of a user leaving the HTTP boundary. Do not
+// replace this with a spread of UserRecord: service records intentionally
+// contain passwordHash and may later contain other internal fields. I-4: the
+// public shape is validated at this DTO boundary so a malformed adapter record
+// (non-string id/email/role, or a verifiedAt that is neither null nor an
+// integer) fails closed with a fixed, leak-free server error rather than
+// serializing a partial DTO — JSON would silently drop an undefined verifiedAt
+// or turn NaN into null.
+function publicUserDto(user) {
+  assertPublicUserShape(user);
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    verifiedAt: user.verifiedAt,
+  };
+}
+
+function sendUser(res, status, user) {
+  res.status(status).json({ user: publicUserDto(user) });
+}
+
+function setSessionCookie(res, config, { sessionToken, expiresAt }) {
+  res.setHeader(
+    'Set-Cookie',
+    sessionCookie({
+      token: sessionToken,
+      expiresAt,
+      secure: config.isProduction,
+      isProduction: config.isProduction,
+    }),
+  );
+}
+
+function clearCookie(res, config) {
+  res.setHeader(
+    'Set-Cookie',
+    clearSessionCookie({
+      secure: config.isProduction,
+      isProduction: config.isProduction,
+    }),
+  );
+}
+
+// Creates the single auth router mounted by createApp. All dependencies are
+// explicit: there is no memory repository, mailer, rate-limit store, or clock
+// fallback hidden in this module. The caller supplies one shared clock for the
+// service, session middleware, and every limiter.
+export function createAuthRouter({ service, repo, config, rateLimitStore, clock = () => Date.now() } = {}) {
+  const router = express.Router();
+  const origin = requireOrigin(config);
+  const session = requireSession(repo, { clock });
+  const verified = requireVerified();
+  const owner = requireOwner();
+  const limiter = () =>
+    rateLimit({
+      windowMs: RATE_LIMIT_WINDOW_MS,
+      max: RATE_LIMIT_MAX,
+      clock,
+      store: rateLimitStore,
+    });
+
+  router.post(
+    '/bootstrap',
+    origin,
+    limiter(),
+    validateBody(bootstrapBody),
+    asyncRoute(async (req, res) => {
+      const user = await service.bootstrap(req.body);
+      const session = await service.createSession(user.id);
+      setSessionCookie(res, config, session);
+      sendUser(res, 201, user);
+    }),
+  );
+
+  router.post(
+    '/invitations',
+    session,
+    verified,
+    owner,
+    origin,
+    limiter(),
+    validateBody(emailBody),
+    asyncRoute(async (req, res) => {
+      await service.invite({ actor: req.auth.user, email: req.body.email });
+      res.status(204).end();
+    }),
+  );
+
+  router.post(
+    '/accept-invite',
+    origin,
+    limiter(),
+    validateBody(acceptInviteBody),
+    asyncRoute(async (req, res) => {
+      await service.acceptInvite(req.body);
+      // Acceptance creates an unverified member and mails a verification code;
+      // it deliberately does not create an authenticated session.
+      res.status(204).end();
+    }),
+  );
+
+  router.post(
+    '/verify-email',
+    origin,
+    limiter(),
+    validateBody(verifyEmailBody),
+    asyncRoute(async (req, res) => {
+      const user = await service.verifyEmail(req.body);
+      const session = await service.createSession(user.id);
+      setSessionCookie(res, config, session);
+      sendUser(res, 200, user);
+    }),
+  );
+
+  router.post(
+    '/verification/request',
+    origin,
+    limiter(),
+    validateGenericEmailBody(emailBody),
+    asyncRoute(async (req, res) => {
+      await service.requestVerification(req.body);
+      res.status(204).end();
+    }),
+  );
+
+  router.post(
+    '/login',
+    origin,
+    limiter(),
+    validateBody(loginBody, invalidCredentialsError),
+    asyncRoute(async (req, res) => {
+      const { user, sessionToken, expiresAt } = await service.login(req.body);
+      // Login returns its own fresh session; never create a second one here.
+      setSessionCookie(res, config, { sessionToken, expiresAt });
+      sendUser(res, 200, user);
+    }),
+  );
+
+  // Logout intentionally composes at the HTTP boundary: requireSession has
+  // already parsed, hashed, and validated the cookie and attached req.auth.
+  // Revoke that exact token hash directly instead of re-parsing the raw cookie
+  // or calling service.logout, which would perform a second validation. The
+  // domain service.logout remains available to non-HTTP callers.
+  router.post(
+    '/logout',
+    session,
+    origin,
+    asyncRoute(async (req, res) => {
+      await repo.revokeSession(req.auth.session.tokenHash);
+      clearCookie(res, config);
+      res.status(204).end();
+    }),
+    (err, req, res, next) => {
+      // This route-local error middleware covers Origin, session, and handler
+      // failures. Set only the clearing cookie, then forward the original
+      // error so the app's normal {detail, code} JSON body is preserved.
+      if (err?.status === 401 || err?.status === 403 || err?.statusCode === 401 || err?.statusCode === 403) {
+        clearCookie(res, config);
+      }
+      next(err);
+    },
+  );
+
+  router.get('/me', session, (req, res) => {
+    // No Origin check and no limiter apply to this read-only session route.
+    sendUser(res, 200, req.auth.user);
+  });
+
+  router.post(
+    '/recovery/request',
+    origin,
+    limiter(),
+    validateGenericEmailBody(emailBody),
+    asyncRoute(async (req, res) => {
+      await service.requestRecovery(req.body);
+      res.status(204).end();
+    }),
+  );
+
+  router.post(
+    '/recovery/confirm',
+    origin,
+    limiter(),
+    validateBody(recoveryConfirmBody),
+    asyncRoute(async (req, res) => {
+      await service.confirmRecovery(req.body);
+      // Recovery revokes existing sessions in the domain repository operation;
+      // confirmation itself never issues a replacement session.
+      res.status(204).end();
+    }),
+  );
+
+  return router;
+}

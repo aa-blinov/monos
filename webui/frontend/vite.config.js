@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
+import { coverageConfigDefaults } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,73 +60,196 @@ function contentSecurityPolicy() {
   };
 }
 
-export default defineConfig({
-  plugins: [svelte(), contentSecurityPolicy()],
-  // Under vitest, Svelte would resolve to its server build, where onMount never runs.
-  // Components in jsdom must get the browser build, as they do in the app.
-  resolve: process.env.VITEST
-    ? {
-        conditions: ["browser"],
-        // Precompiled kit (scripts/precompile-test-kit.mjs, run by the test script): aliased only
-        // when the cache exists, so a bare `vitest run` without it falls back to compiling the
-        // kit from source — slower, but never broken.
-        alias: existsSync(kitCacheIndex) && kitCacheFresh()
-          ? [{ find: /^@monos\/ui$/, replacement: kitCacheIndex }]
-          : undefined,
-      }
-    : undefined,
-  test: {
-    environment: "jsdom",
-    // The threads pool was measured faster on a 14-core dev machine (13.1s vs 15.8s wall) but
-    // fails on 4-core CI runners: oversubscribed workers starve the kit menu's exit animation
-    // past the NoteBoard test's waitFor, twice in a row. Forks are the measured-green default
-    // on both. isolate:false was also tried and rejected: without per-file environments 96
-    // tests fail on uncleaned DOM/state leaking between files.
-    // Collect, measured: ~140s summed import work across workers vs ~22s of tests. The cost is
-    // per-worker Svelte compilation of the kit graph (one panel import alone collects in ~8s;
-    // a Tiptap import is 11ms). The test script precompiles the kit to JS once per machine
-    // (scripts/precompile-test-kit.mjs; stamp-cached, ~0.2s when fresh, ~1.6s cold) with a
-    // barrel of only the exports the app imports, and vitest aliases to it when present:
-    // summed collect ~126s, wall ~14.8s warm against the ~15.8–16.9s forks-from-source runs.
-    // Threads, isolate:false, deps optimizer, externalize and worker caps were all measured
-    // rejected around this (see git history) — forks with the precompiled kit is the keeper.
-    // The warm-cache steady state (and this bound) was explicitly accepted by the user on
-    // 2026-12-11; see AGENTS.md, "Measured bounds accepted by the user".
-    setupFiles: ["./src/test/setup.js"],
-    deps: { inline: [/monos-test-kit/] },
-    // Report-only until now had no floor: these thresholds sit a few points under the measured
-    // component-suite coverage (lines and statements 68.5, branches 60.7, functions 44.7) so a drop
-    // fails CI without demanding heroics from ordinary changes. Raise them as coverage grows.
-    // App.test.js is not in this run: the thresholds were measured on the components suite alone,
-    // and App.svelte's shell is exercised behaviourally by e2e. CI still runs App.test.js, without
-    // coverage instrumentation (see .github/workflows/ci.yml).
-    coverage: {
-      provider: "v8",
-      thresholds: { lines: 60, branches: 50, functions: 38, statements: 60 },
+// The Cloud dev server answers every HTML history route (/login, /notes/<id>, …)
+// with cloud.html, the way the Local dev server answers them with index.html.
+// Files, /api and the entry itself pass through untouched. The production build
+// needs no rewrite: the host serves dist-cloud/cloud.html for those routes.
+function cloudHistoryFallback() {
+  return {
+    name: "monos-cloud-history-fallback",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.method !== "GET" && req.method !== "HEAD") return next();
+        const url = (req.url || "").split("?")[0];
+        if (
+          url === "/cloud.html" ||
+          url.startsWith("/api/") ||
+          url.startsWith("/src/") ||
+          url.startsWith("/node_modules/") ||
+          url.startsWith("/@")
+        ) {
+          return next();
+        }
+        const last = url.split("/").pop() || "";
+        if (last.includes(".")) return next(); // a file request: asset, icon, …
+        if (!String(req.headers.accept || "").includes("text/html")) return next();
+        req.url = "/cloud.html";
+        next();
+      });
     },
-  },
-  // Modules that are only imported when a feature is first used (the terminal, the map) are bundled at start. Left to
-  // be found on first use, the dev server bundles them then and reloads the page, which drops what was on screen.
-  optimizeDeps: {
-    include: ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-search', '@xterm/addon-web-links', 'd3-force'],
-    // The kit ships Svelte source; the Svelte plugin compiles it, so Vite must
-    // not pre-bundle it as plain JavaScript.
-    exclude: ['@monos/ui'],
-  },
-  server: {
-    // Loopback only: the API has no authentication, so the dev server must not be
-    // reachable from other machines. Pass --host to share it on purpose.
-    host: "localhost",
-    proxy: {
-      "/api": {
-        target: process.env.VITE_API_URL || "http://127.0.0.1:8000",
-        changeOrigin: true,
-        rewrite: (path) => path,
+  };
+}
+
+// Task 7: the Cloud artifact is not a PWA. Vite copies public/ verbatim into
+// every build output, so the Cloud build removes the two Local PWA files from
+// its own output directory after the copy (Vite copies public/ in prepareOutDir
+// before the bundle is written, and closeBundle runs last). The source public/
+// files and the entire Local build are never touched — this is build
+// configuration, not a deletion of source files or a manual cleaning of
+// generated directories. Exported so the boundary is exercisable directly
+// against a temporary output directory in src/lib/cloud/session.test.js.
+export function removeCloudPwaArtifacts(outDir) {
+  for (const name of ["sw.js", "manifest.webmanifest"]) {
+    rmSync(path.join(outDir, name), { force: true });
+  }
+}
+
+// The Cloud-build-only boundary plugin. Wired into the Cloud mode alone, so the
+// Local build and dev server never run this cleanup.
+function cloudArtifactBoundary() {
+  let outDir = null;
+  return {
+    name: "monos-cloud-artifact-boundary",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      if (outDir) removeCloudPwaArtifacts(outDir);
+    },
+  };
+}
+
+// Task 4: the Cloud web entry is a separate Vite mode. `vite --mode cloud`
+// serves cloud.html and proxies only /api/cloud to the Cloud API;
+// `vite build --mode cloud` emits cloud.html -> dist-cloud. Every other mode
+// keeps the Local entry (index.html -> dist) exactly as it was.
+export default defineConfig(({ mode }) => {
+  const isCloud = mode === "cloud";
+
+  return {
+    plugins: [svelte(), contentSecurityPolicy(), ...(isCloud ? [cloudHistoryFallback(), cloudArtifactBoundary()] : [])],
+    // Under vitest, Svelte would resolve to its server build, where onMount never runs.
+    // Components in jsdom must get the browser build, as they do in the app.
+    resolve: process.env.VITEST
+      ? {
+          conditions: ["browser"],
+          // Precompiled kit (scripts/precompile-test-kit.mjs, run by the test script): aliased only
+          // when the cache exists, so a bare `vitest run` without it falls back to compiling the
+          // kit from source — slower, but never broken.
+          alias: existsSync(kitCacheIndex) && kitCacheFresh()
+            ? [{ find: /^@monos\/ui$/, replacement: kitCacheIndex }]
+            : undefined,
+        }
+      : undefined,
+    test: {
+      environment: "jsdom",
+      // The threads pool was measured faster on a 14-core dev machine (13.1s vs 15.8s wall) but
+      // fails on 4-core CI runners: oversubscribed workers starve the kit menu's exit animation
+      // past the NoteBoard test's waitFor, twice in a row. Forks are the measured-green default
+      // on both. isolate:false was also tried and rejected: without per-file environments 96
+      // tests fail on uncleaned DOM/state leaking between files.
+      // Collect, measured: ~140s summed import work across workers vs ~22s of tests. The cost is
+      // per-worker Svelte compilation of the kit graph (one panel import alone collects in ~8s;
+      // a Tiptap import is 11ms). The test script precompiles the kit to JS once per machine
+      // (scripts/precompile-test-kit.mjs; stamp-cached, ~0.2s when fresh, ~1.6s cold) with a
+      // barrel of only the exports the app imports, and vitest aliases to it when present:
+      // summed collect ~126s, wall ~14.8s warm against the ~15.8–16.9s forks-from-source runs.
+      // Threads, isolate:false, deps optimizer, externalize and worker caps were all measured
+      // rejected around this (see git history) — forks with the precompiled kit is the keeper.
+      // The warm-cache steady state (and this bound) was explicitly accepted by the user on
+      // 2026-12-11; see AGENTS.md, "Measured bounds accepted by the user".
+      setupFiles: ["./src/test/setup.js"],
+      deps: { inline: [/monos-test-kit/] },
+      // Report-only until now had no floor: these thresholds sit a few points under the measured
+      // component-suite coverage (lines and statements 68.5, branches 60.7, functions 44.7) so a drop
+      // fails CI without demanding heroics from ordinary changes. Raise them as coverage grows.
+      // App.test.js is not in this run: the thresholds were measured on the components suite alone,
+      // and App.svelte's shell is exercised behaviourally by e2e. CI still runs App.test.js, without
+      // coverage instrumentation (see .github/workflows/ci.yml).
+      coverage: {
+        provider: "v8",
+        // The Cloud build writes dist-cloud, which Vitest's default dist exclude
+        // does not cover. Generated bundles must not make source coverage depend
+        // on whether a build happened before the test run.
+        exclude: [...coverageConfigDefaults.exclude, "**/dist-cloud/**"],
+        thresholds: { lines: 60, branches: 50, functions: 38, statements: 60 },
       },
     },
-  },
-  build: {
-    outDir: "dist",
-    sourcemap: false,
-  },
+    // Dynamic routes in Svelte markup are invisible to the dependency scanner.
+    // Their packages belong in this hashed include list: first-use discovery
+    // reloads the page, and changing the list's membership invalidates warm Vite metadata.
+    // Add every new lazy-route package here rather than relying on entries,
+    // which Vite does not include in that hash.
+    optimizeDeps: {
+      include: [
+        '@xterm/xterm',
+        '@xterm/addon-fit',
+        '@xterm/addon-search',
+        '@xterm/addon-web-links',
+        'd3-force',
+        '@tiptap/core',
+        '@tiptap/extension-code-block-lowlight',
+        '@tiptap/extension-image',
+        '@tiptap/extension-paragraph',
+        '@tiptap/extension-placeholder',
+        '@tiptap/extension-table',
+        '@tiptap/extension-task-item',
+        '@tiptap/extension-task-list',
+        '@tiptap/extension-underline',
+        '@tiptap/pm/model',
+        '@tiptap/pm/state',
+        '@tiptap/pm/view',
+        '@tiptap/starter-kit',
+        'katex',
+        'lowlight',
+        'mermaid',
+        'prosemirror-markdown',
+        'prosemirror-search',
+        'qrcode-generator',
+        'tiptap-markdown',
+      ],
+      // The kit ships Svelte source; the Svelte plugin compiles it, so Vite must
+      // not pre-bundle it as plain JavaScript.
+      exclude: ['@monos/ui'],
+    },
+    server: {
+      // Loopback only: the API has no authentication, so the dev server must not be
+      // reachable from other machines. Pass --host to share it on purpose.
+      host: "localhost",
+      proxy: isCloud
+        ? {
+            // The Cloud API is its own loopback service. The dev stand
+            // (scripts/cloud-dev.mjs) pins it to http://127.0.0.1:8001 by default
+            // and passes VITE_CLOUD_API_URL to point here at it; the fallback
+            // target is that same deterministic loopback URL, not a temporary
+            // port. The path crosses intact — no rewrite — so the page stays
+            // same-origin with the API it talks to. Local /api is deliberately
+            // NOT proxied in this mode: a Cloud page must never reach the Local
+            // backend.
+            "/api/cloud": {
+              target: process.env.VITE_CLOUD_API_URL || "http://127.0.0.1:8001",
+              changeOrigin: true,
+            },
+          }
+        : {
+            "/api": {
+              target: process.env.VITE_API_URL || "http://127.0.0.1:8000",
+              changeOrigin: true,
+              rewrite: (path) => path,
+            },
+          },
+    },
+    build: isCloud
+      ? {
+          outDir: "dist-cloud",
+          sourcemap: false,
+          rollupOptions: { input: fileURLToPath(new URL("./cloud.html", import.meta.url)) },
+        }
+      : {
+          outDir: "dist",
+          sourcemap: false,
+        },
+  };
 });

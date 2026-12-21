@@ -4,7 +4,8 @@
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { hasConflictMarkers } from '../lib/conflict-markers.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
-  import { boardColumnCount, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags } from '../lib/dashboard.js';
+  import { boardColumnCount, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags, noteKey } from '../lib/dashboard.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { ChevronDown, Copy, ExternalLink, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
@@ -22,6 +23,16 @@
   export let highlight = false;
   export let mobile = false;
   export let showCreateCard = false;
+
+  // The board renders the runtime's refs. The runtime is installed before the
+  // app mounts and changes only across a full document reload, so one snapshot
+  // per mount is the truth. Local-only mechanics (the order menu, grouping,
+  // context actions, drag-drop, excerpt hydration over /api/file) start only in
+  // Local; capability-named features follow their capability.
+  const vault = getVaultRuntime();
+  const localMode = vault.mode === 'local';
+  const can = (name) => vault.capabilities.includes(name);
+  const caps = { tags: can('tags.list'), tree: can('tree.read'), create: can('notes.create') };
 
   const dispatch = createEventDispatcher();
 
@@ -81,16 +92,16 @@
   $: colorOptions = getNoteColorOptions($activeTheme);
 
   $: {
-    const nextSignature = notes.map((note) => `${note.path}:${note.modified || note.lastOpened || ''}:${note.pinned ? 'p' : ''}`).join('|');
+    const nextSignature = notes.map((note) => `${noteKey(note)}:${note.modified || note.lastOpened || ''}:${note.pinned ? 'p' : ''}`).join('|');
     if (nextSignature !== notesSignature) {
       notesSignature = nextSignature;
       // A reset (a pin toggled, a note changed) keeps the excerpts already read for the cards.
-      const loaded = new Map(orderedNotes.filter(hasRealExcerpt).map((note) => [note.path, note.excerpt]));
+      const loaded = new Map(orderedNotes.filter(hasRealExcerpt).map((note) => [noteKey(note), note.excerpt]));
       // What reading a card's note taught (locked, conflicted) is kept the same way, until the list says it itself.
-      const learned = new Map(orderedNotes.filter((note) => note.locked || note.conflict).map((note) => [note.path, { locked: note.locked, conflict: note.conflict }]));
+      const learned = new Map(orderedNotes.filter((note) => note.locked || note.conflict).map((note) => [noteKey(note), { locked: note.locked, conflict: note.conflict }]));
       orderedNotes = notes.map((note) => {
-        const withExcerpt = !hasRealExcerpt(note) && loaded.has(note.path) ? { ...note, excerpt: loaded.get(note.path) } : note;
-        return learned.has(note.path) ? { ...learned.get(note.path), ...withExcerpt } : withExcerpt;
+        const withExcerpt = !hasRealExcerpt(note) && loaded.has(noteKey(note)) ? { ...note, excerpt: loaded.get(noteKey(note)) } : note;
+        return learned.has(noteKey(note)) ? { ...learned.get(noteKey(note)), ...withExcerpt } : withExcerpt;
       });
       hydrateMissingExcerpts(notes);
     }
@@ -195,26 +206,30 @@
   }
 
   async function hydrateMissingExcerpts(nextNotes) {
+    // Excerpt hydration reads Local files over /api/file; the Cloud list DTO
+    // already carries the presenter excerpt, so Cloud cards never hydrate.
+    if (!localMode) return;
     const candidates = nextNotes
       // A locked note has no text to read until it is opened with its passphrase, and a conflicted one has the
       // other devices' markers in it: neither is fetched for a card.
-      .filter((note) => note?.path && !note.locked && !note.conflict && !hasRealExcerpt(note) && !hydratedExcerptPaths.has(note.path))
+      .filter((note) => noteKey(note) && !note.locked && !note.conflict && !hasRealExcerpt(note) && !hydratedExcerptPaths.has(noteKey(note)))
       .slice(0, 24);
 
     for (const note of candidates) {
-      hydratedExcerptPaths.add(note.path);
+      const key = noteKey(note);
+      hydratedExcerptPaths.add(key);
       try {
         const data = await loadFileContent(note.path);
         if (hasConflictMarkers(data.content)) {
-          orderedNotes = orderedNotes.map((item) => item.path === note.path ? { ...item, conflict: true } : item);
+          orderedNotes = orderedNotes.map((item) => noteKey(item) === key ? { ...item, conflict: true } : item);
           continue;
         }
         const excerpt = cardExcerptFromContent(data.content);
-        orderedNotes = orderedNotes.map((item) => item.path === note.path ? { ...item, excerpt } : item);
+        orderedNotes = orderedNotes.map((item) => noteKey(item) === key ? { ...item, excerpt } : item);
       } catch (error) {
         // 423: a locked note answers that way until it is unlocked. That is its state, not a failure to log.
         if (error?.status === 423) {
-          orderedNotes = orderedNotes.map((item) => item.path === note.path ? { ...item, locked: true } : item);
+          orderedNotes = orderedNotes.map((item) => noteKey(item) === key ? { ...item, locked: true } : item);
         } else if (error?.status === 404 || error?.status === 410) {
           // The note went to the trash or was renamed while the board was reading it: the list reloads, nothing to report.
         } else {
@@ -225,8 +240,8 @@
   }
 
   function updateLocalNote(note) {
-    if (!note?.path) return;
-    orderedNotes = orderedNotes.map((item) => item.path === note.path ? { ...item, ...note } : item);
+    if (!noteKey(note)) return;
+    orderedNotes = orderedNotes.map((item) => noteKey(item) === noteKey(note) ? { ...item, ...note } : item);
     dispatch('noteTouched', note);
   }
 
@@ -258,19 +273,19 @@
   }
 
   function openFull(note) {
-    if (!note?.path) return;
+    if (!noteKey(note)) return;
     closeContextMenu();
     dispatch('openFull', note);
   }
 
   function revealNote(note) {
-    if (!note?.path) return;
+    if (!noteKey(note)) return;
     closeContextMenu();
     dispatch('reveal', { path: note.path });
   }
 
   async function copyPath(note) {
-    if (!note?.path || typeof navigator === 'undefined') return;
+    if (!noteKey(note) || typeof navigator === 'undefined') return;
     closeContextMenu();
     await navigator.clipboard?.writeText?.(note.path);
   }
@@ -300,8 +315,9 @@
   // sidebar moves the file. The move itself belongs to the sidebar, which already owns it.
   // Order is deliberately not a thing here: /api/notes/reorder exists, but a manual order in
   // the rebuildable index would not follow the note to another device the way a pin does.
+  // Drag-drop is a Local surface: Cloud cards are not draggable.
   function handleCardDragStart(event, note) {
-    if (!note?.path) return;
+    if (!localMode || !noteKey(note)) return;
     writeNoteDragPayload(event.dataTransfer, [note.path]);
   }
 
@@ -319,6 +335,8 @@
   }
 
   function handleCardContext(event) {
+    // Context actions (pin, colours, reveal, Finder) are a Local surface.
+    if (!localMode) return;
     const { note, x, y, byKeyboard = false, opener = null } = event.detail;
     menuOpener = opener;
     contextMenu = { show: true, note, x, y, byKeyboard };
@@ -334,6 +352,7 @@
      edge are the same step, so a card cannot show through the strip. -->
 <div class="sticky top-0 z-30 mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-2 sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
   <div data-testid="board-toolbar" class="relative z-30 col-start-1 row-start-1 inline-flex items-center gap-1 justify-self-start max-sm:p-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_65%,transparent)] p-1 shadow-sm shadow-black/5 backdrop-blur-sm">
+    {#if localMode}
     <Menu
       items={sortMenuItems}
       label={$localizedText.app.board.sortLabel}
@@ -399,6 +418,7 @@
         class="w-20 appearance-none cursor-pointer select-chevron"
       />
     </div>
+    {/if}
     {#if !mobile && availableColumnCounts.length > 1}
       <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
       <!-- The word names the group, so the numbers need no "columns" after each. -->
@@ -418,6 +438,7 @@
   </div>
   <!-- Creation closes the first row. The folder comes before the note, and only the note is the filled action. -->
   <div class="col-start-3 row-start-1 hidden items-center gap-2 sm:flex">
+    {#if caps.tree}
     <Button
       variant="secondary"
       size="sm"
@@ -429,6 +450,8 @@
       <FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" />
       <span>{$localizedText.app.board.newFolderShort}</span>
     </Button>
+    {/if}
+    {#if caps.create}
     <Button
       variant="primary"
       size="sm"
@@ -440,9 +463,12 @@
       <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
       <span>{$localizedText.app.board.newNoteShort}</span>
     </Button>
+    {/if}
   </div>
   <div class="col-start-2 row-start-1 min-w-0 justify-self-start sm:col-start-1 sm:col-span-3 sm:row-start-2 sm:w-full sm:justify-self-stretch">
+    {#if caps.tags}
     <BoardTags on:choose={(event) => chooseTag(event.detail)} />
+    {/if}
   </div>
 </div>
 {/if}
@@ -462,7 +488,7 @@
         </div>
       {/if}
       <div class={gridClass} style={gridStyle} role="list">
-        {#if showCreateCard && !mobile && !shouldGroupByFolder && group.id === createGroupId && !query.trim()}
+        {#if showCreateCard && !mobile && !shouldGroupByFolder && group.id === createGroupId && !query.trim() && caps.create}
           <!-- An invitation, not a note: a dashed outline that steps forward on hover, so the first slot
                does not weigh like a blank card. Inside a folder group it looked as if that folder were already chosen. -->
           <Button variant="text" size="sm"
@@ -479,13 +505,13 @@
             </span>
           </Button>
         {/if}
-        {#each group.notes as note (note.path)}
+        {#each group.notes as note (noteKey(note))}
           <NoteCard
             {note}
             {query}
             {highlight}
             compact={mobile}
-            draggable={!highlight}
+            draggable={!highlight && localMode}
             on:dragStart={(event) => handleCardDragStart(event.detail.event, event.detail.note)}
             on:open={(event) => openFull(event.detail)}
             on:context={handleCardContext}

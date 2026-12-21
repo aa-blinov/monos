@@ -1,0 +1,338 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
+import { CloudError, errorHandler } from './errors.js';
+import { bootTestServer } from '../support/test-server.js';
+import { createMemoryRateLimitStore } from '../support/memory-rate-limit-store.js';
+
+// Repo/mailer marker fakes stand in for the support adapters without importing
+// them: the composition guard keys on the declared isMemoryAdapter contract
+// alone. The rate-limit fake uses the real hit implementation because Task 7
+// constructs its limiters eagerly; its marker remains explicit for guard tests.
+const markedRateLimitStore = (isMemoryAdapter) => ({
+  ...createMemoryRateLimitStore(),
+  isMemoryAdapter,
+});
+
+const memoryAdapters = () => ({
+  repo: { isMemoryAdapter: true },
+  mailer: { isMemoryAdapter: true },
+  rateLimitStore: markedRateLimitStore(true),
+  vaultRepo: { isMemoryAdapter: true },
+  noteObjects: { isMemoryAdapter: true },
+});
+
+// Fakes standing in for real production adapters: they declare the contract
+// with an explicit isMemoryAdapter: false.
+const nonMemoryAdapters = () => ({
+  repo: { isMemoryAdapter: false },
+  mailer: { isMemoryAdapter: false },
+  rateLimitStore: markedRateLimitStore(false),
+  vaultRepo: { isMemoryAdapter: false },
+  noteObjects: { isMemoryAdapter: false },
+});
+
+const developmentConfig = loadConfig({
+  NODE_ENV: 'development',
+  CLOUD_ALLOWED_ORIGINS: 'http://localhost:5173',
+  CLOUD_BOOTSTRAP_TOKEN: 'dev-bootstrap',
+});
+
+const productionConfig = loadConfig({
+  NODE_ENV: 'production',
+  CLOUD_ALLOWED_ORIGINS: 'https://cloud.example.com',
+  CLOUD_BOOTSTRAP_TOKEN: 'prod-bootstrap',
+});
+
+test('GET /api/cloud/health returns 200 with { status: "ok" }', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+  const response = await server.call('GET', '/api/cloud/health');
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { status: 'ok' });
+});
+
+test('an unknown API route answers 404 with the JSON { detail, code } shape', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+  const response = await server.call('GET', '/api/cloud/no-such-route');
+  assert.equal(response.status, 404);
+  assert.deepEqual(response.body, { detail: 'Not found', code: 'not_found' });
+});
+
+test('a malformed JSON body answers 400 invalid_json, not a stack trace', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+  const response = await fetch(`${server.base}/api/cloud/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{not valid json',
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), {
+    detail: 'Request body must be valid JSON',
+    code: 'invalid_json',
+  });
+});
+
+test('the JSON body limit answers 413 payload_too_large for oversized bodies', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+  const response = await fetch(`${server.base}/api/cloud/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'a'.repeat(11 * 1024) }),
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), {
+    detail: 'Request body is too large',
+    code: 'payload_too_large',
+  });
+});
+
+test('CloudError carries status, code, and detail', () => {
+  const err = new CloudError(403, 'owner_required', 'Owner role required');
+  assert.ok(err instanceof Error);
+  assert.equal(err.status, 403);
+  assert.equal(err.code, 'owner_required');
+  assert.equal(err.detail, 'Owner role required');
+  assert.equal(err.message, 'Owner role required');
+});
+
+test('unexpected errors answer a generic 500 without stacks, secrets, or local paths', () => {
+  const res = {
+    statusCode: undefined,
+    body: undefined,
+    headersSent: false,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+  errorHandler(new Error('boom at /Users/secret/project/secret.js:42'), {}, res, () => {});
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(res.body, { detail: 'Internal server error', code: 'internal_error' });
+  assert.ok(!JSON.stringify(res.body).includes('/Users'));
+  assert.ok(!JSON.stringify(res.body).includes('boom'));
+});
+
+test('the error handler delegates to the default handler once headers are sent', () => {
+  const err = new Error('late failure');
+  let forwarded = null;
+  errorHandler(err, {}, { headersSent: true }, (forwardedErr) => {
+    forwarded = forwardedErr;
+  });
+  assert.equal(forwarded, err);
+});
+
+test('createApp refuses an omitted config with invalid_config', () => {
+  for (const args of [undefined, null, { ...memoryAdapters() }, { ...nonMemoryAdapters() }]) {
+    assert.throws(
+      () => createApp(args),
+      (err) => err instanceof CloudError && err.code === 'invalid_config',
+      `expected args ${JSON.stringify(args)} to be refused`,
+    );
+  }
+});
+
+test('createApp refuses a forged config look-alike with invalid_config', () => {
+  const forgedDevelopment = {
+    nodeEnv: 'development',
+    isProduction: false,
+    allowedOrigins: [],
+    bootstrapToken: '',
+  };
+  const forgedProduction = {
+    nodeEnv: 'production',
+    isProduction: true,
+    allowedOrigins: ['https://cloud.example.com'],
+    bootstrapToken: 'x',
+  };
+  // A forged non-production config must not let memory adapters compose.
+  assert.throws(
+    () => createApp({ ...memoryAdapters(), config: forgedDevelopment }),
+    (err) => err.code === 'invalid_config',
+  );
+  assert.throws(
+    () => createApp({ ...nonMemoryAdapters(), config: forgedProduction }),
+    (err) => err.code === 'invalid_config',
+  );
+});
+
+test('createApp refuses a tampered copy of a loaded config with invalid_config', () => {
+  const flippedToDevelopment = { ...productionConfig, isProduction: false };
+  const flippedToProduction = { ...developmentConfig, isProduction: true };
+  // Flipping the production flag on a copy must not re-open composition.
+  assert.throws(
+    () => createApp({ ...memoryAdapters(), config: flippedToDevelopment }),
+    (err) => err.code === 'invalid_config',
+  );
+  assert.throws(
+    () => createApp({ ...nonMemoryAdapters(), config: flippedToProduction }),
+    (err) => err.code === 'invalid_config',
+  );
+});
+
+test('createApp refuses unmarked adapters in every environment with invalid_adapter_contract', () => {
+  for (const config of [developmentConfig, productionConfig]) {
+    const unmarked = { repo: {}, mailer: { isMemoryAdapter: false }, rateLimitStore: { isMemoryAdapter: false } };
+    assert.throws(
+      () => createApp({ ...unmarked, config }),
+      (err) => err.code === 'invalid_adapter_contract',
+      'expected an unmarked repo to be refused',
+    );
+    const nonBoolean = {
+      repo: { isMemoryAdapter: 'yes' },
+      mailer: { isMemoryAdapter: false },
+      rateLimitStore: { isMemoryAdapter: false },
+    };
+    assert.throws(
+      () => createApp({ ...nonBoolean, config }),
+      (err) => err.code === 'invalid_adapter_contract',
+      'expected a non-boolean marker to be refused',
+    );
+    const omitted = { mailer: { isMemoryAdapter: false }, rateLimitStore: { isMemoryAdapter: false } };
+    assert.throws(
+      () => createApp({ ...omitted, config }),
+      (err) => err.code === 'invalid_adapter_contract',
+      'expected an omitted repo to be refused',
+    );
+  }
+});
+
+test('production composition refuses a memory repo, mailer, or rate-limit store', () => {
+  for (const name of ['repo', 'mailer', 'rateLimitStore']) {
+    const adapters = { ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true } };
+    assert.throws(
+      () => createApp({ ...adapters, config: productionConfig }),
+      (err) => err instanceof CloudError && err.code === 'development_adapters_forbidden',
+      `expected a memory ${name} to be refused in production`,
+    );
+  }
+});
+
+test('production composition refuses memory adapters before opening a listener', async () => {
+  await assert.rejects(
+    () => bootTestServer({ ...memoryAdapters(), config: productionConfig }),
+    (err) => err.code === 'development_adapters_forbidden',
+  );
+});
+
+test('bootTestServer refuses an omitted config before opening a listener', async () => {
+  let server;
+  try {
+    server = await bootTestServer({ ...memoryAdapters() });
+  } catch (err) {
+    assert.equal(err.code, 'invalid_config');
+    return;
+  }
+  // Pre-fix behavior composes anyway; release the listener before failing so
+  // the test run cannot hang on an open server.
+  await server.stop();
+  assert.fail('bootTestServer composed without a config');
+});
+
+test('development composition accepts explicit memory adapters', () => {
+  assert.doesNotThrow(() => createApp({ ...memoryAdapters(), config: developmentConfig }));
+});
+
+test('production composition accepts adapters that explicitly declare isMemoryAdapter: false', () => {
+  assert.doesNotThrow(() => createApp({ ...nonMemoryAdapters(), config: productionConfig }));
+});
+
+test('development composition accepts adapters that explicitly declare isMemoryAdapter: false', () => {
+  assert.doesNotThrow(() => createApp({ ...nonMemoryAdapters(), config: developmentConfig }));
+});
+
+test('createApp refuses a missing, unmarked, or non-boolean vaultRepo or noteObjects in every environment', () => {
+  for (const config of [developmentConfig, productionConfig]) {
+    for (const name of ['vaultRepo', 'noteObjects']) {
+      const omitted = { ...nonMemoryAdapters() };
+      delete omitted[name];
+      assert.throws(
+        () => createApp({ ...omitted, config }),
+        (err) => err instanceof CloudError && err.code === 'invalid_adapter_contract',
+        `expected an omitted ${name} to be refused`,
+      );
+      assert.throws(
+        () => createApp({ ...nonMemoryAdapters(), [name]: {}, config }),
+        (err) => err.code === 'invalid_adapter_contract',
+        `expected an unmarked ${name} to be refused`,
+      );
+      assert.throws(
+        () => createApp({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: 'yes' }, config }),
+        (err) => err.code === 'invalid_adapter_contract',
+        `expected a non-boolean ${name} marker to be refused`,
+      );
+    }
+  }
+});
+
+test('production composition refuses a memory vaultRepo or noteObjects', () => {
+  for (const name of ['vaultRepo', 'noteObjects']) {
+    assert.throws(
+      () => createApp({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true }, config: productionConfig }),
+      (err) => err instanceof CloudError && err.code === 'development_adapters_forbidden',
+      `expected a memory ${name} to be refused in production`,
+    );
+    // Development accepts the same explicit memory marker.
+    assert.doesNotThrow(() => createApp({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true }, config: developmentConfig }));
+  }
+});
+
+test('production composition refuses memory vault adapters before opening a listener', async () => {
+  for (const name of ['vaultRepo', 'noteObjects']) {
+    let server;
+    try {
+      server = await bootTestServer({ ...nonMemoryAdapters(), [name]: { isMemoryAdapter: true }, config: productionConfig });
+    } catch (err) {
+      assert.equal(err.code, 'development_adapters_forbidden', `expected a memory ${name} to be refused`);
+      continue;
+    }
+    // Pre-fix behavior composes anyway; release the listener before failing so
+    // the test run cannot hang on an open server.
+    await server.stop();
+    assert.fail(`expected a memory ${name} to be refused before listen`);
+  }
+});
+
+test('the notes JSON parser accepts bodies above the global 10kb limit while auth keeps it', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+
+  // An 11kb body on the notes boundary passes the 20mb notes parser and meets
+  // the session guard (401), not the 10kb parser (413).
+  const notesResponse = await fetch(`${server.base}/api/cloud/notes`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'a.md', content: 'x'.repeat(11 * 1024) }),
+  });
+  assert.equal(notesResponse.status, 401);
+  assert.deepEqual(await notesResponse.json(), { detail: 'Authentication required', code: 'unauthorized' });
+
+  // The same 11kb body on an auth route is still refused by the 10kb parser.
+  const authResponse = await fetch(`${server.base}/api/cloud/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'a'.repeat(11 * 1024), password: 'unused' }),
+  });
+  assert.equal(authResponse.status, 413);
+  assert.deepEqual(await authResponse.json(), { detail: 'Request body is too large', code: 'payload_too_large' });
+});
+
+test('the notes JSON parser refuses bodies above 20mb with 413 payload_too_large', async (t) => {
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig });
+  t.after(() => server.stop());
+  const response = await fetch(`${server.base}/api/cloud/notes`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'huge.md', content: 'x'.repeat(21 * 1024 * 1024) }),
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { detail: 'Request body is too large', code: 'payload_too_large' });
+});

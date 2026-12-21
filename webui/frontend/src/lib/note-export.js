@@ -7,6 +7,17 @@
  * print.js, because only the desktop shell can render it.
  */
 import { marked } from 'marked';
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
+// Export is a Local-only external effect. Check both mode and capability in
+// the owning wrapper so a Cloud or unconfigured runtime cannot reach fetch.
+function requireLocalExport() {
+  const runtime = getVaultRuntime();
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes('export')) {
+    throw capabilityRequired('export');
+  }
+}
 
 // Символы, запрещённые в именах файлов хотя бы одной из систем.
 const UNSAFE_FILE_CHARS = /[\\/?%*:|"<>\u0000-\u001f]/g;
@@ -81,6 +92,7 @@ export function markdownToPlainText(markdown) {
 
 /** The note as the print view renders it: one standalone HTML document. */
 export async function fetchNoteHtml(notePath) {
+  requireLocalExport();
   const response = await fetch(`/api/print/note?path=${encodeURIComponent(notePath)}`);
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -94,6 +106,7 @@ export async function fetchNoteHtml(notePath) {
  * note has none (then the plain file is enough).
  */
 export async function fetchExportBundle(notePath, fileName, content, source = content) {
+  requireLocalExport();
   const response = await fetch('/api/print/bundle', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

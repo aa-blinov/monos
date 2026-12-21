@@ -1,3 +1,20 @@
+<script context="module">
+  import { localNoteRef } from './lib/vault/contract.js';
+
+  // The navigation identity rule, exported for the workspace tests. A ref
+  // routes by its identity — the UUID in Cloud, the notes/… path in Local. A
+  // legacy path-only event stays compatible only in Local, where the path IS
+  // the identity; in Cloud it carries no identity and fails closed
+  // (note_ref_required) before any transport.
+  export function toNavRef(detail, localMode) {
+    if (!detail || typeof detail !== 'object') return null;
+    if (detail.id) return detail;
+    // isDir rides along: the mobile sidebar stays open for a folder, as before.
+    if (detail.path && localMode) return localNoteRef(detail.path, { name: detail.name, isDir: detail.isDir });
+    return null;
+  }
+</script>
+
 <script>
   import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -18,7 +35,7 @@ import { get } from 'svelte/store';
   import { localizedText, locale } from './lib/strings.js';
   import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
-  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentError, loadHomeRecentNotes } from './lib/dashboard.js';
+  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentError, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
 import { pickAndImport } from './lib/backup.js';
 import { focusNoteBody, settingsSection } from './stores.js';
 import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyncPolicy, setBusyCheck, startAutoSync, stopAutoSync } from './lib/git-sync.js';
@@ -27,7 +44,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { urlSearchQuery, searchUrlReady, restoredInitialUrlSearch, searchParamFromUrl, syncSearchUrl } from './lib/search-query.js';
   import { loadShellSettings } from './lib/shell-settings.js';
   import { runSearch, loadMoreSearch } from './lib/search-results.js';
-  import { createNoteRequest, renameItemRequest } from './lib/sidebar-api.js';
+  import { renameItemRequest } from './lib/sidebar-api.js';
+  import { getVaultRuntime } from './lib/vault/runtime.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
   import { loadTemplateSettings } from './lib/template-library.js';
   import { dismissTrashedNotice, trashedNotice, undoTrash, UNDO_TRASH_MS } from './lib/trash-undo.js';
@@ -38,6 +56,45 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { listenForNoteChanges } from './lib/notes-events.js';
   import { agentReviewOpen, refreshAgentReview, syncBlockedByReview } from './lib/agent-review.js';
   import AgentReviewModal from './components/AgentReviewModal.svelte';
+
+  // Task 4: the Cloud entry mounts App under its own account bar. The embedded
+  // layout drops the desktop title bar and fills the host's remaining height
+  // instead of the whole viewport. The Local default (embedded = false) keeps
+  // the exact current layout; Task 5 builds on this prop.
+  export let embedded = false;
+
+  // The vault runtime is installed before App mounts (main.js, or the Cloud
+  // session after verification) and changes only across a full document
+  // reload, so one capability snapshot per mount is the truth. Cloud holds only
+  // the four note capabilities plus cloud.session: everything Local-only below
+  // starts only with its capability (or in Local mode, for Local-product
+  // surfaces that have no capability name), so a Cloud startup loads nothing
+  // but the note list, routing, locale/theme and responsive state.
+  const vault = getVaultRuntime();
+  const localMode = vault.mode === 'local';
+  const can = (name) => vault.capabilities.includes(name);
+  const caps = {
+    tree: can('tree.read'),
+    search: can('search'),
+    tags: can('tags.list'),
+    create: can('notes.create'),
+    templates: can('templates'),
+    trash: can('trash'),
+    settings: can('settings.sync'),
+    map: can('map'),
+    attachments: can('attachments'),
+    favorites: can('favorites'),
+    properties: can('notes.properties'),
+    savedSearches: can('savedSearches'),
+    git: can('localGit'),
+    terminal: can('terminal'),
+    palette: can('commandPalette'),
+    help: can('help'),
+  };
+
+  // Local drop/shell handlers attach only in Local mode; in Cloud the root
+  // div keeps the browser's default drop behavior and no shell handler runs.
+  const noop = () => {};
 
   // An address the app does not know is shown as such (the Not found page), not silently swapped for another page.
   const initialRoutePath = typeof window !== 'undefined' ? window.location.pathname : '/';
@@ -71,6 +128,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
 
   onMount(() => {
+    if (!caps.settings) return;
     window.addEventListener('pagehide', flushPreferences);
     return () => window.removeEventListener('pagehide', flushPreferences);
   });
@@ -99,6 +157,21 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       || (tagPanelOpen ? 'openTags' : savedSearchPanelOpen ? 'openSavedSearches' : '');
   $: settingsOpen = routePath === '/settings';
 
+  // A known screen the current vault does not carry shows a truthful
+  // unavailable state instead of mounting a Local screen that would issue
+  // Local requests on mount.
+  const routeCapabilities = {
+    '/settings': 'settings',
+    '/help': 'help',
+    '/trash': 'trash',
+    '/templates': 'templates',
+    '/properties': 'properties',
+    '/favorites': 'favorites',
+    '/attachments': 'attachments',
+    '/map': 'map',
+  };
+  $: unavailableRoute = routeCapabilities[routePath] && !caps[routeCapabilities[routePath]] ? routePath : null;
+
   let boardScrollContainer = null;
   let boardScrollTop = 0;
   let pendingBoardScrollTop = null;
@@ -115,7 +188,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let quickNoteIssue = '';
   let syncError = '';
   if (!$urlSearchQuery) urlSearchQuery.set(searchParamFromUrl().trim());
-  if ($urlSearchQuery) $searchQuery = $urlSearchQuery;
+  if (caps.search && $urlSearchQuery) $searchQuery = $urlSearchQuery;
 
   // Once asked for the terminal stays mounted, so hiding it keeps the shells running.
   let terminalWanted = false;
@@ -124,7 +197,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // The palette's code loads on first open, then it stays mounted: its query and list state survive
   // between opens exactly as they did when it was imported statically. The board opens without it.
   let paletteModule = null;
-  $: if ($commandPaletteOpen && !paletteModule) {
+  $: if (caps.palette && $commandPaletteOpen && !paletteModule) {
     import('./components/CommandPalette.svelte').then((module) => { paletteModule = module.default; });
   }
 
@@ -156,8 +229,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   });
   // An emptied search field ends the search. The query from the URL only seeds the
   // field on first load (below); falling back to it here kept old results on screen.
-  $: activeSearchQuery = isDashboardRoute ? $searchQuery.trim() : '';
-  $: if (!$searchUrlReady && isDashboardRoute && $urlSearchQuery && !$restoredInitialUrlSearch) {
+  // Without the search capability no search surface renders at all.
+  $: activeSearchQuery = isDashboardRoute && caps.search ? $searchQuery.trim() : '';
+  // The Local hint claims the files are on disk; Cloud answers no Local claim.
+  $: boardLoadFailedHint = localMode ? $localizedText.app.board.loadFailedHint : $localizedText.app.board.loadFailedHintCloud;
+  $: if (caps.search && !$searchUrlReady && isDashboardRoute && $urlSearchQuery && !$restoredInitialUrlSearch) {
     restoredInitialUrlSearch.set(true);
     $searchQuery = $urlSearchQuery;
     void runRestoredSearch($urlSearchQuery);
@@ -212,44 +288,44 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     const isTypingTarget = target
       && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
 
-    if ((e.metaKey || e.ctrlKey) && key === 'k') {
+    if (caps.palette && (e.metaKey || e.ctrlKey) && key === 'k') {
       e.preventDefault();
       openCommandPalette('commands');
       return;
     }
     // The terminal, as in code editors: ⌘J, or Ctrl+` (the key above Tab). Desktop app only.
-    if (terminalBridge && (((e.metaKey || e.ctrlKey) && key === 'j') || (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')))) {
+    if (terminalEnabled && (((e.metaKey || e.ctrlKey) && key === 'j') || (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')))) {
       e.preventDefault();
       toggleTerminal();
       return;
     }
     // Help: ⌘/ is the desktop menu's accelerator; in a browser (no menu) the page answers the same key.
-    if ((e.metaKey || e.ctrlKey) && key === '/' && !e.altKey) {
+    if (caps.help && (e.metaKey || e.ctrlKey) && key === '/' && !e.altKey) {
       e.preventDefault();
       openHelp();
       return;
     }
     // «?» — шпаргалка клавиш, как в редакторах: тот, кто ищет клавиши, не должен читать всю справку.
-    if (e.key === '?' && !isTypingTarget && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (caps.help && e.key === '?' && !isTypingTarget && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       helpRequest += 1;
       openHelp('settings/shortcuts');
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && key === 'o') {
+    if (caps.palette && (e.metaKey || e.ctrlKey) && key === 'o') {
       e.preventDefault();
       openCommandPalette('notes');
       return;
     }
     // In text ⌘B is bold; the sidebar toggles only when the caret is not in a field or the note.
-    if ((e.metaKey || e.ctrlKey) && key === 'b' && !isTypingTarget) {
+    if (caps.tree && (e.metaKey || e.ctrlKey) && key === 'b' && !isTypingTarget) {
       e.preventDefault();
       toggleSidebar();
       return;
     }
     // ⌘⇧S — синхронизация: коммит, затем получить и отправить. Рядом с ⌘S, потому что это
     // то же «сохранить», только для всего хранилища и в обе стороны.
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === 's' && !e.altKey) {
+    if (caps.git && (e.metaKey || e.ctrlKey) && e.shiftKey && key === 's' && !e.altKey) {
       e.preventDefault();
       sidebarComponent?.startSync?.();
       return;
@@ -259,7 +335,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       openNewNoteFlow();
       return;
     }
-    if (isDashboardRoute && (((e.metaKey || e.ctrlKey) && e.shiftKey && key === 'f') || (!isTypingTarget && key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey))) {
+    if (caps.search && isDashboardRoute && (((e.metaKey || e.ctrlKey) && e.shiftKey && key === 'f') || (!isTypingTarget && key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey))) {
       e.preventDefault();
       headerComponent?.openSearch?.();
     }
@@ -280,9 +356,23 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
 
   // The native menu bar of the desktop app: the shell sends a command, the page does the work.
+  // Every bridge call requires Local mode AND a bridge that is actually present, so a Cloud
+  // runtime never touches the shell even if a bridge object were present. The presence is
+  // checked live here, not from the runtime's capability snapshot: the shell attaches the
+  // bridge when the window opens, which can be after the runtime was configured.
   const menuBridge = typeof window !== 'undefined' ? window.monosMenu : null;
+  const menuEnabled = localMode && Boolean(menuBridge);
+  // The agent terminal bridge, same threat model as the menu: a shell object may
+  // exist while the runtime is Cloud, and nothing Local may run because of it.
+  const terminalEnabled = localMode && Boolean(terminalBridge);
+
+  // Shell surfaces ask for the terminal through events; the mode gate lives here
+  // so no caller can open it under a Cloud runtime even with a bridge present.
+  function openTerminalFromShell() {
+    if (terminalEnabled) toggleTerminal();
+  }
   // The menu speaks the interface language.
-  $: menuBridge?.setLocale($locale);
+  $: if (menuEnabled) menuBridge?.setLocale($locale);
   // The document speaks it too: a screen reader reads the page with the right voice.
   $: document.documentElement.lang = $locale;
   let windowTitle = '';
@@ -291,7 +381,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   $: document.title = windowTitle;
   // The menu also shows what the window shows: the checkmarks and the items that need a note.
   $: updateMenuState({ sidebar: $sidebarOpen, terminal: $terminalOpen, printAppearance });
-  $: menuBridge?.setState($menuState);
+  $: if (menuEnabled) menuBridge?.setState($menuState);
   // The Help takes its topic from the address when it opens; asking for a topic while it is open
   // remounts it, so the topic is applied.
   let helpRequest = 0;
@@ -300,7 +390,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (command === 'new-note') openNewNoteFlow();
     else if (command === 'open-note') openCommandPalette('notes');
     else if (command === 'palette') openCommandPalette('commands');
-    else if (command === 'terminal') toggleTerminal();
+    else if (command === 'terminal' && terminalEnabled) toggleTerminal();
     else if (command === 'toggle-sidebar') toggleSidebar();
     else if (command === 'focus') editorViewCommand.set({ kind: 'focus', id: Date.now() });
     else if (command === 'outline') editorViewCommand.set({ kind: 'outline', id: Date.now() });
@@ -387,8 +477,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
   /**
    * The menu's «Недавние заметки»: the notes opened last, as in any desktop app.
+   * A Local shell surface: in Cloud it never runs and never requests.
    */
   async function loadMenuRecentNotes() {
+    if (!localMode) return;
     try {
       const response = await fetch('/api/notes/recent?limit=5&sort=opened');
       const list = response.ok ? await response.json() : [];
@@ -479,40 +571,51 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     // A link to a note opens that note, also in a fresh window or from another device, where the
     // remembered view is still the board.
     if (routePath.startsWith('/notes/')) $noteView = 'list';
+    // The note list is the one load every vault supports; the runtime adapter owns the request.
     void loadHomeRecentNotes();
-    void loadMenuRecentNotes();
-    void refreshConflicts();
+    // Everything below is a Local-product surface: each starts only with its capability (or in
+    // Local mode), so a Cloud startup loads nothing but the list, routing, locale/theme and
+    // responsive state — no menu-recent fetch, Git/conflict refresh, server preference sync,
+    // SSE, template settings, agent review, auto-sync or local drop/shell handlers.
+    if (localMode) void loadMenuRecentNotes();
+    if (caps.git) void refreshConflicts();
     // Files changed outside Monos (an agent in the terminal): the board and the tree follow; the open note
     // reads its file again by itself (lib/notes-events.js).
-    if (terminalBridge) void refreshAgentReview();
+    if (terminalEnabled) void refreshAgentReview();
     // A note path clicked in the terminal opens the note.
-    stopNoteLinks = noteLinkRequest.subscribe((request) => {
-      if (!request?.path) return;
-      noteLinkRequest.set(null);
-      handleNavigate({ detail: { path: request.path, name: request.path.split('/').pop(), isDir: false } });
-    });
-    stopNoteChanges = listenForNoteChanges({
-      onReview: () => { void refreshAgentReview(); },
-      onFiles: () => {
-        void loadHomeRecentNotes();
-        void sidebarComponent?.loadTree?.();
-        void refreshConflicts();
-      },
-    });
-    stopMenuCommands = menuBridge?.onCommand?.(runMenuCommand) || (() => {});
-    void applyShellSettings();
-    void loadTemplateSettings();
+    if (terminalEnabled) {
+      stopNoteLinks = noteLinkRequest.subscribe((request) => {
+        if (!request?.path) return;
+        noteLinkRequest.set(null);
+        handleNavigate({ detail: { path: request.path, name: request.path.split('/').pop(), isDir: false } });
+      });
+    }
+    if (localMode) {
+      stopNoteChanges = listenForNoteChanges({
+        onReview: () => { void refreshAgentReview(); },
+        onFiles: () => {
+          void loadHomeRecentNotes();
+          void sidebarComponent?.loadTree?.();
+          if (caps.git) void refreshConflicts();
+        },
+      });
+    }
+    stopMenuCommands = menuEnabled ? (menuBridge?.onCommand?.(runMenuCommand) || (() => {})) : (() => {});
+    if (caps.settings) void applyShellSettings();
+    if (caps.templates) void loadTemplateSettings();
     // Pull on launch and every few minutes. Uploads stay manual; a stale device
     // is the main source of conflicts on a second machine.
     // Whether a repository is connected comes from refreshConflicts() above, which reads the git status.
-    setBusyCheck(() => {
-      const state = get(editorState);
-      return Boolean(state?.saving || state?.dirty);
-    });
-    // Git belongs to the computer that holds the vault. A phone may read and edit notes, but it
-    // must not make the desktop commit, pull or push on its behalf.
-    if (onThisComputer) void startAutoSyncWithSavedChoices();
-    restoreSearchFromUrl();
+    if (caps.git) {
+      setBusyCheck(() => {
+        const state = get(editorState);
+        return Boolean(state?.saving || state?.dirty);
+      });
+      // Git belongs to the computer that holds the vault. A phone may read and edit notes, but it
+      // must not make the desktop commit, pull or push on its behalf.
+      if (onThisComputer) void startAutoSyncWithSavedChoices();
+    }
+    if (caps.search) restoreSearchFromUrl();
     searchUrlReady.set(true);
     const handlePopState = () => {
       setRoutePath(window.location.pathname);
@@ -538,7 +641,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     };
   });
 
-  $: if ($searchUrlReady && isDashboardRoute) syncSearchUrl($searchQuery);
+  $: if (caps.search && $searchUrlReady && isDashboardRoute) syncSearchUrl($searchQuery);
 
   // keepalive: the last choice before the window closes still gets there.
   function sendPreferences(payload) {
@@ -627,14 +730,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
 
   function openCreatedNote(data, fallbackTitle) {
-    if (!data?.path) return;
-    handleNavigate({
-      detail: {
-        path: data.path,
-        name: data.name || fallbackTitle,
-        isDir: false,
-      },
-    });
+    // The created ref keeps its identity (id, portablePath); a Local path-only
+    // answer stays compatible through toNavRef.
+    const ref = toNavRef(data ? { ...data, name: data.name || fallbackTitle } : null, localMode);
+    if (!ref) return;
+    handleNavigate({ detail: ref });
   }
 
   async function handleNoteCreated(data, title) {
@@ -712,16 +812,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
 
   function openRecentNote(note) {
-    if (!note?.path) return;
+    const ref = toNavRef(note, localMode);
+    if (!ref) return;
     continueWorkOpen = false;
     $noteView = 'list';
-    handleNavigate({
-      detail: {
-        path: note.path,
-        name: note.name || note.path.split('/').pop(),
-        isDir: false,
-      },
-    });
+    handleNavigate({ detail: ref });
   }
 
   // The board's pin marks follow the sidebar's list at once, whichever side the pin was changed on.
@@ -736,15 +831,19 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     }));
   }
   // Also when the board's own list arrives: an answer that was in flight during a pin carries the old marks.
-  $: if ($pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
+  // Gated by localMode: persisted Local pins must never rewrite Cloud board refs.
+  $: if (localMode && $pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
 
   function promoteRecentNote(note) {
-    if (!note?.path) return;
+    // Identity keyed by the ref id; a Local path-only event (quick note)
+    // becomes a path-identified ref, and a Cloud path-only event is refused.
+    const ref = toNavRef(note, localMode);
+    if (!ref) return;
     homeRecentNotes.update((current) => {
-      const hasNote = current.some((item) => item.path === note.path);
+      const hasNote = current.some((item) => noteKey(item) === noteKey(ref));
       return hasNote
-        ? current.map((item) => item.path === note.path ? { ...item, ...note } : item)
-        : [note, ...current];
+        ? current.map((item) => noteKey(item) === noteKey(ref) ? { ...item, ...ref } : item)
+        : [ref, ...current];
     });
   }
 
@@ -964,16 +1063,28 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
 
   function handleNavigate(event) {
+    // Navigation carries the whole ref: noteRoute reads its identity. A legacy
+    // path-only event stays compatible in Local; in Cloud it carries no
+    // identity and fails closed before any transport.
+    const ref = toNavRef(event?.detail, localMode);
+    if (!ref) return;
+    let nextPath;
+    try {
+      nextPath = noteRoute(ref);
+    } catch (err) {
+      // note_ref_required: a ref without an identity never becomes a route.
+      console.error('Note navigation refused:', err?.code || err);
+      return;
+    }
     if (isDashboardRoute) rememberBoardScrollPosition();
     $noteView = 'list';
-    const nextPath = noteRoute(event.detail.path);
     setRoutePath(nextPath);
     navigate(nextPath);
-    if (event.detail.path && sidebarComponent) sidebarComponent.setSelected(event.detail.path);
-    if (isMobile && !event.detail.isDir) setSidebarOpen(false);
+    if (ref.path && sidebarComponent) sidebarComponent.setSelected(ref.path);
+    if (isMobile && !ref.isDir) setSidebarOpen(false);
     clearSearch();
-    // The note just opened: the menu's «Недавние заметки» follows.
-    void loadMenuRecentNotes();
+    // The note just opened: the menu's «Недавние заметки» follows (Local shell only).
+    if (localMode) void loadMenuRecentNotes();
   }
 
   async function handleOpenQuickNote(event) {
@@ -1038,11 +1149,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (detail.savedAt && detail.savedAt === lastSeenNoteSaveAt) return;
     if (detail.savedAt) lastSeenNoteSaveAt = detail.savedAt;
     dashboardNeedsRefresh = true;
-    // The note's own sync line: unsent at once, confirmed by the status a moment later.
-    if (detail.path) markUnsent(detail.path);
-    // Записанная заметка меняет ответ git: сколько правок ещё не ушло.
-    void refreshGitState();
-    scheduleSyncRefresh();
+    if (caps.git) {
+      // The note's own sync line: unsent at once, confirmed by the status a moment later.
+      if (detail.path) markUnsent(detail.path);
+      // Записанная заметка меняет ответ git: сколько правок ещё не ушло.
+      void refreshGitState();
+      scheduleSyncRefresh();
+    }
     if (isDashboardRoute) refreshDashboardAfterNoteSave();
   }
 
@@ -1064,8 +1177,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (event.detail === 'openTags') openTagPanel();
     if (event.detail === 'openTrash') openTrash();
     if (event.detail === 'openHelp') openHelp();
-    if (event.detail === 'openTerminal') toggleTerminal();
-    if (event.detail === 'launchAgent') launchAgent();
+    if (event.detail === 'openTerminal' && terminalEnabled) toggleTerminal();
+    if (event.detail === 'launchAgent' && terminalEnabled) launchAgent();
     if (event.detail === 'openSavedSearches') openSavedSearchPanel();
     if (event.detail === 'openProperties') openPropertiesView();
     if (event.detail === 'openMap') openMap();
@@ -1121,12 +1234,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 <svelte:window on:resize={updateMobileState} on:keydown={handleKeydown} />
 
 <Router>
-  <div class="h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans antialiased overflow-hidden"
+  <div class="{embedded ? 'flex min-h-0 flex-1 flex-col' : 'h-screen flex flex-col'} bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans antialiased overflow-hidden"
     role="presentation"
-    on:dragover={handleDragOver}
-    on:drop={handleDrop}
+    on:dragover={localMode ? handleDragOver : noop}
+    on:drop={localMode ? handleDrop : noop}
   >
-    <TitleBar title={windowTitle} />
+    {#if !embedded}
+      <TitleBar title={windowTitle} />
+    {/if}
     <!-- The first Tab stop: past the sidebar straight to the content. -->
     <a
       href="#main-content"
@@ -1159,7 +1274,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     {/if}
 
     <div class="flex flex-1 overflow-hidden relative">
-      {#if isMobile && $sidebarOpen}
+      {#if caps.tree && isMobile && $sidebarOpen}
         <button
           class="fixed inset-0 top-[var(--titlebar-offset,0px)] bg-black/40 backdrop-blur-sm z-40 transition-opacity"
           on:click={toggleSidebar}
@@ -1167,6 +1282,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         ></button>
       {/if}
 
+      {#if caps.tree}
       <nav
         aria-label={$localizedText.app.sidebarLabel}
         class="{isMobile ? 'fixed inset-y-0 left-0 top-[var(--titlebar-offset,0px)] z-50 w-full flex flex-col' : 'relative shrink-0 flex flex-col'}
@@ -1183,7 +1299,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false, skipFlush: true })}
           on:openSettings={openSettings}
           on:openTrash={openTrash}
-          on:openTerminal={toggleTerminal}
+          on:openTerminal={openTerminalFromShell}
           on:openTags={openTagPanel}
           on:openProperties={openPropertiesView}
           on:openMap={() => openMap()}
@@ -1219,6 +1335,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           </span>
         {/if}
       </nav>
+      {/if}
 
       <!-- The sidebar runs the full height on every page; the bar above the content belongs to the content
            column, so opening a note (which brings its own header) does not shift the tree. -->
@@ -1231,10 +1348,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:goHome={goHome}
           on:createQuickNote={createQuickNoteFromHeader}
           showBack={showHeaderBack}
-          showSearch={isDashboardRoute}
+          showSearch={isDashboardRoute && caps.search}
           sidebarOpen={$sidebarOpen}
-          newFolderInHeader={isDashboardRoute && isPhone}
-          newNoteInHeader={isDashboardRoute && isPhone}
+          newFolderInHeader={isDashboardRoute && isPhone && caps.tree}
+          newNoteInHeader={isDashboardRoute && isPhone && caps.create}
           on:newFolder={() => sidebarComponent?.openNewFolder?.()}
           on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
@@ -1252,12 +1369,25 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               loadingMore={$searchLoadingMore}
               isSearching={$isSearching}
               mobile={isMobile}
-              on:openResult={(e) => handleNavigate({ detail: { path: e.detail.path, name: e.detail.name, isDir: false } })}
+              on:openResult={(e) => handleNavigate({ detail: e.detail })}
               on:reveal={revealInTree}
               on:clear={clearSearch}
               on:loadMore={loadMoreSearch}
             />
           {/await}
+        {:else}
+        {#if unavailableRoute}
+          <!-- A known address whose screen the current vault does not carry: say so
+               instead of mounting a Local screen that would issue Local requests. -->
+          <section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="route-unavailable">
+            <div class="mx-auto max-w-5xl">
+              <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.app.unavailable.title}</h1>
+              <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.app.unavailable.text}</p>
+              <div class="mt-6">
+                <Button variant="primary" size="lg" on:click={goHome} data-testid="route-unavailable-home">{$localizedText.app.notFound.home}</Button>
+              </div>
+            </div>
+          </section>
         {:else}
         <Route path="/notes/*" let:params>
           {#await import('./components/NotePage.svelte') then notePage}
@@ -1338,7 +1468,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                       {$localizedText.app.board.loadFailed}
                     </h1>
                     <p class="mt-3 max-w-sm text-sm leading-relaxed text-[var(--text-secondary)]">
-                      {$localizedText.app.board.loadFailedHint}
+                      {boardLoadFailedHint}
                     </p>
                     <Button variant="primary" class="mt-8" on:click={() => loadHomeRecentNotes()}>
                       {$localizedText.app.board.retry}
@@ -1352,7 +1482,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   <FirstRunWelcome
                     mobile={isMobile}
                     thisComputer={onThisComputer}
-                    terminal={Boolean(terminalBridge)}
+                    terminal={terminalEnabled}
                     {importStatus}
                     {importError}
                     on:newNote={openNewNoteFlow}
@@ -1387,10 +1517,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           <NotFound on:home={goHome} />
         </Route>
         {/if}
+        {/if}
       </main>
       <!-- The agent terminal docks under the content, in the same column as the note: the notes, the agent and its
            edits in one window. Desktop app only (see lib/terminal.js). -->
-      {#if terminalBridge && terminalWanted}
+      {#if terminalEnabled && terminalWanted}
         <!-- Loaded only when the terminal is first asked for: xterm is a large module, and most launches never open it. -->
         {#await import('./components/TerminalPanel.svelte') then terminalModule}
           <svelte:component this={terminalModule.default} />
@@ -1505,7 +1636,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   {/if}
 </Router>
 
-{#if $agentReviewOpen}
+{#if $agentReviewOpen && localMode}
+  <!-- Local only: the review reads Local agent state. The mode gate (not the bridge
+       gate) keeps the Local browser flow, where NoteFooter opens the review without
+       a terminal bridge, while Cloud never mounts it even if a bridge object exists. -->
   <AgentReviewModal
     on:close={() => agentReviewOpen.set(false)}
     on:open={(event) => { agentReviewOpen.set(false); handleNavigate({ detail: { path: event.detail, name: event.detail.split('/').pop(), isDir: false } }); }}

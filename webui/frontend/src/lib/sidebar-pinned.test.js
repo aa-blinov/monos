@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  collectPinned,
   isPinned,
   markPinned,
   pinNote,
   unpinNote,
-  setPinnedFromTree,
+  setPinnedFromList,
   migrateLegacyPins,
   pinnedNotes,
   pinEvents,
@@ -27,35 +26,17 @@ globalThis.fetch = async (url, options = {}) => {
   return { ok: true, status: 200, text: async () => '{}', json: async () => ({}) };
 };
 
-const note = (path, pinned, title) => ({
-  path,
-  name: path.split('/').pop(),
-  is_dir: false,
-  metadata: { pinned, title: title || null, tags: [] },
-});
-const folder = (path, children) => ({ path, is_dir: true, children });
-
-test('закреплённые собираются из дерева, а не из браузера', () => {
-  const tree = folder('notes', [
-    folder('notes/Заметки', [note('notes/Заметки/Одна.md', true), note('notes/Заметки/Две.md', false)]),
-    note('notes/Корневая.md', true, 'Корневая'),
-  ]);
-  // Порядок дерева: папка обходится раньше заметки рядом с ней.
-  assert.deepEqual(collectPinned(tree), [
-    { path: 'notes/Заметки/Одна.md', name: 'Одна' },
-    { path: 'notes/Корневая.md', name: 'Корневая' },
-  ]);
-});
-
-test('в дереве без закреплений список пуст', () => {
-  assert.deepEqual(collectPinned(folder('notes', [note('notes/a.md', false)])), []);
-  assert.deepEqual(collectPinned(null), []);
-});
+const pinEntry = (path, name) => ({ path, name });
 
 test('isPinned отвечает по текущему списку', () => {
-  setPinnedFromTree(folder('notes', [note('notes/да.md', true), note('notes/нет.md', false)]));
+  setPinnedFromList([pinEntry('notes/да.md', 'да')]);
   assert.equal(isPinned('notes/да.md'), true);
   assert.equal(isPinned('notes/нет.md'), false);
+});
+
+test('пустой список сбрасывает закреплённые', () => {
+  setPinnedFromList([]);
+  assert.deepEqual(get(pinnedNotes), []);
 });
 
 test('закрепление пишется в файл заметки, а не в localStorage', async () => {
@@ -70,7 +51,7 @@ test('закрепление пишется в файл заметки, а не 
 
 test('снятие закрепления убирает ключ, а не пишет false', async () => {
   calls.length = 0;
-  setPinnedFromTree(folder('notes', [note('notes/Закреп.md', true)]));
+  setPinnedFromList([pinEntry('notes/Закреп.md', 'Закреп')]);
   await unpinNote('notes/Закреп.md');
   assert.match(calls.at(-1), /"pinned":false/);
   assert.equal(isPinned('notes/Закреп.md'), false);
@@ -79,7 +60,7 @@ test('снятие закрепления убирает ключ, а не пи�
 test('при отказе записи список не врёт', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => '{"detail":"nope"}' });
-  setPinnedFromTree(folder('notes', [note('notes/Ошибка.md', false)]));
+  setPinnedFromList([]);
   await assert.rejects(() => pinNote('notes/Ошибка.md', 'Ошибка'));
   assert.equal(isPinned('notes/Ошибка.md'), false, 'незакреплённая заметка не должна выглядеть закреплённой');
   globalThis.fetch = original;
@@ -148,7 +129,7 @@ test('испорченный ключ не роняет применение', a
 
 test('повторное закрепление не дублирует запись', async () => {
   calls.length = 0;
-  setPinnedFromTree(folder('notes', [note('notes/раз.md', true)]));
+  setPinnedFromList([pinEntry('notes/раз.md', 'раз')]);
   await pinNote('notes/раз.md', 'раз');
   assert.equal(get(pinnedNotes).filter((n) => n.path === 'notes/раз.md').length, 1);
 });
@@ -169,13 +150,13 @@ test('markPinned сразу добавляет и убирает заметку 
 });
 
 test('дерево, запрошенное до открепления и пришедшее после него, не возвращает закрепление', async () => {
-  setPinnedFromTree(folder('notes', [note('notes/Гонка.md', true)]));
+  setPinnedFromList([pinEntry('notes/Гонка.md', 'Гонка')]);
   const mark = pinSyncMark();           // the tree is requested here...
   await unpinNote('notes/Гонка.md');    // ...a person unpins while it is on its way...
-  setPinnedFromTree(folder('notes', [note('notes/Гонка.md', true)]), mark); // ...and the old answer arrives
+  setPinnedFromList([pinEntry('notes/Гонка.md', 'Гонка')], mark); // ...and the old answer arrives
   assert.equal(isPinned('notes/Гонка.md'), false);
   // A tree requested after the change is believed.
-  setPinnedFromTree(folder('notes', [note('notes/Гонка.md', true)]), pinSyncMark());
+  setPinnedFromList([pinEntry('notes/Гонка.md', 'Гонка')], pinSyncMark());
   assert.equal(isPinned('notes/Гонка.md'), true);
 });
 
@@ -191,7 +172,7 @@ test('каждое изменение объявляется в pinEvents, чт�
 });
 
 test('неудавшаяся запись возвращает закрепление везде', async () => {
-  setPinnedFromTree(folder('notes', [note('notes/Сбой.md', true)]));
+  setPinnedFromList([pinEntry('notes/Сбой.md', 'Сбой')]);
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => '{"detail":"no"}', json: async () => ({ detail: 'no' }) });
   await assert.rejects(unpinNote('notes/Сбой.md'));
