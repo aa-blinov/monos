@@ -121,7 +121,7 @@ test('Cloud: шаблон скрыт, создание отдаёт ref с UUID-
   const onCreated = vi.fn();
   render(CreateNoteModal, { open: true, onCreated });
 
-  expect(screen.queryByText(uiText.sidebar.modals.fromTemplate)).toBeNull(), 'no template choice without the capability';
+  expect(screen.queryByText(uiText.sidebar.modals.fromTemplate), 'no template choice without the capability').toBeNull();
 
   await fireEvent.input(screen.getByLabelText(uiText.sidebar.modals.title), { target: { value: 'Idea' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.sidebar.modals.create }));
@@ -129,7 +129,7 @@ test('Cloud: шаблон скрыт, создание отдаёт ref с UUID-
   await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   expect(createNoteRequest).toHaveBeenCalledWith({ title: 'Idea', category: '', tags: [], content: '' });
   const [created] = onCreated.mock.calls[0];
-  expect(created.id).toBe(UUID), 'the created ref keeps its UUID identity for navigation';
+  expect(created.id, 'the created ref keeps its UUID identity for navigation').toBe(UUID);
   expect(created.portablePath).toBe('Idea.md');
   // A Cloud 409 carries no Local recovery shape: no restore/open-existing controls appear.
   expect(screen.queryByTestId('restore-trashed-note')).toBeNull();

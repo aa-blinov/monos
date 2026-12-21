@@ -41,12 +41,12 @@ test('Cloud: пустая доска предлагает только созд�
   render(FirstRunWelcome, { thisComputer: true, terminal: false });
 
   expect(screen.getByRole('button', { name: text.writeAction })).toBeTruthy();
-  expect(screen.getByText(text.cloudLead)).toBeTruthy(), 'the Cloud lead names the vault, not the disk';
-  expect(screen.queryByText(text.lead)).toBeNull(), 'the Local lead (files on this computer, GitHub) is not shown';
+  expect(screen.getByText(text.cloudLead), 'the Cloud lead names the vault, not the disk').toBeTruthy();
+  expect(screen.queryByText(text.lead), 'the Local lead (files on this computer, GitHub) is not shown').toBeNull();
   expect(screen.getByText(text.cloudWriteText)).toBeTruthy();
   expect(screen.queryByRole('button', { name: text.folderAction })).toBeNull();
   expect(screen.queryByRole('button', { name: text.importAction })).toBeNull();
   expect(screen.queryByRole('button', { name: text.syncAction })).toBeNull();
-  expect(screen.queryByRole('button', { name: text.help })).toBeNull(), 'no help screen in the Cloud capability set';
-  expect(screen.queryByText(text.tipSearch)).toBeNull(), 'no search tip without the search capability';
+  expect(screen.queryByRole('button', { name: text.help }), 'no help screen in the Cloud capability set').toBeNull();
+  expect(screen.queryByText(text.tipSearch), 'no search tip without the search capability').toBeNull();
 });

@@ -89,9 +89,9 @@ test('Cloud: openNoteRoute отдаёт ref с UUID и snapshot из openRoute',
 
   expect(calls.map((call) => call.url)).toEqual([`/api/cloud/notes/${UUID}`]);
   expect(calls[0].init.credentials).toBe('same-origin');
-  expect(opened.currentFile.id).toBe(UUID, 'the open flow preserves the UUID identity');
+  expect(opened.currentFile.id, 'the open flow preserves the UUID identity').toBe(UUID);
   expect(opened.currentFile.portablePath).toBe('Work/Alpha.md');
-  expect(opened.currentFile.path).toBe('notes/Work/Alpha.md', 'path is display-only');
+  expect(opened.currentFile.path, 'path is display-only').toBe('notes/Work/Alpha.md');
   expect(opened.initialSnapshot.ref.id).toBe(UUID);
   expect(opened.initialSnapshot.content).toBe(cloudDetail().content);
 });
@@ -105,7 +105,7 @@ test('Cloud: path-only ключ отклоняется с note_ref_required до
   const runtime = { mode: 'cloud', adapter: createCloudAdapter({ capabilities: ['notes.read'] }) };
 
   await expect(openNoteRoute(runtime, 'Work/Alpha.md')).rejects.toMatchObject({ code: 'note_ref_required' });
-  expect(calls).toBe(0, 'a path-only Cloud key fails before any transport');
+  expect(calls, 'a path-only Cloud key fails before any transport').toBe(0);
 });
 
 test('Local: openNoteRoute не делает prefetch и сохраняет установленное имя файла', async () => {
@@ -118,7 +118,7 @@ test('Local: openNoteRoute не делает prefetch и сохраняет ус
 
   const opened = await openNoteRoute(runtime, 'Work/My Note.md');
 
-  expect(calls).toBe(0, 'Local openRoute answers the ref without a request');
+  expect(calls, 'Local openRoute answers the ref without a request').toBe(0);
   expect(opened.currentFile).toMatchObject({
     path: 'notes/Work/My Note.md',
     name: 'My Note.md',
@@ -168,7 +168,7 @@ test('NotePage рендерит real Editor после успешного Local 
 
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   const urls = calls.map((call) => `${call.method} ${call.url}`);
-  expect(urls).toContain(`GET /api/file?path=${encodeURIComponent(alphaPath)}`, 'the Editor loads the note itself, as before');
+  expect(urls, 'the Editor loads the note itself, as before').toContain(`GET /api/file?path=${encodeURIComponent(alphaPath)}`);
   expect(urls.some((url) => url.includes('/api/cloud/'))).toBe(false);
   expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
 });
@@ -185,7 +185,7 @@ test('NotePage показывает правдивое недоступное с
 
   await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
   expect(screen.getByTestId('note-route-unavailable').textContent).toContain(uiText.app.unavailable.noteText);
-  expect(calls).toBe(0, 'note_ref_required fires before any transport');
+  expect(calls, 'note_ref_required fires before any transport').toBe(0);
   expect(screen.queryByTestId('rich-editor-input'), 'the editor never mounts on a refused route').toBeNull();
 });
 
@@ -215,7 +215,7 @@ test('NotePage: переход A→B держит тот же Editor, сохра
     // The switch waits for A's save: the editor still shows A's draft and B is
     // not requested while the save is in flight.
     await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url === `/api/file?path=${encodeURIComponent(alphaPath)}`)).toBe(true));
-    expect(screen.getByTestId('rich-editor-input').value).toContain('Alpha draft', 'the switch is held while A saves');
+    expect(screen.getByTestId('rich-editor-input').value, 'the switch is held while A saves').toContain('Alpha draft');
     expect(calls.some((call) => call.method === 'GET' && call.url === `/api/file?path=${encodeURIComponent(betaPath)}`), 'B is not requested before A’s save settles').toBe(false);
 
     const saveCall = calls.find((call) => call.method === 'POST' && call.url === `/api/file?path=${encodeURIComponent(alphaPath)}`);
@@ -283,7 +283,7 @@ test('NotePage: ошибка маршрута не уничтожает пред
 
   await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
   expect(screen.getByTestId('note-route-unavailable').textContent).toContain(uiText.app.unavailable.noteText);
-  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore, 'the previous editor stays mounted on a route error');
+  expect(screen.getByTestId('rich-editor-input'), 'the previous editor stays mounted on a route error').toBe(editorNodeBefore);
   expect(calls.some((call) => call.url.includes(encodeURIComponent('notes/Beta.md'))), 'the failed route made no request').toBe(false);
 });
 
@@ -336,10 +336,10 @@ test('NotePage Cloud: openRoute читает один раз, Editor прини�
 
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   const cloudReads = calls.filter((call) => call.url === `/api/cloud/notes/${UUID}` && call.method === 'GET');
-  expect(cloudReads.length).toBe(1, 'one readNote total: openRoute fetched it, the Editor adopted the snapshot without a second read');
+  expect(cloudReads.length, 'one readNote total: openRoute fetched it, the Editor adopted the snapshot without a second read').toBe(1);
   expect(cloudReads[0].init.credentials).toBe('same-origin');
   const localCalls = calls.filter((call) => !call.url.startsWith('/api/cloud/'));
-  expect(localCalls.map((call) => `${call.method} ${call.url}`)).toEqual([], 'zero Local requests, even with monosTerminal installed');
+  expect(localCalls.map((call) => `${call.method} ${call.url}`), 'zero Local requests, even with monosTerminal installed').toEqual([]);
   expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
 });
 
@@ -360,8 +360,8 @@ test('NotePage Cloud: ошибка маршрута не уничтожает п
 
   await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
   expect(screen.getByTestId('note-route-unavailable').textContent).toContain(uiText.app.unavailable.noteText);
-  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore, 'the previous editor stays mounted on a route error');
-  expect(calls.length).toBe(callsBefore, 'the refused route made no request');
+  expect(screen.getByTestId('rich-editor-input'), 'the previous editor stays mounted on a route error').toBe(editorNodeBefore);
+  expect(calls.length, 'the refused route made no request').toBe(callsBefore);
 });
 
 test('NotePage Cloud: устаревший ответ openRoute не затирает более новую заметку (openSeq)', async () => {
@@ -387,7 +387,7 @@ test('NotePage Cloud: устаревший ответ openRoute не затир�
   resolveA();
   await tick();
   await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(screen.getByTestId('rich-editor-input').value).toBe('B fresh body', 'the stale A answer never lands');
+  expect(screen.getByTestId('rich-editor-input').value, 'the stale A answer never lands').toBe('B fresh body');
   expect(calls.filter((call) => call.url === `/api/cloud/notes/${UUID_B}`).length).toBe(1);
 });
 
@@ -445,12 +445,12 @@ test('NotePage Cloud: copy openRoute failure restores the explicit dirty conflic
   await fireEvent.keyDown(editorNodeBefore, { key: 's', ctrlKey: true });
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
-  expect(sourcePuts).toBe(1, 'the only source PUT is the explicitly attempted, refused stale save');
+  expect(sourcePuts, 'the only source PUT is the explicitly attempted, refused stale save').toBe(1);
 
   await fireEvent.click(screen.getByTestId('conflict-save-copy'));
   await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
   expect(posts).toEqual([{ path: 'Work/Alpha (conflict copy).md', content: 'Alpha draft' }]);
-  expect(navigated[0].id).toBe(UUID_COPY, 'the whole copy ref rides the existing navigate event');
+  expect(navigated[0].id, 'the whole copy ref rides the existing navigate event').toBe(UUID_COPY);
   expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull();
 
   // App would route the whole ref to this UUID. The copy GET now belongs to
@@ -462,14 +462,14 @@ test('NotePage Cloud: copy openRoute failure restores the explicit dirty conflic
   expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
   expect(screen.getByTestId('cloud-copy-pending'), 'the handoff says the copy is opening and editing is paused').toBeTruthy();
   expect(screen.getByTestId('cloud-copy-pending').textContent).toBe(uiText.editor.cloudConflict.copyPending);
-  expect(editorNodeBefore.readOnly).toBe(true, 'the surface is read-only while the copy opens');
+  expect(editorNodeBefore.readOnly, 'the surface is read-only while the copy opens').toBe(true);
 
   // The surface is honestly read-only during the handoff: input does not land and an
   // explicit save attempt remains suspended, not writing the source.
   await fireEvent.input(editorNodeBefore, { target: { value: 'Alpha draft while copy opens' } });
   await fireEvent.keyDown(editorNodeBefore, { key: 's', ctrlKey: true });
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(editorNodeBefore.value).toBe('Alpha draft', 'read-only input never lands on the surface');
+  expect(editorNodeBefore.value, 'read-only input never lands on the surface').toBe('Alpha draft');
   expect(sourcePuts).toBe(1);
 
   resolveCopyRead(jsonResponse(500, { detail: 'Copy read failed', code: 'read_failed' }));
@@ -477,16 +477,16 @@ test('NotePage Cloud: copy openRoute failure restores the explicit dirty conflic
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
 
-  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore, 'the source Editor was never destroyed');
-  expect(editorNodeBefore.value).toBe('Alpha draft', 'the pre-handoff dirty text remains on screen');
+  expect(screen.getByTestId('rich-editor-input'), 'the source Editor was never destroyed').toBe(editorNodeBefore);
+  expect(editorNodeBefore.value, 'the pre-handoff dirty text remains on screen').toBe('Alpha draft');
   expect(screen.queryByTestId('cloud-copy-pending')).toBeNull('the handoff banner is gone once the conflict is restored');
-  expect(sourcePuts).toBe(1, 'route failure never retries or automatically writes the source');
-  expect(posts.length).toBe(1, 'route failure never retries the copy POST automatically');
+  expect(sourcePuts, 'route failure never retries or automatically writes the source').toBe(1);
+  expect(posts.length, 'route failure never retries the copy POST automatically').toBe(1);
 
   // The restored modal owns write suspension and its explicit actions remain usable.
   await fireEvent.click(screen.getByTestId('conflict-merge'));
   expect(screen.getByTestId('conflict-latest').textContent).toBe('Latest server text');
-  expect(screen.getByTestId('conflict-merged-text').value).toBe('Alpha draft', 'the restored conflict carries the authoritative pre-handoff text');
+  expect(screen.getByTestId('conflict-merged-text').value, 'the restored conflict carries the authoritative pre-handoff text').toBe('Alpha draft');
   expect(calls.filter((call) => call.method === 'PUT' && call.url === `/api/cloud/notes/${UUID}`).length).toBe(1);
 });
 
@@ -543,7 +543,7 @@ test('NotePage Cloud: navigating back to the source mid-handoff restores the exp
   await fireEvent.keyDown(editorNodeBefore, { key: 's', ctrlKey: true });
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
-  expect(sourcePuts).toBe(1, 'the only source PUT is the explicitly attempted, refused stale save');
+  expect(sourcePuts, 'the only source PUT is the explicitly attempted, refused stale save').toBe(1);
   await fireEvent.click(screen.getByTestId('conflict-save-copy'));
   await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
   expect(posts).toEqual([{ path: 'Work/Alpha (conflict copy).md', content: 'Alpha draft' }]);
@@ -560,10 +560,10 @@ test('NotePage Cloud: navigating back to the source mid-handoff restores the exp
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
 
-  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore, 'the same Editor stays mounted');
+  expect(screen.getByTestId('rich-editor-input'), 'the same Editor stays mounted').toBe(editorNodeBefore);
   expect(screen.queryByTestId('cloud-copy-pending')).toBeNull('the handoff banner is gone');
-  expect(sourcePuts).toBe(1, 'navigating back never writes the source automatically');
-  expect(posts.length).toBe(1, 'navigating back never retries the copy POST');
+  expect(sourcePuts, 'navigating back never writes the source automatically').toBe(1);
+  expect(posts.length, 'navigating back never retries the copy POST').toBe(1);
 
   // The restored conflict carries the authoritative pre-handoff dirty text in manual merge.
   await fireEvent.click(screen.getByTestId('conflict-merge'));
@@ -584,7 +584,7 @@ test('NotePage Cloud: navigating back to the source mid-handoff restores the exp
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy('the late copy answer does not close the restored conflict');
   expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore);
-  expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft', 'the late copy answer cannot overwrite the surface');
+  expect(screen.getByTestId('rich-editor-input').value, 'the late copy answer cannot overwrite the surface').toBe('Alpha draft');
   expect(sourcePuts).toBe(1);
   expect(posts.length).toBe(1);
   expect(calls.filter((call) => call.method === 'PUT' && call.url === `/api/cloud/notes/${UUID}`).length).toBe(1);
@@ -657,10 +657,10 @@ test('NotePage Cloud: a newer route failure mid-handoff restores the explicit co
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
 
-  expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore, 'the source Editor was never destroyed');
+  expect(screen.getByTestId('rich-editor-input'), 'the source Editor was never destroyed').toBe(editorNodeBefore);
   expect(screen.queryByTestId('cloud-copy-pending')).toBeNull('the hidden handoff is gone');
-  expect(sourcePuts).toBe(1, 'zero automatic source writes');
-  expect(posts.length).toBe(1, 'zero automatic copy writes');
+  expect(sourcePuts, 'zero automatic source writes').toBe(1);
+  expect(posts.length, 'zero automatic copy writes').toBe(1);
 
   // The restored conflict carries the pre-handoff dirty text.
   await fireEvent.click(screen.getByTestId('conflict-merge'));
@@ -681,5 +681,5 @@ test('NotePage Cloud: a newer route failure mid-handoff restores the explicit co
   expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy();
   expect(sourcePuts).toBe(1);
   expect(posts.length).toBe(1);
-  expect(calls.filter((call) => call.method === 'PUT').length).toBe(1, 'no PUT of any kind beyond the refused stale save');
+  expect(calls.filter((call) => call.method === 'PUT').length, 'no PUT of any kind beyond the refused stale save').toBe(1);
 });

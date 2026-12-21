@@ -334,13 +334,13 @@ test('RichEditor: Cloud attachment activation and paste/drop have zero Local eff
     await drive(cloud, 'cloud');
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    expect(effects.imageClick).toEqual([], 'image activation does not emit the attachment rename action');
-    expect(effects.image).toEqual([], 'paste cannot upload an image');
-    expect(effects.document).toEqual([], 'drop cannot upload a document');
-    expect(effects.shell).toEqual([], 'file-card activation cannot reach the Local shell');
-    expect(effects.pathForFile).toEqual([], 'drop cannot ask the Local shell for a path');
-    expect(effects.window).toEqual([], 'activation cannot use the browser window fallback');
-    expect(effects.fetch).toEqual([], 'no Local request fires');
+    expect(effects.imageClick, 'image activation does not emit the attachment rename action').toEqual([]);
+    expect(effects.image, 'paste cannot upload an image').toEqual([]);
+    expect(effects.document, 'drop cannot upload a document').toEqual([]);
+    expect(effects.shell, 'file-card activation cannot reach the Local shell').toEqual([]);
+    expect(effects.pathForFile, 'drop cannot ask the Local shell for a path').toEqual([]);
+    expect(effects.window, 'activation cannot use the browser window fallback').toEqual([]);
+    expect(effects.fetch, 'no Local request fires').toEqual([]);
   } finally {
     globalThis.fetch = realFetch;
     window.fetch = realWindowFetch;

@@ -41,12 +41,12 @@ test('merge показывает последнюю версию read-only ря�
 
   const latest = screen.getByTestId('conflict-latest');
   expect(latest.textContent).toBe('server text');
-  expect(latest.tagName).toBe('PRE', 'the latest version is read-only');
+  expect(latest.tagName, 'the latest version is read-only').toBe('PRE');
 
   const merged = screen.getByTestId('conflict-merged-text');
-  expect(merged.value).toBe('my dirty text', 'the merged text starts from the local text');
+  expect(merged.value, 'the merged text starts from the local text').toBe('my dirty text');
   await fireEvent.input(merged, { target: { value: 'merged by hand' } });
-  expect(events.merge).toEqual([], 'nothing is sent while editing');
+  expect(events.merge, 'nothing is sent while editing').toEqual([]);
 
   await fireEvent.click(screen.getByTestId('conflict-submit-merge'));
   expect(events.merge).toEqual([{ content: 'merged by hand' }]);

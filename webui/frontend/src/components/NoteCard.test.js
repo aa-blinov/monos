@@ -91,7 +91,7 @@ test('Cloud ref: карточка показывает имя, папку, те�
 
   const card = screen.getByRole('button', { name: /Alpha/ });
   expect(card.textContent).toContain('Alpha');
-  expect(card.textContent).toContain('Work', 'the display path gives the folder label');
+  expect(card.textContent, 'the display path gives the folder label').toContain('Work');
   expect(card.textContent).not.toContain('Work/Alpha.md');
   expect(card.textContent).toContain('#work');
   expect(card.textContent).toContain('alpha body');

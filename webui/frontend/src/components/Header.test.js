@@ -267,12 +267,12 @@ test('Cloud: поиск, тег-подсказки, quick note и папка с�
 
   render(Header, { showBack: true, showSearch: true, newFolderInHeader: true, newNoteInHeader: true });
 
-  expect(screen.queryByPlaceholderText(uiText.header.search)).toBeNull(), 'no search field without the capability';
-  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard })).toBeNull(), 'quick note lives in the Local sidebar';
-  expect(screen.queryByRole('button', { name: uiText.header.back })).toBeTruthy(), 'navigation back stays';
-  expect(screen.queryByRole('button', { name: uiText.header.openSidebar })).toBeNull(), 'no sidebar to toggle';
+  expect(screen.queryByPlaceholderText(uiText.header.search), 'no search field without the capability').toBeNull();
+  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard }), 'quick note lives in the Local sidebar').toBeNull();
+  expect(screen.queryByRole('button', { name: uiText.header.back }), 'navigation back stays').toBeTruthy();
+  expect(screen.queryByRole('button', { name: uiText.header.openSidebar }), 'no sidebar to toggle').toBeNull();
   expect(screen.queryByTestId('header-new-folder')).toBeNull();
-  expect(screen.getByTestId('header-new-note')).toBeTruthy(), 'note creation is a granted capability';
+  expect(screen.getByTestId('header-new-note'), 'note creation is a granted capability').toBeTruthy();
   // Focus and input nowhere near a tag suggestion: no /api/tags, no /api/search.
   expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([]);
 });
@@ -299,9 +299,9 @@ test('Cloud: showSearch false mit newNoteInHeader zeigt Notizerstellung, keine S
   component.$on('newNote', newNoteHandler);
 
   const noteButton = screen.getByTestId('header-new-note');
-  expect(screen.queryByPlaceholderText(uiText.header.search)).toBeNull(), 'no search field without the capability';
-  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard })).toBeNull(), 'quick note stays capability-gated';
-  expect(screen.queryByTestId('header-new-folder')).toBeNull(), 'folder stays capability-gated';
+  expect(screen.queryByPlaceholderText(uiText.header.search), 'no search field without the capability').toBeNull();
+  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard }), 'quick note stays capability-gated').toBeNull();
+  expect(screen.queryByTestId('header-new-folder'), 'folder stays capability-gated').toBeNull();
 
   await fireEvent.click(noteButton);
   expect(newNoteHandler).toHaveBeenCalledTimes(1);

@@ -653,7 +653,7 @@ test('App: today note шлёт openIfExists неизменным и открыв
     openIfExists: true,
   }), 'the create request carries the caller’s full payload, openIfExists included');
   expect(typeof createBodies[0].title).toBe('string');
-  await waitFor(() => expect(window.location.pathname).toBe('/notes/Daily/existing.md'), 'the 200 existing answer opens the existing note');
+  await waitFor(() => expect(window.location.pathname, 'the 200 existing answer opens the existing note').toBe('/notes/Daily/existing.md'));
 });
 
 test('App создает заметку в папке из дерева и сразу открывает ее', async () => {
@@ -855,7 +855,7 @@ function installCloudFetch(routes) {
 }
 
 test('toNavRef: Cloud отклоняет path-only событие до навигации, Local остаётся совместимым', () => {
-  expect(toNavRef({ path: 'notes/A.md', name: 'A' }, false)).toBeNull(), 'Cloud: no identity, no navigation';
+  expect(toNavRef({ path: 'notes/A.md', name: 'A' }, false), 'Cloud: no identity, no navigation').toBeNull();
   expect(toNavRef({ path: 'notes/A.md', name: 'A' }, true)).toMatchObject({ id: 'notes/A.md', path: 'notes/A.md' });
   expect(toNavRef({ id: CLOUD_UUID_1, path: 'notes/A.md' }, false)).toMatchObject({ id: CLOUD_UUID_1 });
   expect(toNavRef(null, true)).toBeNull();
@@ -872,14 +872,14 @@ test('Cloud: доска показывает рефы через runtime, зап
 
   await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
   const urls = calls.map((call) => call.url);
-  expect(urls).toEqual(['/api/cloud/notes?limit=36&offset=0'], 'one list request, no count request in Cloud');
+  expect(urls, 'one list request, no count request in Cloud').toEqual(['/api/cloud/notes?limit=36&offset=0']);
   expect(calls[0].init.credentials).toBe('same-origin');
   // Local-only UI is absent, not dead.
-  expect(screen.queryByTestId('sidebar-stub')).toBeNull(), 'no sidebar without tree.read';
-  expect(screen.queryByText('search visible')).toBeNull(), 'no search without the capability';
-  expect(document.querySelector('#board-sort')).toBeNull(), 'no Local order menu';
+  expect(screen.queryByTestId('sidebar-stub'), 'no sidebar without tree.read').toBeNull();
+  expect(screen.queryByText('search visible'), 'no search without the capability').toBeNull();
+  expect(document.querySelector('#board-sort'), 'no Local order menu').toBeNull();
   expect(screen.queryByTestId('board-new-folder')).toBeNull();
-  expect(screen.getByTestId('board-new-note')).toBeTruthy(), 'note creation is granted';
+  expect(screen.getByTestId('board-new-note'), 'note creation is granted').toBeTruthy();
 });
 
 test('Cloud: создание возвращает UUID-ref и открывает его по identity', async () => {
@@ -897,15 +897,15 @@ test('Cloud: создание возвращает UUID-ref и открывае�
 
   await fireEvent.click(createNoteButtons()[0]);
   const titleInput = await screen.findByLabelText(uiText.sidebar.modals.title);
-  expect(screen.queryByText(uiText.sidebar.modals.fromTemplate)).toBeNull(), 'no template choice in Cloud';
+  expect(screen.queryByText(uiText.sidebar.modals.fromTemplate), 'no template choice in Cloud').toBeNull();
   await fireEvent.input(titleInput, { target: { value: 'Idea' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.sidebar.modals.create }));
 
-  await waitFor(() => expect(window.location.pathname).toBe(`/notes/${CLOUD_UUID_2}`), 'the created UUID ref opens by identity');
+  await waitFor(() => expect(window.location.pathname, 'the created UUID ref opens by identity').toBe(`/notes/${CLOUD_UUID_2}`));
   const create = calls.find((call) => call.method === 'POST');
   expect(create.url).toBe('/api/cloud/notes');
   const body = JSON.parse(create.init.body);
-  expect(body.path).toBe('Idea.md', 'the Cloud create names the portable path');
+  expect(body.path, 'the Cloud create names the portable path').toBe('Idea.md');
   // The Cloud adapter writes the frontmatter through upsertFrontmatter, which quotes the title.
   expect(body.content).toContain('title: "Idea"');
   expect(calls.every((call) => call.url.startsWith('/api/cloud/'))).toBe(true);
@@ -926,10 +926,10 @@ test('Cloud: dedupe и hydration идут по id, а не по отобража
   await loadHomeRecentNotes({ append: true });
 
   const notes = get(homeRecentNotes);
-  expect(notes.map((note) => note.id)).toEqual([CLOUD_UUID_1, CLOUD_UUID_2], 'the renamed duplicate is dropped by id');
-  expect(notes[0].path).toBe('notes/Work/Alpha.md', 'the first answer keeps its display path');
+  expect(notes.map((note) => note.id), 'the renamed duplicate is dropped by id').toEqual([CLOUD_UUID_1, CLOUD_UUID_2]);
+  expect(notes[0].path, 'the first answer keeps its display path').toBe('notes/Work/Alpha.md');
   expect(calls.every((call) => call.url.startsWith('/api/cloud/'))).toBe(true);
-  expect(calls.some((call) => call.url.includes('/api/file'))).toBe(false), 'no Local excerpt hydration in Cloud';
+  expect(calls.some((call) => call.url.includes('/api/file')), 'no Local excerpt hydration in Cloud').toBe(false);
 });
 
 test('Cloud: startup грузит только список заметок — ни Local-запросов, ни bridge-вызовов', async () => {
@@ -946,11 +946,11 @@ test('Cloud: startup грузит только список заметок — �
   await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
 
   const urls = calls.map((call) => call.url);
-  expect(urls).toEqual(['/api/cloud/notes?limit=36&offset=0'], 'the note list is the only startup load');
+  expect(urls, 'the note list is the only startup load').toEqual(['/api/cloud/notes?limit=36&offset=0']);
   for (const local of ['/api/notes/recent', '/api/file', '/api/git', '/api/settings', '/api/events', '/api/tags', '/api/directories', '/api/search', '/api/tree', '/api/templates', '/api/attachments']) {
-    expect(urls.some((url) => url.startsWith(local))).toBe(false), `no ${local} request`;
+    expect(urls.some((url) => url.startsWith(local)), `no ${local} request`).toBe(false);
   }
-  expect(setLocale).not.toHaveBeenCalled(), 'no Electron bridge call in Cloud';
+  expect(setLocale, 'no Electron bridge call in Cloud').not.toHaveBeenCalled();
   expect(setState).not.toHaveBeenCalled();
   expect(onCommand).not.toHaveBeenCalled();
   // The embedded layout drops the desktop title bar and fills the host column.
@@ -971,7 +971,7 @@ test('Cloud: неподдерживаемый прямой URL показыва�
 
   await waitFor(() => expect(screen.getByTestId('route-unavailable')).toBeTruthy());
   expect(screen.getByTestId('route-unavailable').textContent).toContain(uiText.app.unavailable.title);
-  expect(screen.queryByTestId('settings-stub')).toBeNull(), 'the Local screen never mounts';
+  expect(screen.queryByTestId('settings-stub'), 'the Local screen never mounts').toBeNull();
   expect(calls.every((call) => call.url.startsWith('/api/cloud/'))).toBe(true);
 
   await fireEvent.click(screen.getByTestId('route-unavailable-home'));
@@ -999,7 +999,7 @@ test('Cloud: установленный monosTerminal не даёт Local-зап
   const link = { path: 'notes/Alpha.md' };
   noteLinkRequest.set(link);
   await tick();
-  expect(get(noteLinkRequest)).toBe(link, 'no subscriber consumes a terminal link under Cloud');
+  expect(get(noteLinkRequest), 'no subscriber consumes a terminal link under Cloud').toBe(link);
 
   // The terminal hotkey is inert: not prevented, no terminal state, no panel.
   const notPrevented = await fireEvent.keyDown(window, { key: 'j', metaKey: true });
@@ -1031,7 +1031,7 @@ test('real CloudRoot монтирует real App embedded после verified-с
   expect(getVaultRuntime().mode).toBe('cloud');
   expect(screen.getByTestId('cloud-account-email').textContent).toBe(cloudUser.email);
   expect(screen.getByTestId('cloud-app-host')).toBeTruthy();
-  expect(screen.queryByTestId('title-bar')).toBeNull(), 'embedded: no desktop title bar';
+  expect(screen.queryByTestId('title-bar'), 'embedded: no desktop title bar').toBeNull();
   expect(screen.queryByTestId('sidebar-stub')).toBeNull();
   expect(screen.queryByText('search visible')).toBeNull();
   expect(document.querySelector('#board-sort')).toBeNull();
@@ -1040,7 +1040,7 @@ test('real CloudRoot монтирует real App embedded после verified-с
   expect(urls).toContain('/api/cloud/auth/me');
   expect(urls).toContain('/api/cloud/vault');
   expect(urls).toContain('/api/cloud/notes?limit=36&offset=0');
-  expect(urls.every((url) => url.startsWith('/api/cloud/'))).toBe(true), urls.join(', ');
+  expect(urls.every((url) => url.startsWith('/api/cloud/')), urls.join(', ')).toBe(true);
   expect(reloadSpy).not.toHaveBeenCalled();
 });
 
@@ -1062,7 +1062,7 @@ test('Cloud: syncBoardPins не переписывает Cloud refs из Local p
   await tick();
 
   const after = get(homeRecentNotes).map((note) => ({ id: note.id, pinned: Boolean(note.pinned) }));
-  expect(after).toEqual(before, 'persisted Local pins never rewrite Cloud board refs');
+  expect(after, 'persisted Local pins never rewrite Cloud board refs').toEqual(before);
   // Cleanup so a later Local test does not inherit the pin state.
   pinsKnown.set(false);
   pinnedNotes.set([]);
