@@ -210,8 +210,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `sidebar.test.js` | Width clamping and store defaults |
 | `sidebar-utils.js` | Tree manipulation helpers: sort, filter, find-by-path |
 | `sidebar-utils.test.js` | Tree shape edge cases |
-| `sidebar-pinned.js` | `pinnedNotes` store + `pinNote` / `unpinNote` / `updatePinnedPath` actions |
-| `sidebar-pinned.test.js` | Pin/unpin flow, reordering, stale-path repair after rename |
+| `sidebar-pinned.js` | Frontmatter-backed pins: `pinnedNotes` / `pinsKnown` / `pinEvents` stores + `isPinned` / `pinNote` / `unpinNote` / `markPinned` / `forgetPin` / `pinSyncMark` / `setPinnedFromList` / `migrateLegacyPins` |
+| `sidebar-pinned.test.js` | Authoritative list sync, race protection with `pinSyncMark`, optimistic pin/unpin rollback, `pinEvents`, and legacy localStorage migration |
 | `tooltip.js` | `installTooltips(document)`, `tooltipClass`, `placeTooltip`, `hintOf` — the app's one tooltip: every `title=`/`data-tooltip` shows in the kit tooltip look after the same delay, beside or under its element, kept on screen |
 | `tooltip.test.js` | Label vs sentence look, placement below/above/right and inside the window, where the hint comes from |
 | `tree-icons.js` | Named lucide icons used by the tree and sidebar, exported as one `Icon` object (no namespace import, so unused icons are tree-shaken) |
