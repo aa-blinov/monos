@@ -1,0 +1,39 @@
+services:
+  monos-cloud:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      CLOUD_HOST: 0.0.0.0
+      CLOUD_PORT: "8001"
+      CLOUD_DATA_DIR: /data
+      CLOUD_STATIC_DIR: /app/webui/frontend/dist-cloud
+      CLOUD_TRUST_PROXY: "1"
+    volumes:
+      - monos_data:/data
+    expose:
+      - "8001"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CLOUD_DOMAIN: ${CLOUD_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - monos-cloud
+
+volumes:
+  monos_data:
+  caddy_data:
+  caddy_config:

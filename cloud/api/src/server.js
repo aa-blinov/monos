@@ -1,4 +1,6 @@
-import { pathToFileURL } from 'node:url';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { CloudError } from './errors.js';
@@ -84,10 +86,13 @@ export async function startServer({
   config,
   clock = () => Date.now(),
   port = 0,
+  host = LOOPBACK_HOST,
+  staticDir,
+  onStop,
   onServerError,
 } = {}) {
   assertValidPort(port);
-  const app = createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock });
+  const app = createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock, staticDir });
 
   // M-4: deliberate persistent post-listen lifecycle handling. Every 'error'
   // event is observed — through an injectable observer or a fixed, leak-free
@@ -104,7 +109,7 @@ export async function startServer({
   };
 
   const server = await new Promise((resolve, reject) => {
-    const listener = app.listen(port, LOOPBACK_HOST);
+    const listener = app.listen(port, host);
     // Startup-only error listener, swapped for the persistent lifecycle handler
     // atomically the moment listening succeeds, so no post-listen error ever
     // falls into a listener-less gap.
@@ -117,7 +122,7 @@ export async function startServer({
     });
   });
   const { port: boundPort } = server.address();
-  const base = `http://${LOOPBACK_HOST}:${boundPort}`;
+  const base = `http://${host}:${boundPort}`;
 
   // M-3: stop() is idempotent and retryable. The latch is held only around the
   // actual close promise: concurrent or repeated calls share one in-flight
@@ -138,6 +143,7 @@ export async function startServer({
         });
         // Cleanup policy: remove the persistent lifecycle listener once closed.
         server.removeListener('error', handleServerError);
+        if (typeof onStop === 'function') await onStop();
       } catch (err) {
         // A failed close clears the latch so stop() can be retried.
         stopPromise = null;
@@ -169,10 +175,48 @@ export async function startServer({
 // Resolves with the running handle ({ app, server, port, base, stop }) so
 // tests and embedders can stop the server; the direct CLI wrapper below turns
 // it into a long-running process.
+function resolveDefaultStaticDir() {
+  const candidate = fileURLToPath(new URL('../../../webui/frontend/dist-cloud', import.meta.url));
+  return fs.existsSync(path.join(candidate, 'cloud.html')) ? candidate : '';
+}
+
 export async function main(env = process.env) {
   const config = loadConfig(env);
   if (config.isProduction) {
-    throw productionEntryPointUnavailable();
+    // Production requires real persistent storage AND a real mail transport.
+    // The development opt-in is never honored in production.
+    if (!config.dataDir || !config.mail) {
+      throw productionEntryPointUnavailable();
+    }
+    const port = parseCloudPort(env);
+    const { openCloudDatabase } = await import('./adapters/sqlite-db.js');
+    const { createSqliteAuthRepository } = await import('./adapters/sqlite-auth-repository.js');
+    const { createSqliteVaultRepository } = await import('./adapters/sqlite-vault-repository.js');
+    const { createSqliteRateLimitStore } = await import('./adapters/sqlite-rate-limit-store.js');
+    const { createFsNoteObjectStore } = await import('./adapters/fs-note-object-store.js');
+    const { createProductionMailer } = await import('./adapters/production-mailer.js');
+
+    const dbPath = path.join(config.dataDir, 'monos-cloud.sqlite');
+    const objectsDir = path.join(config.dataDir, 'objects');
+    const dbHandle = openCloudDatabase(dbPath);
+    try {
+      const staticDir = config.staticDir || resolveDefaultStaticDir();
+      return await startServer({
+        repo: createSqliteAuthRepository(dbHandle),
+        mailer: createProductionMailer(config.mail),
+        rateLimitStore: createSqliteRateLimitStore(dbHandle),
+        vaultRepo: createSqliteVaultRepository(dbHandle),
+        noteObjects: createFsNoteObjectStore({ rootDir: objectsDir }),
+        config,
+        port,
+        host: config.host,
+        staticDir,
+        onStop: () => dbHandle.close(),
+      });
+    } catch (err) {
+      dbHandle.close();
+      throw err;
+    }
   }
   if (env[DEV_ADAPTERS_OPT_IN_NAME] !== DEV_ADAPTERS_OPT_IN_VALUE) {
     throw devAdaptersNotOptedIn();
@@ -202,7 +246,10 @@ const invokedAsScript = Boolean(process.argv[1]) && pathToFileURL(process.argv[1
 if (invokedAsScript) {
   main(process.env).then(
     (handle) => {
-      console.log(`monos-cloud-api listening on ${handle.base} (development adapters, loopback only)`);
+      const mode = process.env.NODE_ENV === 'production'
+        ? 'production persistent adapters'
+        : 'development adapters, loopback only';
+      console.log(`monos-cloud-api listening on ${handle.base} (${mode})`);
       let shuttingDown = false;
       const shutdown = async () => {
         if (shuttingDown) return;

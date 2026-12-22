@@ -18,7 +18,7 @@ Three things follow from that answer:
 - The audience is not assumed to live in Markdown and Git. Wiki links, frontmatter and repository-backed sync have to read as ordinary things an app does rather than as machinery for people who already know the tools.
 - The same behaviour on every shipped platform is part of the experience, not a packaging detail.
 
-There is no second audience. No team, no shared vault and no enterprise edition is described anywhere in the repository, and there is nothing to count: the app is distributed through GitHub Releases, with no download numbers, no accounts and no testimonials. This describes the shipped local app; the separate Cloud surface recorded below has its own invite-only accounts and is still in development.
+There is no second audience. No team, no shared vault and no enterprise edition is described anywhere in the repository, and there is nothing to count: the app is distributed through GitHub Releases, with no download numbers, no accounts and no testimonials. This describes the shipped local app; the separate Cloud surface recorded below has its own invite-only accounts.
 
 ## Product Purpose
 
@@ -34,35 +34,39 @@ Three differences a neighbour could not copy without changing what it is:
 
 - **The file is the only copy.** SQLite is a rebuildable cache. Deleting `notes.db` costs a reindex and nothing else.
 - **The folder can leave.** `notes/` can be opened in any editor, put under any other version control, or copied somewhere else. Monos never moves notes between folders and never writes to a folder it did not open.
-- **Sync is the person's own repository.** The notes folder is the git repository. In the local product there is no Monos account, no Monos server and no Monos copy of anything; the approved Cloud direction would introduce an explicit, separate Monos Cloud service, recorded below as in development rather than shipped.
+- **Sync is the person's own repository.** The notes folder is the git repository. In the local product there is no Monos account, no Monos server and no Monos copy of anything; the separate self-hosted Monos Cloud service is recorded below.
 
 The public site states it as: "A calm notes app that does not trap your knowledge."
 
-## Cloud (in development)
+## Cloud (self-hosted production runtime)
 
 The approved design ([docs/superpowers/specs/2026-12-19-local-cloud-pwa-design.md](docs/superpowers/specs/2026-12-19-local-cloud-pwa-design.md)) adds a separate, account-based Cloud world beside the local app: independent identities and storage, no automatic synchronization, and explicit export/import as the only transfer between them. Local remains the shipped desktop default and keeps its current local-first behavior.
 
-What exists today is the **Cloud identity foundation and full portable Cloud parity** (25 portable
-capabilities plus `cloud.session`), running in development on the loopback stand (`npm run dev:cloud`):
+What ships in `v1.29.0` is the **Cloud identity foundation, full portable Cloud parity** (25 portable
+capabilities plus `cloud.session`), and the **zero-dependency single-node production runtime**:
 invite-only email/password accounts with verified email, Argon2id password hashing, server-side sessions,
 recovery, rate-limited auth routes, folders and cursor-paged tree, rename/move with wiki-link relinking,
 search and saved searches, tags and bulk tagging, custom properties table, favorites, pins, note colors,
 backlinks, unlinked mentions, note map, attachments (upload, preview/download, trash/restore), trash and
-restore, templates, opt-in AES-256-GCM note locking (re-sealed on logout), version history view and restore,
-HTML-safe print, Cloud Settings (`CloudSettings.svelte`), and versioned `monos-transfer.json` ZIP
-export/preview/import (also emitted by Local ZIP exports). Hardware/OS-local capabilities (`settings.sync`,
-`localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`, `mcp`) remain strictly Local-only.
-The route contract is documented in [docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in
+restore, templates, opt-in AES-256-GCM note locking (re-sealed on logout, recovery, or restart), version
+history view and restore, HTML-safe print, Cloud Settings (`CloudSettings.svelte`), and versioned
+`monos-transfer.json` ZIP export/preview/import (also emitted by Local ZIP exports). Hardware/OS-local
+capabilities (`settings.sync`, `localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`,
+`mcp`) remain strictly Local-only.
+
+In `NODE_ENV=production`, `cloud/api` runs on built-in Node 22 adapters (SQLite WAL for auth, vault
+metadata, and rate limits; atomic filesystem store for versioned Markdown and attachment blobs; SMTP or
+HTTPS webhook mailers), serves the built Cloud SPA with CSP/HSTS/security headers, and ships with a
+multi-stage `Dockerfile`, `cloud/deploy/` Compose + Caddy TLS template, and
+[docs/CLOUD-DEPLOY.md](docs/CLOUD-DEPLOY.md). The route contract is documented in
+[docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in
 [docs/architecture.md](docs/architecture.md).
 
-This foundation still explicitly does **not** ship PWA or offline clients, the offline replica, a desktop
-Cloud client, or any production provider. No production repository, mailer, or rate-limit provider is
-selected; `cloud/api` uses in-memory development adapters and the production **CLI** startup refuses until
-real adapters and an HTTPS deployment exist (programmatic loopback composition is only a non-deployment test
-mechanic). Login equalizes the Argon2id work factor and the generic request routes return uniform bodies,
-but these do not eliminate timing side channels — verification/recovery mail timing can still differ between
-known and unknown accounts, an accepted residual mitigated by rate limiting rather than a claim that timing
-cannot reveal account existence.
+This release still explicitly does **not** ship PWA or offline clients, the offline replica, a desktop
+Cloud client, or multi-node horizontal scaling. Login equalizes the Argon2id work factor and the generic
+request routes return uniform bodies, but these do not eliminate timing side channels —
+verification/recovery mail timing can still differ between known and unknown accounts, an accepted residual
+mitigated by rate limiting rather than a claim that timing cannot reveal account existence.
 
 ## Operating Context
 
@@ -105,7 +109,7 @@ cannot reveal account existence.
 
 **Privacy**
 
-- No accounts in the local product, no analytics, no telemetry. The ordinary local interface needs no login; optional phone access and MCP use separate bearer tokens, and MCP is loopback-only. The in-development Cloud foundation adds invite-only accounts as an independent surface and adds no analytics or telemetry either.
+- No accounts in the local product, no analytics, no telemetry. The ordinary local interface needs no login; optional phone access and MCP use separate bearer tokens, and MCP is loopback-only. The self-hosted Cloud runtime adds invite-only accounts as an independent surface and adds no analytics or telemetry either.
 - The interface opens no network connection of its own. Medeo (Mono, Sans and Pixel) is shipped in the repository rather than fetched from a CDN, and a remote font or asset would break that property.
 - The repository carries no personal notes. The `notes/` directory is runtime data.
 
@@ -159,7 +163,7 @@ cannot reveal account existence.
 - **Voice:** calm and plain. The headline is "A calm notes app that does not trap your knowledge." Restraint carries the personality: no exclamation marks, no urgency, no marketing voice.
 - **Owned assets:** the application icon in `build/`, generated by `scripts/generate-app-icons.mjs`, and the landing page with its eight screenshots in `site/`.
 - **No fabricated proof.** There are no testimonials, user counts, benchmarks or prices in the project, and none may be invented for an About page or a trust section.
-- **No monetization scaffolding.** No billing or subscription surfaces exist, and the product record does not anticipate any. Accounts exist only in the in-development Cloud foundation above, not in the shipped local app.
+- **No monetization scaffolding.** No billing or subscription surfaces exist, and the product record does not anticipate any. Accounts exist only in the separate self-hosted Cloud surface above, not in the shipped local app.
 
 ## Evidence on Hand
 

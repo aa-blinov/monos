@@ -3,11 +3,12 @@
 Provider-neutral Cloud service: invite-only email/password accounts, verified email, server-side
 sessions, recovery, and full portable personal-vault parity (25 capabilities: notes, folder tree with
 cursor paging, search, tags/properties/favorites/pins/colors, backlinks/mentions/map, attachments,
-trash/restore, templates, saved searches, opt-in locks cleared on logout, version history, HTML-safe
-print, preferences, and versioned `monos-transfer.json` ZIP export/preview/import). Hardware/OS-local
-features remain Local-only, and production infrastructure (PostgreSQL, real mailer, distributed rate
-limiter, HTTPS) is separate later work — CLI startup in `NODE_ENV=production` refuses before listen.
-The full HTTP contract is documented in [docs/CLOUD-API.md](../../docs/CLOUD-API.md).
+trash/restore, templates, saved searches, opt-in locks cleared on logout or recovery, version history,
+HTML-safe print, preferences, and versioned `monos-transfer.json` ZIP export/preview/import). Hardware/
+OS-local features remain Local-only. Production self-hosting uses zero-dependency Node 22 adapters
+under `src/adapters/` (SQLite WAL, atomic filesystem objects, SMTP or HTTPS webhook mail) and static
+Cloud SPA serving — see [docs/CLOUD-DEPLOY.md](../../docs/CLOUD-DEPLOY.md). The full HTTP contract is
+documented in [docs/CLOUD-API.md](../../docs/CLOUD-API.md).
 
 ## Running a local development server
 
@@ -79,7 +80,7 @@ token — and the CLI prints only the machine-readable code, never the detail (f
 | Code | When |
 | --- | --- |
 | `dev_adapters_not_opted_in` | Non-production CLI startup without exactly `CLOUD_ALLOW_DEV_ADAPTERS=1`. |
-| `production_entry_point_unavailable` | Any production CLI startup, even with the opt-in: no real adapters or HTTPS deployment exist yet. |
+| `production_entry_point_unavailable` | Production CLI startup without `CLOUD_DATA_DIR` or mail configuration (`CLOUD_MAIL_WEBHOOK_*` / `CLOUD_SMTP_*`), even when `CLOUD_ALLOW_DEV_ADAPTERS=1` is set. |
 | `invalid_cloud_port` | `CLOUD_PORT` (or a programmatic `port`) is not an integer from 0 to 65535. |
 | `missing_production_config` | From `loadConfig`: production origins or bootstrap secret are missing. |
 | `invalid_allowed_origins` | From `loadConfig`: a wildcard, non-exact, non-HTTP(S), or non-HTTPS-production origin. |
@@ -87,14 +88,15 @@ token — and the CLI prints only the machine-readable code, never the detail (f
 | `invalid_adapter_contract` | From `createApp`: an adapter is missing or its `isMemoryAdapter` marker is not a boolean. |
 | `development_adapters_forbidden` | From `createApp`: a memory adapter is composed under `NODE_ENV=production`. |
 
-Production CLI startup refuses before listen until real adapters and an HTTPS deployment exist. No provider
-is selected and no silent fallback exists; this foundation is not claimed as production-deployable.
+Production CLI startup (`NODE_ENV=production npm start`) ignores `CLOUD_ALLOW_DEV_ADAPTERS`, requires
+`CLOUD_ALLOWED_ORIGINS` (HTTPS), `CLOUD_BOOTSTRAP_TOKEN`, `CLOUD_DATA_DIR`, and either SMTP or HTTPS
+webhook mail configuration, and composes the built-in `isMemoryAdapter: false` adapters from
+`src/adapters/` (`sqlite-auth-repository.js`, `sqlite-vault-repository.js`, `sqlite-rate-limit-store.js`,
+`fs-note-object-store.js`, `production-mailer.js`). Put a TLS-terminating reverse proxy such as Caddy
+in front of it; see [docs/CLOUD-DEPLOY.md](../../docs/CLOUD-DEPLOY.md).
 
-**Scope of the startup refusal (final-fix M-6).** It is specifically the production **CLI** startup
-(`npm start` / `main()`) that refuses. Programmatic composition through `startServer({ ... })` with
-explicit `isMemoryAdapter: false` adapters over plain loopback HTTP is only an accepted **non-deployment
-composition mechanic** for tests and embedders — it is not a production deployment path, provides no TLS,
-and makes no production-readiness claim. A real production deployment remains separate infrastructure.
+Programmatic startup uses `startServer({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config,
+clock, port, host, staticDir, onStop })` and verifies all adapter markers before opening the listener.
 
 ## Adapters and composition boundaries
 
@@ -138,13 +140,14 @@ independent.
   between known and unknown accounts. This residual is formally accepted for this foundation and mitigated
   by rate limiting and monitoring; it is not claimed that timing cannot reveal account existence.
 
-## Infrastructure still required
+## Production adapters and single-node scope
 
-Before any production deployment, separate infrastructure plans must provide: a real persistent repository
-(PostgreSQL per the approved design) enforcing the single-owner invariant and recovery reset atomically
-across processes, a real mail provider (none is selected), distributed rate limiting, HTTPS deployment,
-backups, and retention/deletion policy. The development memory adapters are single-process and their
-rate-limit Map is unbounded; neither is acceptable in production.
+The built-in production adapters under `src/adapters/` require zero extra npm runtime dependencies:
+SQLite (`node:sqlite` in WAL mode) for auth, vault metadata, and rate limits, an atomic filesystem store
+for versioned Markdown and attachment blobs, and SMTP (implicit TLS/STARTTLS, optional `AUTH PLAIN`) or
+HTTPS webhook mailers. Multi-node horizontal scaling (PostgreSQL/Redis) and offline PWA replicas remain
+separate future work; backups and deployment instructions live in
+[docs/CLOUD-DEPLOY.md](../../docs/CLOUD-DEPLOY.md).
 
 ## Authentication primitives
 
