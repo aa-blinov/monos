@@ -10,6 +10,7 @@ Install dependencies from the repository root:
 npm install
 npm --prefix webui/backend install
 npm --prefix webui/frontend install
+npm --prefix cloud/api install
 ```
 
 Run the backend:
@@ -26,6 +27,12 @@ cd webui/frontend
 npm run dev
 ```
 
+Run the in-development Cloud loopback stand (web on `5174`, API on `8001`, dev outbox on `8002`):
+
+```bash
+npm run dev:cloud
+```
+
 ## Conventions
 
 ### File layout
@@ -40,7 +47,7 @@ npm run dev
 - `kebab-case.svelte` for components (`quick-note-saved-modal.svelte` → class `QuickNoteSavedModal`).
 - `kebab-case.js` for lib modules.
 - Reactivity helpers in `lib/stores/persisted.js` use camelCase.
-- CSS classes come from Tailwind utilities, `lib/form-field.js` or `lib/note-colors.js` — never hardcode the same style in two places.
+- CSS classes come from Tailwind utilities, `@monos/ui` primitives, or `lib/note-colors.js` — never hardcode the same style in two places.
 
 ### When to put something in `lib/` vs inline
 
@@ -110,6 +117,10 @@ npm run check:frontend
 npm run test:frontend
 npm run test:scale
 npm run build:frontend
+npm run check:cloud
+npm run test:cloud
+npm run build:cloud
+npm --prefix webui/frontend run test:e2e:cloud
 ```
 
 For desktop packaging changes, also run the platform build available on your OS:

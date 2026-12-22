@@ -5,8 +5,10 @@ plain Markdown file on the computer of the person who wrote it.
 
 | Document | What it covers |
 | --- | --- |
-| [architecture.md](architecture.md) | The shape of the code: the modules, the data flow and the boundaries. |
-| [architecture.md](architecture.md) | The owner's long document: the two runtime modes, the storage layout, the theme system, the sync and the test strategy. |
+| [architecture.md](architecture.md) | The system architecture: the modules, the data flow, the theme system, the sync, the boundaries and the test strategy. |
+| [API.md](API.md) | Every Local backend route registered in `webui/backend/`. |
+| [CLOUD-API.md](CLOUD-API.md) | The in-development Cloud identity and personal vault API contract. |
+| [../cloud/api/README.md](../cloud/api/README.md) | The Cloud API development stand, environment and boundaries. |
 | [STATE.md](STATE.md) | Where the state lives, who owns it and how it flows. |
 | [LIB.md](LIB.md) | Every pure helper in the frontend, grouped by what it does. |
 | [FRONTMATTER.md](FRONTMATTER.md) | The metadata a note may carry at the top of its file. |
@@ -22,23 +24,6 @@ plain Markdown file on the computer of the person who wrote it.
 | [../PRODUCT.md](../PRODUCT.md) | The product truth: the users, the constraints and the principles. |
 | [../DESIGN.md](../DESIGN.md) | The visual system: the six palettes, the type scale and the components. |
 | [../webui/README.md](../webui/README.md) | The internals of the web application. |
-
-## Two documents about the architecture
-
-The folder carries two of them, and the names differ only in the case.
-
-[architecture.md](architecture.md) is the owner's. It is the long one, it
-predates the rest of this folder, and `docs/docs-freshness.test.js` reads it
-by that exact path and fails the build when it stops naming the systems it
-has to name. It stays where it is, with its content.
-
-[architecture.md](architecture.md) is the house record of the same code: the
-modules, the data flow and the boundaries, in the shape of the "How it
-works" section of the README. It is the shorter one.
-
-Read [architecture.md](architecture.md) first if you want the shape of the
-code, and [architecture.md](architecture.md) afterwards for the detail of any
-one part of it.
 
 ## Reading order
 

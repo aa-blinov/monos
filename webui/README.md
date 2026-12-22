@@ -73,6 +73,8 @@ Relevant files:
 - `frontend/src/lib/`: shared helpers and API wrappers
 - `frontend/e2e/`: Playwright tests
 
+A separate Cloud Vite mode (`frontend/cloud.html` → `dist-cloud/`) builds the in-development Cloud web entry independently of the Local web UI and desktop app.
+
 ## Checks
 
 From the repository root:
@@ -82,5 +84,7 @@ npm run check:backend
 npm run test:backend
 npm run check:frontend
 npm run test:frontend
+npm run build:cloud
+npm --prefix webui/frontend run test:e2e:cloud
 npm run test:scale
 ```

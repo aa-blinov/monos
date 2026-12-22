@@ -122,12 +122,13 @@ Appearance settings live in the browser's local storage, the sync and agent sett
 
 ## Development
 
-Node 22 and Git. The three installs are separate because the project has three package files.
+Node 22 and Git. The four installs are separate because the project has four package files.
 
 ```bash
 npm install                          # the Electron shell and the shared dependencies
 npm --prefix webui/backend install   # better-sqlite3, built for plain Node
 npm --prefix webui/frontend install  # Svelte, Vite, Tailwind, TipTap, Playwright
+npm --prefix cloud/api install       # the in-development Cloud API
 ```
 
 Two terminals for the web app, which is the fast way to work on the interface:
@@ -137,15 +138,29 @@ cd webui/backend && node index.js    # the API on http://127.0.0.1:8000
 cd webui/frontend && npm run dev     # the interface on http://localhost:5173
 ```
 
+For the in-development Cloud vertical slice (loopback-only development stand, not a production service):
+
+```bash
+npm run dev:cloud                    # web http://localhost:5174, API http://127.0.0.1:8001, outbox http://127.0.0.1:8002
+```
+
 The checks, the tests and the builds:
 
 ```bash
-npm run check:backend    # node --check on six backend files
+npm run check:deps       # backend dependencies match the packaged app
+npm run check:backend    # node --check on the backend files
 npm run test:backend     # node --test over the backend
+npm run test:electron    # node --test over the Electron main process
+npm run test:docs        # docs-freshness checks
+npm run test:release     # release notes and workflow checks
 npm run check:frontend   # svelte-check
 npm run test:frontend    # node --test for lib/, vitest for the components
-npm run test:e2e         # Playwright e2e specs
-npm run build:frontend   # the production bundle
+npm run test:e2e         # Playwright e2e specs (Local)
+npm run build:frontend   # the production bundle (Local)
+npm run check:cloud      # node --check on cloud-dev.mjs and cloud/api
+npm run test:cloud       # node --test over cloud-dev.mjs and cloud/api
+npm run build:cloud      # the Cloud web bundle (dist-cloud)
+npm --prefix webui/frontend run test:e2e:cloud  # Playwright e2e specs (Cloud)
 npm run electron:dev     # the desktop app, with the frontend built first
 npm run dist:mac         # a .dmg
 npm run dist:win         # an .exe
@@ -161,6 +176,7 @@ The version follows Semantic Versioning. A MAJOR bump is reserved for a breaking
 | `webui/backend/` | The Express API, the SQLite index, the watcher and the git sync. |
 | `webui/frontend/src/` | The Svelte app: `components/`, `lib/` and `stores.js`. |
 | `webui/frontend/e2e/` | The Playwright suite. |
+| `cloud/api/` | The in-development Cloud identity and personal vault API, loopback-only. |
 | `clipper/` | The browser extension. |
 | `site/` | The landing page and its screenshots. |
 | `scripts/` | The checks, the icon generator and the acceptance run. |
@@ -177,6 +193,8 @@ The documents:
 - [ACCESS](docs/ACCESS.md) explains opening Monos from a phone.
 - [MCP](docs/MCP.md) is the complete guide to local AI connections: HTTP, stdio, clients, tools, resources, prompts, security and troubleshooting.
 - [API](docs/API.md) lists every backend route the app registers.
+- [CLOUD-API](docs/CLOUD-API.md) documents the in-development Cloud identity and personal vault API contract.
+- [cloud/api/README.md](cloud/api/README.md) describes the Cloud API development stand, environment and boundaries.
 - [RELEASE-QA](docs/RELEASE-QA.md) lists what to check before a release.
 - [webui/README.md](webui/README.md) describes the internals of the web app.
 

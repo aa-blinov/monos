@@ -150,7 +150,7 @@ test('docs/STATE.md описывает 3 уровня state', () => {
 
 test('README ссылается на все docs/ файлы', () => {
   const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
-  for (const doc of ['architecture.md', 'STATE.md', 'LIB.md', 'FRONTMATTER.md', 'CONTRIBUTING.md', 'PUBLISHING.md', 'MCP.md', 'API.md']) {
+  for (const doc of ['architecture.md', 'STATE.md', 'LIB.md', 'FRONTMATTER.md', 'CONTRIBUTING.md', 'PUBLISHING.md', 'MCP.md', 'API.md', 'CLOUD-API.md']) {
     assert.ok(
       readme.includes(doc),
       `README.md должен ссылаться на ${doc}`,

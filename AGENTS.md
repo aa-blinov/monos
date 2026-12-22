@@ -8,6 +8,7 @@
 - **Frontend:** Svelte 4 + Vite + Tailwind + TipTap (`webui/frontend/`)
 - **БД:** SQLite (файл `webui/.data/notes.db`)
 - **Заметки:** `notes/` — Markdown с wiki-links `[[...]]`
+- **Cloud (в разработке):** Node.js + Express + argon2 + zod (`cloud/api/`) и отдельный Vite-режим `cloud` (`cloud.html` → `dist-cloud/`), только loopback dev-срез
 
 ## Запуск
 
@@ -18,6 +19,10 @@ cd webui/backend && npm install && node index.js
 
 # Frontend (dev)
 cd webui/frontend && npm install && npm run dev
+
+# Cloud dev-стенд (loopback-only: web 5174, API 8001, dev outbox 8002)
+npm --prefix cloud/api install
+npm run dev:cloud
 ```
 
 Бэкенд на порту 8000, фронтенд на 5173.
@@ -47,6 +52,12 @@ npm run check:deps  # из корня: бэкенд тестируется на 
 
 # Electron (главный процесс)
 npm run test:electron  # из корня: тесты меню на node:test
+
+# Cloud (dev-срез)
+npm run check:cloud
+npm run test:cloud
+npm run build:cloud
+npm --prefix webui/frontend run test:e2e:cloud
 
 # Документация и release-контракт
 npm run test:docs  # из корня: docs-freshness сверяет код с документацией
@@ -97,9 +108,20 @@ webui/
       lib/          # Общие модули (icons.js, search.js)
         search.js   # Подсветка и разбор поискового запроса
         search.test.js # Тесты клиентского поиска на node:test
+        vault/      # Контракт runtime и адаптеры Local/Cloud
+        cloud/      # Сессия и auth-запросы Cloud-веба
+        sidebar-tree-builder.js    # Сборка свежего дерева сайдбара по курсорам
+        sidebar-mutation-queue.js  # FIFO-очередь мутаций и обновлений дерева
       stores.js     # Svelte stores (состояние редактора, persisted-настройки, тема)
       app.css       # Gruvbox тема
   .data/            # SQLite БД, настройки Git
+cloud/
+  api/              # Независимый Cloud API (в разработке, loopback-only)
+    src/auth/       # Идентификация, сессии, коды, middleware, роуты
+    src/vault/      # Персональное хранилище заметок и маршруты /api/cloud/notes
+    support/        # In-memory адаптеры и dev-outbox для стенда и тестов
+scripts/
+  cloud-dev.mjs     # Запуск loopback dev-стенда Cloud (web + API + outbox)
 notes/              # Markdown заметки
 ```
 
@@ -115,6 +137,8 @@ ZIP), `routes/print.js` (печать и PDF), `routes/publish.js` (публик
 `routes/lan.js` (доступ с других устройств), `routes/storage.js` (папка заметок), `routes/templates.js`,
 `routes/saved-searches.js`, `routes/connections.js` (граф, обратные ссылки, обслуживание),
 `watcher.js` (`/api/events`), `index.js` (`/health`).
+
+Независимые маршруты Cloud (`/api/cloud/*`, в разработке) описаны в [docs/CLOUD-API.md](docs/CLOUD-API.md).
 
 ## Git и версионирование
 
