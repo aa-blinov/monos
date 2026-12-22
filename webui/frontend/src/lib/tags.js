@@ -1,16 +1,35 @@
 import { get, post } from './api/client.js';
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
+function cloudRuntimeFor(name) {
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability(name);
+    return runtime;
+  }
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
+    throw capabilityRequired(name);
+  }
+  return null;
+}
 
 /** Tags with note counts, busiest first. */
 export async function loadTagStats() {
-  const stats = await get('/api/tags/stats');
+  const cloud = cloudRuntimeFor('tags.list');
+  const stats = cloud ? await cloud.adapter.cloudGet('/api/cloud/tags/stats') : await get('/api/tags/stats');
   return Array.isArray(stats) ? stats : [];
 }
 
 export function renameTag(from, to) {
+  const cloud = cloudRuntimeFor('tags.list');
+  if (cloud) return cloud.adapter.cloudPost('/api/cloud/tags/rename', { from, to });
   return post('/api/tags/rename', { from, to });
 }
 
 export function deleteTag(tag) {
+  const cloud = cloudRuntimeFor('tags.list');
+  if (cloud) return cloud.adapter.cloudPost('/api/cloud/tags/delete', { tag });
   return post('/api/tags/delete', { tag });
 }
 

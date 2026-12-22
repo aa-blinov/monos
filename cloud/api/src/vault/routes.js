@@ -2,7 +2,8 @@ import express from 'express';
 import { z } from 'zod';
 import { CloudError } from '../errors.js';
 import { requireOrigin, requireSession, requireVerified } from '../auth/middleware.js';
-import { NoteChangedError } from './service.js';
+import { CLOUD_PARITY_CAPABILITIES, NoteChangedError } from './service.js';
+import { registerParityVaultRoutes } from './routes-parity.js';
 
 // The personal-vault HTTP API, mounted at /api/cloud by createApp. Every route
 // chains requireSession -> requireVerified; mutations (POST/PUT) then chain
@@ -19,12 +20,21 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 // Strict bodies: structure only, unknown keys refused. The service remains the
 // authority for path validity (invalid_path) and version freshness.
-const createNoteBody = z
-  .object({
+// Accepts either the canonical `{ path, content }` payload or the editor's
+// `{ title, category, tags, content, openIfExists }` payload. Unknown keys fail closed.
+const createNoteBody = z.union([
+  z.object({
     path: z.string(),
     content: z.string(),
-  })
-  .strict();
+  }).strict(),
+  z.object({
+    title: z.string(),
+    category: z.string().optional(),
+    tags: z.array(z.string()).optional(),
+    content: z.string().optional(),
+    openIfExists: z.boolean().optional(),
+  }).strict(),
+]);
 const updateNoteBody = z
   .object({
     content: z.string(),
@@ -91,10 +101,13 @@ function parseDecimalQueryValue(raw) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
+const ALLOWED_LIST_QUERY_KEYS = new Set(['limit', 'offset', 'sort', 'tag', 'favorite']);
+const ALLOWED_SORTS = new Set(['recent', 'opened', 'title', 'name', 'created']);
+
 function validateListQuery(req, res, next) {
   const query = req.query ?? {};
   for (const key of Object.keys(query)) {
-    if (key !== 'limit' && key !== 'offset') {
+    if (!ALLOWED_LIST_QUERY_KEYS.has(key)) {
       next(invalidRequestQuery());
       return;
     }
@@ -117,8 +130,22 @@ function validateListQuery(req, res, next) {
     }
     offset = parsed;
   }
-  req.listQuery = { limit, offset };
+  let sort = 'recent';
+  if (query.sort !== undefined) {
+    if (typeof query.sort !== 'string' || !ALLOWED_SORTS.has(query.sort)) {
+      next(invalidRequestQuery());
+      return;
+    }
+    sort = query.sort;
+  }
+  const tag = typeof query.tag === 'string' ? query.tag : '';
+  const favorite = query.favorite === '1' || query.favorite === 'true';
+  req.listQuery = { limit, offset, sort, tag, favorite };
   next();
+}
+
+function sessionKeyOf(req) {
+  return String(req.auth?.session?.tokenHash || req.auth?.session?.id || req.auth?.user?.id || '');
 }
 
 export function createVaultRouter({ service, repo, config, clock = () => Date.now() } = {}) {
@@ -135,10 +162,14 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
       const vault = await service.getVault({ userId: req.auth.user.id });
       res.json({
         vault: { id: vault.id },
-        capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+        capabilities: [...CLOUD_PARITY_CAPABILITIES],
       });
     }),
   );
+
+  // Register parity routes BEFORE /notes/:id so static paths like
+  // /notes/count, /notes/table, /notes/suggest, /notes/broken-links win.
+  registerParityVaultRoutes(router, { service, session, verified, origin });
 
   router.get(
     '/notes',
@@ -146,8 +177,16 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     verified,
     validateListQuery,
     asyncRoute(async (req, res) => {
-      const { limit, offset } = req.listQuery;
-      const { notes, total } = await service.listNotes({ userId: req.auth.user.id, limit, offset });
+      const { limit, offset, sort, tag, favorite } = req.listQuery;
+      const { notes, total } = await service.listNotes({
+        userId: req.auth.user.id,
+        limit,
+        offset,
+        sort,
+        tag,
+        favorite,
+        sessionKey: sessionKeyOf(req),
+      });
       res.json({ notes, total, limit, offset, hasMore: offset + notes.length < total });
     }),
   );
@@ -159,12 +198,11 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     origin,
     validateBody(createNoteBody),
     asyncRoute(async (req, res) => {
-      const note = await service.createNote({
+      const { note, existed } = await service.createNoteWithStatus({
         userId: req.auth.user.id,
-        path: req.body.path,
-        content: req.body.content,
+        ...req.body,
       });
-      res.status(201).json({ note });
+      res.status(existed ? 200 : 201).json({ note });
     }),
   );
 
@@ -174,7 +212,11 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     verified,
     validateNoteIdParam,
     asyncRoute(async (req, res) => {
-      const note = await service.readNote({ userId: req.auth.user.id, noteId: req.params.id });
+      const note = await service.readNote({
+        userId: req.auth.user.id,
+        noteId: req.params.id,
+        sessionKey: sessionKeyOf(req),
+      });
       res.json({ note });
     }),
   );
@@ -192,6 +234,7 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
         noteId: req.params.id,
         content: req.body.content,
         baseVersion: req.body.baseVersion,
+        sessionKey: sessionKeyOf(req),
       });
       res.json({ note });
     }),

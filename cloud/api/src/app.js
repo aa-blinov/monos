@@ -11,6 +11,8 @@ import { createVaultService } from './vault/service.js';
 // bodies carry whole Markdown documents and arrive with their own larger limit.
 const JSON_BODY_LIMIT = '10kb';
 const NOTE_JSON_BODY_LIMIT = '20mb';
+const PARITY_JSON_BODY_LIMIT = '2mb';
+const BINARY_UPLOAD_LIMIT = '50mb';
 
 // Composition contract for adapters. Every repo, mailer, rate-limit store,
 // vault repository, and note object store declares a boolean isMemoryAdapter
@@ -50,11 +52,18 @@ export function createApp(args) {
 
   const app = express();
   app.disable('x-powered-by');
-  // Note bodies get their own 20mb parser mounted at the notes boundary BEFORE
-  // the global 10kb parser. body-parser skips a request whose body was already
-  // consumed (its already-parsed check), so the first parser wins: notes accept
-  // up to 20mb while auth and unknown API routes retain the 10kb limit.
+  // Mount dedicated body parsers before the global 10kb JSON parser:
+  // - attachments and backup accept raw/multipart binary uploads up to 50mb
+  // - notes JSON bodies accept up to 20mb
+  // - parity JSON surfaces accept up to 2mb
+  // - auth and unknown API routes retain the strict 10kb limit
+  app.use('/api/cloud/attachments', express.raw({ type: ['multipart/form-data', 'application/octet-stream'], limit: BINARY_UPLOAD_LIMIT }));
+  app.use('/api/cloud/attachments', express.json({ limit: PARITY_JSON_BODY_LIMIT }));
+  app.use('/api/cloud/backup', express.raw({ type: ['multipart/form-data', 'application/zip', 'application/x-zip-compressed', 'application/octet-stream'], limit: BINARY_UPLOAD_LIMIT }));
   app.use('/api/cloud/notes', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
+  for (const prefix of ['/api/cloud/templates', '/api/cloud/saved-searches', '/api/cloud/preferences', '/api/cloud/search', '/api/cloud/folders', '/api/cloud/tags', '/api/cloud/print']) {
+    app.use(prefix, express.json({ limit: PARITY_JSON_BODY_LIMIT }));
+  }
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   // Expose the already validated explicit store for the auth router. No
@@ -72,6 +81,7 @@ export function createApp(args) {
     config,
     rateLimitStore: app.locals.rateLimitStore,
     clock,
+    onSessionRevoked: ({ sessionKey }) => vaultRepo.clearLockSessionsForSession?.({ sessionKey }),
   });
   app.use('/api/cloud/auth', authRouter);
 

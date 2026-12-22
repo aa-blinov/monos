@@ -26,7 +26,7 @@
   import { externalLinkAt, setEmbedText, wikiLinksKey } from '../lib/richEditorExtras.js';
   import { isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from '../lib/wiki-link-decorations.js';
   import { newNoteForWikiLink } from '../lib/wiki-links.js';
-  import { resolveWikiLink } from '../lib/editor-api.js';
+  import { resolveWikiLink, suggestNotesRequest } from '../lib/editor-api.js';
   import { openFailureText, openLocalPath, resolveLocalFilePath } from '../lib/local-file-open.js';
 
   // Focus mode leaves the text and nothing else: the rows above it go, and Escape brings them back.
@@ -510,15 +510,13 @@
   // The fetch itself is latest-only (lib/rich-editor-suggestions.js): a superseded response
   // resolves null and leaves the state alone, exactly as the request-id guard did inline.
   const fetchWikiSuggestions = createLatestSuggestionFetcher(async (query) => {
-    // Wiki suggestions need links.resolve; without it no /api/notes/suggest request fires.
     if (!linksResolve) return [];
-    const params = new URLSearchParams({
-      query: query.trim(),
-      limit: String(WIKI_SUGGESTION_LIMIT),
-    });
-    if (notePath) params.set('exclude', notePath);
-    const response = await fetch(`/api/notes/suggest?${params.toString()}`);
-    return response.ok ? await response.json() : [];
+    try {
+      const data = await suggestNotesRequest(query.trim(), WIKI_SUGGESTION_LIMIT, notePath || '');
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
   });
 
   async function updateWikiSuggestions() {

@@ -9,7 +9,7 @@
   import { Check, ChevronLeft, ChevronRight, FileText, ImageOff, Music, Trash2, Video } from 'lucide-svelte';
   import { localizedText, locale } from '../lib/strings.js';
   import {
-    attachmentEmbed, attachmentFolders, deleteAttachmentsRequest, duplicateNames, fetchAllAttachments, fetchAttachmentTrash,
+    attachmentEmbed, attachmentFolders, attachmentRawUrl, attachmentThumbUrl, deleteAttachmentsRequest, duplicateNames, fetchAllAttachments, fetchAttachmentTrash,
     filterAttachments, folderTail, formatAttachmentSize, restoreAttachmentsRequest, sortAttachments,
   } from '../lib/attachments.js';
   import { attachmentsKind, attachmentsSort } from '../stores.js';
@@ -141,16 +141,16 @@
   $: selectedItems = items.filter((item) => selected.has(item.path));
   $: selectedSize = selectedItems.reduce((sum, item) => sum + item.size, 0);
 
-  const rawUrl = (item) => `/api/attachments/raw?path=${encodeURIComponent(item.path)}`;
+  const rawUrl = (item) => attachmentRawUrl(item.path);
   // A card asks for a copy about its own size (the address carries the file's time, so the browser keeps it).
-  const thumbUrl = (item, width = 480) => `/api/attachments/thumb?path=${encodeURIComponent(item.path)}&w=${width}&v=${encodeURIComponent(item.modified)}`;
+  const thumbUrl = (item, width = 480) => attachmentThumbUrl(item.path, width, item.modified);
 
   function toggleExpanded(path) {
     expanded = expanded.has(path) ? new Set([...expanded].filter((item) => item !== path)) : new Set([...expanded, path]);
   }
 
   function openNote(note) {
-    dispatch('navigate', { path: note.path, name: note.title, isDir: false });
+    dispatch('navigate', { ...(note.id ? { id: note.id } : {}), path: note.path, name: note.title, isDir: false });
   }
 
   function toggleSelected(item) {

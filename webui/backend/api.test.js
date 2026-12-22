@@ -1485,8 +1485,28 @@ apiTest('GET /api/backup/export возвращает ZIP с видимой ие�
   const entryNames = zip.getEntries().map(entry => entry.entryName);
   assert.ok(entryNames.includes('Topic/Alpha.md'));
   assert.ok(entryNames.includes('Beta.md'));
+  assert.ok(entryNames.includes('monos-transfer.json'));
+  const manifest = JSON.parse(zip.getEntry('monos-transfer.json').getData().toString('utf-8'));
+  assert.equal(manifest.formatVersion, 1);
+  assert.equal(manifest.direction, 'local-export');
+  assert.ok(manifest.notes.some((item) => item.path === 'Topic/Alpha.md'));
   assert.ok(!entryNames.includes('.monos/templates.json'));
   assert.ok(!entryNames.includes('.secret/Hidden.md'));
+});
+
+apiTest('POST /api/backup/import принимает ZIP с манифестом monos-transfer.json и без него', async () => {
+  const { importZip } = await import('./routes/backup.js');
+  const manifestZip = new AdmZip();
+  manifestZip.addFile('monos-transfer.json', Buffer.from(JSON.stringify({ formatVersion: 1, direction: 'cloud-export', notes: [], attachments: [] })));
+  manifestZip.addFile('FromCloud/Note.md', Buffer.from('# From Cloud\n'));
+  const manifestSummary = importZip(manifestZip.toBuffer());
+  assert.equal(manifestSummary.importedNotes, 1);
+  assert.equal(manifestSummary.skipped, 0);
+
+  const legacyZip = new AdmZip();
+  legacyZip.addFile('Legacy/Old.md', Buffer.from('# Legacy\n'));
+  const legacySummary = importZip(legacyZip.toBuffer());
+  assert.equal(legacySummary.importedNotes, 1);
 });
 
 apiTest('POST /api/backup/import мержит ZIP без перезаписи существующих файлов', async () => {

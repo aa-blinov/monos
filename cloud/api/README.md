@@ -1,10 +1,13 @@
 # Monos Cloud API
 
 Provider-neutral Cloud service: invite-only email/password accounts, verified email, server-side
-sessions, recovery, and the personal-vault notes vertical slice (list/create/read/update over canonical
-Markdown objects with optimistic concurrency). PWA clients, the offline replica, parity operations,
-attachments, and export/import are later plans and do not exist here. The full HTTP contract is
-documented in [docs/CLOUD-API.md](../../docs/CLOUD-API.md).
+sessions, recovery, and full portable personal-vault parity (25 capabilities: notes, folder tree with
+cursor paging, search, tags/properties/favorites/pins/colors, backlinks/mentions/map, attachments,
+trash/restore, templates, saved searches, opt-in locks cleared on logout, version history, HTML-safe
+print, preferences, and versioned `monos-transfer.json` ZIP export/preview/import). Hardware/OS-local
+features remain Local-only, and production infrastructure (PostgreSQL, real mailer, distributed rate
+limiter, HTTPS) is separate later work — CLI startup in `NODE_ENV=production` refuses before listen.
+The full HTTP contract is documented in [docs/CLOUD-API.md](../../docs/CLOUD-API.md).
 
 ## Running a local development server
 

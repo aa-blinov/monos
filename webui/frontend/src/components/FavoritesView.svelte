@@ -27,14 +27,14 @@
   async function remove(row) {
     rows = rows.filter((item) => item.path !== row.path);
     try {
-      await setFavoriteRequest(row.path, false);
+      await setFavoriteRequest(row.id ? row : row.path, false);
     } catch (error) {
       console.error('Failed to remove the favourite:', error);
       await load();
     }
   }
 
-  const open = (row) => dispatch('navigate', { path: row.path, name: row.title, isDir: false });
+  const open = (row) => dispatch('navigate', { ...(row.id ? { id: row.id } : {}), path: row.path, name: row.title, isDir: false });
 </script>
 
 <section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="favorites-view">

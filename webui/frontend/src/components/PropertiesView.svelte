@@ -154,7 +154,7 @@
     saving = true;
     try {
       const had = Boolean(propertyOf(row, key));
-      const result = await setPropertyRequest(row.path, body);
+      const result = await setPropertyRequest(row.id ? row : row.path, body);
       row.properties = Array.isArray(result?.properties) ? result.properties : row.properties;
       const has = Boolean(propertyOf(row, key));
       // The row stays where it is (a table that reorders under the pointer is hard to follow); only the counts of
@@ -253,7 +253,7 @@
   }
 
   function openRow(row) {
-    dispatch('navigate', { path: row.path, name: row.title, isDir: false });
+    dispatch('navigate', { ...(row.id ? { id: row.id } : {}), path: row.path, name: row.title, isDir: false });
   }
 </script>
 

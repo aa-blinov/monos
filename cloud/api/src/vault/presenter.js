@@ -1,44 +1,48 @@
 import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
 import { cardExcerpt } from '../../../../webui/frontend/src/lib/card-excerpt.js';
+import { extractCustomProperties, extractDate, extractFavorite } from './frontmatter-ops.js';
+import { isLockedNote } from './lock.js';
 
-// The only JSON representation of a note leaving the Cloud boundary. These
-// two pure presentation chains are the approved frontend imports: the Cloud
-// DTO derives name, category, tags, pinned, and the card excerpt with the
-// exact same code the Local frontend uses, so both surfaces present a note
-// identically. Nothing else from webui is imported — Local and Cloud remain
-// independent, and no process-global Local backend module is touched.
-//
-// NoteSummary = { id, path, name, excerpt, category, tags, pinned, version,
-//                 createdAt, updatedAt }
-// NoteDetail  = NoteSummary & { content }
-//
-// `name` is the frontmatter title or the filename without the canonical
-// lowercase .md suffix; `version` is the record's currentVersion. List
-// responses never include content. The content itself is passed through
-// byte-for-byte: wiki links and relative attachment references are never
-// rewritten, and no UUID is ever injected into it.
+// The only JSON representation of a note leaving the Cloud boundary. Uses the
+// exact same pure presentation helpers as the Local frontend so both surfaces
+// render cards identically. Locked notes never leak plaintext body, excerpt,
+// tags, or properties unless unlocked with the active session key.
 
 function fileNameWithoutSuffix(path) {
   const segment = String(path).split('/').pop() ?? '';
   return segment.endsWith('.md') ? segment.slice(0, -'.md'.length) : segment;
 }
 
-export function presentNoteSummary(record, content) {
-  const frontmatter = parseFrontmatter(content);
+export function presentNoteSummary(record, content, options = {}) {
+  const locked = Boolean(options.locked ?? isLockedNote(content));
+  const unlocked = Boolean(options.unlocked ?? false);
+  const readable = !locked || unlocked;
+  const displayContent = readable ? String(content ?? '') : '';
+  const frontmatter = readable ? parseFrontmatter(displayContent) : { title: '', category: '', tags: [], pinned: false };
+  const stem = fileNameWithoutSuffix(record.path);
   return {
     id: record.id,
     path: record.path,
-    name: frontmatter.title || fileNameWithoutSuffix(record.path),
-    excerpt: cardExcerpt(content),
+    name: frontmatter.title || stem,
+    excerpt: readable ? cardExcerpt(displayContent) : '',
     category: frontmatter.category,
     tags: frontmatter.tags,
     pinned: frontmatter.pinned,
+    color: record.color ?? null,
+    date: readable ? extractDate(displayContent) : null,
+    favorite: readable ? extractFavorite(displayContent) : false,
+    properties: readable ? extractCustomProperties(displayContent) : [],
+    locked,
+    unlocked,
+    lastOpened: record.lastOpened ?? null,
     version: record.currentVersion,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
 }
 
-export function presentNoteDetail(record, content) {
-  return { ...presentNoteSummary(record, content), content };
+export function presentNoteDetail(record, content, options = {}) {
+  const summary = presentNoteSummary(record, content, options);
+  const readable = !summary.locked || summary.unlocked;
+  return { ...summary, content: readable ? String(content ?? '') : '' };
 }

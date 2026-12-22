@@ -27,14 +27,15 @@ export const homeTags = writable([]);
 
 /** Every tag with its count, busiest first: the strip shows the top few and the list behind "more" all of them. Failing to load them only hides the strip. */
 export async function loadHomeTags() {
-  // Tag statistics are a Local listing with no adapter method: the capability
-  // gate is the fail-closed mechanism, so a Cloud runtime never reaches fetch.
   if (!hasCapability('tags.list')) {
     homeTags.set([]);
     return;
   }
   try {
-    const stats = await apiGet('/api/tags/stats');
+    const runtime = getVaultRuntime();
+    const stats = runtime.mode === 'cloud'
+      ? await runtime.adapter.cloudGet('/api/cloud/tags/stats')
+      : await apiGet('/api/tags/stats');
     const list = Array.isArray(stats) ? stats : stats?.tags;
     homeTags.set(Array.isArray(list) ? list : []);
   } catch {

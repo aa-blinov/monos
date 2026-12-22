@@ -10,7 +10,7 @@
   import { conflictedFiles, conflictedNotes, refreshConflicts, revealConflicts } from '../lib/git-conflicts.js';
   import { terminalBridge, terminalOpen, toggleTerminal } from '../lib/terminal.js';
   import { agentReviewOpen, syncBlockedByReview } from '../lib/agent-review.js';
-  import { get as getRequest } from '../lib/api/client.js';
+  import { loadPropertyTableRequest } from '../lib/editor-api.js';
   import RenameModal from './RenameModal.svelte';
   import IconPickerModal from './IconPickerModal.svelte';
   import { Copy, FilePlus, FolderOpen, FolderPlus, Pencil, Pin, PinOff, Smile, Star, Tag, Trash2 } from 'lucide-svelte';
@@ -151,7 +151,7 @@
   async function loadPropertyPresence() {
     const requestId = ++propertyPresenceLoadId;
     try {
-      const table = await getRequest('/api/notes/table', { limit: 1 });
+      const table = await loadPropertyTableRequest({ limit: 1 });
       if (requestId === propertyPresenceLoadId) {
         hasProperties = Array.isArray(table?.keys) && table.keys.length > 0;
       }

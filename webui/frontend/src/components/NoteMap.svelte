@@ -10,7 +10,7 @@
   import { useLocation } from 'svelte-routing';
   import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
   import { Maximize2, Minus, Plus, X } from 'lucide-svelte';
-  import { get } from '../lib/api/client.js';
+  import { loadGraphRequest } from '../lib/editor-api.js';
   import { localizedText } from '../lib/strings.js';
   import {
     adjacency, centerOn, fitView, hitTest, hopDistances, layoutTicks, matchNotes, noteOpacity, nodeRadius, placeLabels, showsLabel, zoomAt,
@@ -94,7 +94,7 @@
     status = 'loading';
     simulation?.stop();
     try {
-      const data = await get('/api/graph', { orphans: showOrphans ? 1 : 0 });
+      const data = await loadGraphRequest(showOrphans);
       if (request !== latest) return;
       info = { noteCount: data.noteCount || 0, orphanCount: data.orphanCount || 0, truncated: Boolean(data.truncated) };
       const list = Array.isArray(data.nodes) ? data.nodes : [];

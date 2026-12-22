@@ -80,7 +80,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     create: can('notes.create'),
     templates: can('templates'),
     trash: can('trash'),
-    settings: can('settings.sync'),
+    settings: can('settings.sync') || (!localMode && can('export')),
     map: can('map'),
     attachments: can('attachments'),
     favorites: can('favorites'),
@@ -645,6 +645,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
   // keepalive: the last choice before the window closes still gets there.
   function sendPreferences(payload) {
+    if (!localMode) {
+      return vault.adapter.cloudPut('/api/cloud/preferences', payload, { keepalive: true });
+    }
     return fetch('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1062,11 +1065,25 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     }
   }
 
+  function resolveNavDetail(detail) {
+    if (!detail) return null;
+    if (typeof detail === 'string') {
+      const id = !localMode ? vault.adapter?.resolveNoteId?.(detail) : null;
+      return id ? { id, path: detail, isDir: false } : { path: detail, isDir: false };
+    }
+    if (!localMode && !detail.id && detail.path) {
+      const id = vault.adapter?.resolveNoteId?.(detail.path);
+      if (id) return { ...detail, id };
+    }
+    return detail;
+  }
+
   function handleNavigate(event) {
     // Navigation carries the whole ref: noteRoute reads its identity. A legacy
     // path-only event stays compatible in Local; in Cloud it carries no
-    // identity and fails closed before any transport.
-    const ref = toNavRef(event?.detail, localMode);
+    // identity and fails closed before any transport unless a UUID was
+    // registered for that display path.
+    const ref = toNavRef(resolveNavDetail(event?.detail), localMode);
     if (!ref) return;
     let nextPath;
     try {
@@ -1409,10 +1426,16 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           {/await}
         </Route>
         <Route path="/settings">
-          <!-- Loaded when opened: the largest screen in the app, and the board opens without it. -->
-          {#await import('./components/Settings.svelte') then settingsModule}
-            <svelte:component this={settingsModule.default} on:openAttachments={openAttachments} on:archivePickerOpened={rememberSettingsRoute} on:navigate={handleNavigate} on:notesImported={handleNotesImported} on:openHelp={openHelp} />
-          {/await}
+          {#if localMode}
+            <!-- Loaded when opened: the largest screen in the app, and the board opens without it. -->
+            {#await import('./components/Settings.svelte') then settingsModule}
+              <svelte:component this={settingsModule.default} on:openAttachments={openAttachments} on:archivePickerOpened={rememberSettingsRoute} on:navigate={handleNavigate} on:notesImported={handleNotesImported} on:openHelp={openHelp} />
+            {/await}
+          {:else}
+            {#await import('./components/CloudSettings.svelte') then cloudSettingsModule}
+              <svelte:component this={cloudSettingsModule.default} on:notesImported={handleNotesImported} />
+            {/await}
+          {/if}
         </Route>
         <Route path="/help">
           <!-- Loaded when opened: a long text no other page needs. -->

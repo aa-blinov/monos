@@ -1,36 +1,57 @@
-import { ApiError, get, post, put } from '../api/client.js';
+import { ApiError, del, get, post, put } from '../api/client.js';
 import { parseFrontmatter, upsertFrontmatter } from '../frontmatter.js';
 import {
   baseVersionRequired,
   capabilityRequired,
   cloudNoteRef,
+  displayPathOf,
+  isCloudNoteId,
+  noteRefRequired,
   requireCloudNoteId,
 } from './contract.js';
 
-// The Cloud vault adapter over the Task 2 personal-vault API at /api/cloud.
-// Cloud identity is the note UUID and only the UUID: `path` is display-only and
-// never authorizes a request, so every ref-taking method refuses a path-only
-// ref with note_ref_required before any transport. Every request is same-origin
-// with credentials; each 401 response invokes the injected onUnauthorized once
-// and rethrows. This adapter never constructs or calls the Local adapter — a Cloud
-// failure stays a Cloud failure, with no silent fallback and no sync.
+// The Cloud vault adapter over the personal-vault API at /api/cloud.
+// Cloud identity is the note UUID: `path` is display-only, so every ref-taking
+// method refuses a path-only ref with note_ref_required before transport unless
+// a UUID was explicitly registered for that display path. Every request is
+// same-origin with credentials; each 401 response invokes onUnauthorized once
+// and rethrows. Never falls back to Local.
 
 const SAME_ORIGIN = { credentials: 'same-origin' };
 
 export function createCloudAdapter({ capabilities = [], onUnauthorized = null } = {}) {
   const granted = new Set(capabilities);
+  const pathToId = new Map();
 
   function requireCapability(name) {
     if (!granted.has(name)) throw capabilityRequired(name);
+  }
+
+  function registerNoteRef(ref) {
+    if (!ref || typeof ref !== 'object') return;
+    if (isCloudNoteId(ref.id) && ref.path) {
+      pathToId.set(displayPathOf(ref.path), ref.id);
+    }
+  }
+
+  function resolveNoteId(refOrPath) {
+    if (!refOrPath) return null;
+    if (typeof refOrPath === 'string') {
+      if (isCloudNoteId(refOrPath)) return refOrPath;
+      return pathToId.get(displayPathOf(refOrPath)) || null;
+    }
+    if (isCloudNoteId(refOrPath.id)) {
+      registerNoteRef(refOrPath);
+      return refOrPath.id;
+    }
+    if (refOrPath.path) return pathToId.get(displayPathOf(refOrPath.path)) || null;
+    return null;
   }
 
   async function call(transport) {
     try {
       return await transport();
     } catch (err) {
-      // Once per 401 response, never suppressed across the adapter's lifetime:
-      // a later session expiry must still fire. Burst handling belongs to the
-      // injected reload/idempotent session gate (Task 4), not to this adapter.
       if (err instanceof ApiError && err.status === 401 && typeof onUnauthorized === 'function') {
         onUnauthorized();
       }
@@ -38,28 +59,58 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
     }
   }
 
+  function cloudGet(path, params) {
+    return call(() => get(path, params, SAME_ORIGIN));
+  }
+
+  function cloudPost(path, body, options = {}) {
+    return call(() => post(path, body, { ...SAME_ORIGIN, ...options }));
+  }
+
+  function cloudPut(path, body, options = {}) {
+    return call(() => put(path, body, { ...SAME_ORIGIN, ...options }));
+  }
+
+  function cloudDel(path, options = {}) {
+    return call(() => del(path, { ...SAME_ORIGIN, ...options }));
+  }
+
+  async function cloudFetchRaw(url, init = {}) {
+    const response = await fetch(url, { credentials: 'same-origin', ...init });
+    if (response.status === 401 && typeof onUnauthorized === 'function') {
+      onUnauthorized();
+    }
+    return response;
+  }
+
   function snapshotOf(note) {
     const ref = cloudNoteRef(note);
-    const frontmatter = parseFrontmatter(note?.content ?? '');
+    registerNoteRef(ref);
+    const locked = Boolean(note?.locked);
+    const unlocked = Boolean(note?.unlocked);
+    const readable = !locked || unlocked;
+    const rawContent = readable ? (note?.content ?? '') : '';
+    const frontmatter = readable ? parseFrontmatter(rawContent) : { title: '', category: '', tags: [], pinned: false };
     return {
       ref,
-      content: note?.content ?? '',
+      content: rawContent,
       info: {
         path: ref.path,
         name: ref.name,
-        color: null, // unsupported in Cloud: null, not fetched
+        color: note?.color ?? null,
         modified: note?.updatedAt ?? null,
         created: note?.createdAt ?? null,
         metadata: {
           title: frontmatter.title || null,
-          date: null, // the Cloud DTO carries no frontmatter date: null, not fetched
+          date: note?.date ?? null,
           category: frontmatter.category || null,
           tags: frontmatter.tags,
-          pinned: Boolean(frontmatter.pinned), // Cloud always supplies pinned
+          pinned: Boolean(frontmatter.pinned),
+          favorite: Boolean(note?.favorite),
         },
-        properties: [], // unsupported in Cloud: empty, not fetched
-        locked: false,
-        unlocked: false,
+        properties: Array.isArray(note?.properties) ? note.properties : [],
+        locked,
+        unlocked,
       },
     };
   }
@@ -69,18 +120,27 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
     return snapshotOf(data?.note);
   }
 
-  async function listNotes({ limit, offset = 0 } = {}) {
+  async function listNotes({ limit, offset = 0, sort, tag, favorite } = {}) {
     requireCapability('notes.list');
     return call(async () => {
-      // Only limit and offset: the persisted Local sort/tag never leak into a
-      // Cloud request — the server order is updatedAt DESC, id ASC.
-      const data = await get('/api/cloud/notes', { limit, offset }, SAME_ORIGIN);
-      const notes = (Array.isArray(data?.notes) ? data.notes : []).map(cloudNoteRef);
+      const query = { limit, offset };
+      // Only forward sort/tag/favorite when full parity tags.list is granted;
+      // the minimal 4-capability slice keeps exact limit/offset requests.
+      if (granted.has('tags.list')) {
+        if (sort) query.sort = sort;
+        if (tag) query.tag = tag;
+        if (favorite) query.favorite = '1';
+      }
+      const data = await get('/api/cloud/notes', query, SAME_ORIGIN);
+      const notes = (Array.isArray(data?.notes) ? data.notes : []).map((dto) => {
+        const ref = cloudNoteRef(dto);
+        registerNoteRef(ref);
+        return ref;
+      });
       return { notes, total: Number(data?.total) || 0, hasMore: Boolean(data?.hasMore) };
     });
   }
 
-  // The Cloud route key is a UUID; one GET answers both the ref and the snapshot.
   async function openRoute(routeKey) {
     requireCapability('notes.read');
     const id = requireCloudNoteId(routeKey);
@@ -94,13 +154,19 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
     return call(() => readNoteById(id));
   }
 
-  async function createNote({ title, category = '', tags = [], content = '' } = {}) {
+  async function createNote({ title, category = '', tags = [], content = '', openIfExists = false } = {}) {
     requireCapability('notes.create');
-    // The normal create writes the same frontmatter the Local editor writes,
-    // then creates at the derived portable path (category folder + title.md).
     const cleanTitle = String(title ?? '').trim();
     const body = upsertFrontmatter(content, { title: cleanTitle, category, tags, pinned: false });
     const portablePath = category ? `${category}/${cleanTitle}.md` : `${cleanTitle}.md`;
+    if (openIfExists) {
+      return call(async () => {
+        const data = await post('/api/cloud/notes', { title: cleanTitle, category, tags, content, openIfExists: true }, SAME_ORIGIN);
+        const ref = cloudNoteRef(data?.note);
+        registerNoteRef(ref);
+        return ref;
+      });
+    }
     return createNoteAt({ portablePath, content: body });
   }
 
@@ -108,16 +174,15 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
     requireCapability('notes.create');
     return call(async () => {
       const data = await post('/api/cloud/notes', { path: portablePath, content }, SAME_ORIGIN);
-      return cloudNoteRef(data?.note);
+      const ref = cloudNoteRef(data?.note);
+      registerNoteRef(ref);
+      return ref;
     });
   }
 
   async function updateNote(ref, { content, baseVersion, keepalive = false } = {}) {
     requireCapability('notes.update');
     const id = requireCloudNoteId(ref);
-    // baseVersion is required on every Cloud update: JSON serialization would
-    // drop an undefined one and emit an unversioned PUT, defeating the
-    // compare-and-swap. Fail closed before transport, like note_ref_required.
     if (baseVersion === null || baseVersion === undefined || baseVersion === '') {
       throw baseVersionRequired();
     }
@@ -129,9 +194,32 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
       );
       const note = data?.note;
       const nextRef = cloudNoteRef(note);
+      registerNoteRef(nextRef);
       return { ref: nextRef, version: note?.version ?? null, modified: note?.updatedAt ?? null };
     });
   }
 
-  return { listNotes, openRoute, readNote, createNote, createNoteAt, updateNote };
+  function requireResolvedId(refOrPath) {
+    const id = resolveNoteId(refOrPath);
+    if (!id) throw noteRefRequired();
+    return id;
+  }
+
+  return {
+    listNotes,
+    openRoute,
+    readNote,
+    createNote,
+    createNoteAt,
+    updateNote,
+    registerNoteRef,
+    resolveNoteId,
+    requireResolvedId,
+    requireCapability,
+    cloudGet,
+    cloudPost,
+    cloudPut,
+    cloudDel,
+    cloudFetchRaw,
+  };
 }

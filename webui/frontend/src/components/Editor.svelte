@@ -251,7 +251,26 @@
   // Cloud keeps only the actions its capabilities truthfully support: pin (frontmatter),
   // source mode, text-only and copy-path. Everything Local-only is filtered out here and
   // its wrapper fails closed before fetch as well.
-  const CLOUD_MENU_ALLOWED = new Set(['pin', 'raw', 'focus', 'copy-path']);
+  const CLOUD_MENU_CAPABILITIES = {
+    pin: null,
+    raw: null,
+    focus: null,
+    'copy-path': null,
+    favorite: 'favorites',
+    properties: 'notes.properties',
+    color: 'notes.color',
+    lock: 'locks',
+    history: 'history',
+    export: 'export',
+    trash: 'trash',
+    related: 'links.resolve',
+  };
+  function cloudMenuAllowed(item) {
+    if (item.separator) return false;
+    if (!(item.value in CLOUD_MENU_CAPABILITIES)) return false;
+    const cap = CLOUD_MENU_CAPABILITIES[item.value];
+    return cap === null || can(cap);
+  }
   $: footerMenuItems = buildFooterMenuItems({
     text: $localizedText.editor,
     propertiesTitle: $localizedText.properties.title,
@@ -270,7 +289,7 @@
     relatedCount,
     hasTerminal: localMode && Boolean(terminalBridge),
     agentCommand: $agentCommand,
-  }).filter((item) => (localMode ? true : !item.separator && CLOUD_MENU_ALLOWED.has(item.value)));
+  }).filter((item) => (localMode ? true : cloudMenuAllowed(item)));
 
   async function copyFilePath() {
     if (!loadedFilePath) return;
@@ -746,7 +765,7 @@
     // Panels whose surface is Local-only never open without their capability.
     const required = { lock: 'locks', properties: 'notes.properties', export: 'export', color: 'notes.color', related: 'links.resolve', category: null };
     if (panel in required && required[panel] && !can(required[panel])) return;
-    if (panel === 'category' && !localMode) return;
+    if (panel === 'category' && !can('tags.list')) return;
     const wasOpen = propertyPanels.current;
     propertyPanels.toggle(panel);
     if (wasOpen !== panel) {
@@ -1493,7 +1512,7 @@
     const pinning = !noteIsPinned();
     editedContent = setFrontmatterKey(editedContent, 'pinned', pinning ? 'true' : '');
     // The sidebar pin list is a Local store; in Cloud the frontmatter write above is the whole effect.
-    if (localMode) markPinned(currentFile?.path, pinning, editedTitle);
+    if (can('notes.pins')) markPinned(currentFile?.path, pinning, editedTitle);
     void saveMetadataFields();
     // The effect is on the board and in the sidebar, not here: say where to look.
     showToast(pinning ? $localizedText.editor.pinnedToast : $localizedText.editor.unpinnedToast);
@@ -1533,8 +1552,7 @@
   }
 
   async function moveToFolder(event) {
-    // Folder moving is a Local surface (notes.move); Cloud has no such capability.
-    if (!localMode) return;
+    if (!can('notes.move')) return;
     const filePath = loadedFilePath || currentFile?.path;
     const typed = String(event.detail || '').trim();
     if (!filePath || !typed) return;
@@ -1545,10 +1563,11 @@
     try {
       await flushPendingEdits();
       if (!known) await createFolderRequest(`notes/${target}`);
-      await moveItemRequest(filePath, target ? `notes/${target}` : 'notes');
+      const moved = await moveItemRequest(loadedRef || currentFile || filePath, target ? `notes/${target}` : 'notes');
       propertyPanels.reset();
-      const nextPath = target ? `notes/${target}/${name}` : `notes/${name}`;
-      dispatch('renamed', { path: nextPath, name, isDir: false });
+      const nextPath = moved?.path || (target ? `notes/${target}/${name}` : `notes/${name}`);
+      const nextId = moved?.id || loadedRef?.id || currentFile?.id;
+      dispatch('renamed', { ...(nextId ? { id: nextId } : {}), path: nextPath, name, isDir: false });
       showToast($localizedText.editor.movedToFolder(folderLabel(target)));
     } catch (error) {
       showToast(isTrashedNameClash(error)
@@ -1558,8 +1577,7 @@
   }
 
   async function loadCategorySuggestions() {
-    // Category suggestions are a Local endpoint; Cloud keeps the free-text field only.
-    if (!localMode) { categorySuggestions = []; return; }
+    if (!can('tags.list')) { categorySuggestions = []; return; }
     try {
       categorySuggestions = await loadCategoriesRequest();
     } catch (error) {
@@ -1854,7 +1872,7 @@
        header the outline read H2 then H1. -->
   {#if lockedFilePath}
     <div class="absolute inset-0 z-40 flex items-center justify-center bg-[var(--note-page-bg)] p-6" data-testid="locked-overlay">
-      <LockedNote filePath={lockedFilePath} on:unlocked={() => loadFile()} />
+      <LockedNote filePath={lockedFilePath} fileRef={loadedRef || currentFile} on:unlocked={() => loadFile()} />
     </div>
   {/if}
 
@@ -1863,6 +1881,7 @@
       <svelte:component
         this={historyModal.default}
         notePath={(historyNote.path || '').replace(/^notes\//, '')}
+        noteRef={historyNote}
         on:close={() => { showHistory = false; }}
         on:openSettings={() => { showHistory = false; dispatch('openSettings'); }}
         on:restored={async () => { if (loadedFilePath) await loadFile(); }}

@@ -1,5 +1,28 @@
 import { writable } from 'svelte/store';
 import { buildTemplateContent as buildLibraryTemplateContent, getLocalizedTemplates, getTemplateContext } from './note-templates.js';
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
+function cloudRuntimeSafe() {
+  try {
+    const runtime = getVaultRuntime();
+    return runtime.mode === 'cloud' ? runtime : null;
+  } catch {
+    return null;
+  }
+}
+
+function requireTemplateRuntime() {
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability('templates');
+    return runtime;
+  }
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes('templates')) {
+    throw capabilityRequired('templates');
+  }
+  return null;
+}
 
 const HIDDEN_LIBRARY_TEMPLATES_KEY = 'hiddenLibraryTemplateIds';
 const CUSTOM_TEMPLATES_KEY = 'customNoteTemplates';
@@ -82,6 +105,11 @@ function snapshotStores() {
 async function saveTemplateSettings({ force = false } = {}) {
   if ((!templateSettingsLoaded && !force) || suppressSave) return;
   const snapshot = snapshotStores();
+  const cloud = requireTemplateRuntime();
+  if (cloud) {
+    await cloud.adapter.cloudPut('/api/cloud/templates', snapshot);
+    return;
+  }
   await fetchJson('/api/templates', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -92,12 +120,12 @@ async function saveTemplateSettings({ force = false } = {}) {
 }
 
 hiddenLibraryTemplateIds.subscribe((ids) => {
-  writeJson(HIDDEN_LIBRARY_TEMPLATES_KEY, [...ids]);
+  if (!cloudRuntimeSafe()) writeJson(HIDDEN_LIBRARY_TEMPLATES_KEY, [...ids]);
   void saveTemplateSettings().catch(() => {});
 });
 
 customNoteTemplates.subscribe((templates) => {
-  writeJson(CUSTOM_TEMPLATES_KEY, templates.map(normalizeCustomTemplate));
+  if (!cloudRuntimeSafe()) writeJson(CUSTOM_TEMPLATES_KEY, templates.map(normalizeCustomTemplate));
   void saveTemplateSettings().catch(() => {});
 });
 
@@ -105,6 +133,21 @@ export async function loadTemplateSettings() {
   if (templateSettingsLoading) return templateSettingsLoading;
   templateSettingsLoading = (async () => {
     try {
+      const cloud = requireTemplateRuntime();
+      if (cloud) {
+        const remote = await cloud.adapter.cloudGet('/api/cloud/templates');
+        const nextCustom = (Array.isArray(remote?.customTemplates) ? remote.customTemplates : [])
+          .map(normalizeCustomTemplate)
+          .filter((template) => template.title);
+        const nextHidden = Array.isArray(remote?.hiddenLibraryTemplateIds) ? remote.hiddenLibraryTemplateIds : [];
+        suppressSave = true;
+        customNoteTemplates.set(nextCustom);
+        hiddenLibraryTemplateIds.set(new Set(nextHidden));
+        suppressSave = false;
+        templateSettingsLoaded = true;
+        templateSettingsReady.set(true);
+        return;
+      }
       const diskSettings = await fetchJson('/api/templates');
       const localCustomTemplates = readJson(CUSTOM_TEMPLATES_KEY, []).map(normalizeCustomTemplate).filter((template) => template.title);
       const localHiddenIds = readJson(HIDDEN_LIBRARY_TEMPLATES_KEY, []);

@@ -5,8 +5,9 @@
   import { deleteFilePermanentlyRequest, loadTrashNotesRequest, restoreNoteRequest } from '../lib/editor-api.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   // The trash folder exists only in the desktop app's Finder: the page cannot open a folder in a browser.
-  const canReveal = typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+  const canReveal = getVaultRuntime().mode === 'local' && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
 
   export let initialNotes = null;
 
@@ -46,7 +47,7 @@
     if (!note?.path || busyPath) return;
     try {
       busyPath = note.path;
-      const restored = await restoreNoteRequest(note.path);
+      const restored = await restoreNoteRequest(note.id ? note : note.path);
       notes = notes.filter((item) => item.path !== note.path);
       dispatch('restored', restored);
     } catch (err) {
@@ -70,7 +71,7 @@
     pendingDelete = null;
     try {
       busyPath = note.path;
-      await deleteFilePermanentlyRequest(note.path);
+      await deleteFilePermanentlyRequest(note.id ? note : note.path);
       notes = notes.filter((item) => item.path !== note.path);
       dispatch('deleted', note);
     } catch (err) {

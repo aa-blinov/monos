@@ -6,6 +6,22 @@
  * bring their notes across without first finding the settings screen.
  */
 
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
+function cloudRuntimeForBackup() {
+  try {
+    const runtime = getVaultRuntime();
+    if (runtime.mode === 'cloud') {
+      runtime.adapter.requireCapability('export');
+      return runtime;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function archiveNameFromResponse(response) {
   const disposition = response.headers?.get?.('Content-Disposition') || '';
   const match = disposition.match(/filename="?([^"]+)"?/i);
@@ -20,8 +36,12 @@ function archiveNameFromResponse(response) {
 export async function exportNotesArchive({ onError } = {}) {
   let response;
   try {
-    response = await fetch('/api/backup/export');
+    const cloud = cloudRuntimeForBackup();
+    response = cloud
+      ? await cloud.adapter.cloudFetchRaw('/api/cloud/backup/export')
+      : await fetch('/api/backup/export');
   } catch (error) {
+    if (error?.code === 'capability_required') throw error;
     onError?.(error?.message || String(error));
     return null;
   }
@@ -43,7 +63,25 @@ export async function exportNotesArchive({ onError } = {}) {
 }
 
 /**
- * Unpack a ZIP of Markdown notes and attachments into the notes folder.
+ * Inspect a versioned Cloud transfer ZIP before importing it.
+ * @param {File} file
+ * @returns {Promise<{ ok: boolean, data?: object, detail?: string }>}
+ */
+export async function previewNotesImport(file) {
+  if (!file) return { ok: false };
+  const runtime = getVaultRuntime();
+  if (runtime.mode !== 'cloud') throw capabilityRequired('export');
+  runtime.adapter.requireCapability('export');
+  const body = new FormData();
+  body.append('archive', file);
+  const response = await runtime.adapter.cloudFetchRaw('/api/cloud/backup/import/preview', { method: 'POST', body });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) return { ok: false, detail: data.detail || `HTTP ${response.status}`, code: data.code };
+  return { ok: true, data };
+}
+
+/**
+ * Unpack a ZIP of Markdown notes and attachments into the vault.
  * @param {File} file
  * @returns {Promise<{ ok: boolean, data?: object, detail?: string }>}
  */
@@ -51,9 +89,12 @@ export async function importNotesArchive(file) {
   if (!file) return { ok: false };
   const body = new FormData();
   body.append('archive', file);
-  const response = await fetch('/api/backup/import', { method: 'POST', body });
+  const cloud = cloudRuntimeForBackup();
+  const response = cloud
+    ? await cloud.adapter.cloudFetchRaw('/api/cloud/backup/import', { method: 'POST', body })
+    : await fetch('/api/backup/import', { method: 'POST', body });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) return { ok: false, detail: data.detail };
+  if (!response.ok) return { ok: false, detail: data.detail, code: data.code };
   return { ok: true, data };
 }
 

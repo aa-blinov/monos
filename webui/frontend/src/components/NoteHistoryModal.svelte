@@ -13,6 +13,7 @@
   import { noteHistoryRequest, noteRevisionRequest, restoreNoteRevisionRequest, revisionTitle, groupRevisionsByDay, relativeDay } from '../lib/git-history.js';
 
   export let notePath = '';
+  export let noteRef = null;
   export let onRestored = () => {};
 
   const dispatch = createEventDispatcher();
@@ -48,7 +49,7 @@
     selected = null;
     selectedContent = null;
     try {
-      const data = await noteHistoryRequest(notePath);
+      const data = await noteHistoryRequest(noteRef || notePath);
       if (mine !== loadToken) return;
       revisions = data.revisions || [];
       tracked = data.tracked !== false;
@@ -66,7 +67,7 @@
     selected = revision;
     loadingContent = true;
     try {
-      const content = await noteRevisionRequest(notePath, revision.sha);
+      const content = await noteRevisionRequest(noteRef || notePath, revision.sha);
       if (mine !== revisionToken) return;
       selectedContent = content;
     } catch (e) {
@@ -83,7 +84,7 @@
     restoring = true;
     error = '';
     try {
-      await restoreNoteRevisionRequest(notePath, selected.sha);
+      await restoreNoteRevisionRequest(noteRef || notePath, selected.sha);
       await load();
       dispatch('restored');
       onRestored();

@@ -15,6 +15,7 @@
 import { writable, get } from 'svelte/store';
 import { put } from './api/client.js';
 import { basename, displayNoteName } from './sidebar-utils.js';
+import { getVaultRuntime } from './vault/runtime.js';
 
 /** Where pins used to live. Read once for migration, then cleared. */
 const LEGACY_KEY = 'pinnedNotes';
@@ -94,9 +95,17 @@ function setPinnedInStore(path, pinned, name) {
   ));
 }
 
-async function writePin(path, pinned) {
+async function writePin(refOrPath, pinned) {
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability('notes.pins');
+    const id = runtime.adapter.requireResolvedId(refOrPath);
+    await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(id)}/metadata`, { pinned });
+    return;
+  }
   // `put` разбирает ответ и бросает ApiError на неуспехе — проверять `.ok`
   // здесь нечего, успех это отсутствие исключения.
+  const path = typeof refOrPath === 'string' ? refOrPath : String(refOrPath?.path ?? refOrPath?.id ?? '');
   await put('/api/file/metadata', { pinned }, { query: { path } });
 }
 
@@ -151,6 +160,7 @@ function readLegacyPins() {
  * @returns {Promise<{ migrated: string[], skipped: number }>}
  */
 export async function migrateLegacyPins() {
+  if (getVaultRuntime().mode === 'cloud') return { migrated: [], skipped: 0 };
   const legacy = readLegacyPins();
   if (legacy.length === 0) return { migrated: [], skipped: 0 };
 

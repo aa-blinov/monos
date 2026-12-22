@@ -90,9 +90,19 @@ export function printTreeToPdf(folderPath = '') {
 }
 
 /** Open the rendered document in the browser's own print dialog. */
-export function openPrintView({ scope = 'note', path = '' } = {}) {
+export function openPrintView({ scope = 'note', path = '', id = '' } = {}) {
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability('export');
+    const resolvedId = id || (scope === 'note' ? runtime.adapter.resolveNoteId(path) : null);
+    const hasQuery = scope === 'note' || Boolean(path);
+    const query = scope === 'note'
+      ? `/api/cloud/print/note?${resolvedId ? `id=${encodeURIComponent(resolvedId)}` : `path=${encodeURIComponent(path)}`}`
+      : `/api/cloud/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
+    const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank', 'noopener');
+    return Boolean(opened) || 'monosMenu' in window;
+  }
   requireLocalExport();
-  const endpoint = scope === 'tree' ? '/api/print/tree' : '/api/print/note';
   const hasQuery = scope === 'note' || Boolean(path);
   const query = scope === 'note'
     ? `/api/print/note?path=${encodeURIComponent(path)}`

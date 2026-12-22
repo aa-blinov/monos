@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isPinned,
@@ -12,6 +12,11 @@ import {
   pinSyncMark,
   forgetPin,
 } from './sidebar-pinned.js';
+import { configureVaultRuntime, createLocalRuntime } from './vault/runtime.js';
+
+beforeEach(() => {
+  configureVaultRuntime(createLocalRuntime());
+});
 
 const store = new Map();
 globalThis.localStorage = {

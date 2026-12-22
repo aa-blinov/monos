@@ -26,6 +26,7 @@ const MAX_REPORTED = 50;
 // Where the export keeps the icons and colours of folders; the import reads it back (hidden folders are skipped, so
 // the file the app keeps them in is not exported as it is).
 export const FOLDER_STYLES_FILE = 'monos-folders.json';
+export const TRANSFER_MANIFEST_FILE = 'monos-transfer.json';
 const ARCHIVE_FIELD = 'archive';
 const SKIPPED_SEGMENTS = new Set(['__MACOSX', '.monos', '.git']);
 const SKIPPED_FILES = new Set(['.DS_Store', 'Thumbs.db']);
@@ -107,7 +108,7 @@ function shouldSkipExportPath(relativePath) {
   return segments.some(segment => segment.startsWith('.') || SKIPPED_SEGMENTS.has(segment) || SKIPPED_FILES.has(segment));
 }
 
-function addDirectoryToArchive(zip, absoluteDir, relativeDir = '', budget = { bytes: 0, files: 0 }) {
+function addDirectoryToArchive(zip, absoluteDir, relativeDir = '', budget = { bytes: 0, files: 0 }, manifest = null) {
   const entries = fs.readdirSync(absoluteDir, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name));
   let exported = 0;
@@ -118,7 +119,7 @@ function addDirectoryToArchive(zip, absoluteDir, relativeDir = '', budget = { by
     if (shouldSkipExportPath(relativePath)) continue;
 
     if (entry.isDirectory()) {
-      const nestedCount = addDirectoryToArchive(zip, absolutePath, relativePath, budget);
+      const nestedCount = addDirectoryToArchive(zip, absolutePath, relativePath, budget, manifest);
       if (nestedCount === 0) {
         zip.addFile(`${relativePath}/`, Buffer.alloc(0));
       }
@@ -128,13 +129,22 @@ function addDirectoryToArchive(zip, absoluteDir, relativeDir = '', budget = { by
 
     if (entry.isFile()) {
       // Counted from stat before anything is read: past the budget the export is refused, not OOM-killed.
-      budget.bytes += fs.statSync(absolutePath).size;
+      const statSize = fs.statSync(absolutePath).size;
+      budget.bytes += statSize;
       budget.files += 1;
       if (budget.bytes > MAX_EXPORT_BYTES || budget.files > MAX_ENTRIES) {
         throw httpError(413, 'The vault is too large to export at once', 'export_too_large');
       }
       const ext = path.extname(relativePath).toLowerCase();
-      zip.addFile(relativePath, TEXT_EXTENSIONS.has(ext) ? textFileBuffer(readTextFile(absolutePath)) : fs.readFileSync(absolutePath));
+      const data = TEXT_EXTENSIONS.has(ext) ? textFileBuffer(readTextFile(absolutePath)) : fs.readFileSync(absolutePath);
+      zip.addFile(relativePath, data);
+      if (manifest) {
+        if (ext === '.md' || ext === '.markdown') {
+          manifest.notes.push({ path: relativePath, size: data.length });
+        } else if (relativePath.includes('/_attachments/') || relativePath.startsWith('_attachments/')) {
+          manifest.attachments.push({ path: relativePath, size: data.length });
+        }
+      }
       exported += 1;
     }
   }
@@ -204,6 +214,9 @@ export function importZip(buffer) {
     const relativePath = normalizeArchivePath(entry.entryName);
     if (!relativePath) {
       summary.skipped += 1;
+      continue;
+    }
+    if (!entry.isDirectory && relativePath === TRANSFER_MANIFEST_FILE) {
       continue;
     }
     if (entry.isDirectory) {
@@ -326,7 +339,15 @@ export function registerBackupRoutes(app) {
   app.get('/api/backup/export', (req, res) => {
     try {
       const zip = new AdmZip();
-      const exportedFiles = addDirectoryToArchive(zip, NOTES_DIR);
+      const manifest = {
+        formatVersion: 1,
+        direction: 'local-export',
+        exportedAt: new Date().toISOString(),
+        notes: [],
+        attachments: [],
+      };
+      const exportedFiles = addDirectoryToArchive(zip, NOTES_DIR, '', { bytes: 0, files: 0 }, manifest);
+      zip.addFile(TRANSFER_MANIFEST_FILE, Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf-8'));
       // The icons and colours of folders are kept in a hidden file of the app, so they travel in a visible one.
       const styles = folderConfigForExport(getDb());
       if (Object.keys(styles).length > 0) {

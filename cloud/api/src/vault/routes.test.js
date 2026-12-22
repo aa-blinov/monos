@@ -10,6 +10,7 @@ import { createMemoryNoteObjectStore } from '../../support/memory-note-object-st
 import { createMemoryRateLimitStore } from '../../support/memory-rate-limit-store.js';
 import { createOutboxMailer } from '../../support/outbox-mailer.js';
 import { hashCode } from '../auth/codes.js';
+import { CLOUD_PARITY_CAPABILITIES } from './service.js';
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = 'http://localhost:5173';
@@ -17,7 +18,11 @@ const FOREIGN_ORIGIN = 'http://evil.example.com';
 const BOOTSTRAP_TOKEN = 'test-bootstrap-token';
 const CLOUD_PREFIX = '/api/cloud';
 const UUID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const SUMMARY_KEYS = ['category', 'createdAt', 'excerpt', 'id', 'name', 'path', 'pinned', 'tags', 'updatedAt', 'version'];
+const SUMMARY_KEYS = [
+  'category', 'color', 'createdAt', 'date', 'excerpt', 'favorite', 'id',
+  'lastOpened', 'locked', 'name', 'path', 'pinned', 'properties', 'tags',
+  'unlocked', 'updatedAt', 'version',
+];
 const DETAIL_KEYS = [...SUMMARY_KEYS, 'content'].sort();
 
 // Boots the real composition root with the Task 1 memory vault adapters so
@@ -91,7 +96,7 @@ test('GET /api/cloud/vault returns the vault id and the exact capabilities', asy
   assert.deepEqual(Object.keys(first.body).sort(), ['capabilities', 'vault']);
   assert.deepEqual(Object.keys(first.body.vault), ['id']);
   assert.match(first.body.vault.id, UUID_PATTERN);
-  assert.deepEqual(first.body.capabilities, ['notes.list', 'notes.read', 'notes.create', 'notes.update']);
+  assert.deepEqual(first.body.capabilities, [...CLOUD_PARITY_CAPABILITIES]);
 
   const second = await call(fixture, 'GET', '/vault', { headers });
   assert.equal(second.body.vault.id, first.body.vault.id, 'one vault per user');

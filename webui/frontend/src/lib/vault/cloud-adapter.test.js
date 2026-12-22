@@ -104,7 +104,7 @@ test('readNote builds the whole snapshot from one GET whose URL carries the UUID
     assert.equal(snapshot.info.color, null, 'unsupported in Cloud: null, not fetched');
     assert.equal(snapshot.info.modified, '2026-12-19T10:00:00.000Z');
     assert.equal(snapshot.info.created, '2026-12-01T00:00:00.000Z');
-    assert.deepEqual(snapshot.info.metadata, { title: 'A', date: null, category: 'Work', tags: ['x'], pinned: true });
+    assert.deepEqual(snapshot.info.metadata, { title: 'A', date: null, category: 'Work', tags: ['x'], pinned: true, favorite: false });
     assert.deepEqual(snapshot.info.properties, [], 'unsupported in Cloud: empty, not fetched');
     assert.equal(snapshot.info.locked, false);
     assert.equal(snapshot.info.unlocked, false);
@@ -358,6 +358,44 @@ test('a capability the server did not return fails closed before transport', asy
       (err) => err.code === 'capability_required',
     );
     assert.equal(calls.length, 1, 'only the granted list call reached the transport');
+  } finally {
+    restore();
+  }
+});
+
+test('parity DTO fields and path-to-UUID registry work without leaking paths into Cloud URLs', async () => {
+  const parityDetail = {
+    ...DETAIL,
+    color: 'blue',
+    date: '2026-12-20',
+    favorite: true,
+    properties: [{ key: 'status', value: 'done' }],
+    locked: true,
+    unlocked: true,
+    lastOpened: '2026-12-21T00:00:00.000Z',
+  };
+  const { calls, restore } = installFetch((record) => {
+    if (record.url === `/api/cloud/notes/${UUID}`) return { body: { note: parityDetail } };
+    return null;
+  });
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES });
+    const snapshot = await adapter.readNote({ id: UUID, path: 'notes/Folder/A.md' });
+    assert.equal(snapshot.ref.color, 'blue');
+    assert.equal(snapshot.ref.date, '2026-12-20');
+    assert.equal(snapshot.ref.favorite, true);
+    assert.equal(snapshot.ref.locked, true);
+    assert.equal(snapshot.ref.unlocked, true);
+    assert.equal(snapshot.ref.lastOpened, '2026-12-21T00:00:00.000Z');
+    assert.equal(snapshot.info.color, 'blue');
+    assert.equal(snapshot.info.metadata.date, '2026-12-20');
+    assert.equal(snapshot.info.metadata.favorite, true);
+    assert.deepEqual(snapshot.info.properties, [{ key: 'status', value: 'done' }]);
+    assert.equal(adapter.resolveNoteId('notes/Folder/A.md'), UUID);
+    assert.equal(adapter.resolveNoteId('Folder/A.md'), UUID);
+    assert.equal(adapter.requireResolvedId({ path: 'notes/Folder/A.md' }), UUID);
+    assert.throws(() => adapter.requireResolvedId('notes/Unknown.md'), (err) => err.code === 'note_ref_required');
+    assert.equal(calls.length, 1);
   } finally {
     restore();
   }
