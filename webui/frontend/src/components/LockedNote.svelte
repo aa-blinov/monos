@@ -8,6 +8,7 @@
 
   // The screen a locked note shows instead of its text. Nothing of the note is loaded until it is unlocked.
   export let filePath = '';
+  export let fileRef = null;
 
   const dispatch = createEventDispatcher();
 
@@ -20,7 +21,7 @@
     busy = true;
     error = '';
     try {
-      await unlockNoteRequest(filePath, passphrase);
+      await unlockNoteRequest(fileRef || filePath, passphrase);
       passphrase = '';
       dispatch('unlocked');
     } catch (failure) {

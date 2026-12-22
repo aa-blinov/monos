@@ -1,11 +1,16 @@
 # Monos Cloud API
 
-The exact HTTP contract of the Cloud service (`cloud/api`): the identity foundation plus the personal-vault
-notes vertical slice, as implemented and tested in Tasks 1–7 of the approved plans. Attachments, parity
-operations (tree, search, folders/tags, rename/move, delete/trash, templates, saved searches, locks,
-version history), export/import, PWA clients, the offline replica, and production providers are later
-plans and do not exist. Any `/api` route not listed here answers `404 not_found`. For local startup, the
-loopback dev stand, adapter boundaries, and startup refusal codes, see
+The exact HTTP contract of the Cloud service (`cloud/api`): the identity foundation plus full portable
+personal-vault parity (25 capabilities: notes CRUD/metadata/properties/color/rename/move/duplicate/delete,
+folder tree with cursor paging, search, tags/categories/bulk-tag, links/backlinks/unlinked-mentions/
+neighbors/broken-links/graph, attachments CRUD/raw/thumb/trash/restore, templates, saved searches,
+preferences, opt-in locks with logout revocation, version history with restore, HTML-safe print, and
+versioned ZIP export/preview/import via `monos-transfer.json`). Hardware/OS-local surfaces (`settings.sync`,
+`localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`, `mcp`) stay strictly Local-only.
+Offline replica, PWA clients, and production providers (PostgreSQL, mailer, distributed rate limiter, HTTPS)
+are separate later infrastructure work — `cloud/api` still uses in-memory development adapters and
+`NODE_ENV=production` refuses CLI startup. Any `/api` route not listed here answers `404 not_found`. For local
+startup, the loopback dev stand, adapter boundaries, and startup refusal codes, see
 [cloud/api/README.md](../cloud/api/README.md).
 
 Every error answer has the same JSON shape: `{ "detail": string, "code": string }` (the 409 `note_changed`
@@ -47,11 +52,72 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET | `/api/cloud/auth/me` | session; no Origin, no rate limit | `200 { user }` |
 | POST | `/api/cloud/auth/recovery/request` | `{ email }` + Origin + rate limit | `204` empty, always generic |
 | POST | `/api/cloud/auth/recovery/confirm` | `{ code, password }` + Origin + rate limit | `204` empty (no session) |
-| GET | `/api/cloud/vault` | session + verified | `200 { vault, capabilities }` |
-| GET | `/api/cloud/notes` | session + verified; query `limit` (1–100, default 36), `offset` (≥0, default 0) | `200 { notes, total, limit, offset, hasMore }` |
-| POST | `/api/cloud/notes` | `{ path, content }` strict + session + verified + Origin | `201 { note }` |
+| GET | `/api/cloud/vault` | session + verified | `200 { vault, capabilities }` (25 `CLOUD_PARITY_CAPABILITIES`) |
+| GET | `/api/cloud/notes` | session + verified; query `limit` (1–100, default 36), `offset` (≥0, default 0), optional `sort`, `tag`, `favorite` | `200 { notes, total, limit, offset, hasMore }` |
+| POST | `/api/cloud/notes` | `{ path, content }` or `{ title, category, tags, content, openIfExists }` + session + verified + Origin | `201 { note }` (or `200` with `openIfExists`) |
 | GET | `/api/cloud/notes/:id` | session + verified; `:id` must be a UUID | `200 { note }` |
 | PUT | `/api/cloud/notes/:id` | `{ content, baseVersion }` strict + session + verified + Origin; `:id` must be a UUID | `200 { note }` |
+| DELETE | `/api/cloud/notes/:id` | session + verified + Origin; optional `permanent=1` | `200 { deleted, permanent, id }` |
+| GET | `/api/cloud/notes/count` | session + verified; optional `tag`, `favorite` | `200 { total }` |
+| GET | `/api/cloud/notes/suggest` | session + verified; query `q` (or `query`), `limit` | `200 [ ... ]` |
+| GET | `/api/cloud/notes/resolve-link` | session + verified; query `name` | `200 { found, ... }` |
+| GET | `/api/cloud/notes/broken-links` | session + verified | `200 [ ... ]` |
+| GET | `/api/cloud/notes/table` | session + verified; query `query`, `sort`, `dir`, `limit` | `200 { keys, rows, total }` |
+| POST | `/api/cloud/notes/bulk-tag` | `{ ids, paths, tag, remove }` + session + verified + Origin | `200 { updated, ... }` |
+| PUT | `/api/cloud/notes/:id/metadata` | `{ title, category, tags, date, pinned, favorite, content, baseVersion }` + Origin | `200 { note, version, modified, ... }` |
+| PUT | `/api/cloud/notes/:id/property` | `{ key, value, remove }` + Origin | `200 { note, properties, version }` |
+| POST | `/api/cloud/notes/:id/color` | `{ color }` + Origin | `200 { ... }` |
+| POST | `/api/cloud/notes/:id/touch` | session + verified + Origin | `200 { ... }` |
+| POST | `/api/cloud/notes/:id/rename` | `{ newName }` + Origin (relinks wiki links across vault) | `200 { note, updatedLinks, failedPaths }` |
+| POST | `/api/cloud/notes/:id/move` | `{ targetFolder }` or `{ target }` + Origin (relinks wiki links) | `200 { note, updatedLinks, failedPaths }` |
+| POST | `/api/cloud/notes/:id/duplicate` | `{ suffix }` + Origin | `201 { note, id, path }` |
+| GET | `/api/cloud/notes/:id/backlinks` | session + verified | `200 [ ... ]` |
+| GET | `/api/cloud/notes/:id/unlinked-mentions` | session + verified | `200 [ ... ]` |
+| POST | `/api/cloud/notes/:id/link-mention` | `{ targetId, target }` + Origin | `200 { ... }` |
+| GET | `/api/cloud/notes/:id/neighbors` | session + verified | `200 { backlinks, outgoing, related }` |
+| GET | `/api/cloud/graph` | session + verified; optional `orphans` | `200 { nodes, edges, noteCount, orphanCount }` |
+| POST | `/api/cloud/notes/:id/lock` | `{ passphrase }` + Origin (AES-256-GCM + scrypt) | `200 { ... }` |
+| POST | `/api/cloud/notes/:id/unlock` | `{ passphrase }` + Origin (session-scoped; cleared on logout) | `200 { ... }` |
+| POST | `/api/cloud/notes/:id/relock` | session + verified + Origin | `200 { ... }` |
+| POST | `/api/cloud/notes/:id/unprotect` | `{ passphrase }` + Origin | `200 { ... }` |
+| GET | `/api/cloud/notes/:id/history` | session + verified | `200 { tracked, revisions }` |
+| GET | `/api/cloud/notes/:id/history/:version` | session + verified | `200 { version, content }` |
+| POST | `/api/cloud/notes/:id/history/:version/restore` | session + verified + Origin | `200 { note }` |
+| GET | `/api/cloud/trash` | session + verified; optional `limit` | `200 [ ... ]` |
+| POST | `/api/cloud/trash/:id/restore` | session + verified + Origin | `200 { id, path, name }` |
+| DELETE | `/api/cloud/trash/:id` | session + verified + Origin | `200 { deleted, permanent, id }` |
+| GET | `/api/cloud/tree` | session + verified | `200 { path, name, is_dir, children, total_notes }` |
+| GET | `/api/cloud/tree/children` | session + verified; `path`, `limit`, `offset` or `cursor` | `200 { items, hasMore, nextCursor }` |
+| GET | `/api/cloud/directories` | session + verified | `200 [ ... ]` |
+| POST | `/api/cloud/folders` | `{ path }` + Origin | `201 { ... }` |
+| POST | `/api/cloud/folders/rename` | `{ path, newName }` + Origin | `200 { ... }` |
+| POST | `/api/cloud/folders/move` | `{ source, target }` + Origin | `200 { ... }` |
+| DELETE | `/api/cloud/folders` | query `path` + Origin | `200 { ... }` |
+| POST | `/api/cloud/folders/icon` | `{ path, icon, color }` + Origin | `200 { ... }` |
+| GET | `/api/cloud/tags` | session + verified | `200 [ ... ]` |
+| GET | `/api/cloud/tags/stats` | session + verified | `200 [ ... ]` |
+| POST | `/api/cloud/tags/rename` | `{ from, to }` + Origin | `200 { ... }` |
+| POST | `/api/cloud/tags/delete` | `{ tag }` + Origin | `200 { ... }` |
+| GET | `/api/cloud/categories` | session + verified | `200 [ ... ]` |
+| POST | `/api/cloud/search` | `{ query, limit, offset }` + Origin (locked bodies excluded) | `200 { results, total, limit, offset, hasMore }` |
+| POST | `/api/cloud/attachments` | multipart or raw binary (`<= 50mb`) + Origin | `201 { ... }` |
+| GET | `/api/cloud/attachments/all` | session + verified | `200 { items, lockedNotes }` |
+| GET | `/api/cloud/attachments/orphans` | session + verified | `200 { items, lockedNotes }` |
+| GET | `/api/cloud/attachments/raw` | session + verified; query `path` (`nosniff`, CSP on SVG, attachment disposition on non-renderable) | `200` binary |
+| GET | `/api/cloud/attachments/thumb` | session + verified; query `path` | `200` binary |
+| POST | `/api/cloud/attachments/rename` | `{ path, newName }` + Origin | `200 { ... }` |
+| POST | `/api/cloud/attachments/delete` | `{ paths }` + Origin | `200 { ... }` |
+| GET | `/api/cloud/attachments/trash` | session + verified | `200 { batches, days }` |
+| POST | `/api/cloud/attachments/restore` | `{ batchId, paths }` + Origin | `200 { ... }` |
+| GET / PUT | `/api/cloud/templates` | `{ customTemplates, hiddenLibraryTemplateIds }` + Origin on PUT | `200 { ... }` |
+| GET / PUT | `/api/cloud/saved-searches` | array body + Origin on PUT | `200 [ ... ]` |
+| GET / PUT | `/api/cloud/preferences` | object body + Origin on PUT | `200 { ... }` |
+| GET | `/api/cloud/print/note` | query `id` or `path` (HTML-escaped) | `200 text/html` |
+| GET | `/api/cloud/print/tree` | query `path` (HTML-escaped) | `200 text/html` |
+| POST | `/api/cloud/print/bundle` | `{ ids, path }` + Origin (HTML-escaped) | `200 text/html` |
+| GET | `/api/cloud/backup/export` | session + verified | `200 application/zip` (includes `monos-transfer.json`) |
+| POST | `/api/cloud/backup/import/preview` | ZIP (`monos-transfer.json` v1 required) + Origin | `200 { formatVersion, direction, notesCount, attachmentsCount, collisions, skipped, totalBytes }` |
+| POST | `/api/cloud/backup/import` | ZIP (`monos-transfer.json` v1 required) + Origin | `200 { imported, ... }` (independent UUIDs) |
 
 `{ user }` is always exactly the public DTO `{ id, email, role, verifiedAt }`. Password hashes, raw
 invite/verification/recovery codes, session tokens, and token hashes never appear in any response body.

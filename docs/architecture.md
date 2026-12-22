@@ -146,8 +146,12 @@ Cloud are independent data worlds with independent identities and storage; nothi
   change reloads the whole document so no previous account's state survives. Note identity splits into
   `NoteRef`: the UUID authorizes Cloud requests while `path` is display-only, and the same portable name in
   Local and Cloud produces distinct refs with no cross-adapter call and no synchronization. The Cloud
-  capability set is exactly `notes.list`, `notes.read`, `notes.create`, `notes.update` plus `cloud.session`;
-  Local-only screens and actions are absent or truthfully unavailable, no dead control issues a request,
+  capability set in full parity is all 25 portable capabilities (`CLOUD_PARITY_CAPABILITIES`) plus
+  `cloud.session`; the 8 hardware/OS-local capabilities (`settings.sync`, `localGit`, `terminal`,
+  `nativeMenu`, `localFiles`, `localPublish`, `lan`, `mcp`) stay strictly Local-only. Cloud Settings renders
+  in a dedicated `CloudSettings.svelte` (Appearance via `/api/cloud/preferences`, Data ZIP export/previewed
+  import via `monos-transfer.json`, and Account/invites/logout) so Local `Settings.svelte` never mounts in
+  Cloud. Local-only screens and actions are absent or truthfully unavailable, no dead control issues a request,
   and no code path falls back to Local on a 401 or network failure. The server presenter derives DTO fields
   with the only approved frontend imports (`parseFrontmatter` and `cardExcerpt` — pure presentation), and
   writes follow the object-first protocol: the new content object is written first, then the metadata

@@ -1,6 +1,6 @@
 import {
   VAULT_CAPABILITIES,
-  CLOUD_NOTE_CAPABILITIES,
+  CLOUD_PARITY_CAPABILITIES,
   CLOUD_SESSION_CAPABILITY,
   vaultRuntimeMissing,
   capabilityRequired,
@@ -82,7 +82,7 @@ export function createLocalRuntime() {
  * the server names is dropped and fails closed before transport.
  */
 export function createCloudRuntime({ user = null, vaultId, capabilities = [], onUnauthorized = null } = {}) {
-  const granted = CLOUD_NOTE_CAPABILITIES.filter((name) => capabilities.includes(name));
+  const granted = CLOUD_PARITY_CAPABILITIES.filter((name) => capabilities.includes(name));
   const runtimeCapabilities = [...granted, CLOUD_SESSION_CAPABILITY];
   return {
     mode: 'cloud',

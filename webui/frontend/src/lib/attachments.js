@@ -243,8 +243,27 @@ export function imageDisplayName(nameOrPath) {
   return fileName.replace(/\.[^.]+$/, '') || 'image';
 }
 
+function isCloudModeSafe() {
+  try {
+    return getVaultRuntime().mode === 'cloud';
+  } catch {
+    return false;
+  }
+}
+
+export function attachmentRawUrl(path) {
+  const base = isCloudModeSafe() ? '/api/cloud/attachments/raw' : '/api/attachments/raw';
+  return `${base}?path=${encodeURIComponent(path)}`;
+}
+
+export function attachmentThumbUrl(path, width = 480, version = '') {
+  const base = isCloudModeSafe() ? '/api/cloud/attachments/thumb' : '/api/attachments/thumb';
+  const v = version ? `&v=${encodeURIComponent(version)}` : '';
+  return `${base}?path=${encodeURIComponent(path)}&w=${width}${v}`;
+}
+
 export function rawAttachmentUrl(path) {
-  return `/api/attachments/raw?path=${encodeURIComponent(path)}`;
+  return attachmentRawUrl(path);
 }
 
 function isExternalImageSrc(src) {
@@ -314,28 +333,34 @@ export function formatAttachmentSize(bytes, locale = 'en') {
   return `${scaled >= 10 ? Math.round(scaled) : Math.round(scaled * 10) / 10} ${units[unit]}`;
 }
 
-// The attachment fetch wrappers are a Local-only surface: they fail closed
-// with capability_required BEFORE any fetch unless the runtime is Local and
-// grants attachments. The pure helpers above and below never read the runtime.
-function requireLocalCapability(name) {
+function cloudRuntimeFor(name) {
   const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability(name);
+    return runtime;
+  }
   if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
     throw capabilityRequired(name);
   }
+  return null;
 }
 
 /** Files under `_attachments` that no note points at. */
 export async function fetchOrphanAttachments() {
-  requireLocalCapability('attachments');
-  const response = await fetch('/api/attachments/orphans');
+  const cloud = cloudRuntimeFor('attachments');
+  const response = cloud
+    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/orphans')
+    : await fetch('/api/attachments/orphans');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
 
 /** Every picture and PDF in the notes with the notes that use it: `{ items, lockedNotes }`. */
 export async function fetchAllAttachments() {
-  requireLocalCapability('attachments');
-  const response = await fetch('/api/attachments/all');
+  const cloud = cloudRuntimeFor('attachments');
+  const response = cloud
+    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/all')
+    : await fetch('/api/attachments/all');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -426,32 +451,43 @@ export function attachmentEmbed(item) {
   return item.kind === 'image' ? `![](_attachments/${encodeURI(item.name)})` : `![[${item.name}]]`;
 }
 
-/** Moves unused files to the local trash; answers `{ batch, deleted, bytes, skipped }`. */
+/** Moves unused files to the trash; answers `{ batch, deleted, bytes, skipped }`. */
 export async function deleteAttachmentsRequest(paths) {
-  requireLocalCapability('attachments');
-  const response = await fetch('/api/attachments/delete', {
+  const cloud = cloudRuntimeFor('attachments');
+  const init = {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths }),
-  });
+  };
+  const response = cloud
+    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/delete', init)
+    : await fetch('/api/attachments/delete', init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
   return data;
 }
 
-/** Brings a batch back from the local trash, or only some of its files (`paths`, as listed by the trash). */
+/** Brings a batch back from the trash, or only some of its files (`paths`, as listed by the trash). */
 export async function restoreAttachmentsRequest(batch, paths) {
-  requireLocalCapability('attachments');
-  const response = await fetch('/api/attachments/restore', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(paths ? { batch, paths } : { batch }),
-  });
+  const cloud = cloudRuntimeFor('attachments');
+  const payload = cloud
+    ? (paths ? { batchId: batch, paths } : { batchId: batch })
+    : (paths ? { batch, paths } : { batch });
+  const init = {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  };
+  const response = cloud
+    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/restore', init)
+    : await fetch('/api/attachments/restore', init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
   return data;
 }
 
-/** What the local trash holds: `{ batches: [{ batch, at, files: [{ path, name, size }] }], days }`. */
+/** What the attachment trash holds: `{ batches: [{ batch, at, files: [{ path, name, size }] }], days }`. */
 export async function fetchAttachmentTrash() {
-  requireLocalCapability('attachments');
-  const response = await fetch('/api/attachments/trash');
+  const cloud = cloudRuntimeFor('attachments');
+  const response = cloud
+    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/trash')
+    : await fetch('/api/attachments/trash');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }

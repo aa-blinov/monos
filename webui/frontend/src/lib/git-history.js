@@ -1,9 +1,25 @@
 /**
- * Note history, served by git.
- *
- * The notes folder is the repository, so this is a read of versions that already
- * exist rather than a second store of snapshots.
+ * Note history, served by git in Local mode or by versioned object revisions in Cloud mode.
  */
+import { getVaultRuntime } from './vault/runtime.js';
+import { capabilityRequired } from './vault/contract.js';
+
+function cloudRuntimeForHistory() {
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability('history');
+    return runtime;
+  }
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes('history')) {
+    throw capabilityRequired('history');
+  }
+  return null;
+}
+
+function localPathOf(refOrPath) {
+  if (typeof refOrPath === 'string') return refOrPath;
+  return String(refOrPath?.path ?? refOrPath?.id ?? '');
+}
 
 async function readJson(url, options) {
   const response = await fetch(url, options);
@@ -14,32 +30,49 @@ async function readJson(url, options) {
 
 /**
  * Every recorded version of one note, newest first.
- * @param {string} notePath path relative to the notes folder
+ * @param {string|object} noteRefOrPath path relative to the notes folder (Local) or ref/UUID (Cloud)
  * @returns {Promise<{revisions: Array, tracked: boolean}>}
  */
-export async function noteHistoryRequest(notePath) {
-  return readJson(`/api/git/history?path=${encodeURIComponent(notePath || '')}`);
+export async function noteHistoryRequest(noteRefOrPath) {
+  const cloud = cloudRuntimeForHistory();
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(noteRefOrPath);
+    return cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history`);
+  }
+  return readJson(`/api/git/history?path=${encodeURIComponent(localPathOf(noteRefOrPath) || '')}`);
 }
 
 /**
  * One version's text plus its diff against the note as it stands now.
- * @param {string} notePath
+ * @param {string|object} noteRefOrPath
  * @param {string} sha
  */
-export async function noteRevisionRequest(notePath, sha) {
-  const query = `path=${encodeURIComponent(notePath || '')}&sha=${encodeURIComponent(sha)}`;
+export async function noteRevisionRequest(noteRefOrPath, sha) {
+  const cloud = cloudRuntimeForHistory();
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(noteRefOrPath);
+    const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history/${encodeURIComponent(sha)}`);
+    return { ...data, content: data?.content ?? '', diff: data?.diff ?? '' };
+  }
+  const query = `path=${encodeURIComponent(localPathOf(noteRefOrPath) || '')}&sha=${encodeURIComponent(sha)}`;
   return readJson(`/api/git/history/content?${query}`);
 }
 
 /**
- * Put the note back the way it was at a commit. History is not rewritten; the
- * restore is staged and shows up in the next sync.
+ * Put the note back the way it was at a revision. History is not rewritten.
  */
-export async function restoreNoteRevisionRequest(notePath, sha) {
+export async function restoreNoteRevisionRequest(noteRefOrPath, sha) {
+  const cloud = cloudRuntimeForHistory();
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(noteRefOrPath);
+    const data = await cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/history/${encodeURIComponent(sha)}/restore`, {});
+    if (data?.note?.id && data?.note?.path) cloud.adapter.registerNoteRef({ id: data.note.id, path: data.note.path });
+    return data;
+  }
   return readJson('/api/git/history/restore', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: notePath, sha }),
+    body: JSON.stringify({ path: localPathOf(noteRefOrPath), sha }),
   });
 }
 /**

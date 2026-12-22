@@ -1,35 +1,71 @@
 import { CloudError } from '../src/errors.js';
 import { assertValidEpochMs } from '../src/auth/time.js';
 
-// Validates a `now` input against the epoch discipline shared with the
-// identity foundation before any comparison or write.
 function assertNow(now) {
   return assertValidEpochMs(now, 'invalid_epoch', 'now must be a nonnegative safe-integer epoch milliseconds');
 }
 
-// Implements the VaultRepository contract in src/vault/contracts.js. All maps
-// are closure-owned by one factory call, and returned records are copies so
-// callers cannot mutate repository state outside its methods. Every multi-step
-// operation is synchronous with no intervening await, so check-and-write
-// sequences are atomic within this memory instance; production adapters must
-// enforce the same invariants in cross-process transactions with enforceable
-// unique constraints — a process-local mutex does not satisfy the contract.
+function clone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+// Implements the extended VaultRepository contract in closure-owned memory.
+// Every multi-step operation is synchronous with no intervening await so
+// check-and-write invariants remain atomic within this instance.
 export function createMemoryVaultRepository() {
-  const vaultsById = new Map(); // vaultId -> VaultRecord
-  const vaultIdByUserId = new Map(); // userId -> vaultId (one vault per user)
+  const vaultsById = new Map();
+  const vaultIdByUserId = new Map();
   const notesByVaultId = new Map(); // vaultId -> Map<noteId, NoteRecord>
-  const noteIdByPathByVaultId = new Map(); // vaultId -> Map<path, noteId> (unique (vaultId, path))
+  const noteIdByPathByVaultId = new Map(); // vaultId -> Map<path, noteId>
+  const versionsByNoteByVaultId = new Map(); // vaultId -> Map<noteId, Array<{ version, createdAt, summary }>>
+  const trashedNotesByVaultId = new Map(); // vaultId -> Map<noteId, TrashedNoteRecord>
+  const foldersByVaultId = new Map(); // vaultId -> Set<folderPath>
+  const folderConfigsByVaultId = new Map(); // vaultId -> Map<path, { icon, color }>
+  const attachmentsByVaultId = new Map(); // vaultId -> Map<attachmentId, AttachmentRecord>
+  const attachmentIdByPathByVaultId = new Map(); // vaultId -> Map<path, attachmentId>
+  const attachmentTrashByVaultId = new Map(); // vaultId -> Map<batchId, { batchId, deletedAt, items: [] }>
+  const templatesByVaultId = new Map();
+  const savedSearchesByVaultId = new Map();
+  const preferencesByVaultId = new Map();
+  const colorsByVaultId = new Map(); // vaultId -> Map<noteId, string|null>
+  const lastOpenedByVaultId = new Map(); // vaultId -> Map<noteId, number|null>
+  const lockSessions = new Map(); // `${sessionKey}:${vaultId}:${noteId}` -> { userId, sessionKey, vaultId, noteId, lockSession }
+
+  function mapOf(outer, key) {
+    let inner = outer.get(key);
+    if (!inner) { inner = new Map(); outer.set(key, inner); }
+    return inner;
+  }
+
+  function setOf(outer, key) {
+    let inner = outer.get(key);
+    if (!inner) { inner = new Set(); outer.set(key, inner); }
+    return inner;
+  }
+
+  function ensureParentFolders(vaultId, notePath) {
+    const parts = notePath.split('/');
+    if (parts.length <= 1) return;
+    const folders = setOf(foldersByVaultId, vaultId);
+    for (let i = 1; i < parts.length; i += 1) {
+      folders.add(parts.slice(0, i).join('/'));
+    }
+  }
+
+  function recordVersion(vaultId, noteId, version, createdAt, summary = '') {
+    const noteVersions = mapOf(versionsByNoteByVaultId, vaultId);
+    let list = noteVersions.get(noteId);
+    if (!list) { list = []; noteVersions.set(noteId, list); }
+    list.unshift({ version, createdAt, summary });
+    if (list.length > 200) list.length = 200;
+  }
 
   return {
     isMemoryAdapter: true,
 
     ensureVault({ userId, vaultId }) {
-      // Synchronous get-or-create: no await occurs between the lookup and the
-      // insert, so two callers cannot both create a vault for one user.
       const existingVaultId = vaultIdByUserId.get(userId);
-      if (existingVaultId !== undefined) {
-        return { ...vaultsById.get(existingVaultId) };
-      }
+      if (existingVaultId !== undefined) return { ...vaultsById.get(existingVaultId) };
       if (vaultsById.has(vaultId)) {
         throw new CloudError(409, 'vault_id_conflict', 'Vault id already belongs to another user');
       }
@@ -42,14 +78,17 @@ export function createMemoryVaultRepository() {
     listNotes({ vaultId, limit, offset }) {
       const notes = notesByVaultId.get(vaultId);
       const all = notes ? [...notes.values()] : [];
-      // updatedAt DESC with id ASC as the tie-break: a total, deterministic
-      // order, so limit/offset pages never overlap or reorder between calls.
       all.sort((a, b) => {
         if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
         return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
       });
       const total = all.length;
       return { notes: all.slice(offset, offset + limit).map((note) => ({ ...note })), total };
+    },
+
+    listAllNotes({ vaultId }) {
+      const notes = notesByVaultId.get(vaultId);
+      return notes ? [...notes.values()].map((note) => ({ ...note })) : [];
     },
 
     findNote({ vaultId, noteId }) {
@@ -64,11 +103,8 @@ export function createMemoryVaultRepository() {
       return note ? { ...note } : null;
     },
 
-    insertNote({ vaultId, noteId, path, currentVersion, now }) {
+    insertNote({ vaultId, noteId, path, currentVersion, now, summary = 'created' }) {
       assertNow(now);
-      // Synchronous check-and-insert on (vaultId, path): no await occurs
-      // between the uniqueness check and the insertion, so the pair is atomic
-      // within this memory instance.
       let notes = notesByVaultId.get(vaultId);
       let pathIndex = noteIdByPathByVaultId.get(vaultId);
       const existingNoteId = pathIndex?.get(path);
@@ -87,14 +123,13 @@ export function createMemoryVaultRepository() {
       const note = { id: noteId, vaultId, path, currentVersion, createdAt: now, updatedAt: now };
       notes.set(noteId, note);
       pathIndex.set(path, noteId);
+      ensureParentFolders(vaultId, path);
+      recordVersion(vaultId, noteId, currentVersion, now, summary);
       return { status: 'created', note: { ...note } };
     },
 
-    compareAndSwapNote({ vaultId, noteId, baseVersion, nextVersion, now }) {
+    compareAndSwapNote({ vaultId, noteId, baseVersion, nextVersion, now, summary = 'edited' }) {
       assertNow(now);
-      // Synchronous read-check-write: no await occurs between reading the
-      // current version and writing the next one, so exactly one of two
-      // same-base calls can win within this memory instance.
       const note = notesByVaultId.get(vaultId)?.get(noteId);
       if (!note) return { status: 'missing' };
       if (note.currentVersion !== baseVersion) {
@@ -102,7 +137,402 @@ export function createMemoryVaultRepository() {
       }
       note.currentVersion = nextVersion;
       note.updatedAt = now;
+      recordVersion(vaultId, noteId, nextVersion, now, summary);
       return { status: 'updated', note: { ...note } };
+    },
+
+    updateNotePath({ vaultId, noteId, newPath, now }) {
+      assertNow(now);
+      const notes = notesByVaultId.get(vaultId);
+      const pathIndex = noteIdByPathByVaultId.get(vaultId);
+      const note = notes?.get(noteId);
+      if (!note) return { status: 'missing' };
+      const takenId = pathIndex?.get(newPath);
+      if (takenId !== undefined && takenId !== noteId) return { status: 'exists' };
+      const oldPath = note.path;
+      pathIndex.delete(oldPath);
+      note.path = newPath;
+      note.updatedAt = now;
+      pathIndex.set(newPath, noteId);
+      ensureParentFolders(vaultId, newPath);
+      const configs = folderConfigsByVaultId.get(vaultId);
+      if (configs?.has(oldPath)) {
+        const cfg = configs.get(oldPath);
+        configs.delete(oldPath);
+        configs.set(newPath, cfg);
+      }
+      return { status: 'updated', note: { ...note }, oldPath };
+    },
+
+    setNoteColor({ vaultId, noteId, color }) {
+      const note = notesByVaultId.get(vaultId)?.get(noteId);
+      if (!note) return null;
+      const map = mapOf(colorsByVaultId, vaultId);
+      if (color) map.set(noteId, color);
+      else map.delete(noteId);
+      return { ...note, color: color || null };
+    },
+
+    touchNote({ vaultId, noteId, now }) {
+      assertNow(now);
+      const note = notesByVaultId.get(vaultId)?.get(noteId);
+      if (!note) return null;
+      mapOf(lastOpenedByVaultId, vaultId).set(noteId, now);
+      return { ...note, lastOpened: now };
+    },
+
+    getNoteExtras({ vaultId, noteId }) {
+      return {
+        color: colorsByVaultId.get(vaultId)?.get(noteId) ?? null,
+        lastOpened: lastOpenedByVaultId.get(vaultId)?.get(noteId) ?? null,
+      };
+    },
+
+    listNoteVersions({ vaultId, noteId }) {
+      const list = versionsByNoteByVaultId.get(vaultId)?.get(noteId);
+      return list ? list.map((item) => ({ ...item })) : [];
+    },
+
+    trashNote({ vaultId, noteId, now }) {
+      assertNow(now);
+      const notes = notesByVaultId.get(vaultId);
+      const pathIndex = noteIdByPathByVaultId.get(vaultId);
+      const note = notes?.get(noteId);
+      if (!note) return null;
+      notes.delete(noteId);
+      pathIndex.delete(note.path);
+      const trashed = { ...note, originalPath: note.path, deletedAt: now };
+      mapOf(trashedNotesByVaultId, vaultId).set(noteId, trashed);
+      return { ...trashed };
+    },
+
+    listTrashedNotes({ vaultId, limit = 200 }) {
+      const map = trashedNotesByVaultId.get(vaultId);
+      if (!map) return [];
+      return [...map.values()]
+        .sort((a, b) => b.deletedAt - a.deletedAt || a.id.localeCompare(b.id))
+        .slice(0, limit)
+        .map((n) => ({ ...n }));
+    },
+
+    findTrashedNote({ vaultId, noteId }) {
+      const item = trashedNotesByVaultId.get(vaultId)?.get(noteId);
+      return item ? { ...item } : null;
+    },
+
+    restoreTrashedNote({ vaultId, noteId, targetPath, now }) {
+      assertNow(now);
+      const trashedMap = trashedNotesByVaultId.get(vaultId);
+      const trashed = trashedMap?.get(noteId);
+      if (!trashed) return { status: 'missing' };
+      const notes = mapOf(notesByVaultId, vaultId);
+      const pathIndex = mapOf(noteIdByPathByVaultId, vaultId);
+      if (pathIndex.has(targetPath)) return { status: 'exists' };
+      trashedMap.delete(noteId);
+      const restored = {
+        id: trashed.id,
+        vaultId,
+        path: targetPath,
+        currentVersion: trashed.currentVersion,
+        createdAt: trashed.createdAt,
+        updatedAt: now,
+        lastOpened: trashed.lastOpened ?? null,
+        color: trashed.color ?? null,
+      };
+      notes.set(restored.id, restored);
+      pathIndex.set(targetPath, restored.id);
+      ensureParentFolders(vaultId, targetPath);
+      return { status: 'restored', note: { ...restored } };
+    },
+
+    deleteNotePermanently({ vaultId, noteId }) {
+      const notes = notesByVaultId.get(vaultId);
+      const note = notes?.get(noteId);
+      if (!note) return null;
+      notes.delete(noteId);
+      noteIdByPathByVaultId.get(vaultId)?.delete(note.path);
+      const versions = versionsByNoteByVaultId.get(vaultId)?.get(noteId) || [];
+      versionsByNoteByVaultId.get(vaultId)?.delete(noteId);
+      return { note: { ...note }, versions: versions.map((v) => v.version) };
+    },
+
+    deleteTrashedNotePermanently({ vaultId, noteId }) {
+      const trashedMap = trashedNotesByVaultId.get(vaultId);
+      const trashed = trashedMap?.get(noteId);
+      if (!trashed) return null;
+      trashedMap.delete(noteId);
+      const versions = versionsByNoteByVaultId.get(vaultId)?.get(noteId) || [];
+      versionsByNoteByVaultId.get(vaultId)?.delete(noteId);
+      return { note: { ...trashed }, versions: versions.map((v) => v.version) };
+    },
+
+    listFolders({ vaultId }) {
+      const folders = new Set(foldersByVaultId.get(vaultId) || []);
+      for (const note of notesByVaultId.get(vaultId)?.values() || []) {
+        const parts = note.path.split('/');
+        for (let i = 1; i < parts.length; i += 1) {
+          folders.add(parts.slice(0, i).join('/'));
+        }
+      }
+      return [...folders].sort((a, b) => a.localeCompare(b));
+    },
+
+    createFolder({ vaultId, path }) {
+      const parts = path.split('/');
+      const folders = setOf(foldersByVaultId, vaultId);
+      for (let i = 1; i <= parts.length; i += 1) {
+        folders.add(parts.slice(0, i).join('/'));
+      }
+      return path;
+    },
+
+    renameFolder({ vaultId, oldPath, newPath, now }) {
+      assertNow(now);
+      const folders = setOf(foldersByVaultId, vaultId);
+      const notes = notesByVaultId.get(vaultId);
+      const pathIndex = noteIdByPathByVaultId.get(vaultId);
+      const prefix = `${oldPath}/`;
+      const newPrefix = `${newPath}/`;
+
+      const renames = [];
+      for (const note of notes?.values() || []) {
+        if (note.path.startsWith(prefix)) {
+          const target = `${newPrefix}${note.path.slice(prefix.length)}`;
+          const conflict = pathIndex.get(target);
+          if (conflict !== undefined && conflict !== note.id) {
+            throw new CloudError(409, 'note_exists', 'A note already exists at the destination path');
+          }
+          renames.push({ note, oldPath: note.path, newPath: target });
+        }
+      }
+
+      for (const { note, oldPath: o, newPath: n } of renames) {
+        pathIndex.delete(o);
+        note.path = n;
+        note.updatedAt = now;
+        pathIndex.set(n, note.id);
+      }
+
+      const nextFolders = new Set();
+      for (const f of folders) {
+        if (f === oldPath) nextFolders.add(newPath);
+        else if (f.startsWith(prefix)) nextFolders.add(`${newPrefix}${f.slice(prefix.length)}`);
+        else nextFolders.add(f);
+      }
+      nextFolders.add(newPath);
+      foldersByVaultId.set(vaultId, nextFolders);
+
+      const configs = folderConfigsByVaultId.get(vaultId);
+      if (configs) {
+        const nextConfigs = new Map();
+        for (const [k, v] of configs.entries()) {
+          if (k === oldPath) nextConfigs.set(newPath, v);
+          else if (k.startsWith(prefix)) nextConfigs.set(`${newPrefix}${k.slice(prefix.length)}`, v);
+          else nextConfigs.set(k, v);
+        }
+        folderConfigsByVaultId.set(vaultId, nextConfigs);
+      }
+
+      return renames.map(({ note, oldPath: o, newPath: n }) => ({ id: note.id, oldPath: o, newPath: n }));
+    },
+
+    deleteFolder({ vaultId, path, now }) {
+      assertNow(now);
+      const folders = foldersByVaultId.get(vaultId);
+      const notes = notesByVaultId.get(vaultId);
+      const prefix = `${path}/`;
+      const trashed = [];
+      for (const note of [...(notes?.values() || [])]) {
+        if (note.path.startsWith(prefix)) {
+          const t = this.trashNote({ vaultId, noteId: note.id, now });
+          if (t) trashed.push(t);
+        }
+      }
+      if (folders) {
+        for (const f of [...folders]) {
+          if (f === path || f.startsWith(prefix)) folders.delete(f);
+        }
+      }
+      folderConfigsByVaultId.get(vaultId)?.delete(path);
+      return trashed;
+    },
+
+    getFolderConfigs({ vaultId }) {
+      const map = folderConfigsByVaultId.get(vaultId);
+      return map ? new Map([...map.entries()].map(([k, v]) => [k, { ...v }])) : new Map();
+    },
+
+    setFolderConfig({ vaultId, path, icon, color }) {
+      const map = mapOf(folderConfigsByVaultId, vaultId);
+      const prev = map.get(path) || { icon: null, color: null };
+      const next = {
+        icon: icon !== undefined ? (icon || null) : prev.icon,
+        color: color !== undefined ? (color || null) : prev.color,
+      };
+      if (!next.icon && !next.color) map.delete(path);
+      else map.set(path, next);
+      return { ...next };
+    },
+
+    insertAttachment({ vaultId, attachment }) {
+      const map = mapOf(attachmentsByVaultId, vaultId);
+      const pathIndex = mapOf(attachmentIdByPathByVaultId, vaultId);
+      if (pathIndex.has(attachment.path)) {
+        return { status: 'exists', attachment: { ...map.get(pathIndex.get(attachment.path)) } };
+      }
+      const copy = { ...attachment };
+      map.set(copy.id, copy);
+      pathIndex.set(copy.path, copy.id);
+      return { status: 'created', attachment: { ...copy } };
+    },
+
+    findAttachment({ vaultId, attachmentId }) {
+      const item = attachmentsByVaultId.get(vaultId)?.get(attachmentId);
+      return item ? { ...item } : null;
+    },
+
+    findAttachmentByPath({ vaultId, path }) {
+      const id = attachmentIdByPathByVaultId.get(vaultId)?.get(path);
+      if (!id) return null;
+      const item = attachmentsByVaultId.get(vaultId)?.get(id);
+      return item ? { ...item } : null;
+    },
+
+    listAttachments({ vaultId }) {
+      const map = attachmentsByVaultId.get(vaultId);
+      return map ? [...map.values()].map((a) => ({ ...a })) : [];
+    },
+
+    updateAttachmentPath({ vaultId, attachmentId, newPath, newName, now }) {
+      assertNow(now);
+      const map = attachmentsByVaultId.get(vaultId);
+      const pathIndex = attachmentIdByPathByVaultId.get(vaultId);
+      const item = map?.get(attachmentId);
+      if (!item) return { status: 'missing' };
+      const existing = pathIndex.get(newPath);
+      if (existing && existing !== attachmentId) return { status: 'exists' };
+      const oldPath = item.path;
+      pathIndex.delete(oldPath);
+      item.path = newPath;
+      item.name = newName;
+      item.modified = now;
+      pathIndex.set(newPath, attachmentId);
+      return { status: 'updated', attachment: { ...item }, oldPath };
+    },
+
+    trashAttachments({ vaultId, paths, batchId, now }) {
+      assertNow(now);
+      const map = attachmentsByVaultId.get(vaultId);
+      const pathIndex = attachmentIdByPathByVaultId.get(vaultId);
+      if (!map || !pathIndex) return [];
+      const moved = [];
+      for (const p of paths) {
+        const id = pathIndex.get(p);
+        if (!id) continue;
+        const item = map.get(id);
+        map.delete(id);
+        pathIndex.delete(p);
+        moved.push({ ...item, deletedAt: now });
+      }
+      if (moved.length > 0) {
+        mapOf(attachmentTrashByVaultId, vaultId).set(batchId, { batchId, deletedAt: now, items: moved });
+      }
+      return moved.map((m) => ({ ...m }));
+    },
+
+    listAttachmentTrash({ vaultId }) {
+      const map = attachmentTrashByVaultId.get(vaultId);
+      if (!map) return [];
+      return [...map.values()]
+        .sort((a, b) => b.deletedAt - a.deletedAt)
+        .map((b) => ({ ...b, items: b.items.map((i) => ({ ...i })) }));
+    },
+
+    restoreAttachmentBatch({ vaultId, batchId, paths = null }) {
+      const trashMap = attachmentTrashByVaultId.get(vaultId);
+      if (!trashMap) return [];
+      const batches = batchId ? [trashMap.get(batchId)].filter(Boolean) : [...trashMap.values()];
+      const pathSet = paths ? new Set(paths) : null;
+      const map = mapOf(attachmentsByVaultId, vaultId);
+      const pathIndex = mapOf(attachmentIdByPathByVaultId, vaultId);
+      const restored = [];
+
+      for (const batch of batches) {
+        const remaining = [];
+        for (const item of batch.items) {
+          if (pathSet && !pathSet.has(item.path)) {
+            remaining.push(item);
+            continue;
+          }
+          if (!pathIndex.has(item.path)) {
+            const clean = { ...item };
+            delete clean.deletedAt;
+            map.set(clean.id, clean);
+            pathIndex.set(clean.path, clean.id);
+            restored.push({ ...clean });
+          } else {
+            remaining.push(item);
+          }
+        }
+        if (remaining.length === 0) trashMap.delete(batch.batchId);
+        else batch.items = remaining;
+      }
+      return restored;
+    },
+
+    getTemplates({ vaultId }) {
+      const val = templatesByVaultId.get(vaultId);
+      return val ? clone(val) : { customTemplates: [], hiddenLibraryTemplateIds: [] };
+    },
+
+    setTemplates({ vaultId, data }) {
+      templatesByVaultId.set(vaultId, clone(data));
+      return clone(data);
+    },
+
+    getSavedSearches({ vaultId }) {
+      const val = savedSearchesByVaultId.get(vaultId);
+      return val ? clone(val) : [];
+    },
+
+    setSavedSearches({ vaultId, data }) {
+      savedSearchesByVaultId.set(vaultId, clone(data));
+      return clone(data);
+    },
+
+    getPreferences({ vaultId }) {
+      const val = preferencesByVaultId.get(vaultId);
+      return val ? clone(val) : {};
+    },
+
+    setPreferences({ vaultId, data }) {
+      const next = { ...(preferencesByVaultId.get(vaultId) || {}), ...clone(data) };
+      preferencesByVaultId.set(vaultId, next);
+      return clone(next);
+    },
+
+    setLockSession({ userId, sessionKey, vaultId, noteId, lockSession }) {
+      lockSessions.set(`${sessionKey}:${vaultId}:${noteId}`, { userId, sessionKey, vaultId, noteId, lockSession });
+    },
+
+    getLockSession({ sessionKey, vaultId, noteId }) {
+      return lockSessions.get(`${sessionKey}:${vaultId}:${noteId}`)?.lockSession || null;
+    },
+
+    deleteLockSession({ sessionKey, vaultId, noteId }) {
+      lockSessions.delete(`${sessionKey}:${vaultId}:${noteId}`);
+    },
+
+    clearLockSessionsForSession({ sessionKey }) {
+      for (const [k, v] of lockSessions.entries()) {
+        if (v.sessionKey === sessionKey) lockSessions.delete(k);
+      }
+    },
+
+    clearLockSessionsForUser({ userId }) {
+      for (const [k, v] of lockSessions.entries()) {
+        if (v.userId === userId) lockSessions.delete(k);
+      }
     },
   };
 }

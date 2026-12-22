@@ -18,8 +18,15 @@ export const VAULT_CAPABILITIES = Object.freeze([
   'commandPalette', 'help', 'cloud.session',
 ]);
 
-// The four note capabilities the Task 2 personal-vault API serves.
+// The four core note capabilities (kept exported for minimal-slice tests).
 export const CLOUD_NOTE_CAPABILITIES = Object.freeze(['notes.list', 'notes.read', 'notes.create', 'notes.update']);
+// All 25 portable Cloud capabilities granted by the full-parity Cloud API.
+export const CLOUD_PARITY_CAPABILITIES = Object.freeze([
+  'notes.list', 'notes.read', 'notes.create', 'notes.update', 'notes.delete', 'notes.rename', 'notes.move',
+  'tree.read', 'search', 'links.resolve', 'tags.list', 'notes.properties', 'notes.color', 'notes.pins',
+  'favorites', 'map', 'attachments', 'trash', 'templates', 'savedSearches', 'locks', 'history', 'export',
+  'commandPalette', 'help',
+]);
 export const CLOUD_SESSION_CAPABILITY = 'cloud.session';
 
 /** A domain error with a stable machine-readable code. */
@@ -113,7 +120,7 @@ export function localNoteRef(path, fields = {}) {
  */
 export function cloudNoteRef(summary) {
   const portablePath = String(summary?.path ?? '');
-  return {
+  const ref = {
     id: summary?.id ?? null,
     path: displayPathOf(portablePath),
     portablePath,
@@ -126,4 +133,11 @@ export function cloudNoteRef(summary) {
     tags: Array.isArray(summary?.tags) ? summary.tags : [],
     pinned: Boolean(summary?.pinned),
   };
+  if (summary?.color !== undefined && summary.color !== null) ref.color = summary.color;
+  if (summary?.date !== undefined && summary.date !== null) ref.date = summary.date;
+  if (summary?.favorite !== undefined) ref.favorite = Boolean(summary.favorite);
+  if (summary?.locked !== undefined) ref.locked = Boolean(summary.locked);
+  if (summary?.unlocked !== undefined) ref.unlocked = Boolean(summary.unlocked);
+  if (summary?.lastOpened !== undefined && summary.lastOpened !== null) ref.lastOpened = summary.lastOpened;
+  return ref;
 }

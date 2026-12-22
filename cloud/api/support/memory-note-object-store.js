@@ -5,6 +5,7 @@
 // that no note record references.
 export function createMemoryNoteObjectStore() {
   const versionsByNoteByVaultId = new Map(); // vaultId -> Map<noteId, Map<version, string>>
+  const blobsByVaultId = new Map(); // vaultId -> Map<blobId, Buffer>
 
   return {
     isMemoryAdapter: true,
@@ -35,6 +36,27 @@ export function createMemoryNoteObjectStore() {
       versions.delete(version);
       if (versions.size === 0) notes.delete(noteId);
       if (notes.size === 0) versionsByNoteByVaultId.delete(vaultId);
+    },
+
+    putBlob({ vaultId, blobId, data }) {
+      let blobs = blobsByVaultId.get(vaultId);
+      if (!blobs) {
+        blobs = new Map();
+        blobsByVaultId.set(vaultId, blobs);
+      }
+      blobs.set(blobId, Buffer.from(data));
+    },
+
+    getBlob({ vaultId, blobId }) {
+      const data = blobsByVaultId.get(vaultId)?.get(blobId);
+      return data === undefined ? null : Buffer.from(data);
+    },
+
+    deleteBlob({ vaultId, blobId }) {
+      const blobs = blobsByVaultId.get(vaultId);
+      if (!blobs) return;
+      blobs.delete(blobId);
+      if (blobs.size === 0) blobsByVaultId.delete(vaultId);
     },
   };
 }

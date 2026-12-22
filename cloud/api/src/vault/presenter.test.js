@@ -13,7 +13,11 @@ const RECORD = {
   updatedAt: 1_800_000_005_000,
 };
 
-const SUMMARY_KEYS = ['category', 'createdAt', 'excerpt', 'id', 'name', 'path', 'pinned', 'tags', 'updatedAt', 'version'];
+const SUMMARY_KEYS = [
+  'category', 'color', 'createdAt', 'date', 'excerpt', 'favorite', 'id',
+  'lastOpened', 'locked', 'name', 'path', 'pinned', 'properties', 'tags',
+  'unlocked', 'updatedAt', 'version',
+];
 
 test('presentNoteSummary derives name, category, tags, and pinned from frontmatter and the excerpt from Markdown', () => {
   const content = '---\ntitle: "Trip Plan"\ncategory: "travel"\ntags: [alpha, "beta two"]\npinned: true\n---\n\nHello world.\n';
@@ -26,6 +30,13 @@ test('presentNoteSummary derives name, category, tags, and pinned from frontmatt
     category: 'travel',
     tags: ['alpha', 'beta two'],
     pinned: true,
+    color: null,
+    date: null,
+    favorite: false,
+    properties: [],
+    locked: false,
+    unlocked: false,
+    lastOpened: null,
     version: RECORD.currentVersion,
     createdAt: RECORD.createdAt,
     updatedAt: RECORD.updatedAt,

@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { post } from './api/client.js';
 import { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching } from '../stores.js';
-import { hasCapability, requireCapability } from './vault/runtime.js';
+import { getVaultRuntime, hasCapability, requireCapability } from './vault/runtime.js';
 import { noteKey } from './dashboard.js';
 
 export const SEARCH_PAGE_SIZE = 50;
@@ -24,6 +24,19 @@ export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset 
   // Fail closed before transport: without the search capability there is no
   // search endpoint to call.
   requireCapability('search');
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    const payload = await runtime.adapter.cloudPost('/api/cloud/search', {
+      query,
+      limit,
+      offset,
+    });
+    const page = normalizePage(payload, offset);
+    for (const item of page.results) {
+      if (item?.id && item?.path) runtime.adapter.registerNoteRef({ id: item.id, path: item.path });
+    }
+    return page;
+  }
   const payload = await post('/api/search', {
     query,
     search_content: true,

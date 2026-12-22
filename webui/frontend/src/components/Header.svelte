@@ -3,6 +3,7 @@
   import { Button, IconButton, SearchField } from '@monos/ui';
   import { searchQuery, searchResults, searchHasMore, searchTotal, isSearching } from '../stores.js';
   import { fetchSearchPage } from '../lib/search-results.js';
+  import { loadTagsRequest } from '../lib/sidebar-api.js';
   import { localizedText } from '../lib/strings.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, Plus } from 'lucide-svelte';
@@ -29,11 +30,11 @@
   let allTags = [];
 
   async function loadTags() {
-    // Tag suggestions are a Local listing: without the capability no request is made.
+    // Tag suggestions need tags.list; without the capability no request is made.
     if (!caps.tags) return;
     try {
-      const r = await fetch('/api/tags');
-      if (r.ok) allTags = await r.json();
+      const list = await loadTagsRequest();
+      allTags = Array.isArray(list) ? list : [];
     } catch {}
   }
 

@@ -1,5 +1,6 @@
 <script>
   import { terminalBridge } from '../lib/terminal.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { Button, SearchField } from '@monos/ui';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { customNoteTemplates, getTemplateCatalog, hiddenLibraryTemplateIds } from '../lib/template-library.js';
@@ -50,6 +51,7 @@
     if (!node.is_dir) {
       result.push({
         id: node.path,
+        ...(node.id ? { noteId: node.id } : {}),
         type: 'note',
         section: 'notes',
         label: noteTitle(node),
@@ -84,6 +86,7 @@
       const recent = await loadRecentNotesRequest();
       recentItems = recent.map((note) => ({
         id: note.path,
+        ...(note.id ? { noteId: note.id } : {}),
         type: 'recent',
         section: 'recent',
         label: note.name?.replace(/\.md$/i, '') || note.path?.split('/').at(-1)?.replace(/\.md$/i, '') || '',
@@ -134,27 +137,29 @@
    */
   function commands() {
     const { commands: names, commandDetails: details } = $localizedText.commandPalette;
-    const shell = Boolean(terminalBridge);
+    const runtime = getVaultRuntime();
+    const can = (name) => runtime.capabilities.includes(name);
+    const shell = can('terminal') && Boolean(terminalBridge);
     // Finder есть только в приложении для компьютера: в браузере такой команды нет.
-    const finder = typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+    const finder = can('localFiles') && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
     const list = [
-      { id: 'newNote', shortcut: shortcutLabel('Ctrl+N') },
-      { id: 'syncNow', shortcut: shortcutLabel('Ctrl+Shift+S') },
+      { id: 'newNote', shortcut: shortcutLabel('Ctrl+N'), when: can('notes.create') },
+      { id: 'syncNow', shortcut: shortcutLabel('Ctrl+Shift+S'), when: can('localGit') },
       { id: 'quickOpen', shortcut: shortcutLabel('Ctrl+O') },
       { id: 'continueWork' },
-      { id: 'openTags' },
-      { id: 'openProperties' },
-      { id: 'openMap' },
-      { id: 'openFavorites' },
-      { id: 'openAttachments' },
-      { id: 'openTemplates' },
-      { id: 'openSavedSearches' },
-      { id: 'openTrash' },
-      { id: 'openSettings', shortcut: shortcutLabel('Ctrl+,') },
+      { id: 'openTags', when: can('tags.list') },
+      { id: 'openProperties', when: can('notes.properties') },
+      { id: 'openMap', when: can('map') },
+      { id: 'openFavorites', when: can('favorites') },
+      { id: 'openAttachments', when: can('attachments') },
+      { id: 'openTemplates', when: can('templates') },
+      { id: 'openSavedSearches', when: can('savedSearches') },
+      { id: 'openTrash', when: can('trash') },
+      { id: 'openSettings', shortcut: shortcutLabel('Ctrl+,'), when: can('settings.sync') || can('export') },
       { id: 'toggleSidebar', shortcut: shortcutLabel('Ctrl+B') },
       { id: 'toggleTheme' },
       { id: 'cycleTheme' },
-      { id: 'shortcuts', shortcut: shortcutLabel('Ctrl+/') },
+      { id: 'shortcuts', shortcut: shortcutLabel('Ctrl+/'), when: can('help') },
       { id: 'revealFolder', when: finder },
       { id: 'openTerminal', shortcut: shortcutLabel('Ctrl+J'), when: shell },
       { id: 'launchAgent', when: shell },
@@ -232,13 +237,8 @@
 
   function selectItem(item) {
     if (!item) return;
-    if (item.type === 'note') {
-      dispatch('openNote', { path: item.path, name: item.name || item.label, isDir: false });
-      close();
-      return;
-    }
-    if (item.type === 'pinned' || item.type === 'recent') {
-      dispatch('openNote', { path: item.path, name: item.name || item.label, isDir: false });
+    if (item.type === 'note' || item.type === 'pinned' || item.type === 'recent') {
+      dispatch('openNote', { ...(item.noteId ? { id: item.noteId } : {}), path: item.path, name: item.name || item.label, isDir: false });
       close();
       return;
     }

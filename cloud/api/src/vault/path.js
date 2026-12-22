@@ -56,3 +56,50 @@ export function validatePortableNotePath(input) {
   if (!input.endsWith('.md')) throw invalidPath();
   return input;
 }
+
+// Portable folder path: same segment rules as notes, without requiring '.md'.
+export function validatePortableFolderPath(input) {
+  if (typeof input !== 'string' || input === '') throw invalidPath();
+  if (Buffer.byteLength(input, 'utf8') > MAX_PATH_BYTES) throw invalidPath();
+  if (input.startsWith('/') || input.endsWith('/') || input.includes('\\')) throw invalidPath();
+  for (const segment of input.split('/')) {
+    if (segmentIsInvalid(segment)) throw invalidPath();
+  }
+  return input;
+}
+
+// Single attachment filename (no slashes, no hidden prefix, same Windows/control rules).
+export function validateAttachmentName(input) {
+  if (typeof input !== 'string' || input === '') throw new CloudError(400, 'invalid_path', 'Invalid attachment name');
+  if (input.includes('/') || input.includes('\\') || segmentIsInvalid(input)) {
+    throw new CloudError(400, 'invalid_path', 'Invalid attachment name');
+  }
+  return input;
+}
+
+// Portable attachment path: optional folder segments followed by `_attachments/<name>`.
+export function validateAttachmentPath(input) {
+  if (typeof input !== 'string' || input === '') throw new CloudError(400, 'invalid_path', 'Invalid attachment path');
+  if (Buffer.byteLength(input, 'utf8') > MAX_PATH_BYTES) throw new CloudError(400, 'invalid_path', 'Invalid attachment path');
+  if (input.startsWith('/') || input.includes('\\')) throw new CloudError(400, 'invalid_path', 'Invalid attachment path');
+  const segments = input.split('/');
+  if (segments.length < 2) throw new CloudError(400, 'invalid_path', 'Invalid attachment path');
+  const fileName = segments[segments.length - 1];
+  const dirSegment = segments[segments.length - 2];
+  if (dirSegment !== '_attachments') throw new CloudError(400, 'invalid_path', 'Invalid attachment path');
+  for (let i = 0; i < segments.length - 2; i += 1) {
+    if (segmentIsInvalid(segments[i])) throw new CloudError(400, 'invalid_path', 'Invalid attachment path');
+  }
+  if (segmentIsInvalid(fileName)) throw new CloudError(400, 'invalid_path', 'Invalid attachment path');
+  return input;
+}
+
+// Strip optional leading `notes/` UI prefix before validating a portable path.
+export function stripNotesPrefix(value) {
+  return String(value ?? '').replace(/^\/+/, '').replace(/^notes\/?/, '').replace(/\/+$/, '');
+}
+
+export function displayPathOf(portablePath) {
+  const clean = stripNotesPrefix(portablePath);
+  return clean ? `notes/${clean}` : 'notes';
+}

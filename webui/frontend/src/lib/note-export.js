@@ -10,13 +10,21 @@ import { marked } from 'marked';
 import { getVaultRuntime } from './vault/runtime.js';
 import { capabilityRequired } from './vault/contract.js';
 
-// Export is a Local-only external effect. Check both mode and capability in
-// the owning wrapper so a Cloud or unconfigured runtime cannot reach fetch.
-function requireLocalExport() {
+function cloudRuntimeForExport() {
   const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability('export');
+    return runtime;
+  }
   if (runtime.mode !== 'local' || !runtime.capabilities.includes('export')) {
     throw capabilityRequired('export');
   }
+  return null;
+}
+
+function localPathOf(refOrPath) {
+  if (typeof refOrPath === 'string') return refOrPath;
+  return String(refOrPath?.path ?? refOrPath?.id ?? '');
 }
 
 // Символы, запрещённые в именах файлов хотя бы одной из систем.
@@ -91,9 +99,21 @@ export function markdownToPlainText(markdown) {
 }
 
 /** The note as the print view renders it: one standalone HTML document. */
-export async function fetchNoteHtml(notePath) {
-  requireLocalExport();
-  const response = await fetch(`/api/print/note?path=${encodeURIComponent(notePath)}`);
+export async function fetchNoteHtml(noteRefOrPath) {
+  const cloud = cloudRuntimeForExport();
+  if (cloud) {
+    const id = cloud.adapter.resolveNoteId(noteRefOrPath);
+    const query = id
+      ? `id=${encodeURIComponent(id)}`
+      : `path=${encodeURIComponent(localPathOf(noteRefOrPath))}`;
+    const response = await cloud.adapter.cloudFetchRaw(`/api/cloud/print/note?${query}`);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || `HTTP ${response.status}`);
+    }
+    return response.text();
+  }
+  const response = await fetch(`/api/print/note?path=${encodeURIComponent(localPathOf(noteRefOrPath))}`);
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.detail || `HTTP ${response.status}`);
@@ -105,12 +125,29 @@ export async function fetchNoteHtml(notePath) {
  * The exported file with the note's attached files: a zip that unpacks into one folder, or null when the
  * note has none (then the plain file is enough).
  */
-export async function fetchExportBundle(notePath, fileName, content, source = content) {
-  requireLocalExport();
+export async function fetchExportBundle(noteRefOrPath, fileName, content, source = content) {
+  const cloud = cloudRuntimeForExport();
+  if (cloud) {
+    const id = cloud.adapter.resolveNoteId(noteRefOrPath);
+    const response = await cloud.adapter.cloudFetchRaw('/api/cloud/print/bundle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(id ? { ids: [id] } : { path: localPathOf(noteRefOrPath) }),
+    });
+    if (response.status === 204) return null;
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || `HTTP ${response.status}`);
+    }
+    return {
+      blob: await response.blob(),
+      fileName: decodeURIComponent(response.headers.get('X-Bundle-Name') || '') || exportFileName(fileName || 'note', 'html'),
+    };
+  }
   const response = await fetch('/api/print/bundle', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: notePath, fileName, content, source }),
+    body: JSON.stringify({ path: localPathOf(noteRefOrPath), fileName, content, source }),
   });
   if (response.status === 204) return null;
   if (!response.ok) {

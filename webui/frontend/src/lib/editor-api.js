@@ -27,6 +27,26 @@ function requireLocalCapability(name) {
   }
 }
 
+/** Check whether we are in Cloud mode with `name` granted; otherwise enforce Local mode + `name`. */
+function cloudRuntimeFor(name) {
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability(name);
+    return runtime;
+  }
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
+    throw capabilityRequired(name);
+  }
+  return null;
+}
+
+function registerCloudItems(adapter, items) {
+  if (!Array.isArray(items)) return;
+  for (const item of items) {
+    if (item?.id && item?.path) adapter.registerNoteRef({ id: item.id, path: item.path });
+  }
+}
+
 /** The Cloud update guard, mirrored from the adapter: null/undefined/empty fail before transport. */
 function requireBaseVersion(baseVersion) {
   if (baseVersion === null || baseVersion === undefined || baseVersion === '') {
@@ -55,45 +75,118 @@ export const loadFileInfo = (ref) => {
 };
 
 export const loadCategoriesRequest = async () => {
-  requireLocalCapability('tags.list');
+  const cloud = cloudRuntimeFor('tags.list');
+  if (cloud) return cloud.adapter.cloudGet('/api/cloud/categories');
   return get('/api/categories');
 };
-export const loadBacklinksRequest = async (filePath) => {
-  requireLocalCapability('links.resolve');
-  return get('/api/notes/backlinks', { path: filePath });
+export const loadBacklinksRequest = async (ref) => {
+  const cloud = cloudRuntimeFor('links.resolve');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/backlinks`);
+    registerCloudItems(cloud.adapter, data);
+    return data;
+  }
+  return get('/api/notes/backlinks', { path: localPathOf(ref) });
 };
-export const loadUnlinkedMentionsRequest = async (filePath) => {
-  requireLocalCapability('links.resolve');
-  return get('/api/notes/unlinked-mentions', { path: filePath });
+export const loadUnlinkedMentionsRequest = async (ref) => {
+  const cloud = cloudRuntimeFor('links.resolve');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/unlinked-mentions`);
+    registerCloudItems(cloud.adapter, data);
+    return data;
+  }
+  return get('/api/notes/unlinked-mentions', { path: localPathOf(ref) });
 };
-export const loadNeighborsRequest = async (filePath) => {
-  requireLocalCapability('map');
-  return get('/api/notes/neighbors', { path: filePath });
+export const loadNeighborsRequest = async (ref) => {
+  const cloud = cloudRuntimeFor('map');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/neighbors`);
+    registerCloudItems(cloud.adapter, data?.backlinks);
+    registerCloudItems(cloud.adapter, data?.outgoing);
+    registerCloudItems(cloud.adapter, data?.related);
+    return data;
+  }
+  return get('/api/notes/neighbors', { path: localPathOf(ref) });
 };
-// Turns the first plain mention of `targetPath` inside `sourcePath` into a link to it.
-export const linkMentionRequest = async (sourcePath, targetPath) => {
-  requireLocalCapability('links.resolve');
-  return post('/api/notes/link-mention', { target: targetPath }, { query: { path: sourcePath } });
+export const loadGraphRequest = async (includeOrphans = true) => {
+  const cloud = cloudRuntimeFor('map');
+  if (cloud) {
+    const data = await cloud.adapter.cloudGet('/api/cloud/graph', { orphans: includeOrphans ? 1 : 0 });
+    registerCloudItems(cloud.adapter, data?.nodes);
+    return data;
+  }
+  return get('/api/graph', { orphans: includeOrphans ? 1 : 0 });
+};
+export const suggestNotesRequest = async (query = '', limit = 15, exclude = '') => {
+  const cloud = cloudRuntimeFor('links.resolve');
+  if (cloud) {
+    const params = { q: query, limit };
+    if (exclude) params.exclude = exclude;
+    const data = await cloud.adapter.cloudGet('/api/cloud/notes/suggest', params);
+    registerCloudItems(cloud.adapter, data);
+    return data;
+  }
+  const params = { query, limit };
+  if (exclude) params.exclude = exclude;
+  return get('/api/notes/suggest', params);
+};
+// Turns the first plain mention of `targetRef` inside `sourceRef` into a link to it.
+export const linkMentionRequest = async (sourceRef, targetRef) => {
+  const cloud = cloudRuntimeFor('links.resolve');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(sourceRef);
+    const targetId = cloud.adapter.resolveNoteId(targetRef);
+    const target = typeof targetRef === 'string' ? targetRef : targetRef?.path;
+    return cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/link-mention`, {
+      ...(targetId ? { targetId } : {}),
+      target,
+    });
+  }
+  return post('/api/notes/link-mention', { target: localPathOf(targetRef) }, { query: { path: localPathOf(sourceRef) } });
 };
 export const loadBrokenLinksRequest = async () => {
-  requireLocalCapability('links.resolve');
+  const cloud = cloudRuntimeFor('links.resolve');
+  if (cloud) {
+    const data = await cloud.adapter.cloudGet('/api/cloud/notes/broken-links');
+    registerCloudItems(cloud.adapter, data);
+    return data;
+  }
   return get('/api/notes/broken-links');
 };
 // Locking (opt-in): a note is sealed with a passphrase and opened for the session with the same one.
 export const lockNoteRequest = async (ref, passphrase) => {
-  requireLocalCapability('locks');
+  const cloud = cloudRuntimeFor('locks');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/lock`, { passphrase });
+  }
   return post('/api/file/lock', { passphrase }, { query: { path: localPathOf(ref) } });
 };
 export const unlockNoteRequest = async (ref, passphrase) => {
-  requireLocalCapability('locks');
+  const cloud = cloudRuntimeFor('locks');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/unlock`, { passphrase });
+  }
   return post('/api/file/unlock', { passphrase }, { query: { path: localPathOf(ref) } });
 };
 export const relockNoteRequest = async (ref) => {
-  requireLocalCapability('locks');
+  const cloud = cloudRuntimeFor('locks');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/relock`, {});
+  }
   return post('/api/file/relock', null, { query: { path: localPathOf(ref) } });
 };
 export const unprotectNoteRequest = async (ref, passphrase) => {
-  requireLocalCapability('locks');
+  const cloud = cloudRuntimeFor('locks');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/unprotect`, { passphrase });
+  }
   return post('/api/file/unprotect', { passphrase }, { query: { path: localPathOf(ref) } });
 };
 // Writes the notes as a static site into `<target>/monos-site`. Nothing leaves the computer.
@@ -156,29 +249,64 @@ export const applyConflictCopyMerge = async (ref, content, originalVersion, copy
 };
 // Sets one custom property of the note, or removes it with { key, remove: true }. Answers with the new list.
 export const setPropertyRequest = async (ref, body) => {
-  requireLocalCapability('notes.properties');
+  const cloud = cloudRuntimeFor('notes.properties');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(id)}/property`, body);
+  }
   return put('/api/file/property', body, { query: { path: localPathOf(ref) } });
 };
 // The notes as property rows, filtered by the search syntax (`prop:status=done`) and sorted by a column.
-export const loadPropertyTableRequest = async ({ query = '', sort = 'modified', dir = 'desc' } = {}) => {
-  requireLocalCapability('notes.properties');
-  return get('/api/notes/table', { query, sort, dir });
+export const loadPropertyTableRequest = async ({ query = '', sort = 'modified', dir = 'desc', limit } = {}) => {
+  const cloud = cloudRuntimeFor('notes.properties');
+  if (cloud) {
+    const params = { query, sort, dir };
+    if (limit !== undefined) params.limit = limit;
+    const data = await cloud.adapter.cloudGet('/api/cloud/notes/table', params);
+    registerCloudItems(cloud.adapter, data?.rows ?? data);
+    return data;
+  }
+  const params = { query, sort, dir };
+  if (limit !== undefined) params.limit = limit;
+  return get('/api/notes/table', params);
 };
 export const resolveWikiLink = async (name) => {
-  requireLocalCapability('links.resolve');
+  const cloud = cloudRuntimeFor('links.resolve');
+  if (cloud) {
+    const data = await cloud.adapter.cloudGet('/api/cloud/notes/resolve-link', { name });
+    if (data?.found && data?.id && data?.path) {
+      cloud.adapter.registerNoteRef({ id: data.id, path: data.path });
+    }
+    return data;
+  }
   return get('/api/notes/resolve-link', { name });
 };
 export const loadTrashNotesRequest = async () => {
-  requireLocalCapability('trash');
+  const cloud = cloudRuntimeFor('trash');
+  if (cloud) {
+    const data = await cloud.adapter.cloudGet('/api/cloud/trash', { limit: 200 });
+    registerCloudItems(cloud.adapter, data);
+    return data;
+  }
   return get('/api/notes/trash', { limit: 200 });
 };
 
 export const touchNoteRequest = async (ref) => {
-  requireLocalCapability('trash');
+  const cloud = cloudRuntimeFor('trash');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/touch`, {});
+  }
   return post('/api/notes/touch', null, { query: { path: localPathOf(ref) } });
 };
 export const restoreNoteRequest = async (ref) => {
-  requireLocalCapability('trash');
+  const cloud = cloudRuntimeFor('trash');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    const data = await cloud.adapter.cloudPost(`/api/cloud/trash/${encodeURIComponent(id)}/restore`, {});
+    if (data?.id && data?.path) cloud.adapter.registerNoteRef({ id: data.id, path: data.path });
+    return data;
+  }
   return post('/api/notes/restore', null, { query: { path: localPathOf(ref) } });
 };
 
@@ -240,45 +368,76 @@ export function saveFileContentOnLeave(ref, rawContent, baseVersion = '') {
 export const saveFileMetadata = async (ref, payload) => {
   const runtime = getVaultRuntime();
   if (runtime?.mode === 'cloud') {
-    // The Local payload's base_version is the Cloud baseVersion; the frontmatter
-    // the metadata saver already upserted into content carries title/tags.
-    const baseVersion = payload?.base_version;
-    requireBaseVersion(baseVersion);
-    return runtime.adapter.updateNote(ref, { content: payload?.content, baseVersion }).then((saved) => ({
-      title: payload?.title,
-      tags: payload?.tags,
-      content: payload?.content,
-      version: saved?.version ?? null,
-      modified: saved?.modified ?? null,
-    }));
+    if (payload?.content !== undefined) {
+      // The Local payload's base_version is the Cloud baseVersion; the frontmatter
+      // the metadata saver already upserted into content carries title/tags.
+      const baseVersion = payload?.base_version;
+      requireBaseVersion(baseVersion);
+      return runtime.adapter.updateNote(ref, { content: payload?.content, baseVersion }).then((saved) => ({
+        title: payload?.title,
+        tags: payload?.tags,
+        content: payload?.content,
+        version: saved?.version ?? null,
+        modified: saved?.modified ?? null,
+      }));
+    }
+    runtime.adapter.requireCapability('notes.update');
+    const id = runtime.adapter.requireResolvedId(ref);
+    return runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(id)}/metadata`, payload);
   }
   return put('/api/file/metadata', payload, { query: { path: localPathOf(ref) } });
 };
 
 export const setItemColorRequest = async (ref, color) => {
-  requireLocalCapability('notes.color');
+  const cloud = cloudRuntimeFor('notes.color');
+  if (cloud) {
+    const id = cloud.adapter.resolveNoteId(ref);
+    if (id) return cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/color`, { color });
+    return cloud.adapter.cloudPost('/api/cloud/folders/icon', { path: localPathOf(ref), color });
+  }
   return post('/api/directory/icon', { color }, { query: { path: localPathOf(ref) } });
 };
 
 export const deleteFileRequest = async (ref) => {
-  requireLocalCapability('trash');
+  const cloud = cloudRuntimeFor('trash');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudDel(`/api/cloud/notes/${encodeURIComponent(id)}`);
+  }
   return del('/api/file', { query: { path: localPathOf(ref) } });
 };
 export const deleteFilePermanentlyRequest = async (ref) => {
-  requireLocalCapability('trash');
+  const cloud = cloudRuntimeFor('trash');
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(ref);
+    return cloud.adapter.cloudDel(`/api/cloud/notes/${encodeURIComponent(id)}?permanent=1`);
+  }
   return del('/api/file', { query: { path: localPathOf(ref), permanent: 1 } });
 };
 
 export const uploadAttachment = async (noteRef, file, name = file?.name) => {
-  requireLocalCapability('attachments');
+  const cloud = cloudRuntimeFor('attachments');
   const form = new FormData();
   if (name) form.append('name', name);
   form.append('file', file, name || file.name);
+  if (cloud) {
+    const id = cloud.adapter.requireResolvedId(noteRef);
+    const response = await cloud.adapter.cloudFetchRaw(`/api/cloud/attachments?noteId=${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: form,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    return data;
+  }
   return post('/api/attachments', form, { query: { notePath: localPathOf(noteRef) } });
 };
 
 export const renameAttachment = async (noteRef, attachmentPath, newName) => {
-  requireLocalCapability('attachments');
+  const cloud = cloudRuntimeFor('attachments');
+  if (cloud) {
+    return cloud.adapter.cloudPost('/api/cloud/attachments/rename', { path: attachmentPath, newName });
+  }
   return post('/api/attachments/rename', { notePath: localPathOf(noteRef), path: attachmentPath, newName });
 };
 
@@ -291,16 +450,34 @@ export const saveSettingsRequest = async (payload) => {
  * Копия заметки рядом с оригиналом. `suffix` — слово в имени копии на языке интерфейса («copy» / «копия»):
  * без него сервер берёт нейтральное английское.
  */
-export const duplicateNoteRequest = async (filePath, suffix = '') => {
-  requireLocalCapability('notes.create');
-  return post('/api/notes/duplicate', suffix ? { suffix } : null, { query: { path: filePath } });
+export const duplicateNoteRequest = async (ref, suffix = '') => {
+  const cloud = cloudRuntimeFor('notes.create');
+  if (cloud) {
+    cloud.adapter.requireCapability('notes.read');
+    const id = cloud.adapter.requireResolvedId(ref);
+    const data = await cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/duplicate`, suffix ? { suffix } : {});
+    if (data?.note?.id && data?.note?.path) cloud.adapter.registerNoteRef({ id: data.note.id, path: data.note.path });
+    else if (data?.id && data?.path) cloud.adapter.registerNoteRef({ id: data.id, path: data.path });
+    return data;
+  }
+  return post('/api/notes/duplicate', suffix ? { suffix } : null, { query: { path: localPathOf(ref) } });
 };
 
 /**
  * Массовое действие над тегами: добавить или снять тег у списка заметок.
  * Бэкенд переписывает только ключ `tags`, остальные строки шапки остаются.
  */
-export const bulkTagRequest = async (paths, tag, remove = false) => {
-  requireLocalCapability('tags.list');
-  return post('/api/notes/bulk-tag', { paths, tag, remove });
+export const bulkTagRequest = async (refsOrPaths, tag, remove = false) => {
+  const cloud = cloudRuntimeFor('tags.list');
+  if (cloud) {
+    const ids = [];
+    const paths = [];
+    for (const item of refsOrPaths || []) {
+      const id = cloud.adapter.resolveNoteId(item);
+      if (id) ids.push(id);
+      else paths.push(localPathOf(item));
+    }
+    return cloud.adapter.cloudPost('/api/cloud/notes/bulk-tag', { ids, paths, tag, remove });
+  }
+  return post('/api/notes/bulk-tag', { paths: refsOrPaths, tag, remove });
 };

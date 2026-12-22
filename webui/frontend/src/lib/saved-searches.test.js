@@ -8,6 +8,7 @@ import {
   renameSavedSearch,
   savedSearches,
 } from './saved-searches.js';
+import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
 
 const realFetch = globalThis.fetch;
 
@@ -17,6 +18,7 @@ let failWrites;
 let writes;
 
 beforeEach(() => {
+  configureVaultRuntime(createLocalRuntime());
   saved = [];
   failWrites = false;
   writes = [];
@@ -29,7 +31,8 @@ beforeEach(() => {
     if (options.method === 'PUT') {
       writes.push(JSON.parse(options.body));
       if (failWrites) return body({ detail: 'disk full' }, 500);
-      saved = JSON.parse(options.body).searches;
+      const parsed = JSON.parse(options.body);
+      saved = Array.isArray(parsed) ? parsed : parsed.searches;
       return body({ message: 'Saved' });
     }
     return body(saved);
@@ -37,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  configureVaultRuntime(null);
   globalThis.fetch = realFetch;
 });
 
@@ -79,4 +83,11 @@ test('загрузка берёт список с диска', async () => {
   saved = [{ id: 'saved-1', name: 'Из файла', query: 'tag:file' }];
   await loadSavedSearches();
   assert.deepEqual(get(savedSearches), saved);
+});
+
+test('Cloud: сохранённые поиски отправляются массивом на /api/cloud/saved-searches', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'u1' }, vaultId: 'v1', capabilities: ['savedSearches'] }));
+  const created = await addSavedSearch('Focus', 'tag:focus');
+  assert.equal(Array.isArray(writes[0]), true);
+  assert.deepEqual(writes[0], [created]);
 });

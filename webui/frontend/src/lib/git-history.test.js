@@ -1,8 +1,10 @@
-import { afterEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noteHistoryRequest, noteRevisionRequest, restoreNoteRevisionRequest, revisionTitle, groupRevisionsByDay, relativeDay } from './git-history.js';
+import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
 
 const realFetch = globalThis.fetch;
+const UUID = '123e4567-e89b-42d3-a456-426614174000';
 
 // Records every call and answers with the given body.
 function stubFetch(body, status = 200) {
@@ -14,7 +16,12 @@ function stubFetch(body, status = 200) {
   return calls;
 }
 
+beforeEach(() => {
+  configureVaultRuntime(createLocalRuntime());
+});
+
 afterEach(() => {
+  configureVaultRuntime(null);
   globalThis.fetch = realFetch;
 });
 
@@ -66,4 +73,20 @@ test('relativeDay: сегодня, вчера или ничего', () => {
   assert.equal(relativeDay(new Date(2026, 9, 18, 1), now), 'today');
   assert.equal(relativeDay(new Date(2026, 9, 17, 23), now), 'yesterday');
   assert.equal(relativeDay(new Date(2026, 9, 10), now), null);
+});
+
+test('Cloud: история заметки идёт в /api/cloud/notes/:id/history и требует capability history', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'u1' }, vaultId: 'v1', capabilities: ['notes.read'] }));
+  const empty = stubFetch({ revisions: [], tracked: true });
+  await assert.rejects(noteHistoryRequest({ id: UUID, path: 'notes/A.md' }), { code: 'capability_required' });
+  assert.equal(empty.length, 0);
+
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'u1' }, vaultId: 'v1', capabilities: ['notes.read', 'history'] }));
+  const calls = stubFetch({ revisions: [], tracked: true });
+  await noteHistoryRequest({ id: UUID, path: 'notes/A.md' });
+  assert.equal(calls[0].url, `/api/cloud/notes/${UUID}/history`);
+  await noteRevisionRequest({ id: UUID, path: 'notes/A.md' }, 'v2');
+  assert.equal(calls[1].url, `/api/cloud/notes/${UUID}/history/v2`);
+  await restoreNoteRevisionRequest({ id: UUID, path: 'notes/A.md' }, 'v2');
+  assert.equal(calls[2].url, `/api/cloud/notes/${UUID}/history/v2/restore`);
 });

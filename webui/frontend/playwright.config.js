@@ -11,7 +11,7 @@ export default defineConfig({
   // loopback Cloud stand (root scripts/cloud-dev.mjs). The Local suite and the
   // desktop-build suite never discover them; the release config's narrow
   // testMatch needs no change.
-  testIgnore: [/cloud-vertical-slice\.spec\.js$/, /cloud-auth-and-conflict\.spec\.js$/],
+  testIgnore: [/cloud-vertical-slice\.spec\.js$/, /cloud-auth-and-conflict\.spec\.js$/, /cloud-full-parity\.spec\.js$/],
   timeout: 45_000,
   expect: {
     timeout: 8_000,

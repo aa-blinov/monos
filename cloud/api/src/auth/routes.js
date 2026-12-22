@@ -150,7 +150,7 @@ function clearCookie(res, config) {
 // explicit: there is no memory repository, mailer, rate-limit store, or clock
 // fallback hidden in this module. The caller supplies one shared clock for the
 // service, session middleware, and every limiter.
-export function createAuthRouter({ service, repo, config, rateLimitStore, clock = () => Date.now() } = {}) {
+export function createAuthRouter({ service, repo, config, rateLimitStore, clock = () => Date.now(), onSessionRevoked = null } = {}) {
   const router = express.Router();
   const origin = requireOrigin(config);
   const session = requireSession(repo, { clock });
@@ -252,6 +252,9 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     origin,
     asyncRoute(async (req, res) => {
       await repo.revokeSession(req.auth.session.tokenHash);
+      if (typeof onSessionRevoked === 'function') {
+        await onSessionRevoked({ sessionKey: req.auth.session.tokenHash, userId: req.auth.user.id });
+      }
       clearCookie(res, config);
       res.status(204).end();
     }),

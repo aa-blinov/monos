@@ -114,27 +114,36 @@ test('hasCapability and requireCapability read the configured runtime', () => {
   }
 });
 
-test('createCloudRuntime keeps only the four server note capabilities plus cloud.session', () => {
+test('createCloudRuntime keeps granted portable capabilities plus cloud.session and drops Local-only ones', () => {
   const onUnauthorized = () => {};
   const runtime = createCloudRuntime({
     user: { id: 'user-1' },
     vaultId: 'vault-1',
-    capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'notes.delete', 'tree.read', 'cloud.session'],
+    capabilities: [
+      'notes.list', 'notes.read', 'notes.create', 'notes.update', 'notes.delete', 'tree.read',
+      'settings.sync', 'localGit', 'terminal', 'nativeMenu', 'localFiles', 'localPublish', 'lan', 'mcp',
+      'cloud.session',
+    ],
     onUnauthorized,
   });
   assert.equal(runtime.mode, 'cloud');
   assert.deepEqual(runtime.user, { id: 'user-1' });
   assert.equal(runtime.vaultId, 'vault-1');
   assert.equal(runtime.onUnauthorized, onUnauthorized);
-  assert.deepEqual(runtime.capabilities, ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'cloud.session']);
+  assert.deepEqual(runtime.capabilities, ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'notes.delete', 'tree.read', 'cloud.session']);
 
   configureVaultRuntime(runtime);
   try {
     assert.equal(hasCapability('notes.update'), true);
+    assert.equal(hasCapability('notes.delete'), true);
+    assert.equal(hasCapability('tree.read'), true);
     assert.equal(hasCapability('cloud.session'), true);
-    assert.equal(hasCapability('notes.delete'), false, 'a capability the Cloud slice does not serve fails closed');
-    assert.equal(hasCapability('tree.read'), false);
-    assert.throws(() => requireCapability('notes.delete'), (err) => err.code === 'capability_required');
+    for (const localOnly of ['settings.sync', 'localGit', 'terminal', 'nativeMenu', 'localFiles', 'localPublish', 'lan', 'mcp']) {
+      assert.equal(hasCapability(localOnly), false, `${localOnly} must stay Local-only`);
+      assert.throws(() => requireCapability(localOnly), (err) => err.code === 'capability_required');
+    }
+    assert.equal(hasCapability('locks'), false, 'an ungranted Cloud capability fails closed');
+    assert.throws(() => requireCapability('locks'), (err) => err.code === 'capability_required');
   } finally {
     configureVaultRuntime(null);
   }

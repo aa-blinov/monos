@@ -36,7 +36,7 @@ export default defineConfig({
   // Only the two Cloud specs — the Local and desktop-build suites exclude them
   // by exact name in playwright.config.js, and the release config's narrow
   // testMatch never discovers them.
-  testMatch: ['**/cloud-vertical-slice.spec.js', '**/cloud-auth-and-conflict.spec.js'],
+  testMatch: ['**/cloud-vertical-slice.spec.js', '**/cloud-auth-and-conflict.spec.js', '**/cloud-full-parity.spec.js'],
   timeout: 90_000,
   expect: {
     timeout: 10_000,

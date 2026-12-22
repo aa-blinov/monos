@@ -1,9 +1,19 @@
 import { get } from './api/client.js';
+import { getVaultRuntime } from './vault/runtime.js';
 
 const THEME_MODES = ['system', 'light', 'dark'];
 
+function runtimeSafe() {
+  try {
+    return getVaultRuntime();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Load shell settings (theme, themeMode) from the server.
+ * In Cloud mode reads /api/cloud/preferences; never calls Local /api/settings.
  * Returns null on any failure, never throws.
  *
  * @param {{ [k: string]: any }} themes - the themes map for validation
@@ -12,7 +22,10 @@ const THEME_MODES = ['system', 'light', 'dark'];
  */
 export async function loadShellSettings(themes) {
   try {
-    const settings = await get('/api/settings');
+    const runtime = runtimeSafe();
+    const settings = runtime?.mode === 'cloud'
+      ? await runtime.adapter.cloudGet('/api/cloud/preferences')
+      : await get('/api/settings');
     if (!settings || typeof settings !== 'object') return null;
 
     const result = { all: settings };

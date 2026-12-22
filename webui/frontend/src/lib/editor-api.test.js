@@ -7,6 +7,8 @@ import {
   loadBacklinksRequest,
   loadUnlinkedMentionsRequest,
   loadNeighborsRequest,
+  loadGraphRequest,
+  suggestNotesRequest,
   linkMentionRequest,
   loadBrokenLinksRequest,
   resolveWikiLink,
@@ -479,9 +481,52 @@ const localOnlyAdminWrappers = [
   ['settings.sync', () => forgetNotesFolderRequest()],
   ['settings.sync', () => loadMaintenanceRequest()],
   ['settings.sync', () => saveSettingsRequest({ theme: 'gruvbox' })],
-  ['notes.create', () => duplicateNoteRequest('notes/a.md', 'copy')],
   ['tags.list', () => bulkTagRequest(['notes/a.md'], 'work')],
 ];
+
+test('Cloud: duplicateNoteRequest posts to /api/cloud/notes/:id/duplicate with UUID ref', async () => {
+  installCloudRuntime();
+  callCount = 0;
+  const ref = cloudRef();
+  await duplicateNoteRequest(ref, 'copy');
+  assert.equal(lastCall.method, 'POST');
+  assert.equal(lastCall.url, `/api/cloud/notes/${ref.id}/duplicate`);
+  assert.deepEqual(JSON.parse(lastCall.body), { suffix: 'copy' });
+});
+
+test('Cloud full parity: editor wrappers route to /api/cloud/* with UUIDs and never Local /api/*', async () => {
+  const { CLOUD_PARITY_CAPABILITIES } = await import('./vault/contract.js');
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'u1' }, vaultId: 'v1', capabilities: CLOUD_PARITY_CAPABILITIES }));
+  const ref = cloudRef();
+  await loadCategoriesRequest();
+  assert.equal(lastCall.url, '/api/cloud/categories');
+  await loadBacklinksRequest(ref);
+  assert.equal(lastCall.url, `/api/cloud/notes/${ref.id}/backlinks`);
+  await loadUnlinkedMentionsRequest(ref);
+  assert.equal(lastCall.url, `/api/cloud/notes/${ref.id}/unlinked-mentions`);
+  await loadNeighborsRequest(ref);
+  assert.equal(lastCall.url, `/api/cloud/notes/${ref.id}/neighbors`);
+  await loadBrokenLinksRequest();
+  assert.equal(lastCall.url, '/api/cloud/notes/broken-links');
+  await loadGraphRequest(true);
+  assert.equal(lastCall.url, '/api/cloud/graph?orphans=1');
+  await suggestNotesRequest('alp', 10);
+  assert.equal(lastCall.url, '/api/cloud/notes/suggest?q=alp&limit=10');
+  await lockNoteRequest(ref, 'pw');
+  assert.equal(lastCall.url, `/api/cloud/notes/${ref.id}/lock`);
+  await setPropertyRequest(ref, { key: 'status', value: 'done' });
+  assert.equal(lastCall.url, `/api/cloud/notes/${ref.id}/property`);
+  await loadTrashNotesRequest();
+  assert.equal(lastCall.url, '/api/cloud/trash?limit=200');
+  await deleteFileRequest(ref);
+  assert.equal(lastCall.method, 'DELETE');
+  assert.equal(lastCall.url, `/api/cloud/notes/${ref.id}`);
+  await restoreNoteRequest(ref);
+  assert.equal(lastCall.url, `/api/cloud/trash/${ref.id}/restore`);
+  await bulkTagRequest([ref], 'work', false);
+  assert.equal(lastCall.url, '/api/cloud/notes/bulk-tag');
+  assert.deepEqual(JSON.parse(lastCall.body), { ids: [ref.id], paths: [], tag: 'work', remove: false });
+});
 
 test('unconfigured runtime: remaining Local-only wrappers refuse before fetch', async () => {
   configureVaultRuntime(null);

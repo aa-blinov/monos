@@ -417,15 +417,14 @@ async function loadEmbedNote(name) {
   const generation = embedCacheGeneration;
   const pending = (async () => {
     try {
-      const { get } = await import('./api/client.js');
-      const { resolveWikiLink } = await import('./editor-api.js');
+      const { loadFileContent, resolveWikiLink } = await import('./editor-api.js');
       const resolved = await resolveWikiLink(name);
       // У неоднозначного ответа нет path: сначала различаем его и отсутствие заметки.
       if (resolved?.ambiguous) {
         return { ok: false, reason: 'ambiguous', matches: resolved.matches || [] };
       }
       if (!resolved?.path) return { ok: false, reason: 'missing' };
-      const file = await get('/api/file', { path: resolved.path });
+      const file = await loadFileContent(resolved.id ? { id: resolved.id, path: resolved.path } : resolved.path);
       return { ok: true, path: resolved.path, content: String(file?.content || '') };
     } catch {
       return { ok: false, reason: 'error' };

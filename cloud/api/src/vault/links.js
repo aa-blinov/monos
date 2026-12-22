@@ -1,0 +1,360 @@
+import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
+import { displayPathOf } from './path.js';
+
+const FENCED_CODE_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
+const WIKI_LINK_RE = /(!?)\[\[([^\]\r\n]+)\]\]/g;
+const ATTACHMENT_REF_RE = /(?:!\[[^\]]*\]\(([^)]+)\)|\[\[([^\]]+)\]\])/g;
+
+function stemOf(portablePath) {
+  const seg = String(portablePath ?? '').split('/').pop() ?? '';
+  return seg.replace(/\.md$/i, '');
+}
+
+function stripExtPath(portablePath) {
+  return String(portablePath ?? '').replace(/\.md$/i, '');
+}
+
+function escapeRegExp(value) {
+  return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function blankCodeBlocks(text) {
+  return String(text ?? '').replace(FENCED_CODE_RE, (block) => ' '.repeat(block.length));
+}
+
+function parseWikiTarget(raw) {
+  const [left, alias] = String(raw ?? '').split('|');
+  const hashIdx = left.indexOf('#');
+  const target = (hashIdx === -1 ? left : left.slice(0, hashIdx)).trim();
+  const heading = hashIdx === -1 ? '' : left.slice(hashIdx + 1).trim();
+  return { target, heading, alias: alias !== undefined ? alias.trim() : null };
+}
+
+function linkNamesForNote(note) {
+  const names = new Set();
+  const stem = stemOf(note.path);
+  const fullNoExt = stripExtPath(note.path);
+  if (stem) names.add(stem.toLowerCase());
+  if (fullNoExt) names.add(fullNoExt.toLowerCase());
+  if (note.path) names.add(note.path.toLowerCase());
+  if (note.title) names.add(String(note.title).trim().toLowerCase());
+  return names;
+}
+
+function normalizeNote(note) {
+  const fm = note.locked ? { title: '', category: '', tags: [] } : parseFrontmatter(note.content ?? '');
+  const stem = stemOf(note.path);
+  return {
+    id: note.id,
+    path: note.path,
+    displayPath: displayPathOf(note.path),
+    stem,
+    title: fm.title || stem,
+    category: fm.category || '',
+    tags: fm.tags || [],
+    content: note.locked ? '' : String(note.content ?? ''),
+    locked: Boolean(note.locked),
+    updatedAt: note.updatedAt,
+  };
+}
+
+export function extractWikiLinks(content) {
+  const masked = blankCodeBlocks(content);
+  const out = [];
+  for (const match of masked.matchAll(WIKI_LINK_RE)) {
+    const parsed = parseWikiTarget(match[2]);
+    if (!parsed.target) continue;
+    out.push({
+      isEmbed: match[1] === '!',
+      raw: match[0],
+      target: parsed.target,
+      heading: parsed.heading,
+      alias: parsed.alias,
+      index: match.index,
+    });
+  }
+  return out;
+}
+
+export function extractAttachmentRefs(content) {
+  const refs = new Set();
+  const masked = blankCodeBlocks(content);
+  for (const match of masked.matchAll(ATTACHMENT_REF_RE)) {
+    const candidate = (match[1] || match[2] || '').split('|')[0].split('#')[0].trim();
+    if (!candidate) continue;
+    const decoded = candidate.replace(/^<|>$/g, '');
+    const idx = decoded.lastIndexOf('_attachments/');
+    if (idx !== -1) {
+      refs.add(decoded.slice(idx + '_attachments/'.length).replace(/^\/+/, ''));
+    } else if (!decoded.includes('/') && /\.[a-z0-9]{1,8}$/i.test(decoded)) {
+      refs.add(decoded);
+    }
+  }
+  return refs;
+}
+
+export function resolveWikiLink(rawNotes, rawName) {
+  const query = String(rawName ?? '').replace(/^notes\/?/, '').trim();
+  if (!query) return null;
+  const qLower = query.toLowerCase();
+  const qNoExt = qLower.replace(/\.md$/i, '');
+  const notes = rawNotes.map(normalizeNote);
+
+  const exact = notes.find((n) => n.path.toLowerCase() === qLower || stripExtPath(n.path).toLowerCase() === qNoExt);
+  if (exact) return { id: exact.id, path: exact.displayPath, name: exact.title, stem: exact.stem };
+
+  const byStem = notes.find((n) => n.stem.toLowerCase() === qNoExt);
+  if (byStem) return { id: byStem.id, path: byStem.displayPath, name: byStem.title, stem: byStem.stem };
+
+  const byTitle = notes.find((n) => n.title.toLowerCase() === qLower);
+  if (byTitle) return { id: byTitle.id, path: byTitle.displayPath, name: byTitle.title, stem: byTitle.stem };
+
+  return null;
+}
+
+export function suggestNotes(rawNotes, query = '', limit = 15) {
+  const needle = String(query ?? '').trim().toLowerCase();
+  const notes = rawNotes.map(normalizeNote);
+  const filtered = needle
+    ? notes.filter((n) => n.title.toLowerCase().includes(needle) || n.path.toLowerCase().includes(needle))
+    : notes;
+  filtered.sort((a, b) => {
+    if (needle) {
+      const aStarts = a.title.toLowerCase().startsWith(needle) ? 0 : 1;
+      const bStarts = b.title.toLowerCase().startsWith(needle) ? 0 : 1;
+      if (aStarts !== bStarts) return aStarts - bStarts;
+    }
+    return b.updatedAt - a.updatedAt || a.title.localeCompare(b.title);
+  });
+  return filtered.slice(0, Math.max(1, Math.min(50, Number(limit) || 15))).map((n) => ({
+    id: n.id,
+    path: n.displayPath,
+    name: n.title,
+    stem: n.stem,
+    category: n.category,
+  }));
+}
+
+function buildLinkIndex(notes) {
+  const byKey = new Map();
+  for (const n of notes) {
+    for (const key of linkNamesForNote(n)) {
+      if (!byKey.has(key)) byKey.set(key, n);
+    }
+  }
+  const resolveTarget = (target) => {
+    const clean = String(target ?? '').replace(/^notes\/?/, '').trim().toLowerCase();
+    return byKey.get(clean) || byKey.get(clean.replace(/\.md$/i, '')) || null;
+  };
+  return resolveTarget;
+}
+
+export function findBacklinks(rawNotes, targetId) {
+  const notes = rawNotes.map(normalizeNote);
+  const target = notes.find((n) => n.id === targetId);
+  if (!target) return [];
+  const resolve = buildLinkIndex(notes);
+  const backlinks = [];
+  for (const note of notes) {
+    if (note.id === target.id || note.locked) continue;
+    const links = extractWikiLinks(note.content);
+    const matching = links.find((l) => resolve(l.target)?.id === target.id);
+    if (!matching) continue;
+    const lineStart = note.content.lastIndexOf('\n', matching.index) + 1;
+    const lineEnd = note.content.indexOf('\n', matching.index);
+    const excerpt = note.content.slice(lineStart, lineEnd === -1 ? note.content.length : lineEnd).trim().slice(0, 180);
+    backlinks.push({
+      id: note.id,
+      path: note.displayPath,
+      name: note.title,
+      category: note.category,
+      excerpt,
+    });
+  }
+  return backlinks;
+}
+
+export function findUnlinkedMentions(rawNotes, targetId) {
+  const notes = rawNotes.map(normalizeNote);
+  const target = notes.find((n) => n.id === targetId);
+  if (!target) return [];
+  const candidates = [...new Set([target.title, target.stem].map((v) => String(v ?? '').trim()).filter((v) => v.length >= 2))];
+  if (candidates.length === 0) return [];
+  const resolve = buildLinkIndex(notes);
+  const results = [];
+  for (const note of notes) {
+    if (note.id === target.id || note.locked) continue;
+    const masked = blankCodeBlocks(note.content)
+      .replace(/^---[\s\S]*?---(\r?\n|$)/, (fm) => ' '.repeat(fm.length))
+      .replace(WIKI_LINK_RE, (w) => ' '.repeat(w.length));
+    let found = null;
+    for (const term of candidates) {
+      const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(term)}(?![\\p{L}\\p{N}_])`, 'iu');
+      const m = re.exec(masked);
+      if (m) { found = { term: m[0], index: m.index }; break; }
+    }
+    if (!found) continue;
+    // Skip notes that already link to the target explicitly.
+    if (extractWikiLinks(note.content).some((l) => resolve(l.target)?.id === target.id)) continue;
+    const lineStart = note.content.lastIndexOf('\n', found.index) + 1;
+    const lineEnd = note.content.indexOf('\n', found.index);
+    const excerpt = note.content.slice(lineStart, lineEnd === -1 ? note.content.length : lineEnd).trim().slice(0, 180);
+    results.push({
+      id: note.id,
+      path: note.displayPath,
+      name: note.title,
+      category: note.category,
+      mention: found.term,
+      excerpt,
+    });
+  }
+  return results;
+}
+
+export function linkFirstMention(sourceContent, targetName) {
+  const cleanTarget = String(targetName ?? '').trim();
+  if (!cleanTarget) return { content: sourceContent, linked: false };
+  const text = String(sourceContent ?? '');
+  const masked = blankCodeBlocks(text)
+    .replace(/^---[\s\S]*?---(\r?\n|$)/, (fm) => ' '.repeat(fm.length))
+    .replace(WIKI_LINK_RE, (w) => ' '.repeat(w.length));
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(cleanTarget)}(?![\\p{L}\\p{N}_])`, 'iu');
+  const match = re.exec(masked);
+  if (!match) return { content: text, linked: false };
+  const original = text.slice(match.index, match.index + match[0].length);
+  const replacement = original === cleanTarget ? `[[${cleanTarget}]]` : `[[${cleanTarget}|${original}]]`;
+  return {
+    content: `${text.slice(0, match.index)}${replacement}${text.slice(match.index + match[0].length)}`,
+    linked: true,
+  };
+}
+
+export function findBrokenLinks(rawNotes) {
+  const notes = rawNotes.map(normalizeNote);
+  const resolve = buildLinkIndex(notes);
+  const broken = [];
+  for (const note of notes) {
+    if (note.locked) continue;
+    const seen = new Set();
+    for (const link of extractWikiLinks(note.content)) {
+      // Skip attachment embeds such as ![[image.png]]
+      if (/\.(png|jpe?g|gif|webp|avif|svg|bmp|heic|tiff|pdf|mp4|mov|webm|m4v|mkv|avi|mp3|m4a|wav|ogg|flac|aac|opus|zip)$/i.test(link.target)) {
+        continue;
+      }
+      if (resolve(link.target)) continue;
+      if (seen.has(link.target)) continue;
+      seen.add(link.target);
+      broken.push({
+        id: note.id,
+        path: note.displayPath,
+        name: note.title,
+        target: link.target,
+      });
+    }
+  }
+  return broken;
+}
+
+export function buildGraph(rawNotes, { includeOrphans = true } = {}) {
+  const notes = rawNotes.map(normalizeNote);
+  const resolve = buildLinkIndex(notes);
+  const edgeKeys = new Set();
+  const edges = [];
+  const degree = new Map(notes.map((n) => [n.id, 0]));
+
+  for (const note of notes) {
+    if (note.locked) continue;
+    for (const link of extractWikiLinks(note.content)) {
+      const target = resolve(link.target);
+      if (!target || target.id === note.id) continue;
+      const key = `${note.id}->${target.id}`;
+      if (edgeKeys.has(key)) continue;
+      edgeKeys.add(key);
+      edges.push({ source: note.id, target: target.id });
+      degree.set(note.id, (degree.get(note.id) || 0) + 1);
+      degree.set(target.id, (degree.get(target.id) || 0) + 1);
+    }
+  }
+
+  const nodes = notes
+    .filter((n) => includeOrphans || (degree.get(n.id) || 0) > 0)
+    .map((n) => ({
+      id: n.id,
+      path: n.displayPath,
+      label: n.title,
+      name: n.title,
+      category: n.category,
+      degree: degree.get(n.id) || 0,
+    }));
+
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  return {
+    nodes,
+    edges: edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target)),
+  };
+}
+
+export function findNeighbors(rawNotes, targetId) {
+  const graph = buildGraph(rawNotes, { includeOrphans: true });
+  const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+  const center = nodeMap.get(targetId);
+  if (!center) return { center: null, nodes: [], edges: [] };
+  const directIds = new Set([targetId]);
+  const edges = [];
+  for (const edge of graph.edges) {
+    if (edge.source === targetId || edge.target === targetId) {
+      directIds.add(edge.source);
+      directIds.add(edge.target);
+      edges.push(edge);
+    }
+  }
+  return {
+    center,
+    nodes: [...directIds].map((id) => nodeMap.get(id)).filter(Boolean),
+    edges,
+  };
+}
+
+export function relinkContentForRenames(content, renames) {
+  if (!renames || renames.length === 0) return null;
+  const text = String(content ?? '');
+  const map = new Map();
+  for (const { oldPath, newPath } of renames) {
+    const oldStem = stemOf(oldPath);
+    const newStem = stemOf(newPath);
+    const oldNoExt = stripExtPath(oldPath);
+    const newNoExt = stripExtPath(newPath);
+    map.set(oldPath.toLowerCase(), newStem);
+    map.set(oldNoExt.toLowerCase(), newStem);
+    if (oldStem && oldStem.toLowerCase() !== newStem.toLowerCase()) {
+      map.set(oldStem.toLowerCase(), newStem);
+    } else if (oldNoExt.toLowerCase() !== newNoExt.toLowerCase()) {
+      map.set(oldNoExt.toLowerCase(), newNoExt);
+    }
+  }
+  if (map.size === 0) return null;
+
+  let changed = false;
+  const masked = blankCodeBlocks(text);
+  let out = '';
+  let last = 0;
+  for (const match of masked.matchAll(WIKI_LINK_RE)) {
+    const idx = match.index;
+    const rawFull = text.slice(idx, idx + match[0].length);
+    const prefix = match[1];
+    const parsed = parseWikiTarget(match[2]);
+    const clean = parsed.target.replace(/^notes\/?/, '').trim();
+    const mapped = map.get(clean.toLowerCase()) || map.get(clean.replace(/\.md$/i, '').toLowerCase());
+    if (!mapped || mapped === clean) continue;
+    const headingPart = parsed.heading ? `#${parsed.heading}` : '';
+    const aliasPart = parsed.alias !== null ? `|${parsed.alias}` : '';
+    const nextLink = `${prefix}[[${mapped}${headingPart}${aliasPart}]]`;
+    if (nextLink !== rawFull) {
+      changed = true;
+      out += text.slice(last, idx) + nextLink;
+      last = idx + match[0].length;
+    }
+  }
+  if (!changed) return null;
+  return out + text.slice(last);
+}

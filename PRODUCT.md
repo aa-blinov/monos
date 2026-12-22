@@ -42,9 +42,27 @@ The public site states it as: "A calm notes app that does not trap your knowledg
 
 The approved design ([docs/superpowers/specs/2026-12-19-local-cloud-pwa-design.md](docs/superpowers/specs/2026-12-19-local-cloud-pwa-design.md)) adds a separate, account-based Cloud world beside the local app: independent identities and storage, no automatic synchronization, and explicit export/import as the only transfer between them. Local remains the shipped desktop default and keeps its current local-first behavior.
 
-What exists today is the **Cloud identity foundation and a loopback Cloud web vertical slice**, both in development: invite-only email/password accounts with verified email, Argon2id password hashing, server-side sessions, recovery, rate-limited HTTP routes, an explicit loopback-only development entry point in `cloud/api/`, and a browser client that lists, creates, reads, and updates personal vault notes through the real full-stack loopback stand (`npm run dev:cloud`). The route contract is documented in [docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in [docs/architecture.md](docs/architecture.md).
+What exists today is the **Cloud identity foundation and full portable Cloud parity** (25 portable
+capabilities plus `cloud.session`), running in development on the loopback stand (`npm run dev:cloud`):
+invite-only email/password accounts with verified email, Argon2id password hashing, server-side sessions,
+recovery, rate-limited auth routes, folders and cursor-paged tree, rename/move with wiki-link relinking,
+search and saved searches, tags and bulk tagging, custom properties table, favorites, pins, note colors,
+backlinks, unlinked mentions, note map, attachments (upload, preview/download, trash/restore), trash and
+restore, templates, opt-in AES-256-GCM note locking (re-sealed on logout), version history view and restore,
+HTML-safe print, Cloud Settings (`CloudSettings.svelte`), and versioned `monos-transfer.json` ZIP
+export/preview/import (also emitted by Local ZIP exports). Hardware/OS-local capabilities (`settings.sync`,
+`localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`, `mcp`) remain strictly Local-only.
+The route contract is documented in [docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in
+[docs/architecture.md](docs/architecture.md).
 
-This foundation explicitly does **not** ship PWA or offline clients, the offline replica, a desktop Cloud client, full parity operations, Local ↔ Cloud transfer (export/import), or any production provider. No production repository, mailer, or rate-limit provider is selected; the production **CLI** startup refuses until real adapters and an HTTPS deployment exist (programmatic loopback composition is only a non-deployment test mechanic). The full approved Cloud scope is not complete and is not claimed here. Login equalizes the Argon2id work factor and the generic request routes return uniform bodies, but these do not eliminate timing side channels — verification/recovery mail timing can still differ between known and unknown accounts, an accepted residual mitigated by rate limiting rather than a claim that timing cannot reveal account existence.
+This foundation still explicitly does **not** ship PWA or offline clients, the offline replica, a desktop
+Cloud client, or any production provider. No production repository, mailer, or rate-limit provider is
+selected; `cloud/api` uses in-memory development adapters and the production **CLI** startup refuses until
+real adapters and an HTTPS deployment exist (programmatic loopback composition is only a non-deployment test
+mechanic). Login equalizes the Argon2id work factor and the generic request routes return uniform bodies,
+but these do not eliminate timing side channels — verification/recovery mail timing can still differ between
+known and unknown accounts, an accepted residual mitigated by rate limiting rather than a claim that timing
+cannot reveal account existence.
 
 ## Operating Context
 

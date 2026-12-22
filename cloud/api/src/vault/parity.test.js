@@ -1,0 +1,298 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { loadConfig, SESSION_TTL_MS } from '../config.js';
+import { bootTestServer } from '../../support/test-server.js';
+import { createMemoryAuthRepository } from '../../support/memory-auth-repository.js';
+import { createMemoryVaultRepository } from '../../support/memory-vault-repository.js';
+import { createMemoryNoteObjectStore } from '../../support/memory-note-object-store.js';
+import { createMemoryRateLimitStore } from '../../support/memory-rate-limit-store.js';
+import { createOutboxMailer } from '../../support/outbox-mailer.js';
+import { hashCode } from '../auth/codes.js';
+import { buildZipBuffer, readZipEntries } from './archive.js';
+
+const NOW = 1_800_000_000_000;
+const ORIGIN = 'http://localhost:5174';
+const CLOUD_PREFIX = '/api/cloud';
+
+async function setup(t) {
+  let time = NOW;
+  const repo = createMemoryAuthRepository();
+  const vaultRepo = createMemoryVaultRepository();
+  const noteObjects = createMemoryNoteObjectStore();
+  const config = loadConfig({ NODE_ENV: 'test', CLOUD_ALLOWED_ORIGINS: ORIGIN, CLOUD_BOOTSTRAP_TOKEN: 'tok' });
+  const server = await bootTestServer({
+    repo,
+    vaultRepo,
+    noteObjects,
+    mailer: createOutboxMailer(),
+    rateLimitStore: createMemoryRateLimitStore(),
+    config,
+    clock: () => time,
+  });
+  t.after(() => server.stop());
+
+  async function sessionFor(email) {
+    const user = await repo.createUser({ email, passwordHash: 'hash', role: 'member', verifiedAt: time });
+    const rawToken = randomBytes(32).toString('base64url');
+    await repo.createSession({ userId: user.id, tokenHash: hashCode(rawToken), expiresAt: time + SESSION_TTL_MS });
+    return {
+      user,
+      headers: { cookie: `monos_cloud_session=${rawToken}`, origin: ORIGIN },
+    };
+  }
+
+  async function req(method, path, { headers, body, rawBody, contentType } = {}) {
+    const init = { method, headers: { ...headers } };
+    if (rawBody !== undefined) {
+      init.body = rawBody;
+      if (contentType) init.headers['content-type'] = contentType;
+    } else if (body !== undefined) {
+      init.headers['content-type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    const res = await fetch(`${server.base}${CLOUD_PREFIX}${path}`, init);
+    const ct = res.headers.get('content-type') || '';
+    let data = null;
+    if (ct.includes('application/json')) data = await res.json();
+    else if (ct.includes('text/')) data = await res.text();
+    else data = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, headers: res.headers, body: data };
+  }
+
+  return { req, sessionFor, vaultRepo, advance: (ms = 1000) => { time += ms; } };
+}
+
+test('full parity lifecycle: folders, tree cursor, rename+relink, metadata, properties, tags, search, graph, history, duplicate, trash/restore', async (t) => {
+  const f = await setup(t);
+  const a = await f.sessionFor('alice@example.com');
+
+  // Create folder and icon/color
+  const dir = await f.req('POST', '/folders', { headers: a.headers, body: { path: 'notes/Work' } });
+  assert.equal(dir.status, 201);
+  const icon = await f.req('POST', '/folders/icon', { headers: a.headers, body: { path: 'notes/Work', icon: 'folder', color: 'blue' } });
+  assert.equal(icon.status, 200);
+
+  // Create two linked notes
+  const alphaRes = await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: { path: 'Work/Alpha.md', content: '---\ntitle: Alpha\ntags: [work, focus]\n---\n\nSee [[Beta]] and Beta again.\n' },
+  });
+  assert.equal(alphaRes.status, 201);
+  const alpha = alphaRes.body.note;
+
+  f.advance();
+  const betaRes = await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: { path: 'Work/Beta.md', content: '---\ntitle: Beta\ntags: [work]\n---\n\nAlpha is mentioned here.\n' },
+  });
+  assert.equal(betaRes.status, 201);
+  const beta = betaRes.body.note;
+
+  // Property, favorite, pin, color
+  const prop = await f.req('PUT', `/notes/${alpha.id}/property`, { headers: a.headers, body: { key: 'status', value: 'active' } });
+  assert.equal(prop.status, 200);
+  const meta = await f.req('PUT', `/notes/${alpha.id}/metadata`, { headers: a.headers, body: { pinned: true, favorite: true, date: '2026-12-30' } });
+  assert.equal(meta.status, 200);
+  assert.equal(meta.body.note.pinned, true);
+  assert.equal(meta.body.note.favorite, true);
+  assert.equal(meta.body.note.date, '2026-12-30');
+  const colored = await f.req('POST', `/notes/${alpha.id}/color`, { headers: a.headers, body: { color: 'red' } });
+  assert.equal(colored.status, 200);
+
+  // Table, tags, categories
+  const table = await f.req('GET', '/notes/table?query=prop:status=active', { headers: a.headers });
+  assert.equal(table.status, 200);
+  assert.equal(table.body.rows.length, 1);
+  assert.equal(table.body.rows[0].id, alpha.id);
+  const tags = await f.req('GET', '/tags/stats', { headers: a.headers });
+  assert.equal(tags.status, 200);
+  assert.equal(tags.body.find((x) => x.tag === 'work').count, 2);
+  const cats = await f.req('GET', '/categories', { headers: a.headers });
+  assert.equal(cats.status, 200);
+
+  // Tree children cursor pagination
+  const page1 = await f.req('GET', '/tree/children?path=notes/Work&limit=1', { headers: a.headers });
+  assert.equal(page1.status, 200);
+  assert.equal(page1.body.children.length, 1);
+  assert.equal(page1.body.children_has_more, true);
+  assert.ok(page1.body.next_cursor);
+  const page2 = await f.req('GET', `/tree/children?path=notes/Work&limit=1&cursor=${encodeURIComponent(page1.body.next_cursor)}`, { headers: a.headers });
+  assert.equal(page2.status, 200);
+  assert.equal(page2.body.children.length, 1);
+  assert.equal(page2.body.children_has_more, false);
+  const badCursor = await f.req('GET', `/tree/children?path=notes&limit=1&cursor=${encodeURIComponent(page1.body.next_cursor)}`, { headers: a.headers });
+  assert.equal(badCursor.status, 400);
+  assert.equal(badCursor.body.code, 'invalid_cursor');
+
+  // Backlinks, unlinked mentions, graph, neighbors, resolve-link
+  const backlinks = await f.req('GET', `/notes/${beta.id}/backlinks`, { headers: a.headers });
+  assert.equal(backlinks.status, 200);
+  assert.equal(backlinks.body.length, 1);
+  assert.equal(backlinks.body[0].id, alpha.id);
+  const unlinked = await f.req('GET', `/notes/${alpha.id}/unlinked-mentions`, { headers: a.headers });
+  assert.equal(unlinked.status, 200);
+  assert.equal(unlinked.body.length, 1);
+  assert.equal(unlinked.body[0].id, beta.id);
+  const linked = await f.req('POST', `/notes/${beta.id}/link-mention`, { headers: a.headers, body: { targetId: alpha.id } });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.body.linked, true);
+  const graph = await f.req('GET', '/graph', { headers: a.headers });
+  assert.equal(graph.status, 200);
+  assert.equal(graph.body.nodes.length, 2);
+  assert.equal(graph.body.edges.length, 2);
+
+  // Rename Beta -> Gamma and verify Alpha's wiki link updated
+  const renamed = await f.req('POST', `/notes/${beta.id}/rename`, { headers: a.headers, body: { newName: 'Gamma' } });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.updatedLinks, 1);
+  const alphaRead = await f.req('GET', `/notes/${alpha.id}`, { headers: a.headers });
+  assert.ok(alphaRead.body.note.content.includes('[[Gamma]]'));
+
+  // Search
+  const search = await f.req('POST', '/search', { headers: a.headers, body: { query: 'tag:focus Gamma' } });
+  assert.equal(search.status, 200);
+  assert.equal(search.body.total, 1);
+  assert.equal(search.body.results[0].id, alpha.id);
+
+  // History list & restore
+  const hist = await f.req('GET', `/notes/${alpha.id}/history`, { headers: a.headers });
+  assert.equal(hist.status, 200);
+  assert.ok(hist.body.revisions.length >= 3);
+  const oldest = hist.body.revisions.at(-1).version;
+  const rev = await f.req('GET', `/notes/${alpha.id}/history/${oldest}`, { headers: a.headers });
+  assert.equal(rev.status, 200);
+  assert.ok(rev.body.content.includes('[[Beta]]'));
+  const restored = await f.req('POST', `/notes/${alpha.id}/history/${oldest}/restore`, { headers: a.headers });
+  assert.equal(restored.status, 200);
+  assert.ok(restored.body.note.content.includes('[[Beta]]'));
+
+  // Duplicate, trash, restore, permanent delete
+  const dup = await f.req('POST', `/notes/${alpha.id}/duplicate`, { headers: a.headers, body: { suffix: 'copy' } });
+  assert.equal(dup.status, 201);
+  const del = await f.req('DELETE', `/notes/${dup.body.id}`, { headers: a.headers });
+  assert.equal(del.status, 200);
+  const trashed = await f.req('GET', '/trash', { headers: a.headers });
+  assert.equal(trashed.body.length, 1);
+  assert.equal(trashed.body[0].id, dup.body.id);
+  const restoredNote = await f.req('POST', `/trash/${dup.body.id}/restore`, { headers: a.headers });
+  assert.equal(restoredNote.status, 200);
+  const perm = await f.req('DELETE', `/notes/${dup.body.id}?permanent=1`, { headers: a.headers });
+  assert.equal(perm.status, 200);
+});
+
+test('locked notes, attachments, print safety, versioned ZIP transfer, and two-user isolation', async (t) => {
+  const f = await setup(t);
+  const a = await f.sessionFor('alice@example.com');
+  const b = await f.sessionFor('bob@example.com');
+
+  const secretRes = await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: { path: 'Secret.md', content: '---\ntitle: Secret\n---\n\ntop-secret-phrase <script>alert(1)</script>\n' },
+  });
+  const secret = secretRes.body.note;
+
+  // Lock -> relock hides content and search never leaks body -> wrong password fails -> unlock -> unprotect
+  const locked = await f.req('POST', `/notes/${secret.id}/lock`, { headers: a.headers, body: { passphrase: 'pw!' } });
+  assert.equal(locked.status, 200);
+  await f.req('POST', `/notes/${secret.id}/relock`, { headers: a.headers });
+  const sealedRead = await f.req('GET', `/notes/${secret.id}`, { headers: a.headers });
+  assert.equal(sealedRead.body.note.locked, true);
+  assert.equal(sealedRead.body.note.unlocked, false);
+  assert.equal(sealedRead.body.note.content, '');
+  const leakSearch = await f.req('POST', '/search', { headers: a.headers, body: { query: 'top-secret-phrase' } });
+  assert.equal(leakSearch.body.total, 0);
+  const wrongPw = await f.req('POST', `/notes/${secret.id}/unlock`, { headers: a.headers, body: { passphrase: 'wrong' } });
+  assert.equal(wrongPw.status, 403);
+  const unlocked = await f.req('POST', `/notes/${secret.id}/unlock`, { headers: a.headers, body: { passphrase: 'pw!' } });
+  assert.equal(unlocked.status, 200);
+  assert.ok(unlocked.body.content.includes('top-secret-phrase'));
+
+  // Print escapes raw HTML
+  const printed = await f.req('GET', `/print/note?id=${secret.id}`, { headers: a.headers });
+  assert.equal(printed.status, 200);
+  assert.ok(printed.body.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.equal(printed.body.includes('<script>alert(1)</script>'), false);
+
+  // Attachment upload, raw download headers, rename, trash, restore, two-user 404
+  const uploaded = await f.req('POST', `/attachments?noteId=${secret.id}&name=clip.mp4`, {
+    headers: a.headers,
+    rawBody: Buffer.from('fake-mp4-data'),
+    contentType: 'application/octet-stream',
+  });
+  assert.equal(uploaded.status, 201);
+  const rawA = await f.req('GET', `/attachments/raw?path=${encodeURIComponent(uploaded.body.path)}`, { headers: a.headers });
+  assert.equal(rawA.status, 200);
+  assert.equal(rawA.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok(rawA.headers.get('content-disposition').startsWith('attachment;'));
+  const rawB = await f.req('GET', `/attachments/raw?path=${encodeURIComponent(uploaded.body.path)}`, { headers: b.headers });
+  assert.equal(rawB.status, 404);
+
+  // Two-user isolation for notes, history, tags, export
+  assert.equal((await f.req('GET', `/notes/${secret.id}`, { headers: b.headers })).status, 404);
+  assert.equal((await f.req('DELETE', `/notes/${secret.id}`, { headers: b.headers })).status, 404);
+  assert.equal((await f.req('GET', `/notes/${secret.id}/history`, { headers: b.headers })).status, 404);
+  assert.equal((await f.req('POST', `/notes/${secret.id}/unlock`, { headers: b.headers, body: { passphrase: 'pw!' } })).status, 404);
+
+  // Unprotect and test versioned ZIP export + preview + import into Bob's vault
+  await f.req('POST', `/notes/${secret.id}/unprotect`, { headers: a.headers, body: { passphrase: 'pw!' } });
+  const exported = await f.req('GET', '/backup/export', { headers: a.headers });
+  assert.equal(exported.status, 200);
+  const entries = readZipEntries(exported.body);
+  assert.ok(entries.some((e) => e.name === 'monos-transfer.json'));
+
+  // Reject legacy manifest-less ZIP
+  const legacyZip = buildZipBuffer([{ name: 'old.md', data: 'legacy' }]);
+  const legacyRes = await f.req('POST', '/backup/import', {
+    headers: b.headers,
+    rawBody: legacyZip,
+    contentType: 'application/zip',
+  });
+  assert.equal(legacyRes.status, 400);
+  assert.equal(legacyRes.body.code, 'manifest_required');
+
+  // Preview and import Alice's versioned ZIP into Bob's vault
+  const preview = await f.req('POST', '/backup/import/preview', {
+    headers: b.headers,
+    rawBody: exported.body,
+    contentType: 'application/zip',
+  });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.notesCount, 1);
+  assert.equal(preview.body.attachmentsCount, 1);
+  const imp = await f.req('POST', '/backup/import', {
+    headers: b.headers,
+    rawBody: exported.body,
+    contentType: 'application/zip',
+  });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.body.imported, 1);
+  const bobNotes = await f.req('GET', '/notes', { headers: b.headers });
+  assert.equal(bobNotes.body.total, 1);
+  assert.notEqual(bobNotes.body.notes[0].id, secret.id, 'import creates independent UUIDs');
+});
+
+test('logout revokes lock sessions so unlocked notes are re-sealed', async (t) => {
+  const f = await setup(t);
+  const a = await f.sessionFor('alice@example.com');
+  const created = await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: { path: 'Diary.md', content: '---\ntitle: Diary\n---\n\nprivate-entry\n' },
+  });
+  const noteId = created.body.note.id;
+
+  assert.equal((await f.req('POST', `/notes/${noteId}/lock`, { headers: a.headers, body: { passphrase: 'pw!' } })).status, 200);
+  const unlockedRead = await f.req('GET', `/notes/${noteId}`, { headers: a.headers });
+  assert.equal(unlockedRead.body.note.locked, true);
+  assert.equal(unlockedRead.body.note.unlocked, true);
+  assert.ok(unlockedRead.body.note.content.includes('private-entry'));
+
+  const logout = await f.req('POST', '/auth/logout', { headers: a.headers });
+  assert.equal(logout.status, 204);
+
+  // Lock session is cleared immediately for the revoked token hash.
+  const token = a.headers.cookie.split('=')[1];
+  const vault = await f.vaultRepo.ensureVault({ userId: a.user.id, vaultId: 'unused' });
+  assert.equal(f.vaultRepo.getLockSession({ sessionKey: hashCode(token), vaultId: vault.id, noteId }), null);
+  assert.equal((await f.req('GET', `/notes/${noteId}`, { headers: a.headers })).status, 401);
+});

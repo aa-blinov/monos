@@ -1,0 +1,134 @@
+import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
+import { extractCustomProperties, extractFavorite } from './frontmatter-ops.js';
+import { displayPathOf } from './path.js';
+
+function tokenizeQuery(rawQuery) {
+  const tokens = [];
+  const re = /(-?"[^"]+"|-?\S+)/g;
+  for (const match of String(rawQuery ?? '').matchAll(re)) {
+    const raw = match[1];
+    const negated = raw.startsWith('-');
+    const body = negated ? raw.slice(1) : raw;
+    if (!body) continue;
+    if (body.startsWith('"') && body.endsWith('"') && body.length > 2) {
+      tokens.push({ kind: 'term', negated, value: body.slice(1, -1).toLowerCase() });
+    } else if (/^tag:/i.test(body)) {
+      tokens.push({ kind: 'tag', negated, value: body.slice(4).replace(/^#/, '').toLowerCase() });
+    } else if (/^path:/i.test(body)) {
+      tokens.push({ kind: 'path', negated, value: body.slice(5).replace(/^notes\/?/, '').toLowerCase() });
+    } else if (/^prop:/i.test(body)) {
+      const rest = body.slice(5);
+      const eq = rest.indexOf('=');
+      if (eq === -1) tokens.push({ kind: 'prop', negated, key: rest.toLowerCase(), value: null });
+      else tokens.push({ kind: 'prop', negated, key: rest.slice(0, eq).toLowerCase(), value: rest.slice(eq + 1).toLowerCase() });
+    } else if (/^is:pinned$/i.test(body)) {
+      tokens.push({ kind: 'pinned', negated });
+    } else if (/^is:favorite$/i.test(body)) {
+      tokens.push({ kind: 'favorite', negated });
+    } else {
+      tokens.push({ kind: 'term', negated, value: body.toLowerCase() });
+    }
+  }
+  return tokens;
+}
+
+function buildExcerpt(body, terms) {
+  const clean = String(body ?? '').replace(/^---[\s\S]*?---(\r?\n|$)/, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+  let bestIdx = 0;
+  for (const term of terms) {
+    const idx = lower.indexOf(term);
+    if (idx !== -1) { bestIdx = idx; break; }
+  }
+  const start = Math.max(0, bestIdx - 60);
+  const end = Math.min(clean.length, start + 180);
+  const prefix = start > 0 ? '…' : '';
+  const suffix = end < clean.length ? '…' : '';
+  return `${prefix}${clean.slice(start, end)}${suffix}`;
+}
+
+export function searchVaultNotes(rawNotes, { query = '', limit = 50, offset = 0 } = {}) {
+  const tokens = tokenizeQuery(query);
+  const positiveTerms = tokens.filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
+  const matches = [];
+
+  for (const note of rawNotes) {
+    const stem = note.path.split('/').pop().replace(/\.md$/i, '');
+    const locked = Boolean(note.locked);
+    const fm = locked ? { title: stem, category: '', tags: [], pinned: false } : parseFrontmatter(note.content ?? '');
+    const favorite = locked ? false : extractFavorite(note.content ?? '');
+    const props = locked ? [] : extractCustomProperties(note.content ?? '');
+    const propLower = Object.fromEntries(props.map((p) => [p.key.toLowerCase(), String(p.value).toLowerCase()]));
+    const titleLower = String(fm.title || stem).toLowerCase();
+    const pathLower = note.path.toLowerCase();
+    const tagsLower = (fm.tags || []).map((t) => t.toLowerCase());
+    const bodyLower = locked ? '' : String(note.content ?? '').toLowerCase();
+
+    let ok = true;
+    let score = 0;
+
+    for (const token of tokens) {
+      let hit = false;
+      if (token.kind === 'tag') {
+        hit = tagsLower.some((t) => t === token.value || t.includes(token.value));
+        if (hit) score += 20;
+      } else if (token.kind === 'path') {
+        hit = pathLower.includes(token.value);
+        if (hit) score += 10;
+      } else if (token.kind === 'prop') {
+        hit = (token.key in propLower) && (token.value === null || propLower[token.key].includes(token.value));
+        if (hit) score += 15;
+      } else if (token.kind === 'pinned') {
+        hit = Boolean(fm.pinned);
+      } else if (token.kind === 'favorite') {
+        hit = favorite;
+      } else {
+        const inTitle = titleLower.includes(token.value);
+        const inTags = tagsLower.some((t) => t.includes(token.value));
+        const inPath = pathLower.includes(token.value);
+        const inBody = bodyLower.includes(token.value);
+        hit = inTitle || inTags || inPath || inBody;
+        if (inTitle) score += titleLower === token.value ? 100 : 50;
+        if (inTags) score += 25;
+        if (inPath) score += 15;
+        if (inBody) score += 5;
+      }
+      if (token.negated ? hit : !hit) {
+        ok = false;
+        break;
+      }
+    }
+
+    if (!ok) continue;
+    matches.push({
+      score,
+      updatedAt: note.updatedAt,
+      item: {
+        id: note.id,
+        path: displayPathOf(note.path),
+        name: fm.title || stem,
+        title: fm.title || stem,
+        category: fm.category || '',
+        tags: fm.tags || [],
+        pinned: Boolean(fm.pinned),
+        favorite,
+        locked,
+        modified: new Date(note.updatedAt).toISOString(),
+        excerpt: locked ? '' : buildExcerpt(note.content ?? '', positiveTerms),
+      },
+    });
+  }
+
+  matches.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt || a.item.id.localeCompare(b.item.id));
+  const safeLimit = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
+  const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
+  const page = matches.slice(safeOffset, safeOffset + safeLimit).map((m) => m.item);
+  return {
+    results: page,
+    total: matches.length,
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + page.length < matches.length,
+  };
+}
