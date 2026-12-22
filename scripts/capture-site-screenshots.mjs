@@ -294,6 +294,10 @@ async function main() {
 
     await page.getByPlaceholder('Search').fill('sync');
     await page.getByText('Search Results').waitFor();
+    // Blur the search input and park the pointer in the margin so its help tooltip does not sit over the results.
+    await page.getByPlaceholder('Search').blur();
+    await page.mouse.move(4, 480);
+    await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(outputDir, 'monos-search.png'), fullPage: false });
 
     // Quick switcher: the keyboard path for jumping to any note by title.

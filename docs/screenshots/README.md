@@ -9,9 +9,9 @@ way. This folder holds the index.
 | Picture | What it shows |
 | --- | --- |
 | [../../site/media/monos-dashboard.png](../../site/media/monos-dashboard.png) | The board, with the recent notes as cards. |
-| [../../site/media/monos-editor.png](../../site/media/monos-editor.png) | The editor, with the outline of the note beside the text. |
+| [../../site/media/monos-editor.png](../../site/media/monos-editor.png) | The editor on a note, with its formatting toolbar and bottom property bar. |
 | [../../site/media/monos-search.png](../../site/media/monos-search.png) | The search results, with the matching words highlighted. |
-| [../../site/media/monos-quick-switcher.png](../../site/media/monos-quick-switcher.png) | The quick switcher, listing the notes and the templates. |
+| [../../site/media/monos-quick-switcher.png](../../site/media/monos-quick-switcher.png) | The quick switcher, listing matching notes. |
 | [../../site/media/monos-conflicts.png](../../site/media/monos-conflicts.png) | The conflict dialog, with the two versions of one note side by side. |
 | [../../site/media/monos-templates.png](../../site/media/monos-templates.png) | The template manager. |
 | [../../site/media/monos-settings.png](../../site/media/monos-settings.png) | The settings screen. |
@@ -42,15 +42,15 @@ its hover state.
 
 ## The editor
 
-A note called "Launch Plan" from the seed set, opened from the tree in
-the sidebar. The outline on the left is built from the headings of the
-note itself.
+A note called "Launch Plan" from the seed set, opened directly by its
+address with the sidebar open (showing the Library and Settings footer)
+and note properties along the bottom bar.
 
 ## The search results
 
-The word "sync" typed into the search field. The matching words are
-highlighted in the excerpts, which are cut from the body of the note
-around the match.
+The word "sync" typed into the search field, with the pointer parked in
+the left margin so no tooltip obscures the results. The matching words
+are highlighted in the excerpts cut from the body of the note.
 
 ## The quick switcher
 
@@ -61,20 +61,20 @@ note when its name is known and its place in the tree is not.
 ## The conflict dialog
 
 Two devices changed the same note, and the app found the conflict. The
-dialog shows both versions and asks which one to keep. The picture is
-reached from the settings screen, through "View Conflicts" and then
-"Resolve Conflicts".
+note itself opens in read-only conflict resolution mode, showing both
+versions side by side with highlights on the changed words and actions to
+keep either version, keep both, or write your own.
 
 ## The template manager
 
-The page that holds the templates, the notes that start a new note when
-they are applied.
+The page that holds the templates, starting with the built-in library
+and followed by custom templates.
 
 ## The settings
 
-The settings screen, scrolled to the backup section. The theme, the
-palette, the sync interval, the agent command and the access switch are
-all here.
+The settings screen, scrolled to the Appearance section with language,
+theme mode, the six color palettes, writing preset, font, sizes, and
+reading options.
 
 ## The board on a phone-sized window
 
