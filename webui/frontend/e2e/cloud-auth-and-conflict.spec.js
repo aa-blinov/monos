@@ -68,7 +68,10 @@ async function waitForDashboard(page) {
 }
 
 async function logoutViaUi(page) {
-  await page.getByTestId('cloud-session-bar').getByRole('button', { name: 'Log out' }).click();
+  await Promise.all([
+    page.waitForEvent('load', { timeout: 30000 }),
+    page.getByTestId('cloud-session-bar').getByRole('button', { name: 'Log out' }).click(),
+  ]);
   await expect(page.getByTestId('cloud-login-form')).toBeVisible({ timeout: 30000 });
 }
 
