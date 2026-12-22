@@ -7,8 +7,9 @@ plain Markdown file on the computer of the person who wrote it.
 | --- | --- |
 | [architecture.md](architecture.md) | The system architecture: the modules, the data flow, the theme system, the sync, the boundaries and the test strategy. |
 | [API.md](API.md) | Every Local backend route registered in `webui/backend/`. |
-| [CLOUD-API.md](CLOUD-API.md) | The in-development Cloud identity and personal vault API contract. |
-| [../cloud/api/README.md](../cloud/api/README.md) | The Cloud API development stand, environment and boundaries. |
+| [CLOUD-API.md](CLOUD-API.md) | The Cloud identity and personal vault API contract. |
+| [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md) | Self-hosting Monos Cloud in production with SQLite, filesystem storage, SMTP/webhook mail, Docker, and Caddy. |
+| [../cloud/api/README.md](../cloud/api/README.md) | The Cloud API production runtime, development stand, environment and boundaries. |
 | [STATE.md](STATE.md) | Where the state lives, who owns it and how it flows. |
 | [LIB.md](LIB.md) | Every pure helper in the frontend, grouped by what it does. |
 | [FRONTMATTER.md](FRONTMATTER.md) | The metadata a note may carry at the top of its file. |

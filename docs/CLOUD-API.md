@@ -7,11 +7,11 @@ neighbors/broken-links/graph, attachments CRUD/raw/thumb/trash/restore, template
 preferences, opt-in locks with logout revocation, version history with restore, HTML-safe print, and
 versioned ZIP export/preview/import via `monos-transfer.json`). Hardware/OS-local surfaces (`settings.sync`,
 `localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`, `mcp`) stay strictly Local-only.
-Offline replica, PWA clients, and production providers (PostgreSQL, mailer, distributed rate limiter, HTTPS)
-are separate later infrastructure work — `cloud/api` still uses in-memory development adapters and
-`NODE_ENV=production` refuses CLI startup. Any `/api` route not listed here answers `404 not_found`. For local
-startup, the loopback dev stand, adapter boundaries, and startup refusal codes, see
-[cloud/api/README.md](../cloud/api/README.md).
+Offline replica and PWA/offline clients remain separate later work. For production self-hosting with the
+built-in zero-dependency adapters (SQLite via `node:sqlite`, atomic filesystem object store, SMTP/webhook
+mailers, static Cloud SPA serving with CSP/HSTS, Docker/Caddy), see [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md).
+Any `/api` route not listed here answers `404 not_found`. For local startup, the loopback dev stand,
+adapter boundaries, and startup refusal codes, see [cloud/api/README.md](../cloud/api/README.md).
 
 Every error answer has the same JSON shape: `{ "detail": string, "code": string }` (the 409 `note_changed`
 answer additionally carries `currentVersion`). Unexpected failures never expose stacks, secrets, or local
@@ -26,13 +26,17 @@ paths.
   adapters fail `invalid_adapter_contract` in every environment; production accepts only explicit `false`
   and refuses memory adapters with `development_adapters_forbidden` before any listener opens.
 - `loadConfig` reads `NODE_ENV` (development, test, production), `CLOUD_ALLOWED_ORIGINS` (comma-separated
-  exact origins, no wildcards), and `CLOUD_BOOTSTRAP_TOKEN`. Production refuses missing origins or bootstrap
-  secret (`missing_production_config`) and non-HTTPS origins (`invalid_allowed_origins`).
+  exact origins, no wildcards), `CLOUD_BOOTSTRAP_TOKEN`, `CLOUD_HOST` (default `127.0.0.1`),
+  `CLOUD_DATA_DIR`, `CLOUD_STATIC_DIR`, `CLOUD_TRUST_PROXY`, and mail config (`CLOUD_MAIL_WEBHOOK_*` or
+  `CLOUD_SMTP_*`). Production refuses missing origins or bootstrap secret (`missing_production_config`)
+  and non-HTTPS origins or webhook URLs (`invalid_allowed_origins`, `invalid_production_config`).
 - `src/server.js` is the explicit entry point: `startServer` for programmatic composition (explicit
-  adapters, `createApp` before `listen`, loopback only) and a CLI `main` that selects the development
-  memory/outbox adapters only after exactly `CLOUD_ALLOW_DEV_ADAPTERS=1` in a non-production environment.
-  Production CLI startup refuses before listen (`production_entry_point_unavailable`); no provider or
-  silent fallback exists.
+  adapters, `createApp` before `listen`, optional `host`, `staticDir`, `onStop`) and a CLI `main`. In
+  non-production, `main` selects the development memory/outbox adapters only after exactly
+  `CLOUD_ALLOW_DEV_ADAPTERS=1`. In `NODE_ENV=production`, `main` ignores `CLOUD_ALLOW_DEV_ADAPTERS`,
+  requires both `CLOUD_DATA_DIR` and mail configuration (else refuses before listen with
+  `production_entry_point_unavailable`), composes the SQLite/filesystem/SMTP-or-webhook adapters under
+  `cloud/api/src/adapters/`, and serves `dist-cloud/cloud.html` with strict CSP and HSTS when present.
 
 ## Route summary
 

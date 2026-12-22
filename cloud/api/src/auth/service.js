@@ -88,7 +88,7 @@ function sessionTokenHash(sessionToken) {
 // boundary; raw session tokens cross only the createSession/login return
 // boundary for the later HTTP cookie layer. Neither ever appears in repository
 // state, other return values, or logs.
-export function createAuthService({ repo, mailer, config, clock = () => Date.now(), onDiagnostic } = {}) {
+export function createAuthService({ repo, mailer, config, clock = () => Date.now(), onDiagnostic, onUserSessionsRevoked = null } = {}) {
   // Reads and validates the injected clock before every clock-dependent
   // operation (I-5). A malformed, fractional, negative, or throwing clock is a
   // misconfiguration and fails closed with a fixed invalid_clock CloudError —
@@ -443,6 +443,9 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       });
       if (!user) {
         throw invalidCodeError();
+      }
+      if (typeof onUserSessionsRevoked === 'function') {
+        await onUserSessionsRevoked({ userId: user.id });
       }
     },
   };

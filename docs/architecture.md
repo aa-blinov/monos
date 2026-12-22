@@ -124,10 +124,16 @@ Cloud are independent data worlds with independent identities and storage; nothi
   rate-limit store under `cloud/api/support/` are development/test-only. `cloud/api/src/server.js` is the
   explicit entry point: development startup requires exactly `CLOUD_ALLOW_DEV_ADAPTERS=1`, binds
   `127.0.0.1` only with an ephemeral port by default, and importing the module opens no listener.
-- **Production guards.** `loadConfig` refuses missing production origins or bootstrap secret and
-  non-HTTPS production origins; `createApp` refuses unmarked adapters in every environment and memory
-  adapters in production, all before any listener opens; the production CLI refuses startup entirely until
-  real adapters and an HTTPS deployment exist. No provider is selected and no silent fallback exists.
+- **Production guards and built-in adapters.** `loadConfig` refuses missing production origins or
+  bootstrap secret and non-HTTPS production origins or webhook mail URLs; `createApp` refuses unmarked
+  adapters in every environment and memory adapters in production, all before any listener opens. In
+  `NODE_ENV=production`, `cloud/api/src/server.js` ignores `CLOUD_ALLOW_DEV_ADAPTERS`, requires
+  `CLOUD_DATA_DIR` and mail configuration (`production_entry_point_unavailable` otherwise), and composes
+  the zero-dependency `isMemoryAdapter: false` adapters under `cloud/api/src/adapters/` (`sqlite-db.js`,
+  `sqlite-auth-repository.js`, `sqlite-vault-repository.js`, `sqlite-rate-limit-store.js`,
+  `fs-note-object-store.js`, `production-mailer.js`). Unlocked AES-256-GCM note keys (`lockSessions`)
+  remain strictly ephemeral in memory and are cleared on logout, password recovery, or restart. When
+  `dist-cloud/` is present, `createApp` serves `cloud.html` with strict CSP, security headers, and HSTS.
 - **Boundary hardening (final fix wave 1).** The identity boundary fails closed on malformed input and
   misconfiguration: the rate limiter canonicalizes the request-target so origin-form and absolute-form
   spellings share one bucket and malformed targets are refused; every epoch comparison and write validates a
@@ -170,11 +176,12 @@ Cloud are independent data worlds with independent identities and storage; nothi
   files byte-identical. Browser acceptance runs through `webui/frontend/playwright.cloud.config.js` (the
   two Cloud specs only, `workers: 1`, `retries: 0`, a fresh parent stand per spec file) against the real
   composition and fails on any Local API or Electron bridge attempt.
-- **Status.** The identity foundation — invite-only accounts, verified email, server-side sessions,
-  recovery — and the loopback web vertical slice (session-gated board and editor with note
-  list/create/read/update over the Cloud API) are in development, contracted in
-  [CLOUD-API.md](CLOUD-API.md). PWA/offline clients, the offline replica, desktop Cloud, full parity
-  operations, explicit Local↔Cloud transfer, and production providers are not shipped.
+- **Status.** The identity foundation, full portable personal-vault parity (25 capabilities plus
+  `cloud.session`), explicit `monos-transfer.json` ZIP export/preview/import, and the single-node
+  production runtime (SQLite, filesystem objects, SMTP/webhook mail, static SPA serving with CSP/HSTS,
+  `Dockerfile`, and `cloud/deploy/` Compose + Caddy kit) are implemented and documented in
+  [CLOUD-API.md](CLOUD-API.md) and [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md). Offline PWA clients, the offline
+  replica, desktop Cloud, and multi-node horizontal scaling are not shipped.
 
 ## Data model
 

@@ -92,6 +92,70 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  const rawHost = env.CLOUD_HOST;
+  if (rawHost !== undefined && typeof rawHost !== 'string') {
+    throw new CloudError(500, 'invalid_config', 'CLOUD_HOST must be a string');
+  }
+  const host = (rawHost ?? '').trim() || '127.0.0.1';
+  if (/\s/.test(host)) {
+    throw new CloudError(500, 'invalid_config', 'CLOUD_HOST must not contain whitespace');
+  }
+
+  const dataDir = typeof env.CLOUD_DATA_DIR === 'string' ? env.CLOUD_DATA_DIR.trim() : '';
+  const staticDir = typeof env.CLOUD_STATIC_DIR === 'string' ? env.CLOUD_STATIC_DIR.trim() : '';
+
+  const rawTrustProxy = typeof env.CLOUD_TRUST_PROXY === 'string' ? env.CLOUD_TRUST_PROXY.trim().toLowerCase() : '';
+  let trustProxy = false;
+  if (rawTrustProxy === 'true' || rawTrustProxy === '1') trustProxy = 1;
+  else if (rawTrustProxy === 'loopback') trustProxy = 'loopback';
+  else if (/^\d+$/.test(rawTrustProxy)) {
+    const hops = Number(rawTrustProxy);
+    if (hops > 10) throw new CloudError(500, 'invalid_config', 'CLOUD_TRUST_PROXY must be between 0 and 10');
+    trustProxy = hops > 0 ? hops : false;
+  }
+
+  const mailWebhookUrl = typeof env.CLOUD_MAIL_WEBHOOK_URL === 'string' ? env.CLOUD_MAIL_WEBHOOK_URL.trim() : '';
+  const mailFrom = typeof env.CLOUD_MAIL_FROM === 'string' ? env.CLOUD_MAIL_FROM.trim() : '';
+  const smtpHost = typeof env.CLOUD_SMTP_HOST === 'string' ? env.CLOUD_SMTP_HOST.trim() : '';
+  let mail = null;
+  if (mailWebhookUrl) {
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(mailWebhookUrl);
+    } catch {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_MAIL_WEBHOOK_URL must be a valid URL');
+    }
+    if (isProduction && parsedUrl.protocol !== 'https:') {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_MAIL_WEBHOOK_URL must use HTTPS in production');
+    }
+    if (!isProduction && parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_MAIL_WEBHOOK_URL must use http or https');
+    }
+    mail = Object.freeze({
+      transport: 'webhook',
+      url: mailWebhookUrl,
+      token: typeof env.CLOUD_MAIL_WEBHOOK_TOKEN === 'string' ? env.CLOUD_MAIL_WEBHOOK_TOKEN : '',
+      from: mailFrom,
+    });
+  } else if (smtpHost) {
+    const rawSmtpPort = typeof env.CLOUD_SMTP_PORT === 'string' ? env.CLOUD_SMTP_PORT.trim() : '';
+    const smtpPort = rawSmtpPort ? Number(rawSmtpPort) : 587;
+    if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_SMTP_PORT must be an integer between 1 and 65535');
+    }
+    const rawSecure = typeof env.CLOUD_SMTP_SECURE === 'string' ? env.CLOUD_SMTP_SECURE.trim().toLowerCase() : '';
+    const secure = rawSecure === '1' || rawSecure === 'true' || (rawSecure === '' && smtpPort === 465);
+    mail = Object.freeze({
+      transport: 'smtp',
+      host: smtpHost,
+      port: smtpPort,
+      secure,
+      user: typeof env.CLOUD_SMTP_USER === 'string' ? env.CLOUD_SMTP_USER : '',
+      pass: typeof env.CLOUD_SMTP_PASS === 'string' ? env.CLOUD_SMTP_PASS : '',
+      from: mailFrom || 'Monos Cloud <noreply@localhost>',
+    });
+  }
+
   // Freeze the validated state so a branded config cannot be mutated into an
   // inconsistent one after the fact (ESM strict mode makes mutations throw).
   const config = Object.freeze({
@@ -99,6 +163,11 @@ export function loadConfig(env = process.env) {
     isProduction,
     allowedOrigins: Object.freeze(allowedOrigins),
     bootstrapToken,
+    host,
+    dataDir,
+    staticDir,
+    trustProxy,
+    mail,
   });
   loadedConfigs.add(config);
   return config;

@@ -138,11 +138,13 @@ cd webui/backend && node index.js    # the API on http://127.0.0.1:8000
 cd webui/frontend && npm run dev     # the interface on http://localhost:5173
 ```
 
-For the in-development Cloud vertical slice (loopback-only development stand, not a production service):
+For the Cloud service (`cloud/api`), run the loopback development stand or self-host the production runtime (persistent SQLite + filesystem object store + SMTP/webhook mail + Docker/Caddy):
 
 ```bash
 npm run dev:cloud                    # web http://localhost:5174, API http://127.0.0.1:8001, outbox http://127.0.0.1:8002
 ```
+
+Self-hosting steps, required environment variables, backup/restore, and security checks are in [docs/CLOUD-DEPLOY.md](docs/CLOUD-DEPLOY.md).
 
 The checks, the tests and the builds:
 
@@ -176,7 +178,8 @@ The version follows Semantic Versioning. A MAJOR bump is reserved for a breaking
 | `webui/backend/` | The Express API, the SQLite index, the watcher and the git sync. |
 | `webui/frontend/src/` | The Svelte app: `components/`, `lib/` and `stores.js`. |
 | `webui/frontend/e2e/` | The Playwright suite. |
-| `cloud/api/` | The in-development Cloud identity and personal vault API, loopback-only. |
+| `cloud/api/` | The independent Cloud identity and personal vault API (SQLite/FS/SMTP/webhook production adapters and loopback dev stand). |
+| `cloud/deploy/` | Docker Compose, Caddy TLS reverse proxy, and `.env.example` for self-hosting Monos Cloud. |
 | `clipper/` | The browser extension. |
 | `site/` | The landing page and its screenshots. |
 | `scripts/` | The checks, the icon generator and the acceptance run. |
@@ -193,8 +196,9 @@ The documents:
 - [ACCESS](docs/ACCESS.md) explains opening Monos from a phone.
 - [MCP](docs/MCP.md) is the complete guide to local AI connections: HTTP, stdio, clients, tools, resources, prompts, security and troubleshooting.
 - [API](docs/API.md) lists every backend route the app registers.
-- [CLOUD-API](docs/CLOUD-API.md) documents the in-development Cloud identity and personal vault API contract.
-- [cloud/api/README.md](cloud/api/README.md) describes the Cloud API development stand, environment and boundaries.
+- [CLOUD-API](docs/CLOUD-API.md) documents the Cloud identity and personal vault API contract.
+- [CLOUD-DEPLOY](docs/CLOUD-DEPLOY.md) explains self-hosting Monos Cloud in production with Docker/Caddy or Node 22.
+- [cloud/api/README.md](cloud/api/README.md) describes the Cloud API runtime, development stand, environment and boundaries.
 - [RELEASE-QA](docs/RELEASE-QA.md) lists what to check before a release.
 - [webui/README.md](webui/README.md) describes the internals of the web app.
 

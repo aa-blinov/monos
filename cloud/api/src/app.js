@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { CloudError, errorHandler } from './errors.js';
@@ -6,6 +8,8 @@ import { createAuthRouter } from './auth/routes.js';
 import { createAuthService } from './auth/service.js';
 import { createVaultRouter } from './vault/routes.js';
 import { createVaultService } from './vault/service.js';
+
+const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
 // Auth request bodies are small (emails, passwords, one-time codes); note
 // bodies carry whole Markdown documents and arrive with their own larger limit.
@@ -41,7 +45,16 @@ function assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteOb
 }
 
 export function createApp(args) {
-  const { repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock = () => Date.now() } = args ?? {};
+  const {
+    repo,
+    mailer,
+    rateLimitStore,
+    vaultRepo,
+    noteObjects,
+    config,
+    clock = () => Date.now(),
+    staticDir = config?.staticDir || '',
+  } = args ?? {};
   // Fail closed: only a config produced by loadConfig establishes production
   // state. An omitted, forged, or tampered config is refused before any
   // adapter is trusted or any listener could open.
@@ -52,6 +65,19 @@ export function createApp(args) {
 
   const app = express();
   app.disable('x-powered-by');
+  if (config.trustProxy) {
+    app.set('trust proxy', config.trustProxy);
+  }
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('X-Frame-Options', 'DENY');
+    res.set('Referrer-Policy', 'no-referrer');
+    res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (config.isProduction) {
+      res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
   // Mount dedicated body parsers before the global 10kb JSON parser:
   // - attachments and backup accept raw/multipart binary uploads up to 50mb
   // - notes JSON bodies accept up to 20mb
@@ -74,7 +100,13 @@ export function createApp(args) {
   // Task 7 has exactly one service and one router per app. The same clock is
   // passed to the service, requireSession (inside the router), and every
   // limiter; no adapter or clock fallback is selected behind this boundary.
-  const service = createAuthService({ repo, mailer, config, clock });
+  const service = createAuthService({
+    repo,
+    mailer,
+    config,
+    clock,
+    onUserSessionsRevoked: ({ userId }) => vaultRepo.clearLockSessionsForUser?.({ userId }),
+  });
   const authRouter = createAuthRouter({
     service,
     repo,
@@ -106,6 +138,29 @@ export function createApp(args) {
   app.use('/api', (req, res, next) => {
     next(new CloudError(404, 'not_found', 'Not found'));
   });
+
+  // Optional production static Cloud SPA serving (dist-cloud/cloud.html).
+  if (staticDir) {
+    const resolvedStatic = path.resolve(staticDir);
+    const cloudHtmlPath = path.join(resolvedStatic, 'cloud.html');
+    if (fs.existsSync(cloudHtmlPath)) {
+      app.use('/assets', express.static(path.join(resolvedStatic, 'assets'), {
+        fallthrough: true,
+        immutable: true,
+        maxAge: '365d',
+      }));
+      app.use(express.static(resolvedStatic, {
+        index: false,
+        fallthrough: true,
+        maxAge: '1h',
+      }));
+      app.get(/^\/(?!api(?:\/|$)).*/, (req, res) => {
+        res.set('Content-Security-Policy', SPA_CSP);
+        res.set('Cache-Control', 'no-cache');
+        res.sendFile(cloudHtmlPath);
+      });
+    }
+  }
 
   app.use(errorHandler);
   return app;
