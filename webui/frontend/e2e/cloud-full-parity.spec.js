@@ -186,7 +186,7 @@ test('full Cloud parity: folders, rename+relink, search, tags, properties, favor
   await page.goto('/settings');
   await expect(page.getByTestId('cloud-settings')).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId('cloud-settings-account').getByTestId('cloud-account-email')).toHaveText(OWNER.email);
-  await page.getByTestId('cloud-pref-theme').selectOption('nord');
+  await page.getByTestId('cloud-pref-theme-nord').click();
   await page.waitForTimeout(600);
   const prefs = await (await page.request.get('/api/cloud/preferences')).json();
   expect(prefs.theme).toBe('nord');

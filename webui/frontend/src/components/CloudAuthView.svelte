@@ -1,7 +1,20 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button, FieldControl, FormField } from '@monos/ui';
-  import { localizedText } from '../lib/strings.js';
+  import {
+    Badge,
+    Button,
+    Card,
+    Link,
+    Notice,
+    PasswordField,
+    SegmentedControl,
+    Separator,
+    TextField,
+  } from '@monos/ui';
+  import { Moon, Sun } from 'lucide-svelte';
+  import { isSupportedLocale, locale, localizedText } from '../lib/strings.js';
+  import { themeMode } from '../stores.js';
+  import { detectDarkMode } from '../lib/app-shell.js';
   import {
     acceptInvite,
     bootstrapOwner,
@@ -16,10 +29,9 @@
   // The Cloud auth surfaces: login, invite acceptance, email verification and
   // request, recovery request and confirm, the development-only owner
   // bootstrap, and the verify-only view of a signed-in but unverified account.
-  // Every request is same-origin JSON with explicit credentials; a server
-  // `code` renders as a localized line, never as the raw word. Success on a
-  // session-creating surface dispatches `verified` so the root gate can restore
-  // the in-memory deep link before App mounts; the other surfaces show a notice.
+  // Built entirely on @monos/ui primitives so the screens share Monos's warm
+  // paper desk, single radius, boxed fields, password visibility/strength,
+  // ranked buttons, and accessible notices.
 
   export let path = '/';
   export let unverifiedUser = null;
@@ -33,6 +45,22 @@
   // can stub the flag per case.
   $: bootstrapAllowed = !import.meta.env.PROD;
   $: view = deriveView(path, unverifiedUser, bootstrapAllowed);
+
+  const localeChoices = [
+    { value: 'en', label: 'EN' },
+    { value: 'ru', label: 'RU' },
+  ];
+
+  $: isDark = detectDarkMode($themeMode);
+
+  function onLocaleChange(event) {
+    const next = event?.detail?.value;
+    if (isSupportedLocale(next)) locale.set(next);
+  }
+
+  function toggleMode() {
+    themeMode.set(isDark ? 'light' : 'dark');
+  }
 
   function deriveView(currentPath, user, allowBootstrap) {
     if (user) return 'unverified';
@@ -120,162 +148,303 @@
   }
 </script>
 
-<div class="flex min-h-full flex-1 flex-col items-center justify-center bg-[var(--bg-primary)] px-4 py-8 text-[var(--text-primary)]">
-  <div class="w-full max-w-sm">
-    {#if initialError}
-      <div class="mb-6 space-y-3">
-        <p role="alert" class="text-sm text-[var(--red-text)]">{cloudErrorText(initialError, $localizedText)}</p>
-        <Button variant="secondary" size="sm" on:click={() => dispatch('retry')}>{$localizedText.cloud.retry}</Button>
-      </div>
-    {/if}
-
-    {#if view === 'login'}
-      <form data-testid="cloud-login-form" class="space-y-4" on:submit|preventDefault={submitLogin}>
-        <h1 class="font-serif text-3xl tracking-tight">{$localizedText.cloud.login.title}</h1>
-        <FormField label={$localizedText.cloud.login.email} forId="cloud-login-email">
-          <FieldControl id="cloud-login-email" type="email" bind:value={email} disabled={busy} autocomplete="username" class="w-full" />
-        </FormField>
-        <FormField label={$localizedText.cloud.login.password} forId="cloud-login-password">
-          <FieldControl id="cloud-login-password" type="password" bind:value={password} disabled={busy} autocomplete="current-password" class="w-full" />
-        </FormField>
-        <Button variant="primary" size="lg" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.login.submit}</Button>
-        {#if error}
-          <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>
+<div class="flex min-h-full flex-1 flex-col bg-canvas text-ink">
+  <div class="flex items-center justify-end gap-2 px-4 pt-4 sm:px-6">
+    <SegmentedControl
+      options={localeChoices}
+      value={$locale}
+      label={$localizedText.settings.interfaceLanguage}
+      size="sm"
+      on:change={onLocaleChange}
+    />
+    <Button
+      variant="quiet"
+      size="sm"
+      type="button"
+      on:click={toggleMode}
+      aria-label={isDark ? $localizedText.cloud.themeLight : $localizedText.cloud.themeDark}
+    >
+      <svelte:fragment slot="icon">
+        {#if isDark}
+          <Sun size="16" strokeWidth="1.7" aria-hidden="true" />
+        {:else}
+          <Moon size="16" strokeWidth="1.7" aria-hidden="true" />
         {/if}
-        <nav class="flex flex-col gap-2 pt-2 text-sm">
-          <a href="/invite" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/invite')}>{$localizedText.cloud.login.acceptInvite}</a>
-          <a href="/verify" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/verify')}>{$localizedText.cloud.login.verify}</a>
-          <a href="/recovery" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/recovery')}>{$localizedText.cloud.login.recovery}</a>
-          {#if !import.meta.env.PROD}
-            <a href="/bootstrap" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/bootstrap')}>{$localizedText.cloud.login.bootstrapOwner}</a>
+      </svelte:fragment>
+      {isDark ? $localizedText.cloud.themeLight : $localizedText.cloud.themeDark}
+    </Button>
+  </div>
+
+  <div class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-8">
+    <div class="mb-6 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <img src="/icon.svg" alt="" class="h-6 w-6 rounded-ui" aria-hidden="true" />
+        <span class="text-sm font-bold tracking-tight text-ink">Monos</span>
+      </div>
+      <Badge tone="accent" dot>{$localizedText.cloud.mode}</Badge>
+    </div>
+
+    <Card padding="lg" class="space-y-6">
+      {#if initialError}
+        <div class="space-y-3">
+          <Notice tone="danger">{cloudErrorText(initialError, $localizedText)}</Notice>
+          <Button variant="secondary" size="sm" on:click={() => dispatch('retry')}>{$localizedText.cloud.retry}</Button>
+        </div>
+      {/if}
+
+      {#if view === 'login'}
+        <form data-testid="cloud-login-form" class="space-y-4" on:submit|preventDefault={submitLogin}>
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.login.title}</h1>
+          <TextField
+            id="cloud-login-email"
+            type="email"
+            variant="boxed"
+            size="md"
+            label={$localizedText.cloud.login.email}
+            bind:value={email}
+            disabled={busy}
+            autocomplete="username"
+          />
+          <PasswordField
+            id="cloud-login-password"
+            variant="boxed"
+            size="md"
+            label={$localizedText.cloud.login.password}
+            showLabel={$localizedText.cloud.showPassword}
+            bind:value={password}
+            disabled={busy}
+            autocomplete="current-password"
+          />
+          <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.login.submit}</Button>
+          {#if error}
+            <Notice tone="danger">{error}</Notice>
           {/if}
-        </nav>
-      </form>
-    {/if}
+          <Separator />
+          <nav class="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+            <Link href="/invite" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
+            <Link href="/verify" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.login.verify}</Link>
+            <Link href="/recovery" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/recovery'); }}>{$localizedText.cloud.login.recovery}</Link>
+            {#if !import.meta.env.PROD}
+              <Link href="/bootstrap" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/bootstrap'); }}>{$localizedText.cloud.login.bootstrapOwner}</Link>
+            {/if}
+          </nav>
+        </form>
+      {/if}
 
-    {#if view === 'invite'}
-      <form data-testid="cloud-invite-form" class="space-y-4" on:submit|preventDefault={submitInvite}>
-        <h1 class="font-serif text-3xl tracking-tight">{$localizedText.cloud.inviteView.title}</h1>
-        <FormField label={$localizedText.cloud.inviteView.code} forId="cloud-invite-code">
-          <FieldControl id="cloud-invite-code" bind:value={code} disabled={busy} autocomplete="off" class="w-full" />
-        </FormField>
-        <FormField label={$localizedText.cloud.inviteView.password} forId="cloud-invite-password">
-          <FieldControl id="cloud-invite-password" type="password" bind:value={password} disabled={busy} autocomplete="new-password" class="w-full" />
-        </FormField>
-        <Button variant="primary" size="lg" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.inviteView.submit}</Button>
-        {#if error}
-          <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>
-        {/if}
-        {#if notice}
-          <p role="status" class="text-xs text-[var(--text-tertiary)]">{notice}</p>
-        {/if}
-        <nav class="flex flex-col gap-2 pt-2 text-sm">
-          <a href="/verify" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/verify')}>{$localizedText.cloud.inviteView.toVerify}</a>
-          <a href="/login" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/login')}>{$localizedText.cloud.inviteView.toLogin}</a>
-        </nav>
-      </form>
-    {/if}
+      {#if view === 'invite'}
+        <form data-testid="cloud-invite-form" class="space-y-4" on:submit|preventDefault={submitInvite}>
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.inviteView.title}</h1>
+          <TextField
+            id="cloud-invite-code"
+            variant="boxed"
+            size="md"
+            label={$localizedText.cloud.inviteView.code}
+            bind:value={code}
+            disabled={busy}
+            autocomplete="off"
+          />
+          <PasswordField
+            id="cloud-invite-password"
+            variant="boxed"
+            size="md"
+            label={$localizedText.cloud.inviteView.password}
+            showLabel={$localizedText.cloud.showPassword}
+            strength
+            strengthLabel={$localizedText.cloud.passwordStrength}
+            strengthLabels={$localizedText.cloud.passwordStrengthLevels}
+            bind:value={password}
+            disabled={busy}
+            autocomplete="new-password"
+          />
+          <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.inviteView.submit}</Button>
+          {#if error}
+            <Notice tone="danger">{error}</Notice>
+          {/if}
+          {#if notice}
+            <Notice tone="success">{notice}</Notice>
+          {/if}
+          <Separator />
+          <nav class="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+            <Link href="/verify" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.inviteView.toVerify}</Link>
+            <Link href="/login" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.inviteView.toLogin}</Link>
+          </nav>
+        </form>
+      {/if}
 
-    {#if view === 'verify'}
-      <div class="space-y-6">
-        <h1 class="font-serif text-3xl tracking-tight">{$localizedText.cloud.verifyView.title}</h1>
-        <form data-testid="cloud-verify-form" class="space-y-4" on:submit|preventDefault={submitVerify}>
-          <FormField label={$localizedText.cloud.verifyView.code} forId="cloud-verify-code">
-            <FieldControl id="cloud-verify-code" bind:value={code} disabled={busy} autocomplete="off" class="w-full" />
-          </FormField>
-          <Button variant="primary" size="lg" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.verifyView.submit}</Button>
-        </form>
-        <form class="space-y-4" on:submit|preventDefault={submitRequestVerification}>
-          <h2 class="text-sm font-bold">{$localizedText.cloud.verifyView.requestTitle}</h2>
-          <FormField label={$localizedText.cloud.verifyView.requestEmail} forId="cloud-verify-request-email">
-            <FieldControl id="cloud-verify-request-email" type="email" bind:value={email} disabled={busy} autocomplete="username" class="w-full" />
-          </FormField>
-          <Button variant="secondary" size="sm" type="submit" disabled={busy}>{$localizedText.cloud.verifyView.requestSubmit}</Button>
-        </form>
-        {#if error}
-          <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>
-        {/if}
-        {#if notice}
-          <p role="status" class="text-xs text-[var(--text-tertiary)]">{notice}</p>
-        {/if}
-        <nav class="text-sm">
-          <a href="/login" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/login')}>{$localizedText.cloud.verifyView.toLogin}</a>
-        </nav>
-      </div>
-    {/if}
+      {#if view === 'verify'}
+        <div class="space-y-6">
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.verifyView.title}</h1>
+          <form data-testid="cloud-verify-form" class="space-y-4" on:submit|preventDefault={submitVerify}>
+            <TextField
+              id="cloud-verify-code"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.verifyView.code}
+              bind:value={code}
+              disabled={busy}
+              autocomplete="off"
+            />
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.verifyView.submit}</Button>
+          </form>
+          <Separator />
+          <form class="space-y-4" on:submit|preventDefault={submitRequestVerification}>
+            <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.verifyView.requestTitle}</h2>
+            <TextField
+              id="cloud-verify-request-email"
+              type="email"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.verifyView.requestEmail}
+              bind:value={email}
+              disabled={busy}
+              autocomplete="username"
+            />
+            <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy}>{$localizedText.cloud.verifyView.requestSubmit}</Button>
+          </form>
+          {#if error}
+            <Notice tone="danger">{error}</Notice>
+          {/if}
+          {#if notice}
+            <Notice tone="success">{notice}</Notice>
+          {/if}
+          <Separator />
+          <nav class="text-xs">
+            <Link href="/login" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.verifyView.toLogin}</Link>
+          </nav>
+        </div>
+      {/if}
 
-    {#if view === 'recovery'}
-      <div class="space-y-6" data-testid="cloud-recovery-form">
-        <h1 class="font-serif text-3xl tracking-tight">{$localizedText.cloud.recoveryView.title}</h1>
-        <form class="space-y-4" on:submit|preventDefault={submitRecoveryRequest}>
-          <h2 class="text-sm font-bold">{$localizedText.cloud.recoveryView.requestTitle}</h2>
-          <FormField label={$localizedText.cloud.recoveryView.email} forId="cloud-recovery-email">
-            <FieldControl id="cloud-recovery-email" type="email" bind:value={email} disabled={busy} autocomplete="username" class="w-full" />
-          </FormField>
-          <Button variant="secondary" size="sm" type="submit" disabled={busy}>{$localizedText.cloud.recoveryView.requestSubmit}</Button>
-        </form>
-        <form class="space-y-4" on:submit|preventDefault={submitRecoveryConfirm}>
-          <h2 class="text-sm font-bold">{$localizedText.cloud.recoveryView.confirmTitle}</h2>
-          <FormField label={$localizedText.cloud.recoveryView.code} forId="cloud-recovery-code">
-            <FieldControl id="cloud-recovery-code" bind:value={code} disabled={busy} autocomplete="off" class="w-full" />
-          </FormField>
-          <FormField label={$localizedText.cloud.recoveryView.password} forId="cloud-recovery-password">
-            <FieldControl id="cloud-recovery-password" type="password" bind:value={password} disabled={busy} autocomplete="new-password" class="w-full" />
-          </FormField>
-          <Button variant="primary" size="lg" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.recoveryView.confirmSubmit}</Button>
-        </form>
-        {#if error}
-          <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>
-        {/if}
-        {#if notice}
-          <p role="status" class="text-xs text-[var(--text-tertiary)]">{notice}</p>
-        {/if}
-        <nav class="text-sm">
-          <a href="/login" class="text-[var(--blue)] underline underline-offset-2 hover:opacity-60" on:click|preventDefault={() => go('/login')}>{$localizedText.cloud.recoveryView.toLogin}</a>
-        </nav>
-      </div>
-    {/if}
+      {#if view === 'recovery'}
+        <div class="space-y-6" data-testid="cloud-recovery-form">
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.recoveryView.title}</h1>
+          <form class="space-y-4" on:submit|preventDefault={submitRecoveryRequest}>
+            <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.recoveryView.requestTitle}</h2>
+            <TextField
+              id="cloud-recovery-email"
+              type="email"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.recoveryView.email}
+              bind:value={email}
+              disabled={busy}
+              autocomplete="username"
+            />
+            <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy}>{$localizedText.cloud.recoveryView.requestSubmit}</Button>
+          </form>
+          <Separator />
+          <form class="space-y-4" on:submit|preventDefault={submitRecoveryConfirm}>
+            <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.recoveryView.confirmTitle}</h2>
+            <TextField
+              id="cloud-recovery-code"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.recoveryView.code}
+              bind:value={code}
+              disabled={busy}
+              autocomplete="off"
+            />
+            <PasswordField
+              id="cloud-recovery-password"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.recoveryView.password}
+              showLabel={$localizedText.cloud.showPassword}
+              strength
+              strengthLabel={$localizedText.cloud.passwordStrength}
+              strengthLabels={$localizedText.cloud.passwordStrengthLevels}
+              bind:value={password}
+              disabled={busy}
+              autocomplete="new-password"
+            />
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.recoveryView.confirmSubmit}</Button>
+          </form>
+          {#if error}
+            <Notice tone="danger">{error}</Notice>
+          {/if}
+          {#if notice}
+            <Notice tone="success">{notice}</Notice>
+          {/if}
+          <Separator />
+          <nav class="text-xs">
+            <Link href="/login" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.recoveryView.toLogin}</Link>
+          </nav>
+        </div>
+      {/if}
 
-    {#if !import.meta.env.PROD && view === 'bootstrap'}
-      <form data-testid="cloud-bootstrap-form" class="space-y-4" on:submit|preventDefault={submitBootstrap}>
-        <h1 class="font-serif text-3xl tracking-tight">{$localizedText.cloud.bootstrapView.title}</h1>
-        <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.cloud.bootstrapView.hint}</p>
-        <FormField label={$localizedText.cloud.bootstrapView.token} forId="cloud-bootstrap-token">
-          <FieldControl id="cloud-bootstrap-token" bind:value={token} disabled={busy} autocomplete="off" class="w-full" />
-        </FormField>
-        <FormField label={$localizedText.cloud.bootstrapView.email} forId="cloud-bootstrap-email">
-          <FieldControl id="cloud-bootstrap-email" type="email" bind:value={email} disabled={busy} autocomplete="username" class="w-full" />
-        </FormField>
-        <FormField label={$localizedText.cloud.bootstrapView.password} forId="cloud-bootstrap-password">
-          <FieldControl id="cloud-bootstrap-password" type="password" bind:value={password} disabled={busy} autocomplete="new-password" class="w-full" />
-        </FormField>
-        <Button variant="primary" size="lg" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.bootstrapView.submit}</Button>
-        {#if error}
-          <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>
-        {/if}
-      </form>
-    {/if}
+      {#if !import.meta.env.PROD && view === 'bootstrap'}
+        <form data-testid="cloud-bootstrap-form" class="space-y-4" on:submit|preventDefault={submitBootstrap}>
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.bootstrapView.title}</h1>
+          <p class="text-xs leading-relaxed text-ink-soft">{$localizedText.cloud.bootstrapView.hint}</p>
+          <TextField
+            id="cloud-bootstrap-token"
+            variant="boxed"
+            size="md"
+            label={$localizedText.cloud.bootstrapView.token}
+            bind:value={token}
+            disabled={busy}
+            autocomplete="off"
+          />
+          <TextField
+            id="cloud-bootstrap-email"
+            type="email"
+            variant="boxed"
+            size="md"
+            label={$localizedText.cloud.bootstrapView.email}
+            bind:value={email}
+            disabled={busy}
+            autocomplete="username"
+          />
+          <PasswordField
+            id="cloud-bootstrap-password"
+            variant="boxed"
+            size="md"
+            label={$localizedText.cloud.bootstrapView.password}
+            showLabel={$localizedText.cloud.showPassword}
+            strength
+            strengthLabel={$localizedText.cloud.passwordStrength}
+            strengthLabels={$localizedText.cloud.passwordStrengthLevels}
+            bind:value={password}
+            disabled={busy}
+            autocomplete="new-password"
+          />
+          <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.bootstrapView.submit}</Button>
+          {#if error}
+            <Notice tone="danger">{error}</Notice>
+          {/if}
+          <Separator />
+          <nav class="text-xs">
+            <Link href="/login" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.bootstrapView.toLogin}</Link>
+          </nav>
+        </form>
+      {/if}
 
-    {#if view === 'unverified'}
-      <div data-testid="cloud-unverified" class="space-y-4">
-        <h1 class="font-serif text-3xl tracking-tight">{$localizedText.cloud.unverified.title}</h1>
-        <p class="text-sm text-[var(--text-secondary)]">{$localizedText.cloud.unverified.hint(unverifiedUser?.email ?? '')}</p>
-        <form class="space-y-4" on:submit|preventDefault={submitVerify}>
-          <FormField label={$localizedText.cloud.verifyView.code} forId="cloud-unverified-code">
-            <FieldControl id="cloud-unverified-code" bind:value={code} disabled={busy} autocomplete="off" class="w-full" />
-          </FormField>
-          <Button variant="primary" size="lg" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.verifyView.submit}</Button>
-        </form>
-        <form on:submit|preventDefault={submitUnverifiedRequest}>
-          <Button variant="secondary" size="sm" type="submit" disabled={busy}>{$localizedText.cloud.unverified.requestSubmit}</Button>
-        </form>
-        {#if error}
-          <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>
-        {/if}
-        {#if notice}
-          <p role="status" class="text-xs text-[var(--text-tertiary)]">{notice}</p>
-        {/if}
-      </div>
-    {/if}
+      {#if view === 'unverified'}
+        <div data-testid="cloud-unverified" class="space-y-4">
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.unverified.title}</h1>
+          <p class="text-sm leading-relaxed text-ink-soft">{$localizedText.cloud.unverified.hint(unverifiedUser?.email ?? '')}</p>
+          <form class="space-y-4" on:submit|preventDefault={submitVerify}>
+            <TextField
+              id="cloud-unverified-code"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.verifyView.code}
+              bind:value={code}
+              disabled={busy}
+              autocomplete="off"
+            />
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.verifyView.submit}</Button>
+          </form>
+          <form on:submit|preventDefault={submitUnverifiedRequest}>
+            <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy}>{$localizedText.cloud.unverified.requestSubmit}</Button>
+          </form>
+          {#if error}
+            <Notice tone="danger">{error}</Notice>
+          {/if}
+          {#if notice}
+            <Notice tone="success">{notice}</Notice>
+          {/if}
+        </div>
+      {/if}
+    </Card>
   </div>
 </div>

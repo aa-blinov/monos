@@ -88,8 +88,14 @@ const enText = {
     inviteEmailLabel: 'Email',
     inviteSend: 'Send invite',
     inviteSent: 'The invite was sent',
+    showPassword: 'Show password',
+    passwordStrength: 'Password strength',
+    passwordStrengthLevels: ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'],
+    themeLight: 'Light',
+    themeDark: 'Dark',
     settings: {
       title: 'Cloud settings',
+      hint: 'Appearance, archive transfer and account settings for this Cloud vault',
       sections: {
         appearance: 'Appearance',
         data: 'Data',
@@ -162,6 +168,7 @@ const enText = {
       email: 'Email',
       password: 'Password',
       submit: 'Create the owner',
+      toLogin: 'Back to log in',
     },
     unverified: {
       title: 'Verify your email to continue',
@@ -1685,8 +1692,14 @@ const ruText = {
     inviteEmailLabel: 'Эл. почта',
     inviteSend: 'Отправить приглашение',
     inviteSent: 'Приглашение отправлено',
+    showPassword: 'Показать пароль',
+    passwordStrength: 'Надёжность пароля',
+    passwordStrengthLevels: ['Очень слабый', 'Слабый', 'Средний', 'Хороший', 'Надёжный'],
+    themeLight: 'Светлая',
+    themeDark: 'Тёмная',
     settings: {
       title: 'Настройки облака',
+      hint: 'Внешний вид, перенос архивов и настройки аккаунта для этого облачного хранилища',
       sections: {
         appearance: 'Внешний вид',
         data: 'Данные',
@@ -1759,6 +1772,7 @@ const ruText = {
       email: 'Эл. почта',
       password: 'Пароль',
       submit: 'Создать владельца',
+      toLogin: 'Назад ко входу',
     },
     unverified: {
       title: 'Подтвердите почту, чтобы продолжить',

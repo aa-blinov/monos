@@ -61,7 +61,7 @@ test('the bar shows the Cloud mode, the account email, and Logout', () => {
   installFetch({});
   render(CloudSessionBar, { user: owner, verified: true });
   expect(screen.getByTestId('cloud-session-bar')).toBeTruthy();
-  expect(screen.getByTestId('cloud-mode').textContent).toBe(uiText.cloud.mode);
+  expect(screen.getByTestId('cloud-mode').textContent.trim()).toBe(uiText.cloud.mode);
   expect(screen.getByTestId('cloud-account-email').textContent).toBe(owner.email);
   expect(screen.getByRole('button', { name: uiText.cloud.logout })).toBeTruthy();
 });
@@ -96,7 +96,7 @@ test('the owner invite form posts to the invitations route and shows the sent no
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.invite }));
   await fireEvent.input(screen.getByLabelText(uiText.cloud.inviteEmailLabel), { target: { value: 'friend@example.com' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.inviteSend }));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(uiText.cloud.inviteSent));
+  await waitFor(() => expect(screen.getByRole('status').textContent.trim()).toBe(uiText.cloud.inviteSent));
   const call = calls.find((c) => c.url === '/api/cloud/auth/invitations');
   expect(call.method).toBe('POST');
   expect(call.init.credentials).toBe('same-origin');
@@ -111,7 +111,7 @@ test('a refused invite renders the localized error', async () => {
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.invite }));
   await fireEvent.input(screen.getByLabelText(uiText.cloud.inviteEmailLabel), { target: { value: 'friend@example.com' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.inviteSend }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(uiText.cloud.errors.owner_required));
+  await waitFor(() => expect(screen.getByRole('alert').textContent.trim()).toBe(uiText.cloud.errors.owner_required));
 });
 
 test('logout revokes, clears the session and runtime, then reloads', async () => {
@@ -135,7 +135,7 @@ test('a logout network failure renders the error, keeps the session, and never r
   configureVaultRuntime(createCloudRuntime({ user: owner, vaultId: 'vault-1', capabilities }));
   render(CloudSessionBar, { user: owner, verified: true });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.logout }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(uiText.cloud.errors.network));
+  await waitFor(() => expect(screen.getByRole('alert').textContent.trim()).toBe(uiText.cloud.errors.network));
   expect(reloadSpy).not.toHaveBeenCalled();
   expect(get(cloudSession).status).toBe('verified');
   expect(getVaultRuntime().mode).toBe('cloud');

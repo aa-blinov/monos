@@ -42,7 +42,7 @@ test('renders Appearance, Data, and Account with zero Local /api/* requests', as
   expect(screen.getByTestId('cloud-account-email').textContent).toBe('owner@example.com');
   expect(screen.getByTestId('cloud-invite-form')).toBeTruthy();
 
-  await fireEvent.change(screen.getByTestId('cloud-pref-theme'), { target: { value: 'nord' } });
+  await fireEvent.click(screen.getByTestId('cloud-pref-theme-nord'));
   await waitFor(() => expect(calls.some((c) => c.url === '/api/cloud/preferences' && c.method === 'PUT')).toBe(true));
 
   await fireEvent.input(screen.getByTestId('cloud-invite-email'), { target: { value: 'member@example.com' } });

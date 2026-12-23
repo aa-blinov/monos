@@ -8,6 +8,7 @@ import { configureCloudSessionReload } from './lib/cloud/session.js'
 import { applyTheme, applyTypographyVars, detectDarkMode } from './lib/app-shell.js'
 import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize } from './stores.js'
 import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js'
+import { locale } from './lib/strings.js'
 
 // The Cloud web entry. No vault runtime is installed here and none is implied:
 // CloudRoot installs the Cloud runtime only after a verified session and the
@@ -17,21 +18,43 @@ import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, e
 // The full-document reload behind logout, a 401, and an account change.
 configureCloudSessionReload(() => window.location.reload())
 
-// The saved theme and typography apply before the auth surfaces first paint;
-// App re-applies them reactively once it mounts.
-applyTheme(get(activeTheme), detectDarkMode(get(themeMode)))
-applyTypographyVars({
-  lineHeight: get(lineHeight),
-  contentWidth: get(contentWidth),
-  editorFontSize: get(editorFontSize),
-  fontSize: get(fontSize),
-  fontFamily: get(fontFamily),
-  lineHeightOptions,
-  contentWidthOptions,
-  editorFontSizeOptions,
-  fontSizeOptions,
-  fontOptions,
-})
+function syncTheme() {
+  applyTheme(get(activeTheme), detectDarkMode(get(themeMode)))
+}
+
+function syncTypography() {
+  applyTypographyVars({
+    lineHeight: get(lineHeight),
+    contentWidth: get(contentWidth),
+    editorFontSize: get(editorFontSize),
+    fontSize: get(fontSize),
+    fontFamily: get(fontFamily),
+    lineHeightOptions,
+    contentWidthOptions,
+    editorFontSizeOptions,
+    fontSizeOptions,
+    fontOptions,
+  })
+}
+
+// Apply saved theme, typography, and language before first paint, then keep
+// them reactive on the auth surfaces before App mounts.
+syncTheme()
+syncTypography()
+document.documentElement.lang = get(locale)
+
+activeTheme.subscribe(() => syncTheme())
+themeMode.subscribe(() => syncTheme())
+locale.subscribe((value) => { document.documentElement.lang = value })
+for (const store of [fontFamily, fontSize, lineHeight, contentWidth, editorFontSize]) {
+  store.subscribe(() => syncTypography())
+}
+const darkQuery = window.matchMedia?.('(prefers-color-scheme: dark)')
+if (darkQuery?.addEventListener) {
+  darkQuery.addEventListener('change', () => {
+    if (get(themeMode) === 'system') syncTheme()
+  })
+}
 
 const app = new CloudRoot({
   target: document.getElementById('app'),
