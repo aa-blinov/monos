@@ -54,6 +54,7 @@ function normalizeNote(note) {
     tags: fm.tags || [],
     content: note.locked ? '' : String(note.content ?? ''),
     locked: Boolean(note.locked),
+    color: note.color || null,
     updatedAt: note.updatedAt,
   };
 }
@@ -270,7 +271,7 @@ export function buildGraph(rawNotes, { includeOrphans = true } = {}) {
       const key = `${note.id}->${target.id}`;
       if (edgeKeys.has(key)) continue;
       edgeKeys.add(key);
-      edges.push({ source: note.id, target: target.id });
+      edges.push({ source: note.id, target: target.id, from: note.displayPath, to: target.displayPath });
       degree.set(note.id, (degree.get(note.id) || 0) + 1);
       degree.set(target.id, (degree.get(target.id) || 0) + 1);
     }
@@ -281,9 +282,11 @@ export function buildGraph(rawNotes, { includeOrphans = true } = {}) {
     .map((n) => ({
       id: n.id,
       path: n.displayPath,
+      title: n.title,
       label: n.title,
       name: n.title,
       category: n.category,
+      color: n.color || null,
       degree: degree.get(n.id) || 0,
     }));
 
