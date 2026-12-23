@@ -266,12 +266,23 @@
     related: 'links.resolve',
   };
   function cloudMenuAllowed(item) {
-    if (item.separator) return false;
+    if (item.separator) return true;
     if (!(item.value in CLOUD_MENU_CAPABILITIES)) return false;
     const cap = CLOUD_MENU_CAPABILITIES[item.value];
     return cap === null || can(cap);
   }
-  $: footerMenuItems = buildFooterMenuItems({
+  function normalizeMenuSeparators(items) {
+    const out = [];
+    for (const item of items) {
+      if (item.separator) {
+        if (out.length === 0 || out[out.length - 1].separator) continue;
+      }
+      out.push(item);
+    }
+    while (out.length > 0 && out[out.length - 1].separator) out.pop();
+    return out;
+  }
+  $: footerMenuItems = normalizeMenuSeparators(buildFooterMenuItems({
     text: $localizedText.editor,
     propertiesTitle: $localizedText.properties.title,
     terminalLabel: $localizedText.terminal.open,
@@ -289,7 +300,7 @@
     relatedCount,
     hasTerminal: localMode && Boolean(terminalBridge),
     agentCommand: $agentCommand,
-  }).filter((item) => (localMode ? true : cloudMenuAllowed(item)));
+  }).filter((item) => (localMode ? true : cloudMenuAllowed(item))));
 
   async function copyFilePath() {
     if (!loadedFilePath) return;
@@ -947,10 +958,11 @@
       await flushPendingEdits();
       // Renaming the file is a Local surface (notes.rename); in Cloud the title
       // lives in the frontmatter the metadata save just wrote.
-      if (localMode) {
-        const data = await renameItemRequest(filePath, `${next}.md`);
+      if (can('notes.rename')) {
+        const data = await renameItemRequest(loadedRef || currentFile || filePath, `${next}.md`);
         announceNoteLinksUpdated(data);
-        dispatch('renamed', { path: data.path, name: data.name, isDir: false });
+        const nextId = data?.id || loadedRef?.id;
+        dispatch('renamed', { ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name, isDir: false });
       }
     } catch (error) {
       saveMessage = isTrashedNameClash(error)
@@ -2038,10 +2050,10 @@
       bind:moreOpen={footerMoreOpen}
       onMenuPick={footerMenuPick}
       terminalAvailable={localMode && Boolean(terminalBridge)}
-      folderAvailable={localMode}
+      folderAvailable={can('notes.move')}
     >
       <svelte:fragment slot="category">
-        {#if localMode}
+        {#if can('notes.move')}
         <CategoryPanel
           value={currentFolderLabel}
           suggestions={folderOptions}
