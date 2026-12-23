@@ -1,7 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import {
-    Badge,
     Button,
     Card,
     Link,
@@ -176,14 +175,6 @@
   </div>
 
   <div class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-8">
-    <div class="mb-6 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-2">
-        <img src="/icon.svg" alt="" class="h-6 w-6 rounded-ui" aria-hidden="true" />
-        <span class="text-sm font-bold tracking-tight text-ink">Monos</span>
-      </div>
-      <Badge tone="accent" dot>{$localizedText.cloud.mode}</Badge>
-    </div>
-
     <Card padding="lg" class="space-y-6">
       {#if initialError}
         <div class="space-y-3">
