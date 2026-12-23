@@ -40,7 +40,7 @@
 :root {
   /* The one corner radius: cards, modals, fields, buttons, tags, checkboxes. */
   --radius: 6px;
-  --font-mono: 'Medeo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-whisper: 11px;
   --text-whisper-lg: 12px;
 
@@ -65,7 +65,7 @@
   --aqua: var(--ui-success);
   --text-whisper: var(--ui-text-whisper);
   --text-whisper-lg: var(--ui-text-whisper-lg);
-  --ui-font: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+  --ui-font: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
 
   /* The colour of text that says "error", "warning" or "done". The raw palette colours are fills (a dot, a border);
      as text on paper or on a tinted banner they fall to 2.5:1 on some palettes. The kit's `-text` variants are
@@ -112,19 +112,19 @@
 
   body {
     @apply bg-[var(--bg-primary)] text-[var(--text-primary)] transition-none;
-    font-family: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
   }
 
   h1 {
-    font-family: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
     @apply text-xl font-bold tracking-tight;
   }
   h2 {
-    font-family: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
     @apply text-lg font-bold tracking-tight;
   }
   h3 {
-    font-family: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
     @apply text-base font-bold tracking-tight;
   }
 
@@ -195,11 +195,11 @@ button, a, input, select, textarea, summary,
 }
 
 .font-serif {
-  font-family: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+  font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 .font-sans {
-  font-family: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
+  font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 .font-mono {

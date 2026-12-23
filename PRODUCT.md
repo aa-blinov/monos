@@ -110,7 +110,7 @@ mitigated by rate limiting rather than a claim that timing cannot reveal account
 **Privacy**
 
 - No accounts in the local product, no analytics, no telemetry. The ordinary local interface needs no login; optional phone access and MCP use separate bearer tokens, and MCP is loopback-only. The self-hosted Cloud runtime adds invite-only accounts as an independent surface and adds no analytics or telemetry either.
-- The interface opens no network connection of its own. Medeo (Mono, Sans and Pixel) is shipped in the repository rather than fetched from a CDN, and a remote font or asset would break that property.
+- The interface opens no network connection of its own. The `@monos/ui` font preset (`JetBrains Mono`, `IBM Plex Sans`, and `Source Serif 4`) is shipped in the repository rather than fetched from a CDN, and a remote font or asset would break that property.
 - The repository carries no personal notes. The `notes/` directory is runtime data.
 
 **Search**

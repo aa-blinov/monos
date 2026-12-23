@@ -354,7 +354,7 @@ Use `text-[length:var(--text-whisper)]`. Two rules, both learned the hard way:
    silently produced no font-size at all and the element inherited the root size.
    `text-[length:var(--text-whisper)]` is the only form that works.
 
-Medeo Mono is a variable font covering `wght` 100-900; the interface uses 400,
+JetBrains Mono is a variable font covering `wght` 400-700; the interface uses 400,
 500, 600 and 700, all real strokes. No `font-feature-settings` override is set:
 contextual ligatures (`calt`) stay on at the browser default, which suits the
 technical register, and figures are tabular by construction. A monospaced face
@@ -401,20 +401,22 @@ What stays official: every background layer, `--text-primary`, `--text-muted`,
 and all seven accents. Palette identity is preserved where it is visible as
 identity; only the two secondary text steps are accessibility-governed.
 
-## Self-hosted font
+## Self-hosted fonts
 
-Medeo ships inside the repository. The interface makes no network
-request of its own, so the family is not fetched from a CDN at runtime.
+The `@monos/ui` font preset (`JetBrains Mono`, `IBM Plex Sans`, and `Source Serif 4`)
+ships inside the repository. The interface makes no network request of its own
+and enforces `font-src 'self'`, so no font is fetched from a CDN at runtime.
 
 - `webui/frontend/public/fonts/*.woff2`: one variable file per subset
-  (`latin`, `latin-ext`, `cyrillic`, `cyrillic-ext`).
+  (`latin`, `latin-ext`, `cyrillic`, `cyrillic-ext`) for normal and italic styles.
 - `webui/frontend/src/fonts.css`: `@font-face` rules, imported first in
   `app.css` so the faces are registered before Tailwind's base layer.
-- One file per subset covers the full 100-800 weight range, so 400/500/600/700
+- One file per subset covers the 400-700 weight range, so 400/500/600/700
   are real strokes rather than synthetic bold.
 - Cyrillic subsets are required: `en` and `ru` are both first-class.
-- Licensed under SIL OFL 1.1; the license travels with the files as
-  `LICENSE-JetBrainsMono.txt`.
+- Licensed under SIL OFL 1.1; the licenses travel with the files as
+  `LICENSE-JetBrainsMono.txt`, `LICENSE-IBMPlexSans.txt`, and
+  `LICENSE-SourceSerif4.txt`.
 
 Replacing the family means swapping the files in `public/fonts/`, the `src`
 value in `fonts.css`, and the `fontOptions` list in `lib/fonts.js` together;

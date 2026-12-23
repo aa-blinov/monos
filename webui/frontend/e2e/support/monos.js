@@ -45,7 +45,7 @@ export async function prepareMonos(page, {
     data: {
       locale: 'en',
       theme: 'gruvbox',
-      fontFamily: 'Medeo Mono',
+      fontFamily: 'JetBrains Mono',
       fontSize: 'medium',
       editorFontSize: 'md',
       // The mode a note opens in is a saved preference now: a spec that switches to the Markdown source would leave

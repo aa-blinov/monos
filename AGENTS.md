@@ -336,10 +336,12 @@ ZIP), `routes/print.js` (печать и PDF), `routes/publish.js` (публик
     остаются светофор macOS (`trafficLightPosition`) и кнопки Windows (`titleBarOverlay`), которые страница красит в
     цвета темы (`monosWindow.setTitleBarColors`). На Linux остаётся рамка оконного менеджера, в браузере полосы нет:
     страница узнаёт об этом из `window.monosWindow.customTitleBar`
-34. **Шрифт — Medeo** (`public/fonts`, `src/fonts.css`): Sans по умолчанию, Mono (им набран код) и Pixel рядом, латиница и кириллица в
-    одном файле. Прежние имена (`JetBrains Mono`, `Inter`) становятся Medeo Sans, `Source Serif 4` — Georgia: заменяет их `currentFontName` в
-    `lib/fonts.js` при чтении настройки; serif переходит в Georgia, а не в пиксельный шрифт. Терминал рисует значки приглашения (ветка git, powerline) шрифтом Symbols Nerd Font Mono из
-    `public/fonts` после Medeo Mono: у Medeo этих знаков нет, а шрифты надо загрузить до измерения ячейки xterm
+34. **Шрифт — пресет `@monos/ui`** (`public/fonts`, `src/fonts.css`): `JetBrains Mono` по умолчанию (им же набран код и
+    терминал), `IBM Plex Sans` и `Source Serif 4` рядом, латиница и кириллица (`latin`, `latin-ext`, `cyrillic`,
+    `cyrillic-ext`, normal и italic, веса 400-700). Прежние имена (`Medeo Mono`, `Medeo Sans`, `Medeo Pixel`, `Inter`)
+    переводятся в новый пресет через `currentFontName` в `lib/fonts.js` при чтении настройки. Терминал рисует значки
+    приглашения (ветка git, powerline) шрифтом `Symbols Nerd Font Mono` из `public/fonts` после `JetBrains Mono`: у
+    `JetBrains Mono` этих знаков нет, а шрифты надо загрузить до измерения ячейки xterm
 
 35. **Агент работает там, где человек, а не «один на всю папку».** Кнопка «Запустить агента» и «Спросить агента» стартуют
     оболочку в папке открытой заметки (`noteFolder` в `lib/terminal.js`; с доски — в папке заметок). У каждой папки своя

@@ -23,43 +23,43 @@ colors:
   mauve-purple: "#d3869b"
 typography:
   display:
-    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "30px"
     fontWeight: 700
     lineHeight: 1.25
     letterSpacing: "-0.025em"
   headline:
-    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "24px"
     fontWeight: 700
     lineHeight: 1.25
     letterSpacing: "-0.025em"
   title:
-    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "20px"
     fontWeight: 700
     lineHeight: 1.3
     letterSpacing: "-0.025em"
   body:
-    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.625
     letterSpacing: "normal"
   dense:
-    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "normal"
   label:
-    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "11px"
     fontWeight: 400
     lineHeight: 1.45
     letterSpacing: "0.12em"
   eyebrow:
-    fontFamily: "Medeo Sans, system-ui, sans-serif"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "12px"
     fontWeight: 700
     lineHeight: 1.45
@@ -133,7 +133,7 @@ components:
 
 Monos looks like a desk under warm light. Notes are cards laid out on it, each one with its own tint, its own label, its own place in the stack. Nothing is "UI" pretending to be paper; the paper is warm because the palette is warm, and the layout is orderly because a desk is orderly. The system borrows the calm of a printed page rather than the energy of a tool.
 
-The reading is quiet and typographic. Every note title, tag, date, and control is set in one face at a time: Medeo Sans unless the person picks another from the font library, because a card index is sorted by legibility, not by personality. The default monospace is the single most characteristic decision here: it says *this is where text lives*, and it makes every string on screen look like it was placed by a person rather than by a component library. The font library lets a person trade that voice for their own reading comfort; the discipline that survives the trade is one face per screen.
+The reading is quiet and typographic. Every note title, tag, date, and control is set in one face at a time: JetBrains Mono unless the person picks another from the font library, because a card index is sorted by legibility, not by personality. The default monospace is the single most characteristic decision here: it says *this is where text lives*, and it makes every string on screen look like it was placed by a person rather than by a component library. The font library lets a person trade that voice for their own reading comfort; the discipline that survives the trade is one face per screen.
 
 Density is moderate and deliberate. Metadata shrinks to `11px` with wide tracking so it whispers; titles sit at `18-24px` and carry the weight. The result is a screen with a clear loud part and a clear quiet part.
 
@@ -142,7 +142,7 @@ Anti-reference, confirmed: **never "designer-made."** The system must not look s
 **Key Characteristics:**
 
 - Warm paper and ink, never pure white and never pure black
-- One face at a time: Medeo Sans by default, or the one the person chose from the font library; code always stays in Medeo Mono
+- One face at a time: JetBrains Mono by default, or the one the person chose from the font library; code always stays in JetBrains Mono
 - Metadata whispers at 11px with wide uppercase tracking; its labels step up to 12px
 - Flat at rest, lifted only in motion
 - Note color arrives as a tint and a soft glow, never as a border
@@ -357,11 +357,11 @@ another checks that this document's radius table matches the enforced scale.
 
 ## Typography
 
-**Display / Headline / Title / Body / Label Font:** Medeo Sans (with `system-ui, sans-serif`), the default and the face every screen is designed and checked in.
+**Display / Headline / Title / Body / Label Font:** JetBrains Mono (with `ui-monospace, SFMono-Regular, Menlo, monospace`), the default and the face every screen is designed and checked in.
 
-**The font library.** Settings → Typography holds thirteen families from `lib/fonts.js`: monospace (Medeo Mono, Fira Code), sans (Medeo Sans, Roboto, Fira Sans, IBM Plex Sans, PT Sans, Noto Sans) and a display face (Medeo Pixel) and serif (Georgia, PT Serif, IBM Plex Serif). The choice is the person's, stored in the `fontFamily` store and applied as `--font-family` on the root. `body`, `h1`-`h3`, `.font-serif` and `.font-sans` all read `var(--font-family, 'Medeo Mono', ui-monospace, monospace)`, so a choice changes every string in the interface at once. `.font-mono` does not follow it: code blocks, inline code and other fixed-width text stay in Medeo Mono, whatever face the rest of the app uses.
+**The font library.** Settings → Typography holds twelve families from `lib/fonts.js`: monospace (JetBrains Mono, Fira Code), sans (IBM Plex Sans, Roboto, Fira Sans, PT Sans, Noto Sans) and serif (Source Serif 4, Georgia, PT Serif, IBM Plex Serif), plus System. The choice is the person's, stored in the `fontFamily` store and applied as `--font-family` on the root. `body`, `h1`-`h3`, `.font-serif` and `.font-sans` all read `var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace)`, so a choice changes every string in the interface at once. `.font-mono` does not follow it: code blocks, inline code and other fixed-width text stay in JetBrains Mono, whatever face the rest of the app uses.
 
-Only the three Medeo faces (Mono, Sans, Pixel) ship with the app (`public/fonts`, Latin and Cyrillic). The other families are used when the system has them; otherwise each one falls back to its own category's stack (`system-ui, sans-serif`, `ui-serif, Georgia, serif`, `ui-monospace, monospace`). A face that is not installed must never break the layout, only change the letterforms.
+The three `@monos/ui` preset faces (`JetBrains Mono`, `IBM Plex Sans`, and `Source Serif 4`) ship with the app (`public/fonts`, Latin and Cyrillic, normal and italic). The other families are used when the system has them; otherwise each one falls back to its own category's stack (`system-ui, sans-serif`, `ui-serif, Georgia, serif`, `ui-monospace, monospace`). A face that is not installed must never break the layout, only change the letterforms.
 
 **Character (default face):** A card index in a typewriter hand. Even spacing makes columns of metadata align without effort, and the uniform stroke means no element can shout through typeface alone, so hierarchy has to come from size and weight.
 
@@ -377,7 +377,7 @@ Only the three Medeo faces (Mono, Sans, Pixel) ship with the app (`public/fonts`
 
 ### Named rules
 
-**The One Face Rule.** No screen mixes typefaces. Every family name a component could reach for, serif or sans, resolves to the one face the person chose (Medeo Mono by default), so a stray class can never introduce a second voice. The only fixed exception is `.font-mono` for code.
+**The One Face Rule.** No screen mixes typefaces. Every family name a component could reach for, serif or sans, resolves to the one face the person chose (JetBrains Mono by default), so a stray class can never introduce a second voice. The only fixed exception is `.font-mono` for code.
 
 **The Scale Is Small.** The working range is `11px`-`30px`. `text-xs` and `text-sm` carry the interface; `--text-whisper` (11px) carries metadata and `--text-whisper-lg` (12px) its labels. No arbitrary pixel sizes. `text-3xl` is page titles and `text-2xl` is modal titles; nothing in between them is allowed to grow.
 
@@ -494,7 +494,7 @@ The sidebar is the app's left edge: a resizable column (`w-0` when collapsed) ho
 - **The new-note card** on the board is an invitation, not a note: a dashed outline with a plus, quiet until hovered, so the first slot does not weigh like a blank card.
 - **Theme choices** show themselves: each is a small preview of its light and dark page with text and an accent, six in a row; the chosen one is pressed and framed.
 - **Inside a note, menus open at what is being typed.** The `/` commands and the `[[` suggestions start under their trigger and flip above the line at the bottom of the editor; the commands show the Markdown that makes each block. A panel's own list (folders) is part of the panel, never a second popup over the bottom bar. Due dates offer Today, Tomorrow, In a week and the system calendar; tags offer the ones already in use.
-- **The file itself is one click from the header.** "Markdown source" sits in the note's top row beside the outline toggle, pressed while the note shows its text; it used to live only in the ⋯ menu, and the person who wants the Markdown never looked there. The panel is the file, frontmatter and all, in Medeo Mono, and the same autosave writes it.
+- **The file itself is one click from the header.** "Markdown source" sits in the note's top row beside the outline toggle, pressed while the note shows its text; it used to live only in the ⋯ menu, and the person who wants the Markdown never looked there. The panel is the file, frontmatter and all, in JetBrains Mono, and the same autosave writes it.
 - **The toolbar's ⋯ names the rare tools.** The menu is there whatever the room, not only when the row runs out: it lists every rare tool by name, so a row of glyphs can be read instead of guessed ("All tools" with the whole row on screen, "More tools" once things have moved in). The tools themselves stay in the row while it has room, so a hand that knows the icons keeps them.
 - **Block tools join the toolbar row.** With the caret in a table: + Row, + Column, − Row, − Column, Delete table; in a code block: the language and Copy. They sit after the link button in the same row, so the text never jumps when they appear.
 - **A wiki link reads as a link.** The brackets hide, so the name is the whole sign of a door: it is underlined in the theme's own ink at 1.5px, 2px under the line, and a name nothing matches keeps a dashed line. A 40% hairline disappeared beside the text, and "See also Welcome" read as a sentence about a word.
@@ -503,12 +503,12 @@ The sidebar is the app's left edge: a resizable column (`w-0` when collapsed) ho
 - **A sync conflict is seen where the notes are and resolved in the note.** The card says "Conflict", the tree shows a red dot, the sidebar carries a conflict link that counts the notes and ends with the word "open". In the note the banner says it changed on two devices. Each version is named by its device and time ("Phone, today 14:35"; this device is marked as such), and the words that differ are highlighted in both columns. One click keeps a whole version for the note (the other stays in its history); for a mix, each part has "Keep Laptop / Keep Phone / both" as pressed toggles, the dropped side dims, and Apply sits under the last part with "Chosen: N of M". On a phone the original comes after the two versions. A resolved conflict is sent right away when sync uploads on its own, and a toast says whether it went out or when it will. Parts are applied from the last one back, "both" keeps the versions as separate paragraphs (one list for list items), and the text around each part keeps its blank lines. A note that still holds markers is never sent by a sync. The outline is hidden while a note is in conflict. Settings words the status without git terms.
 - **Every kind of conflict has a screen, and nothing is written over.** A part neither version gets right is written by hand ("Write my own"). A conflict in the properties shows named values ("Tags: дом", "Due: 20 Oct 2026"), and "both" merges tags instead of doubling the key; two different dates offer no "both". A note deleted on one device and changed on the other says so in a sentence naming the device, with "Keep the note / Bring it back" and "Delete the note". While a note is in conflict its title and properties are locked. An open note reads its file again after a sync; a save that started from older text is refused by the server and combined with what arrived (separate edits merge, the same place becomes a conflict). Its sides are named from the history (this device, and the last device that changed the note) on screen and on the marker lines in the file. A file that is not a note (an image) is resolved in Settings, looking at both pictures; the sidebar link scrolls there. Commit titles in a note's history are shown in the interface language.
 - **A locked note in conflict is never merged as cipher.** Git's line merge would put markers inside the sealed text and leave a note no passphrase opens. The file stays this device's sealed version, both versions wait in git, and the note opens on its own conflict screen (not the passphrase form, which would show one side and let it be edited): keep one version whole without opening it, or enter the passphrase to compare. The versions are opened in memory, merged like any note (separate edits combine with one button, the same place is chosen part by part; every part must be chosen), and the result is sealed again before it is written. A version sealed with another passphrase is named, and only whole-version keeping is offered.
-- **Signing in is a code, not a key.** When the build has its own GitHub app, step 1 opens with one framed button: it puts a short code on screen in Medeo Mono, opens the browser at `github.com/login/device`, and waits with a quiet pulsing line, a link and Cancel. GitHub's own interval is respected (never under five seconds) and a refused code says so under the card. A build without an app shows no button at all, and the key field is then the whole step.
+- **Signing in is a code, not a key.** When the build has its own GitHub app, step 1 opens with one framed button: it puts a short code on screen in JetBrains Mono, opens the browser at `github.com/login/device`, and waits with a quiet pulsing line, a link and Cancel. GitHub's own interval is respected (never under five seconds) and a refused code says so under the card. A build without an app shows no button at all, and the key field is then the whole step.
 - **The repository can be made in the app.** Under the repository fields sits one card — a name in a field, filled with `monos-notes`, and "Create repository" — because the setup asks for something the person may not have, and sending them to GitHub for five steps is where sync stops being worth it. What is made is private and has no first commit (a repository with its own first commit refuses the notes push as an unrelated history). A key that may not create repositories is answered with the permission it needs ("Administration: Read and write"), not with GitHub's sentence.
 - **Sync is three fields, not five GitHub steps.** Settings opens the Sync part with one sentence saying the repository is the person's own, then numbers the fields 1. The key, 2. The repository, 3. This computer; the five steps of making a GitHub token wait behind "How to get a token?", closed. The action that ends the setup is the filled button, because it is the point of the part. Each size setting says which part of the app it changes under the field.
 - **One word, one thing.** "Folder" is where a note's file is: the bottom bar shows it ("Work", "No folder") and moves the note; a new name creates the folder. The due date has its own button and is not counted again under Properties; the notes table calls it "Due" and shows dates as the Modified column does. The sidebar's sync is "Sync now", never "Back up". Settings name what each size changes: "Interface size", "Text size in notes".
 - **Callouts read as in Obsidian.** The `[!type]` marker is hidden unless the caret is on its line; the title is bold in the callout's colour on its own line; the body is not italic. The file keeps the text as written.
-- **The agent terminal sits under the note.** A bottom dock in the content column (⌘J or Ctrl+`, the terminal button at the foot of the note and in the board header, the note's three-dot menu, or the palette; the sidebar has no Terminal row), in the theme's own colours and Medeo Mono, opened in the notes folder. Its header keeps in view only the label, the tabs ("Shell 1"…, each its own shell, up to six, + for a new one, × to close), "Agent changes: N" when there are any, "Start <agent>", ⋯ and hide; search (also ⌘F: Enter, Shift+Enter, Esc), restart and the agent's rules sit behind ⋯, with a small dot on ⋯ while the rules are missing. Hiding keeps the shells running. A note path in the output is underlined and opens the note. It opens at 45% of the window (never under 320px) until its top edge is dragged (double-click resets). It exists only in the desktop app: a browser or a phone shows no trace of it. Files the agent writes appear on the board, in the tree and in the open note as it writes them.
+- **The agent terminal sits under the note.** A bottom dock in the content column (⌘J or Ctrl+`, the terminal button at the foot of the note and in the board header, the note's three-dot menu, or the palette; the sidebar has no Terminal row), in the theme's own colours and JetBrains Mono, opened in the notes folder. Its header keeps in view only the label, the tabs ("Shell 1"…, each its own shell, up to six, + for a new one, × to close), "Agent changes: N" when there are any, "Start <agent>", ⋯ and hide; search (also ⌘F: Enter, Shift+Enter, Esc), restart and the agent's rules sit behind ⋯, with a small dot on ⋯ while the rules are missing. Hiding keeps the shells running. A note path in the output is underlined and opens the note. It opens at 45% of the window (never under 320px) until its top edge is dragged (double-click resets). It exists only in the desktop app: a browser or a phone shows no trace of it. Files the agent writes appear on the board, in the tree and in the open note as it writes them.
 - **The agent is one button away, never a chat to learn.** The terminal's header starts the agent chosen in Settings ("Start Claude Code"); the note's ⋯ menu asks it about this note (not offered for a locked note), typing the question with the cursor left where the person writes. Until the notes folder has rules for the agent, the header carries a quiet underlined link reading "Add rules for the agent".
 - **The agent's edits wait for the person.** Notes the agent changed carry a blue "Agent" label on the board and a blue dot in the tree; the terminal's header shows "Agent changes: N". The review window lists them (New, Changed, Deleted) beside the difference against how they were when the agent started, with Keep and Revert for one file or all. Kept edits go to the other devices as "Agent edits"; until then nothing the agent did leaves this computer.
 - **A paused sync says why.** When an agent's edit waiting for review was also changed on another device, the sync stops before git would fail and says so in words, naming the notes; the sidebar keeps a blue "Sync waits for agent changes" link to the review until they are kept or reverted.
@@ -569,7 +569,7 @@ The editor renders Markdown constructs that a CommonMark parser does not know, a
 ### Do:
 
 - **Do** read every color through `var(--token)` and every family through `var(--font-family)`; use `.font-mono` only for code.
-- **Do** check a new screen in Medeo Sans, in Medeo Mono and in one serif from the library: hierarchy must hold in all three, through size and weight alone.
+- **Do** check a new screen in JetBrains Mono, in IBM Plex Sans and in Source Serif 4: hierarchy must hold in all three, through size and weight alone.
 - **Do** keep surfaces flat at rest and let hover supply the lift. A 0.5px rise with `shadow-xl` is the system's only standard "this is alive" signal.
 - **Do** set metadata uppercase at `9-10px` with `0.1-0.16em` tracking, at or below `--text-secondary` opacity.
 - **Do** express a note's color as a 13% tint plus an 18% blurred glow.

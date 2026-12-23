@@ -82,7 +82,7 @@ test('режим «Показать файл» сохраняет текст к�
   await expect(page.getByTestId('raw-html-notice')).toHaveCount(0);
 });
 
-test('код в редакторе набран Medeo Mono, а не системным monospace', async ({ page }) => {
+test('код в редакторе набран JetBrains Mono, а не системным monospace', async ({ page }) => {
   const title = uniqueTitle('Code Font');
   await make(page, title, 'Inline `code`.\n\n```js\nconst answer = 42;\n```\n');
   await openNote(page, title);
@@ -90,9 +90,9 @@ test('код в редакторе набран Medeo Mono, а не систем
   const fonts = await page.evaluate(() => ({
     inline: getComputedStyle(document.querySelector('.ProseMirror code')).fontFamily,
     block: getComputedStyle(document.querySelector('.ProseMirror pre')).fontFamily,
-    loaded: document.fonts.check('16px "Medeo Mono"'),
+    loaded: document.fonts.check('16px "JetBrains Mono"'),
   }));
-  expect(fonts.inline).toContain('Medeo Mono');
-  expect(fonts.block).toContain('Medeo Mono');
+  expect(fonts.inline).toContain('JetBrains Mono');
+  expect(fonts.block).toContain('JetBrains Mono');
   expect(fonts.loaded).toBe(true);
 });

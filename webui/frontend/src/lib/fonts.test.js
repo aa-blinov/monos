@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_FONT,
+  currentFontName,
   fontOptions,
   fontSizeOptions,
   lineHeightOptions,
@@ -16,9 +18,20 @@ test('fontOptions содержит известные семейства с ка
     assert.ok(opt.family);
     assert.ok(['mono', 'sans', 'serif', 'display', 'system'].includes(opt.category), `unexpected category ${opt.category}`);
   }
-  // Medeo Sans обязателен — это дефолт в stores.js, Medeo Mono остаётся для кода
-  assert.ok(fontOptions.some((o) => o.name === 'Medeo Sans'));
-  assert.ok(fontOptions.some((o) => o.name === 'Medeo Mono'));
+  assert.equal(DEFAULT_FONT, 'JetBrains Mono');
+  assert.ok(fontOptions.some((o) => o.name === 'JetBrains Mono'));
+  assert.ok(fontOptions.some((o) => o.name === 'IBM Plex Sans'));
+  assert.ok(fontOptions.some((o) => o.name === 'Source Serif 4'));
+  assert.ok(!fontOptions.some((o) => o.name.startsWith('Medeo')));
+});
+
+test('currentFontName переводит старые сохранённые имена на пресет @monos/ui', () => {
+  assert.equal(currentFontName('Medeo Mono'), 'JetBrains Mono');
+  assert.equal(currentFontName('Medeo Sans'), 'IBM Plex Sans');
+  assert.equal(currentFontName('Medeo Pixel'), 'Source Serif 4');
+  assert.equal(currentFontName('Inter'), 'IBM Plex Sans');
+  assert.equal(currentFontName('JetBrains Mono'), 'JetBrains Mono');
+  assert.equal(currentFontName('Source Serif 4'), 'Source Serif 4');
 });
 
 test('fontSizeOptions покрывает small/medium/large', () => {

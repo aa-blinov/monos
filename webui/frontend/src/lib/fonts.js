@@ -1,13 +1,12 @@
 export const fontOptions = [
   // The system's own interface font (San Francisco on a Mac, Segoe UI on Windows): nothing to load, native look.
   { name: 'System', family: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif', category: 'system' },
-  // The three that ship with the app (public/fonts): Medeo, Latin and Cyrillic.
-  { name: 'Medeo Mono', family: '"Medeo Mono", ui-monospace, SFMono-Regular, Menlo, monospace', category: 'mono' },
-  { name: 'Medeo Sans', family: '"Medeo Sans", system-ui, -apple-system, "Segoe UI", sans-serif', category: 'sans' },
-  { name: 'Medeo Pixel', family: '"Medeo Pixel", ui-monospace, monospace', category: 'display' },
+  // The three that ship with the app (public/fonts), matching the @monos/ui preset: Latin and Cyrillic.
+  { name: 'JetBrains Mono', family: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace", category: 'mono' },
+  { name: 'IBM Plex Sans', family: "'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif", category: 'sans' },
+  { name: 'Source Serif 4', family: "'Source Serif 4', Georgia, 'Times New Roman', serif", category: 'serif' },
   { name: 'Roboto', family: '"Roboto", system-ui, sans-serif', category: 'sans' },
   { name: 'Fira Sans', family: '"Fira Sans", system-ui, sans-serif', category: 'sans' },
-  { name: 'IBM Plex Sans', family: '"IBM Plex Sans", system-ui, sans-serif', category: 'sans' },
   { name: 'PT Sans', family: '"PT Sans", system-ui, sans-serif', category: 'sans' },
   { name: 'Noto Sans', family: '"Noto Sans", system-ui, sans-serif', category: 'sans' },
   { name: 'Georgia', family: 'Georgia, "Times New Roman", ui-serif, serif', category: 'serif' },
@@ -16,14 +15,14 @@ export const fontOptions = [
   { name: 'Fira Code', family: '"Fira Code", ui-monospace, monospace', category: 'mono' },
 ];
 
-export const DEFAULT_FONT = 'Medeo Sans';
+export const DEFAULT_FONT = 'JetBrains Mono';
 
-// The faces the app shipped before Medeo. JetBrains Mono was the default, so it follows the new default, Medeo Sans;
-// Inter becomes Medeo Sans as well, and a serif stays a serif (the system's Georgia), not a pixel face.
+// Previous font defaults mapped to their @monos/ui preset equivalents so saved preferences stay valid.
 const LEGACY_FONTS = {
-  'JetBrains Mono': 'Medeo Sans',
-  Inter: 'Medeo Sans',
-  'Source Serif 4': 'Georgia',
+  'Medeo Mono': 'JetBrains Mono',
+  'Medeo Sans': 'IBM Plex Sans',
+  'Medeo Pixel': 'Source Serif 4',
+  Inter: 'IBM Plex Sans',
 };
 
 export function currentFontName(name) {
