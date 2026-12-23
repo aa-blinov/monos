@@ -44,11 +44,12 @@ afterEach(() => {
 });
 
 test('CommandPalette показывает Pinned, Recent и Templates', async () => {
-  const { component } = render(CommandPalette, { open: true, mode: 'commands' });
   const openNoteHandler = vi.fn();
   const commandHandler = vi.fn();
-  component.$on('openNote', openNoteHandler);
-  component.$on('command', commandHandler);
+  const { rerender } = render(CommandPalette, {
+    props: { open: true, mode: 'commands' },
+    events: { openNote: openNoteHandler, command: commandHandler },
+  });
 
   await waitFor(() => expect(screen.getByText(uiText.commandPalette.sections.pinned)).toBeTruthy());
   await waitFor(() => expect(screen.getByText(uiText.commandPalette.sections.recent)).toBeTruthy());
@@ -59,7 +60,7 @@ test('CommandPalette показывает Pinned, Recent и Templates', async ()
     detail: { path: 'notes/Work/Alpha.md', name: 'Alpha Note', isDir: false },
   }));
 
-  await component.$set({ open: true, mode: 'commands' });
+  await rerender({ open: true, mode: 'commands' });
   await fireEvent.input(screen.getByPlaceholderText(uiText.commandPalette.placeholder), {
     target: { value: 'meeting' },
   });
@@ -83,9 +84,11 @@ test('Pinned и Recent сужаются по вводу, даже если за�
 test('CommandPalette показывает шаблоны на русском языке', async () => {
   locale.set('ru');
   const ruText = translations.ru;
-  const { component } = render(CommandPalette, { open: true, mode: 'commands' });
   const commandHandler = vi.fn();
-  component.$on('command', commandHandler);
+  render(CommandPalette, {
+    props: { open: true, mode: 'commands' },
+    events: { command: commandHandler },
+  });
 
   await waitFor(() => expect(screen.getByText(ruText.commandPalette.sections.templates)).toBeTruthy());
   expect(screen.getByText('Дневная заметка')).toBeTruthy();

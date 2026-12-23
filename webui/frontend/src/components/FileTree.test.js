@@ -19,15 +19,17 @@ function createDataTransfer() {
 }
 
 test('FileTree диспатчит navigate для файла', async () => {
-  const { component } = render(FileTree, {
-    node: {
-      path: 'notes/Inbox.md',
-      name: 'Inbox.md',
-      is_dir: false,
-    },
-  });
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  render(FileTree, {
+    props: {
+      node: {
+        path: 'notes/Inbox.md',
+        name: 'Inbox.md',
+        is_dir: false,
+      },
+    },
+    events: { navigate: navigateHandler },
+  });
 
   await fireEvent.click(screen.getByRole('button', { name: 'Inbox' }));
 
@@ -98,22 +100,24 @@ test('title= на любом элементе показывается обще�
 });
 
 test('FileTree раскрывает папку и пробрасывает navigate от вложенного файла', async () => {
-  const { component } = render(FileTree, {
-    node: {
-      path: 'notes/Work',
-      name: 'Work',
-      is_dir: true,
-      children: [
-        {
-          path: 'notes/Work/Alpha.md',
-          name: 'Alpha.md',
-          is_dir: false,
-        },
-      ],
-    },
-  });
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  render(FileTree, {
+    props: {
+      node: {
+        path: 'notes/Work',
+        name: 'Work',
+        is_dir: true,
+        children: [
+          {
+            path: 'notes/Work/Alpha.md',
+            name: 'Alpha.md',
+            is_dir: false,
+          },
+        ],
+      },
+    },
+    events: { navigate: navigateHandler },
+  });
 
   await fireEvent.click(screen.getByRole('button', { name: 'Work' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
@@ -126,16 +130,18 @@ test('FileTree раскрывает папку и пробрасывает navig
 });
 
 test('FileTree диспатчит rightClick с координатами и метаданными узла', async () => {
-  const { component } = render(FileTree, {
-    node: {
-      path: 'notes/Projects',
-      name: 'Projects',
-      is_dir: true,
-      children: [],
-    },
-  });
   const rightClickHandler = vi.fn();
-  component.$on('rightClick', rightClickHandler);
+  render(FileTree, {
+    props: {
+      node: {
+        path: 'notes/Projects',
+        name: 'Projects',
+        is_dir: true,
+        children: [],
+      },
+    },
+    events: { rightClick: rightClickHandler },
+  });
 
   await fireEvent.contextMenu(screen.getByRole('button', { name: 'Projects' }), {
     clientX: 120,
@@ -156,16 +162,18 @@ test('FileTree диспатчит rightClick с координатами и ме
 });
 
 test('FileTree диспатчит moveFile при переносе файла в папку', async () => {
-  const { component } = render(FileTree, {
-    node: {
-      path: 'notes/Archive',
-      name: 'Archive',
-      is_dir: true,
-      children: [],
-    },
-  });
   const moveHandler = vi.fn();
-  component.$on('moveFile', moveHandler);
+  render(FileTree, {
+    props: {
+      node: {
+        path: 'notes/Archive',
+        name: 'Archive',
+        is_dir: true,
+        children: [],
+      },
+    },
+    events: { moveFile: moveHandler },
+  });
   const target = screen.getByRole('button', { name: 'Archive' });
   const dataTransfer = createDataTransfer();
   dataTransfer.setData('text/plain', 'notes/Inbox.md');

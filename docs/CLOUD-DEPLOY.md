@@ -15,25 +15,40 @@ dependencies:
   Content-Security-Policy, immutable asset caching, `HSTS`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   and `X-Content-Type-Options: nosniff`.
 
-## Option 1: Docker Compose + Caddy (recommended)
+## Option 1: Docker Compose from repo root (recommended)
 
-1. Copy the environment template and fill in your real domain, secret, and mailer settings:
+The root [compose.yaml](../compose.yaml) supports both reverse-proxy deployments (Portainer, Coolify, Dokploy,
+Nginx, Traefik, Cloudflare Tunnel, or host Caddy) and standalone VPS deployments with automatic TLS.
+
+1. Copy the environment template at the repository root and fill in your real domain, secret, and mailer settings:
 
    ```bash
-   cd cloud/deploy
    cp .env.example .env
    openssl rand -base64 32  # paste into CLOUD_BOOTSTRAP_TOKEN
    ```
 
-2. Point DNS for `CLOUD_DOMAIN` to your server (ports `80` and `443` open).
-3. Build and start the stack:
+2. Choose one launch mode:
 
-   ```bash
-   docker compose up -d --build
-   ```
+   - **Behind your own reverse proxy** (binds `127.0.0.1:8001` by default, configurable via `CLOUD_BIND_HOST` and
+     `CLOUD_HTTP_PORT`):
+
+     ```bash
+     docker compose up -d --build
+     ```
+
+   - **Standalone VPS with automatic Let's Encrypt TLS via Caddy** (point DNS for `CLOUD_DOMAIN` to your server and
+     open ports `80` and `443`):
+
+     ```bash
+     docker compose --profile caddy up -d --build
+     ```
 
 Caddy provisions and renews TLS certificates automatically, enforces a 55 MB request body limit (matching the
-50 MB attachment/archive upload limit), and proxies traffic to `monos-cloud:8001`.
+50 MB attachment/archive upload limit), waits until `monos-cloud` reports healthy, and proxies traffic to
+`monos-cloud:8001`.
+
+The alternative self-contained stack in `cloud/deploy/docker-compose.yml` always starts both `monos-cloud` and Caddy
+together (`cd cloud/deploy && cp .env.example .env && docker compose up -d --build`).
 
 ## Option 2: Direct Node.js 22+ behind a reverse proxy
 

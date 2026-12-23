@@ -58,7 +58,7 @@ test('RichEditor keeps scrolling inside the editor body', () => {
 
 test('RichEditor does not add programmatic content loads to undo history', async () => {
   const onUpdate = vi.fn();
-  const { component } = render(RichEditor, {
+  const { component, rerender } = render(RichEditor, {
     content: '',
     onUpdate,
   });
@@ -66,7 +66,7 @@ test('RichEditor does not add programmatic content loads to undo history', async
   const undoButton = screen.getByLabelText(uiText.richEditor.undo);
   await waitFor(() => expect(undoButton.disabled).toBe(true));
 
-  component.$set({ content: 'Loaded **note** body' });
+  await rerender({ content: 'Loaded **note** body' });
 
   await waitFor(() => {
     expect(component.getMarkdown()).toContain('Loaded **note** body');
@@ -289,8 +289,7 @@ test('RichEditor: Cloud attachment activation and paste/drop have zero Local eff
     },
   };
 
-  async function drive(rendered, controlName) {
-    rendered.component.$on('imageClick', () => effects.imageClick.push(controlName));
+  async function drive() {
     const input = screen.getByTestId('rich-editor-input');
     await waitFor(() => expect(document.querySelector('.file-attachment')).toBeTruthy());
     const image = document.querySelector('img[data-attachment-path]');
@@ -311,8 +310,11 @@ test('RichEditor: Cloud attachment activation and paste/drop have zero Local eff
   try {
     // Live control: the same DOM events really reach uploads, image activation and the Local shell.
     configureVaultRuntime(createLocalRuntime());
-    const control = render(RichEditor, { ...props, attachmentsEnabled: true, localFilesEnabled: true });
-    await drive(control, 'local');
+    const control = render(RichEditor, {
+      props: { ...props, attachmentsEnabled: true, localFilesEnabled: true },
+      events: { imageClick: () => effects.imageClick.push('local') },
+    });
+    await drive();
     await waitFor(() => {
       expect(effects.image).toEqual(['pixel.png']);
       expect(effects.document).toEqual(['movie.mp4']);
@@ -330,8 +332,11 @@ test('RichEditor: Cloud attachment activation and paste/drop have zero Local eff
       user: { id: 'u' }, vaultId: 'v',
       capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
     }));
-    const cloud = render(RichEditor, { ...props, attachmentsEnabled: false, localFilesEnabled: false });
-    await drive(cloud, 'cloud');
+    render(RichEditor, {
+      props: { ...props, attachmentsEnabled: false, localFilesEnabled: false },
+      events: { imageClick: () => effects.imageClick.push('cloud') },
+    });
+    await drive();
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(effects.imageClick, 'image activation does not emit the attachment rename action').toEqual([]);

@@ -7,9 +7,8 @@ const content = 'Начало.\n\n<<<<<<< HEAD\nМоя версия.\n=======\n�
 
 test('выбор для одной части запоминается, «Применить» включается и отдаёт выбор', async () => {
   locale.set('en');
-  const { component } = render(ConflictNoteView, { content });
   const resolve = vi.fn();
-  component.$on('resolve', resolve);
+  render(ConflictNoteView, { props: { content }, events: { resolve } });
 
   const both = screen.getByRole('button', { name: uiText.editor.conflictKeepBoth });
   const applyButtons = () => screen.getAllByRole('button', { name: uiText.editor.conflictApply });
@@ -32,9 +31,8 @@ test('версии названы устройствами, изменённые
   locale.set('ru');
   const sides = { ours: { device: 'Ноутбук', date: new Date().toISOString() }, theirs: { device: 'Телефон', date: new Date().toISOString() } };
   const twoParts = '<<<<<<< HEAD\nВыезд: суббота, 9:00.\n=======\nВыезд: пятница, 6:30.\n>>>>>>> origin/master\n\nСередина.\n\n<<<<<<< HEAD\n- плед\n=======\n- термос\n>>>>>>> origin/master\n';
-  const { component, container } = render(ConflictNoteView, { content: twoParts, sides });
   const resolve = vi.fn();
-  component.$on('resolve', resolve);
+  const { container } = render(ConflictNoteView, { props: { content: twoParts, sides }, events: { resolve } });
 
   expect(screen.getAllByRole('button', { name: 'Оставить: Телефон' })).toHaveLength(2);
   expect(screen.getAllByTestId('conflict-ours-label')[0].textContent).toMatch(/Ноутбук \(это устройство\)/);
@@ -57,9 +55,8 @@ test('без сведений об устройствах версии назы�
 
 test('«Написать свою» открывает поле с текстом этого устройства и отдаёт написанное', async () => {
   locale.set('ru');
-  const { component } = render(ConflictNoteView, { content });
   const resolve = vi.fn();
-  component.$on('resolve', resolve);
+  render(ConflictNoteView, { props: { content }, events: { resolve } });
   await fireEvent.click(screen.getByRole('button', { name: 'Написать свою' }));
   const field = screen.getByTestId('conflict-own-text');
   expect(field.value).toBe('Моя версия.');

@@ -36,9 +36,10 @@ test('свёрнутое оглавление остаётся в DOM и пря�
 
 /** Рендер панели с подпиской на navigate — событие летит из компонента. */
 function mount() {
-  const result = render(OutlinePanel, { content: NOTE });
-  result.component.$on('navigate', (e) => events.push(e.detail));
-  return result;
+  return render(OutlinePanel, {
+    props: { content: NOTE },
+    events: { navigate: (e) => events.push(e.detail) },
+  });
 }
 
 test('заголовок панели — второй уровень: заголовок заметки выше уже H1, пропуск уровня ломает оглавление для скринридера', async () => {
@@ -66,8 +67,10 @@ test('клик по пункту отдаёт родителю текст заг
 
 test('клик по второму одинаковому заголовку отдаёт номер повтора', async () => {
   const repeated = '# Note\n\n## Summary\n\nA\n\n## Details\n\nB\n\n## Summary\n\nC';
-  const { component } = render(OutlinePanel, { content: repeated });
-  component.$on('navigate', (e) => events.push(e.detail));
+  render(OutlinePanel, {
+    props: { content: repeated },
+    events: { navigate: (e) => events.push(e.detail) },
+  });
 
   const summaries = screen.getAllByTestId('outline-item').filter((el) => el.textContent.trim() === 'Summary');
   await fireEvent.click(summaries[1]);

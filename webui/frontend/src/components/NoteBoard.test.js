@@ -81,9 +81,8 @@ afterEach(() => {
 });
 
 test('NoteBoard открывает карточку сразу в полную заметку', async () => {
-  const { component } = render(NoteBoard, { notes });
   const openFull = vi.fn();
-  component.$on('openFull', openFull);
+  render(NoteBoard, { props: { notes }, events: { openFull } });
 
   await fireEvent.click(screen.getByRole('button', { name: /Alpha/ }));
 
@@ -232,9 +231,8 @@ test('NoteBoard показывает дату изменения, если он�
 });
 
 test('NoteBoard показывает псевдо-карточку создания заметки первой', async () => {
-  const { component } = render(NoteBoard, { notes, showCreateCard: true });
   const createNote = vi.fn();
-  component.$on('createNote', createNote);
+  render(NoteBoard, { props: { notes, showCreateCard: true }, events: { createNote } });
 
   const createCard = screen.getByTestId('board-create-card');
   const alphaCard = screen.getByRole('button', { name: /Alpha/ });

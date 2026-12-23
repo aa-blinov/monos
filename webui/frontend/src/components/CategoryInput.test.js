@@ -14,16 +14,21 @@ beforeEach(() => {
   commits = [];
 });
 
-function mount(props = {}) {
+function mount(props = {}, events = {}) {
   const result = render(CategoryInput, {
-    value: '',
-    suggestions: SUGGESTIONS,
-    label: 'Category',
-    listLabel: 'Category suggestions',
-    testid: 'category',
-    ...props,
+    props: {
+      value: '',
+      suggestions: SUGGESTIONS,
+      label: 'Category',
+      listLabel: 'Category suggestions',
+      testid: 'category',
+      ...props,
+    },
+    events: {
+      commit: (event) => commits.push(event.detail),
+      ...events,
+    },
   });
-  result.component.$on('commit', (event) => commits.push(event.detail));
   return { ...result, input: screen.getByRole('combobox', { name: 'Category' }) };
 }
 
@@ -102,9 +107,8 @@ test('без изменений ничего не сохраняется', async
 });
 
 test('событие open уходит при фокусе, чтобы родитель подгрузил подсказки', async () => {
-  const { component, input } = mount();
   const open = vi.fn();
-  component.$on('open', open);
+  const { input } = mount({}, { open });
 
   await fireEvent.focus(input);
 

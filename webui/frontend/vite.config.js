@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import { coverageConfigDefaults } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { svelteTesting } from "@testing-library/svelte/vite";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -129,7 +130,7 @@ export default defineConfig(({ mode }) => {
   const isCloud = mode === "cloud";
 
   return {
-    plugins: [svelte(), contentSecurityPolicy(), ...(isCloud ? [cloudHistoryFallback(), cloudArtifactBoundary()] : [])],
+    plugins: [svelte(), ...(process.env.VITEST ? [svelteTesting({ autoCleanup: false })] : []), contentSecurityPolicy(), ...(isCloud ? [cloudHistoryFallback(), cloudArtifactBoundary()] : [])],
     // Under vitest, Svelte would resolve to its server build, where onMount never runs.
     // Components in jsdom must get the browser build, as they do in the app.
     resolve: process.env.VITEST

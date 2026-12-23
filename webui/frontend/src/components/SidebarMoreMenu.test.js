@@ -10,9 +10,8 @@ beforeEach(() => {
 const PLACE_TESTIDS = ['open-map', 'open-favorites', 'open-attachments', 'open-templates', 'open-trash'];
 
 test('«Прочее»: инструменты идут по порядку, корзина последней', async () => {
-  const { component } = render(SidebarMoreMenu);
   const trash = vi.fn();
-  component.$on('openTrash', trash);
+  render(SidebarMoreMenu, { events: { openTrash: trash } });
 
   // Collapsed by default: the foot keeps its three rows until the reader asks for the places.
   expect(screen.queryByTestId('open-trash')).toBeNull();
@@ -63,9 +62,8 @@ test('развёрнутая строка без открытого места �
 });
 
 test('на телефоне выбранный пункт закрывает боковую панель', async () => {
-  const { component } = render(SidebarMoreMenu, { mobile: true });
   const picked = vi.fn();
-  component.$on('picked', picked);
+  render(SidebarMoreMenu, { props: { mobile: true }, events: { picked } });
 
   await fireEvent.click(screen.getByTestId('open-more'));
   await fireEvent.click(screen.getByTestId('open-map'));

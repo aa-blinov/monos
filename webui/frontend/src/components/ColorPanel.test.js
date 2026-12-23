@@ -10,17 +10,21 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(ColorPanel, {
-    value: OPTIONS[0],
-    options: OPTIONS,
-    saving: false,
-    panelClass: 'panel',
-    labelClass: 'panel-label',
-    focusAction: () => {},
-    ...props,
-  });
   const picks = [];
-  result.component.$on('pick', (event) => picks.push(event.detail));
+  const result = render(ColorPanel, {
+    props: {
+      value: OPTIONS[0],
+      options: OPTIONS,
+      saving: false,
+      panelClass: 'panel',
+      labelClass: 'panel-label',
+      focusAction: () => {},
+      ...props,
+    },
+    events: {
+      pick: (event) => picks.push(event.detail),
+    },
+  });
   return { ...result, picks };
 }
 

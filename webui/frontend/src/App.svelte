@@ -18,7 +18,7 @@
 <script>
   import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
-  import { Router, Route, navigate } from 'svelte-routing';
+  import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
   import { Button, IconButton } from '@monos/ui';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
@@ -260,6 +260,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
   function setRoutePath(pathname) {
     routePath = pathname;
+  }
+
+  $: if ($routerLocation?.pathname && $routerLocation.pathname !== routePath) {
+    routePath = $routerLocation.pathname;
   }
 
   // The wide window remembers whether its sidebar was open; a narrow window always starts with it closed,
@@ -566,6 +570,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   onMount(() => {
     setSidebarOpen(true);
     updateMobileState();
+    syncLocation();
     setRoutePath(window.location.pathname);
     if (routePath === '/') $noteView = 'board';
     // A link to a note opens that note, also in a fresh window or from another device, where the
@@ -1250,7 +1255,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
 <svelte:window on:resize={updateMobileState} on:keydown={handleKeydown} />
 
-<Router>
   <div class="{embedded ? 'flex min-h-0 flex-1 flex-col' : 'h-screen flex flex-col'} bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans antialiased overflow-hidden"
     role="presentation"
     on:dragover={localMode ? handleDragOver : noop}
@@ -1406,11 +1410,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             </div>
           </section>
         {:else}
-        <Route path="/notes/*" let:params>
+        {#if noteRouteParam(routePath) !== null}
           {#await import('./components/NotePage.svelte') then notePage}
             <svelte:component
               this={notePage.default}
-              path={params['*']}
+              path={noteRouteParam(routePath)}
               editorCommand={$editorViewCommand}
               on:navigate={handleNavigate}
               on:goHome={goHome}
@@ -1424,8 +1428,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:showOnMap={(e) => openMap(e.detail.path)}
             />
           {/await}
-        </Route>
-        <Route path="/settings">
+        {:else if routePath === '/settings'}
           {#if localMode}
             <!-- Loaded when opened: the largest screen in the app, and the board opens without it. -->
             {#await import('./components/Settings.svelte') then settingsModule}
@@ -1436,42 +1439,35 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               <svelte:component this={cloudSettingsModule.default} on:notesImported={handleNotesImported} />
             {/await}
           {/if}
-        </Route>
-        <Route path="/help">
+        {:else if routePath === '/help'}
           <!-- Loaded when opened: a long text no other page needs. -->
           {#key helpRequest}
             {#await import('./components/HelpView.svelte') then helpModule}
               <svelte:component this={helpModule.default} />
             {/await}
           {/key}
-        </Route>
-        <Route path="/trash">
+        {:else if routePath === '/trash'}
           {#await import('./components/TrashView.svelte') then trashModule}
             <svelte:component this={trashModule.default} on:restored={handleTrashRestored} on:deleted={refreshAfterTrashChange} />
           {/await}
-        </Route>
-        <Route path="/templates">
+        {:else if routePath === '/templates'}
           <!-- Редкий экран: его код грузится, только когда пользователь туда пришёл. -->
           {#await import('./components/TemplateManager.svelte') then templateManager}
             <svelte:component this={templateManager.default} />
           {/await}
-        </Route>
-        <Route path="/properties">
+        {:else if routePath === '/properties'}
           {#await import('./components/PropertiesView.svelte') then propertiesView}
             <svelte:component this={propertiesView.default} on:navigate={handleNavigate} />
           {/await}
-        </Route>
-        <Route path="/favorites">
+        {:else if routePath === '/favorites'}
           {#await import('./components/FavoritesView.svelte') then favoritesView}
             <svelte:component this={favoritesView.default} on:navigate={handleNavigate} />
           {/await}
-        </Route>
-        <Route path="/attachments">
+        {:else if routePath === '/attachments'}
           {#await import('./components/AttachmentsView.svelte') then attachmentsView}
             <svelte:component this={attachmentsView.default} on:navigate={handleNavigate} />
           {/await}
-        </Route>
-        <Route path="/map">
+        {:else if routePath === '/map'}
           <!-- Fetched when the map is first opened: it carries the layout engine, which nothing else needs. -->
           {#await import('./components/NoteMap.svelte') then noteMap}
             <svelte:component
@@ -1480,8 +1476,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:clearFocus={() => navigate('/map', { replace: true })}
             />
           {/await}
-        </Route>
-        <Route path="/">
+        {:else if routePath === '/'}
           <div bind:this={boardScrollContainer} class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
             <div class="mx-auto max-w-6xl">
               {#if $homeRecentNotes.length === 0}
@@ -1535,10 +1530,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               {/if}
             </div>
           </div>
-        </Route>
-        <Route path="*">
+        {:else}
           <NotFound on:home={goHome} />
-        </Route>
+        {/if}
         {/if}
         {/if}
       </main>
@@ -1657,7 +1651,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       {/if}
     </div>
   {/if}
-</Router>
 
 {#if $agentReviewOpen && localMode}
   <!-- Local only: the review reads Local agent state. The mode gate (not the bridge

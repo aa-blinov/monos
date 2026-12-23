@@ -179,7 +179,7 @@ The version follows Semantic Versioning. A MAJOR bump is reserved for a breaking
 | `webui/frontend/src/` | The Svelte app: `components/`, `lib/` and `stores.js`. |
 | `webui/frontend/e2e/` | The Playwright suite. |
 | `cloud/api/` | The independent Cloud identity and personal vault API (SQLite/FS/SMTP/webhook production adapters and loopback dev stand). |
-| `cloud/deploy/` | Docker Compose, Caddy TLS reverse proxy, and `.env.example` for self-hosting Monos Cloud. |
+| `compose.yaml`, `cloud/deploy/` | Docker Compose (`docker compose up -d --build` behind a proxy, or `--profile caddy` for automatic TLS), Caddyfile, and `.env.example` for self-hosting Monos Cloud. |
 | `clipper/` | The browser extension. |
 | `site/` | The landing page and its screenshots. |
 | `scripts/` | The checks, the icon generator and the acceptance run. |

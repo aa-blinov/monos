@@ -8,23 +8,27 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(NoteTagsPanel, {
-    tags: [],
-    suggestions: ['suggested'],
-    panelClass: 'panel',
-    labelClass: 'panel-label',
-    focusAction: () => {},
-    ...props,
-  });
   const changes = [];
-  result.component.$on('change', (event) => changes.push(event.detail));
+  const result = render(NoteTagsPanel, {
+    props: {
+      tags: [],
+      suggestions: ['suggested'],
+      panelClass: 'panel',
+      labelClass: 'panel-label',
+      focusAction: () => {},
+      ...props,
+    },
+    events: {
+      change: (event) => changes.push(event.detail),
+    },
+  });
   return { ...result, changes };
 }
 
 test('пустой список показывает подсказку для пустого поля, непустой — для продолжения', () => {
   const empty = mount();
   expect(screen.getByTestId('property-tags').getAttribute('placeholder')).toBe(uiText.editor.propertyTagsEmpty);
-  empty.component.$destroy();
+  empty.unmount();
   mount({ tags: ['taken'] });
   expect(screen.getByTestId('property-tags').getAttribute('placeholder')).toBe(uiText.editor.propertyTagsMore);
 });

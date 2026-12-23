@@ -13,17 +13,21 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(ExportPanel, {
-    formats: FORMATS,
-    exporting: false,
-    error: '',
-    panelClass: 'panel',
-    labelClass: 'panel-label',
-    focusAction: () => {},
-    ...props,
-  });
   const picks = [];
-  result.component.$on('pick', (event) => picks.push(event.detail));
+  const result = render(ExportPanel, {
+    props: {
+      formats: FORMATS,
+      exporting: false,
+      error: '',
+      panelClass: 'panel',
+      labelClass: 'panel-label',
+      focusAction: () => {},
+      ...props,
+    },
+    events: {
+      pick: (event) => picks.push(event.detail),
+    },
+  });
   return { ...result, picks };
 }
 

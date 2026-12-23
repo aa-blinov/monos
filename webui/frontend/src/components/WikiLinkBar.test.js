@@ -8,15 +8,19 @@ beforeEach(() => {
 });
 
 function mount(link, props = {}) {
-  const result = render(WikiLinkBar, {
-    link,
-    position: { left: 32, top: 96 },
-    ...props,
-  });
   const events = { open: [], create: [], external: [] };
-  result.component.$on('open', (event) => events.open.push(event.detail));
-  result.component.$on('create', (event) => events.create.push(event.detail));
-  result.component.$on('external', (event) => events.external.push(event.detail));
+  const result = render(WikiLinkBar, {
+    props: {
+      link,
+      position: { left: 32, top: 96 },
+      ...props,
+    },
+    events: {
+      open: (event) => events.open.push(event.detail),
+      create: (event) => events.create.push(event.detail),
+      external: (event) => events.external.push(event.detail),
+    },
+  });
   return { ...result, events };
 }
 

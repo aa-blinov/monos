@@ -207,7 +207,7 @@
                   class:bg-[var(--green)]={taskProgress.isComplete}
                   class:bg-[var(--text-tertiary)]={!taskProgress.isComplete}
                   style={`width: ${taskProgress.percent}%`}
-                />
+                ></span>
               </span>
               <span class="tabular-nums">
                 {$localizedText.editorHeader.taskProgress.label(taskProgress.done, taskProgress.total)}

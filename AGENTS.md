@@ -5,7 +5,7 @@
 ## Стек
 
 - **Backend:** Node.js + Express + better-sqlite3 (`webui/backend/`)
-- **Frontend:** Svelte 4 + Vite + Tailwind + TipTap (`webui/frontend/`)
+- **Frontend:** Svelte 5 + Vite + Tailwind + TipTap (`webui/frontend/`)
 - **БД:** SQLite (файл `webui/.data/notes.db`)
 - **Заметки:** `notes/` — Markdown с wiki-links `[[...]]`
 - **Cloud (в разработке):** Node.js + Express + argon2 + zod (`cloud/api/`) и отдельный Vite-режим `cloud` (`cloud.html` → `dist-cloud/`), только loopback dev-срез

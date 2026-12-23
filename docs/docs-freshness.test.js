@@ -111,7 +111,7 @@ test('docs/STATE.md называет каждый persisted-стор и верн
   assert.deepEqual(missing, [], `STATE.md не называет persisted-сторы: ${missing.join(', ')}`);
   const widthDefault = stores.match(/persisted\('contentWidth',\s*'([^']+)'/)?.[1];
   assert.ok(widthDefault && state.includes(`| \`contentWidth\` | \`'${widthDefault}'\` |`), 'дефолт contentWidth в STATE.md — из stores.js');
-  assert.ok(!state.includes('svelte-spa-router'), 'роутер в STATE.md — svelte-routing, как в зависимостях');
+  assert.ok(!state.includes('svelte-spa-router'), 'роутер в STATE.md — lib/router.js, без устаревшего svelte-spa-router');
   // The ephemeral section is checked the same way: every plain writable() store must be named there,
   // so the section cannot keep describing stores that do not exist (it once listed `isMobile` and
   // `route`, which are App.svelte locals) while real ones go unmentioned.

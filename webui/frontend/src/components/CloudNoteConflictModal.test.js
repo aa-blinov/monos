@@ -10,16 +10,20 @@ beforeEach(() => {
 function mount(props = {}) {
   const events = { reload: 0, saveAsCopy: 0, merge: [] };
   const result = render(CloudNoteConflictModal, {
-    open: true,
-    busy: false,
-    error: '',
-    latestContent: 'server text',
-    localText: 'my dirty text',
-    ...props,
+    props: {
+      open: true,
+      busy: false,
+      error: '',
+      latestContent: 'server text',
+      localText: 'my dirty text',
+      ...props,
+    },
+    events: {
+      reload: () => { events.reload += 1; },
+      saveAsCopy: () => { events.saveAsCopy += 1; },
+      merge: (event) => { events.merge.push(event.detail); },
+    },
   });
-  result.component.$on('reload', () => { events.reload += 1; });
-  result.component.$on('saveAsCopy', () => { events.saveAsCopy += 1; });
-  result.component.$on('merge', (event) => { events.merge.push(event.detail); });
   return { ...result, events };
 }
 

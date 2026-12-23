@@ -61,11 +61,15 @@ afterEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(CloudAuthView, { path: '/login', ...props });
   const events = { verified: [], navigate: [], retry: [] };
-  result.component.$on('verified', (e) => events.verified.push(e.detail));
-  result.component.$on('navigate', (e) => events.navigate.push(e.detail));
-  result.component.$on('retry', () => events.retry.push(true));
+  const result = render(CloudAuthView, {
+    props: { path: '/login', ...props },
+    events: {
+      verified: (e) => events.verified.push(e.detail),
+      navigate: (e) => events.navigate.push(e.detail),
+      retry: () => events.retry.push(true),
+    },
+  });
   return { ...result, events };
 }
 

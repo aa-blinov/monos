@@ -2,7 +2,7 @@ import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testi
 import { get } from 'svelte/store';
 import { tick } from 'svelte';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { navigate } from 'svelte-routing';
+import { navigate } from './lib/router.js';
 import { locale, uiText } from './lib/strings.js';
 import { activeTheme, themeMode, isSearching, noteSaveSignal, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, editorAction } from './stores.js';
 import { homeRecentNotes, homeRecentError, homeRecentLoading, loadHomeRecentNotes } from './lib/dashboard.js';

@@ -7,7 +7,7 @@
    */
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { Button, Checkbox, IconButton, SearchField } from '@monos/ui';
-  import { useLocation } from 'svelte-routing';
+  import { useLocation } from '../lib/router.js';
   import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
   import { Maximize2, Minus, Plus, X } from 'lucide-svelte';
   import { loadGraphRequest } from '../lib/editor-api.js';

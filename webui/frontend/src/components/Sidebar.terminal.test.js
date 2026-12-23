@@ -47,9 +47,8 @@ test('Sidebar держит переключатель терминала вни�
 });
 
 test('Sidebar в телефонной раскладке кладёт терминал в сетку инструментов и закрывает панель', async () => {
-  const { component } = render(Sidebar, { mobile: true });
   const closeHandler = vi.fn();
-  component.$on('toggleSidebar', closeHandler);
+  render(Sidebar, { props: { mobile: true }, events: { toggleSidebar: closeHandler } });
 
   const button = screen.getByTestId('phone-terminal');
   await fireEvent.click(button);

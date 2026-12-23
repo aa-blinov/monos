@@ -22,21 +22,25 @@ const GRAPH = {
 const MENTIONS = [{ path: 'notes/Mention.md', title: 'Mention', phrase: 'Here' }];
 
 function mount(props = {}) {
-  const result = render(RelatedPanel, {
-    items: ITEMS,
-    missing: ['Ghost'],
-    graph: GRAPH,
-    mentions: MENTIONS,
-    mentionFailed: false,
-    panelClass: 'panel',
-    labelClass: 'panel-label',
-    focusAction: () => {},
-    ...props,
-  });
   const events = { open: [], linkmention: [], showmap: [] };
-  result.component.$on('open', (event) => events.open.push(event.detail));
-  result.component.$on('linkmention', (event) => events.linkmention.push(event.detail));
-  result.component.$on('showmap', () => events.showmap.push(true));
+  const result = render(RelatedPanel, {
+    props: {
+      items: ITEMS,
+      missing: ['Ghost'],
+      graph: GRAPH,
+      mentions: MENTIONS,
+      mentionFailed: false,
+      panelClass: 'panel',
+      labelClass: 'panel-label',
+      focusAction: () => {},
+      ...props,
+    },
+    events: {
+      open: (event) => events.open.push(event.detail),
+      linkmention: (event) => events.linkmention.push(event.detail),
+      showmap: () => events.showmap.push(true),
+    },
+  });
   return { ...result, events };
 }
 

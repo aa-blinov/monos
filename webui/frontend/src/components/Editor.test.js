@@ -90,13 +90,12 @@ test('Editor загружает заметку, показывает теги и
     }),
   }));
 
-  const { component } = render(Editor, {
-    currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
-  });
   const fileOpenedHandler = vi.fn();
   const componentNavigateHandler = vi.fn();
-  component.$on('fileOpened', fileOpenedHandler);
-  component.$on('navigate', componentNavigateHandler);
+  render(Editor, {
+    props: { currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false } },
+    events: { fileOpened: fileOpenedHandler, navigate: componentNavigateHandler },
+  });
 
   await waitFor(() => expect(screen.getByDisplayValue('Alpha Note')).toBeTruthy());
   await waitFor(() => expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull());
@@ -122,13 +121,13 @@ test('Editor сообщает меню, что показывает: замет�
     '/api/file?path=notes%2FWork%2FAlpha.md': jsonResponse({ content: 'Alpha body' }),
   }));
 
-  const { component } = render(Editor, {
+  const { rerender } = render(Editor, {
     currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
     editorCommand: null,
   });
 
   await waitFor(() => expect(get(menuState).hasNote).toBe(true));
-  await component.$set({ editorCommand: { kind: 'focus', id: 1 } });
+  await rerender({ editorCommand: { kind: 'focus', id: 1 } });
   await waitFor(() => expect(get(menuState).focus).toBe(true));
 });
 
@@ -159,13 +158,13 @@ test('Editor показывает breadcrumb без отдельного reveal/
 
 test('Editor выполняет команду вида из нативного меню', async () => {
   installFetchMock(createDefaultResponses('notes/Work/Alpha.md'));
-  const { component } = render(Editor, {
+  const { rerender } = render(Editor, {
     currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
   });
 
   await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
   // Меню «Вид» просит заметку сменить вид: режим фокуса и колонка структуры.
-  component.$set({ editorCommand: { kind: 'focus', id: 1 } });
+  await rerender({ editorCommand: { kind: 'focus', id: 1 } });
   await waitFor(() => expect(screen.getByTestId('exit-focus')).toBeTruthy());
 });
 
@@ -179,11 +178,11 @@ test('Editor позволяет перекрасить открытую заме
     }),
     'POST /api/directory/icon?path=notes%2FInbox.md': jsonResponse({ message: 'Icon updated' }),
   }));
-  const { component } = render(Editor, {
-    currentFile: { path: 'notes/Inbox.md', name: 'Inbox.md', isDir: false },
-  });
   const colorChangedHandler = vi.fn();
-  component.$on('noteColorChanged', colorChangedHandler);
+  render(Editor, {
+    props: { currentFile: { path: 'notes/Inbox.md', name: 'Inbox.md', isDir: false } },
+    events: { noteColorChanged: colorChangedHandler },
+  });
 
   await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
   await waitFor(() => expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull());
@@ -246,7 +245,7 @@ test('Editor сохраняет текущую поверхность при п�
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Editor, {
+  const { rerender } = render(Editor, {
     currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false },
   });
 
@@ -254,7 +253,7 @@ test('Editor сохраняет текущую поверхность при п�
   const editorInput = screen.getByTestId('rich-editor-input');
   expect(editorInput.value).toBe('Alpha body');
 
-  component.$set({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
   await tick();
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/file?path=notes%2FBeta.md')).toBe(true));
 
@@ -306,7 +305,7 @@ test('Editor не пересоздаёт панели при переходе н
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Editor, {
+  const { rerender } = render(Editor, {
     currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false },
   });
 
@@ -314,7 +313,7 @@ test('Editor не пересоздаёт панели при переходе н
   const properties = screen.getByTestId('note-properties');
   const footer = screen.getByTestId('editor-footer');
 
-  component.$set({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
   await tick();
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/file?path=notes%2FBeta.md')).toBe(true));
 
@@ -388,17 +387,17 @@ test('Editor открывает заметку снова после возвр�
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Editor, {
+  const { rerender } = render(Editor, {
     currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false },
   });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
 
-  component.$set({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
   await tick();
   await waitFor(() => expect(betaRequests).toBe(1));
 
   // Вернулись на уже открытую Alpha, пока Beta ещё грузится: новой загрузки нет.
-  component.$set({ currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false } });
+  await rerender({ currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false } });
   await tick();
 
   // Ответ на Beta приходит после возврата и отбрасывается, но загрузка завершается.
@@ -406,7 +405,7 @@ test('Editor открывает заметку снова после возвр�
   await waitFor(() => expect(screen.getByTestId('editor-footer').inert).toBe(false));
 
   // Теперь Beta снова выбрана: она должна загрузиться, а не остаться на Alpha.
-  component.$set({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
   await tick();
   await waitFor(() => expect(betaRequests).toBe(2));
   await waitFor(() => expect(screen.getByDisplayValue('Beta')).toBeTruthy());
@@ -526,11 +525,11 @@ test('Editor удаляет заметку', async () => {
     'DELETE /api/file?path=notes%2FInbox.md': jsonResponse({ message: 'Deleted' }),
   }));
 
-  const { component } = render(Editor, {
-    currentFile: { path: 'notes/Inbox.md', name: 'Inbox.md', isDir: false },
-  });
   const deletedHandler = vi.fn();
-  component.$on('fileDeleted', deletedHandler);
+  render(Editor, {
+    props: { currentFile: { path: 'notes/Inbox.md', name: 'Inbox.md', isDir: false } },
+    events: { fileDeleted: deletedHandler },
+  });
 
   await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
 
@@ -695,7 +694,7 @@ test('Editor сохраняет старую заметку при быстро�
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Editor, {
+  const { rerender } = render(Editor, {
     currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false },
   });
 
@@ -712,7 +711,7 @@ test('Editor сохраняет старую заметку при быстро�
     })
   ));
 
-  component.$set({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
   await tick();
   expect(editorInput.value).toBe('Alpha edit before switch');
 
@@ -756,14 +755,14 @@ test('Editor не теряет черновик, если сохранение �
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Editor, { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } });
+  const { rerender } = render(Editor, { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
   await fireEvent.input(editorInput, { target: { value: 'Unsaved Alpha draft' } });
   await fireEvent.keyDown(editorInput, { key: 's', ctrlKey: true });
   await waitFor(() => expect(screen.getByRole('button', { name: uiText.editor.retry })).toBeTruthy());
 
-  component.$set({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
   await tick();
   expect(editorInput.value).toBe('Unsaved Alpha draft');
   expect(fetchMock.mock.calls.some(([url, init]) => url === `/api/file?path=${encodeURIComponent(betaPath)}` && (init?.method || 'GET') === 'GET')).toBe(false);
@@ -818,11 +817,11 @@ test('Editor не применяет результат смены цвета к
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Editor, {
-    currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false },
-  });
   const colorChangedHandler = vi.fn();
-  component.$on('noteColorChanged', colorChangedHandler);
+  const { rerender } = render(Editor, {
+    props: { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } },
+    events: { noteColorChanged: colorChangedHandler },
+  });
 
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
@@ -850,7 +849,7 @@ test('Editor не применяет результат смены цвета к
     })
   ));
 
-  component.$set({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
   await tick();
   expect(screen.getByDisplayValue('Alpha')).toBeTruthy();
   saveAlpha.resolve(jsonResponse({ message: 'Saved' }));
@@ -891,17 +890,17 @@ test('Editor не очищает текущую поверхность, если
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Editor, {
-    currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false },
-  });
   const deletedHandler = vi.fn();
-  component.$on('fileDeleted', deletedHandler);
+  const { rerender } = render(Editor, {
+    props: { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } },
+    events: { fileDeleted: deletedHandler },
+  });
 
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
   expect(editorInput.value).toBe('Alpha body');
 
-  component.$set({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
   await tick();
 
   await waitFor(() => expect(deletedHandler).toHaveBeenCalledTimes(1));
@@ -1245,9 +1244,11 @@ test('Cloud: save-as-copy перебирает copyPathCandidates при note_ex
     return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
   });
 
-  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  render(Editor, {
+    props: { currentFile: cloudCurrentFile() },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
   await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
@@ -1468,9 +1469,11 @@ test('Cloud: save-as-copy handoff — copy adopted, no source PUT, modal stays c
     return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
   });
 
-  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  const { rerender } = render(Editor, {
+    props: { currentFile: cloudCurrentFile() },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
   await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
@@ -1486,7 +1489,7 @@ test('Cloud: save-as-copy handoff — copy adopted, no source PUT, modal stays c
   expect(navigated[0].id, 'the whole copy ref rides the existing navigate event').toBe(CLOUD_UUID_COPY);
 
   // Drive the actual original → copy currentFile transition with a deferred copy read.
-  component.$set({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
+  await rerender({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
   await tick();
   await waitFor(() => expect(calls.some((call) => call.url === `/api/cloud/notes/${CLOUD_UUID_COPY}` && call.method === 'GET')).toBe(true), { timeout: 4000 });
 
@@ -1526,7 +1529,7 @@ test('Cloud: save-as-copy handoff — copy adopted, no source PUT, modal stays c
   // Back on the original, its genuine conflict boundary is re-armed.
   await fireEvent.click(screen.getByTestId('conflict-reload'));
   await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), { timeout: 4000 });
-  component.$set({ currentFile: cloudCurrentFile() });
+  await rerender({ currentFile: cloudCurrentFile() });
   await tick();
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Latest server text'), { timeout: 4000 });
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Source edit' } });
@@ -1561,9 +1564,11 @@ test('Cloud: save-as-copy route failure restores the explicit dirty conflict wit
     return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
   });
 
-  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  const { rerender } = render(Editor, {
+    props: { currentFile: cloudCurrentFile() },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
   await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
@@ -1574,7 +1579,7 @@ test('Cloud: save-as-copy route failure restores the explicit dirty conflict wit
   await fireEvent.click(screen.getByTestId('conflict-save-copy'));
   await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
 
-  component.$set({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
+  await rerender({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
   await tick();
   await waitFor(() => expect(copyGets).toBe(1), { timeout: 4000 });
   // The failed copy route restores the explicit dirty conflict — and never writes the source.
@@ -1609,9 +1614,11 @@ test('Cloud: save-as-copy handoff keeps the raw source read-only under the pendi
     return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
   });
 
-  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  render(Editor, {
+    props: { currentFile: cloudCurrentFile() },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   const raw = await screen.findByTestId('raw-source');
   expect(raw.value, 'the HTML note opens in source mode').toContain('<script>alert(1)</script>');
   expect(raw.readOnly, 'outside the handoff the raw source stays editable').toBe(false);
@@ -1665,9 +1672,11 @@ test('Cloud: restored conflict refreshes the latest pane and merges against the 
     return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
   });
 
-  const { component } = render(Editor, { currentFile: cloudCurrentFile() });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  const { rerender } = render(Editor, {
+    props: { currentFile: cloudCurrentFile() },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
   await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
@@ -1677,7 +1686,7 @@ test('Cloud: restored conflict refreshes the latest pane and merges against the 
   await fireEvent.click(screen.getByTestId('conflict-save-copy'));
   await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
 
-  component.$set({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
+  await rerender({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
   await tick();
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await fireEvent.click(screen.getByTestId('conflict-merge'));

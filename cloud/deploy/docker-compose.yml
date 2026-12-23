@@ -4,8 +4,13 @@ services:
       context: ../..
       dockerfile: Dockerfile
     restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       NODE_ENV: production
       CLOUD_HOST: 0.0.0.0
@@ -17,6 +22,18 @@ services:
       - monos_data:/data
     expose:
       - "8001"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8001/api/cloud/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
   caddy:
     image: caddy:2-alpine
@@ -31,7 +48,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - monos-cloud
+      monos-cloud:
+        condition: service_healthy
 
 volumes:
   monos_data:

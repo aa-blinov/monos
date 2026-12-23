@@ -8,17 +8,21 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(CategoryPanel, {
-    value: 'Work',
-    suggestions: [{ name: 'Work', count: 3 }, { name: 'Ideas', count: 1 }],
-    panelClass: 'panel',
-    labelClass: 'panel-label',
-    focusAction: () => {},
-    ...props,
-  });
   const events = { open: [], commit: [] };
-  result.component.$on('open', () => events.open.push(true));
-  result.component.$on('commit', (event) => events.commit.push(event.detail));
+  const result = render(CategoryPanel, {
+    props: {
+      value: 'Work',
+      suggestions: [{ name: 'Work', count: 3 }, { name: 'Ideas', count: 1 }],
+      panelClass: 'panel',
+      labelClass: 'panel-label',
+      focusAction: () => {},
+      ...props,
+    },
+    events: {
+      open: () => events.open.push(true),
+      commit: (event) => events.commit.push(event.detail),
+    },
+  });
   return { ...result, events };
 }
 

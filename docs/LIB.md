@@ -201,6 +201,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `paths.js` | `normalizeNotePath`, `stripNotesPrefix`, etc. — single source of truth for the `notes/` path convention shared between frontend and backend |
 | `paths.test.js` | Trailing slashes, leading slashes, double slashes, root |
+| `router.js` | History-based SPA router (`location`, `useLocation`, `syncLocation`, `navigate`, `noteRouteParam`) replacing `svelte-routing` for Svelte 5 |
+| `router.test.js` | `navigate` push/replace, `syncLocation`, `useLocation`, and percent-decoding in `noteRouteParam` |
 
 ## Sidebar and dashboard
 

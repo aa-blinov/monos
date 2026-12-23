@@ -33,9 +33,8 @@ test('Пользователь может ввести новый текст в 
 });
 
 test('Кнопка Open диспатчит open с renameTo=null если имя не изменилось', async () => {
-  const { component } = render(QuickNoteSavedModal, { note: NOTE });
   const openHandler = vi.fn();
-  component.$on('open', openHandler);
+  render(QuickNoteSavedModal, { props: { note: NOTE }, events: { open: openHandler } });
   const button = screen.getByTestId('quick-note-open-button');
   await fireEvent.click(button);
   expect(openHandler).toHaveBeenCalledTimes(1);
@@ -45,9 +44,8 @@ test('Кнопка Open диспатчит open с renameTo=null если имя
 });
 
 test('Кнопка Open диспатчит open с renameTo=новое-имя.md если имя изменилось', async () => {
-  const { component } = render(QuickNoteSavedModal, { note: NOTE });
   const openHandler = vi.fn();
-  component.$on('open', openHandler);
+  render(QuickNoteSavedModal, { props: { note: NOTE }, events: { open: openHandler } });
   const input = screen.getByTestId('quick-note-name-input');
   input.value = 'shopping list';
   await fireEvent.input(input);
@@ -59,9 +57,8 @@ test('Кнопка Open диспатчит open с renameTo=новое-имя.md
 });
 
 test('Кнопка STAY HERE диспатчит close', async () => {
-  const { component } = render(QuickNoteSavedModal, { note: NOTE });
   const closeHandler = vi.fn();
-  component.$on('close', closeHandler);
+  render(QuickNoteSavedModal, { props: { note: NOTE }, events: { close: closeHandler } });
   const buttons = screen.getAllByRole('button');
   const stayButton = buttons.find((b) => b.textContent && b.textContent.toLowerCase().includes('stay'));
   expect(stayButton).toBeTruthy();
@@ -70,9 +67,8 @@ test('Кнопка STAY HERE диспатчит close', async () => {
 });
 
 test('Enter в input диспатчит open', async () => {
-  const { component } = render(QuickNoteSavedModal, { note: NOTE });
   const openHandler = vi.fn();
-  component.$on('open', openHandler);
+  render(QuickNoteSavedModal, { props: { note: NOTE }, events: { open: openHandler } });
   const input = screen.getByTestId('quick-note-name-input');
   input.focus();
   await fireEvent.keyDown(input, { key: 'Enter' });

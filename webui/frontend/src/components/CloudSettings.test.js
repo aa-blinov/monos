@@ -93,9 +93,10 @@ test('ZIP import previews before confirming and never calls Local /api/*', async
     return new Response('{}', { status: 404 });
   });
 
-  const { component } = render(CloudSettings);
   const importedEvents = [];
-  component.$on('notesImported', (e) => importedEvents.push(e.detail));
+  render(CloudSettings, {
+    events: { notesImported: (e) => importedEvents.push(e.detail) },
+  });
 
   const file = new File([new Uint8Array([80, 75, 3, 4])], 'vault.zip', { type: 'application/zip' });
   const input = screen.getByTestId('cloud-import-zip-input');

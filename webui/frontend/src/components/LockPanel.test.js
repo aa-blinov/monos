@@ -13,16 +13,20 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(LockPanel, {
-    filePath: 'notes/Doc.md',
-    locked: false,
-    unlocked: false,
-    panelClass: 'panel',
-    focusAction: () => {},
-    ...props,
-  });
   const changes = [];
-  result.component.$on('changed', () => changes.push(true));
+  const result = render(LockPanel, {
+    props: {
+      filePath: 'notes/Doc.md',
+      locked: false,
+      unlocked: false,
+      panelClass: 'panel',
+      focusAction: () => {},
+      ...props,
+    },
+    events: {
+      changed: () => changes.push(true),
+    },
+  });
   return { ...result, changes };
 }
 

@@ -13,15 +13,19 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(SlashMenu, {
-    commands: COMMANDS,
-    activeIndex: 1,
-    position: { left: 40, top: 120 },
-    ...props,
-  });
   const events = { pick: [], hover: [] };
-  result.component.$on('pick', (event) => events.pick.push(event.detail));
-  result.component.$on('hover', (event) => events.hover.push(event.detail));
+  const result = render(SlashMenu, {
+    props: {
+      commands: COMMANDS,
+      activeIndex: 1,
+      position: { left: 40, top: 120 },
+      ...props,
+    },
+    events: {
+      pick: (event) => events.pick.push(event.detail),
+      hover: (event) => events.hover.push(event.detail),
+    },
+  });
   return { ...result, events };
 }
 

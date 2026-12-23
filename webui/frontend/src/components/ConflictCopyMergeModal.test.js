@@ -30,9 +30,8 @@ test('чистый merge показывает предпросмотр и отп
     copyVersion: 'copy-v',
   });
   applyConflictCopyMerge.mockResolvedValue({ copyTrashed: true });
-  const { component } = render(ConflictCopyMergeModal, { item });
   const applied = vi.fn();
-  component.$on('applied', applied);
+  render(ConflictCopyMergeModal, { props: { item }, events: { applied } });
 
   const preview = await screen.findByTestId('conflict-merge-preview');
   expect(preview.textContent).toContain('zero');
@@ -58,9 +57,8 @@ test('пересекающаяся часть разрешается через 
     copyVersion: 'copy-v',
   });
   applyConflictCopyMerge.mockResolvedValue({ copyTrashed: true });
-  const { component } = render(ConflictCopyMergeModal, { item });
   const applied = vi.fn();
-  component.$on('applied', applied);
+  render(ConflictCopyMergeModal, { props: { item }, events: { applied } });
 
   expect(await screen.findByTestId('conflict-merge-count')).toBeTruthy();
   await fireEvent.click(screen.getByTestId('conflict-whole-theirs'));

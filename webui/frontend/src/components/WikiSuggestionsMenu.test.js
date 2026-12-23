@@ -13,15 +13,19 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(WikiSuggestionsMenu, {
-    suggestions: SUGGESTIONS,
-    activeIndex: 1,
-    position: { left: 24, top: 80 },
-    ...props,
-  });
   const events = { pick: [], hover: [] };
-  result.component.$on('pick', (event) => events.pick.push(event.detail));
-  result.component.$on('hover', (event) => events.hover.push(event.detail));
+  const result = render(WikiSuggestionsMenu, {
+    props: {
+      suggestions: SUGGESTIONS,
+      activeIndex: 1,
+      position: { left: 24, top: 80 },
+      ...props,
+    },
+    events: {
+      pick: (event) => events.pick.push(event.detail),
+      hover: (event) => events.hover.push(event.detail),
+    },
+  });
   return { ...result, events };
 }
 

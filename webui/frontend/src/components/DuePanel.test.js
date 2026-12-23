@@ -8,20 +8,24 @@ beforeEach(() => {
 });
 
 function mount(props = {}) {
-  const result = render(DuePanel, {
-    value: '',
-    invalid: false,
-    date: '',
-    status: 'none',
-    label: '',
-    panelClass: 'panel',
-    labelClass: 'panel-label',
-    focusAction: () => {},
-    ...props,
-  });
   const events = { clear: [], pick: [] };
-  result.component.$on('clear', () => events.clear.push(true));
-  result.component.$on('pick', (event) => events.pick.push(event.detail));
+  const result = render(DuePanel, {
+    props: {
+      value: '',
+      invalid: false,
+      date: '',
+      status: 'none',
+      label: '',
+      panelClass: 'panel',
+      labelClass: 'panel-label',
+      focusAction: () => {},
+      ...props,
+    },
+    events: {
+      clear: () => events.clear.push(true),
+      pick: (event) => events.pick.push(event.detail),
+    },
+  });
   return { ...result, events };
 }
 

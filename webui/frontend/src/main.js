@@ -1,3 +1,4 @@
+import { mount } from 'svelte'
 import './repair-location.js'
 import App from './App.svelte'
 import './app.css'
@@ -10,7 +11,7 @@ import { configureVaultRuntime, createLocalRuntime } from './lib/vault/runtime.j
 // app mounts. There is no silent Local default anywhere in the codebase.
 configureVaultRuntime(createLocalRuntime())
 
-const app = new App({
+const app = mount(App, {
   target: document.getElementById('app'),
 })
 

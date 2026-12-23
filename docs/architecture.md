@@ -179,7 +179,7 @@ Cloud are independent data worlds with independent identities and storage; nothi
 - **Status.** The identity foundation, full portable personal-vault parity (25 capabilities plus
   `cloud.session`), explicit `monos-transfer.json` ZIP export/preview/import, and the single-node
   production runtime (SQLite, filesystem objects, SMTP/webhook mail, static SPA serving with CSP/HSTS,
-  `Dockerfile`, and `cloud/deploy/` Compose + Caddy kit) are implemented and documented in
+  `Dockerfile`, root `compose.yaml`, and `cloud/deploy/` Compose + Caddy kit) are implemented and documented in
   [CLOUD-API.md](CLOUD-API.md) and [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md). Offline PWA clients, the offline
   replica, desktop Cloud, and multi-node horizontal scaling are not shipped.
 

@@ -102,7 +102,7 @@ for (const file of walk(kitSrc)) {
     const source = readFileSync(file, 'utf8');
     // dev:true to match vite-plugin-svelte under vitest: mixing dev/prod compiled components
     // breaks the $$ parent chain (init reads parent_component.$$).
-    const { js } = compile(source, { filename: file, generate: 'dom', dev: true });
+    const { js } = compile(source, { filename: file, generate: 'client', dev: true });
     const target = join(outDir, rel.replace(/\.svelte$/, '.js'));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, rewrite(js.code));

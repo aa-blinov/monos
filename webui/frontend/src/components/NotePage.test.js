@@ -203,14 +203,14 @@ test('NotePage: переход A→B держит тот же Editor, сохра
       [`POST /api/file?path=${encodeURIComponent(alphaPath)}`]: () => savePending.then(() => jsonResponse(200, { message: 'Saved', version: 'v2' })),
     });
 
-    const { component } = render(NotePage, { path: 'Alpha.md' });
+    const { rerender } = render(NotePage, { path: 'Alpha.md' });
     await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
     const editorNodeBefore = screen.getByTestId('rich-editor-input');
 
     // A dirty draft carrying a tab: the in-place save normalises tabs, the
     // destroy-time save would write them raw.
     await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft\tindented' } });
-    component.$set({ path: 'Beta.md' });
+    await rerender({ path: 'Beta.md' });
 
     // The switch waits for A's save: the editor still shows A's draft and B is
     // not requested while the save is in flight.
@@ -249,10 +249,10 @@ test('NotePage: неудавшееся сохранение A при перех�
     [`POST /api/file?path=${encodeURIComponent(alphaPath)}`]: jsonResponse(507, { detail: 'disk full', code: 'disk_full' }),
   });
 
-  const { component } = render(NotePage, { path: 'Alpha.md' });
+  const { rerender } = render(NotePage, { path: 'Alpha.md' });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Unsaved Alpha draft' } });
-  component.$set({ path: 'Beta.md' });
+  await rerender({ path: 'Beta.md' });
 
   // The in-place save fails and surfaces the failure in the editor UI (the
   // destroy-time save would only log to console), and the switch is held.
@@ -266,7 +266,7 @@ test('NotePage: ошибка маршрута не уничтожает пред
   const alphaPath = 'notes/Alpha.md';
   const { calls } = installEditorFetch(editorRoutes(alphaPath));
 
-  const { component } = render(NotePage, { path: 'Alpha.md' });
+  const { rerender } = render(NotePage, { path: 'Alpha.md' });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   const editorNodeBefore = screen.getByTestId('rich-editor-input');
 
@@ -279,7 +279,7 @@ test('NotePage: ошибка маршрута не уничтожает пред
     capabilities: [],
     onUnauthorized: null,
   });
-  component.$set({ path: 'Beta.md' });
+  await rerender({ path: 'Beta.md' });
 
   await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
   expect(screen.getByTestId('note-route-unavailable').textContent).toContain(uiText.app.unavailable.noteText);
@@ -292,10 +292,10 @@ test('NotePage: пустой путь по-прежнему намеренно �
   const alphaPath = 'notes/Alpha.md';
   installEditorFetch(editorRoutes(alphaPath));
 
-  const { component } = render(NotePage, { path: 'Alpha.md' });
+  const { rerender } = render(NotePage, { path: 'Alpha.md' });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
 
-  component.$set({ path: '' });
+  await rerender({ path: '' });
   await waitFor(() => expect(screen.queryByTestId('rich-editor-input')).toBeNull());
   expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
 });
@@ -350,13 +350,13 @@ test('NotePage Cloud: ошибка маршрута не уничтожает п
     return jsonResponse(404, { message: `Unhandled: ${url}` });
   });
 
-  const { component } = render(NotePage, { path: UUID });
+  const { rerender } = render(NotePage, { path: UUID });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   const editorNodeBefore = screen.getByTestId('rich-editor-input');
   const callsBefore = calls.length;
 
   // A path-only Cloud key carries no identity: note_ref_required before any transport.
-  component.$set({ path: 'Work/Alpha.md' });
+  await rerender({ path: 'Work/Alpha.md' });
 
   await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
   expect(screen.getByTestId('note-route-unavailable').textContent).toContain(uiText.app.unavailable.noteText);
@@ -379,9 +379,9 @@ test('NotePage Cloud: устаревший ответ openRoute не затир�
     return jsonResponse(404, { message: `Unhandled: ${url}` });
   });
 
-  const { component } = render(NotePage, { path: UUID });
+  const { rerender } = render(NotePage, { path: UUID });
   // B supersedes A while A's openRoute answer is still in flight.
-  component.$set({ path: UUID_B });
+  await rerender({ path: UUID_B });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('B fresh body'));
 
   resolveA();
@@ -435,9 +435,11 @@ test('NotePage Cloud: copy openRoute failure restores the explicit dirty conflic
     return jsonResponse(404, { message: `Unhandled: ${method} ${url}` });
   });
 
-  const { component } = render(NotePage, { path: UUID });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  const { rerender } = render(NotePage, {
+    props: { path: UUID },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   const editorNodeBefore = screen.getByTestId('rich-editor-input');
 
@@ -455,7 +457,7 @@ test('NotePage Cloud: copy openRoute failure restores the explicit dirty conflic
 
   // App would route the whole ref to this UUID. The copy GET now belongs to
   // NotePage.openRoute, before currentFile can swap away from the source.
-  component.$set({ path: UUID_COPY });
+  await rerender({ path: UUID_COPY });
   await waitFor(() => expect(copyGets).toBe(1));
   expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore);
   expect(screen.queryByTestId('cloud-conflict-modal'), 'a normal pending copy GET does not restore early').toBeNull();
@@ -532,9 +534,11 @@ test('NotePage Cloud: navigating back to the source mid-handoff restores the exp
     return jsonResponse(404, { message: `Unhandled: ${method} ${url}` });
   });
 
-  const { component } = render(NotePage, { path: UUID });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  const { rerender } = render(NotePage, {
+    props: { path: UUID },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   const editorNodeBefore = screen.getByTestId('rich-editor-input');
 
@@ -549,14 +553,14 @@ test('NotePage Cloud: navigating back to the source mid-handoff restores the exp
   expect(posts).toEqual([{ path: 'Work/Alpha (conflict copy).md', content: 'Alpha draft' }]);
 
   // The copy route is requested and its GET stays pending: banner up, surface read-only, no early modal.
-  component.$set({ path: UUID_COPY });
+  await rerender({ path: UUID_COPY });
   await waitFor(() => expect(copyGets).toBe(1));
   expect(screen.getByTestId('cloud-copy-pending')).toBeTruthy();
   expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true);
   expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull();
 
   // Back to the source before the copy answer arrives: the explicit conflict returns.
-  component.$set({ path: UUID });
+  await rerender({ path: UUID });
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
 
@@ -635,9 +639,11 @@ test('NotePage Cloud: a newer route failure mid-handoff restores the explicit co
     return jsonResponse(404, { message: `Unhandled: ${method} ${url}` });
   });
 
-  const { component } = render(NotePage, { path: UUID });
   const navigated = [];
-  component.$on('navigate', (event) => navigated.push(event.detail));
+  const { rerender } = render(NotePage, {
+    props: { path: UUID },
+    events: { navigate: (event) => navigated.push(event.detail) },
+  });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
   const editorNodeBefore = screen.getByTestId('rich-editor-input');
 
@@ -649,10 +655,10 @@ test('NotePage Cloud: a newer route failure mid-handoff restores the explicit co
   await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
 
   // The copy route is pending; then a newer route is requested and its open fails.
-  component.$set({ path: UUID_COPY });
+  await rerender({ path: UUID_COPY });
   await waitFor(() => expect(copyGets).toBe(1));
   expect(screen.getByTestId('cloud-copy-pending')).toBeTruthy();
-  component.$set({ path: UUID_B });
+  await rerender({ path: UUID_B });
   await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));

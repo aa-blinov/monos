@@ -61,6 +61,30 @@ Object.defineProperty(window, 'scrollTo', {
   value: vi.fn(),
 });
 
+// jsdom has no Web Animations API; Svelte 5 transitions call `element.animate(...)`.
+if (typeof Element.prototype.animate !== 'function') {
+  Element.prototype.animate = () => ({
+    finished: Promise.resolve(),
+    cancel() {},
+    finish() {},
+    play() {},
+    pause() {},
+    addEventListener() {},
+    removeEventListener() {},
+    onfinish: null,
+    oncancel: null,
+  });
+}
+
+// jsdom lays nothing out and has no `ResizeObserver`; Svelte 5 implements `bind:clientWidth` with it.
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 // jsdom lays nothing out and has no `scrollIntoView` at all; the app asks for it when a menu keeps its choice in view.
 Object.defineProperty(Element.prototype, 'scrollIntoView', {
   configurable: true,
@@ -94,6 +118,7 @@ beforeEach(async () => {
   document.documentElement.className = '';
   document.documentElement.removeAttribute('style');
   window.history.pushState({}, '', '/');
+  (await import('../lib/router.js')).syncLocation();
 
   const stores = await import('../stores.js');
   stores.activeTheme.set('gruvbox');

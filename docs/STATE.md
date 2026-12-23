@@ -59,7 +59,7 @@ Plain `writable()` stores in `stores.js`, never read from `localStorage` (the fr
 - `noteSaveSignal` and `propertiesChanged` — pulses after a save so other surfaces refresh; `focusNoteBody` asks the editor to take focus
 - `themeMode` — a writable seeded from its persisted value (see the table above)
 
-Two look-alikes are **not** stores: `isMobile` is a plain `let` in `App.svelte`, rebuilt from the window width on resize, and there is no `route` store — the current page arrives from `svelte-routing` into App.svelte's `routePath`.
+Two look-alikes are **not** stores: `isMobile` is a plain `let` in `App.svelte`, rebuilt from the window width on resize, and there is no `route` store — the current page arrives from `lib/router.js` into App.svelte's `routePath`.
 
 ## Per-Feature State
 

@@ -8,11 +8,15 @@ beforeEach(() => {
 });
 
 function mount() {
-  const result = render(FindInNotePanel, { value: '', label: '2 matches' });
   const events = { termchange: [], step: [], close: [] };
-  result.component.$on('termchange', () => events.termchange.push(true));
-  result.component.$on('step', (event) => events.step.push(event.detail));
-  result.component.$on('close', () => events.close.push(true));
+  const result = render(FindInNotePanel, {
+    props: { value: '', label: '2 matches' },
+    events: {
+      termchange: () => events.termchange.push(true),
+      step: (event) => events.step.push(event.detail),
+      close: () => events.close.push(true),
+    },
+  });
   return { ...result, events };
 }
 

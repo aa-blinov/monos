@@ -7,12 +7,11 @@ import FirstRunWelcome from './FirstRunWelcome.svelte';
 const text = translations.en.app.welcome;
 
 test('первый запуск: три пути, и каждый ведёт туда, где это делается', async () => {
-  const { component } = render(FirstRunWelcome, { terminal: true });
   const events = {};
   for (const name of ['newNote', 'chooseFolder', 'importArchive', 'connectSync', 'openHelp']) {
     events[name] = vi.fn();
-    component.$on(name, events[name]);
   }
+  render(FirstRunWelcome, { props: { terminal: true }, events });
   expect(screen.getByRole('heading', { name: text.title })).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: text.writeAction }));
   await fireEvent.click(screen.getByRole('button', { name: text.folderAction }));

@@ -1,3 +1,4 @@
+import { mount } from 'svelte'
 import './repair-location.js'
 import { get } from 'svelte/store'
 import CloudRoot from './components/CloudRoot.svelte'
@@ -56,7 +57,7 @@ if (darkQuery?.addEventListener) {
   })
 }
 
-const app = new CloudRoot({
+const app = mount(CloudRoot, {
   target: document.getElementById('app'),
   props: { reload: () => window.location.reload() },
 })

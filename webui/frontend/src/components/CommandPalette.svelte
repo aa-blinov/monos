@@ -381,6 +381,7 @@
     <div
       class="relative w-full max-w-2xl overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl"
       role="dialog"
+      tabindex="-1"
       aria-modal="true"
       aria-label={mode === 'notes' ? $localizedText.commandPalette.quickSwitcher : $localizedText.commandPalette.title}
       on:keydown={keepFocusInDialog}

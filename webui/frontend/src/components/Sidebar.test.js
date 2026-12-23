@@ -283,9 +283,8 @@ test('Sidebar загружает дерево и открывает заметк
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  render(Sidebar, { events: { navigate: navigateHandler } });
   await treeLoaded();
 
   await waitFor(() => expect(screen.getByText(uiText.sidebar.knowledgeTree)).toBeTruthy());
@@ -307,10 +306,9 @@ test('Sidebar загружает дерево и открывает заметк
 });
 
 test('Sidebar диспатчит openCreateNote при клике на тихий значок New note', async () => {
-  const { component } = render(Sidebar);
-  await treeLoaded();
   const handler = vi.fn();
-  component.$on('openCreateNote', handler);
+  render(Sidebar, { events: { openCreateNote: handler } });
+  await treeLoaded();
 
   await waitFor(() => expect(screen.getByText(uiText.sidebar.knowledgeTree)).toBeTruthy());
   await fireEvent.click(screen.getByTestId('tree-new-note'));
@@ -322,9 +320,8 @@ test('Sidebar передает выбранную вложенную папку 
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const handler = vi.fn();
-  component.$on('openCreateNote', handler);
+  render(Sidebar, { events: { openCreateNote: handler } });
   await treeLoaded();
 
   await fireEvent.click(screen.getByText('Work'));
@@ -342,9 +339,8 @@ test('Sidebar закрепляет заметку в Pinned через конт�
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  render(Sidebar, { events: { navigate: navigateHandler } });
   await treeLoaded();
 
   await fireEvent.click(screen.getByText('Work'));
@@ -460,9 +456,8 @@ test('Sidebar создаёт quick note из буфера обмена в Quick 
     },
   });
 
-  const { component } = render(Sidebar);
   const savedHandler = vi.fn();
-  component.$on('quickNoteSaved', savedHandler);
+  const { component } = render(Sidebar, { events: { quickNoteSaved: savedHandler } });
   await treeLoaded();
 
   await component.createQuickNoteFromClipboard();
@@ -500,9 +495,8 @@ test('Sidebar создаёт quick note из изображения в буфе�
     },
   });
 
-  const { component } = render(Sidebar);
   const savedHandler = vi.fn();
-  component.$on('quickNoteSaved', savedHandler);
+  const { component } = render(Sidebar, { events: { quickNoteSaved: savedHandler } });
   await treeLoaded();
 
   await component.createQuickNoteFromClipboard();
@@ -535,9 +529,8 @@ test('Sidebar создаёт quick note из base64 image data URL в текст
     },
   });
 
-  const { component } = render(Sidebar);
   const savedHandler = vi.fn();
-  component.$on('quickNoteSaved', savedHandler);
+  const { component } = render(Sidebar, { events: { quickNoteSaved: savedHandler } });
   await treeLoaded();
 
   await component.createQuickNoteFromClipboard();
@@ -568,9 +561,8 @@ test('Sidebar показывает подсказку, если quick note не�
     },
   });
 
-  const { component } = render(Sidebar);
   const issueHandler = vi.fn();
-  component.$on('quickNoteIssue', issueHandler);
+  const { component } = render(Sidebar, { events: { quickNoteIssue: issueHandler } });
   await treeLoaded();
 
   await component.createQuickNoteFromClipboard();
@@ -648,9 +640,8 @@ test('Sidebar после rename открытой заметки навигиру
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  const { component } = render(Sidebar, { events: { navigate: navigateHandler } });
   await treeLoaded();
   component.setSelected('notes/Work/Alpha.md');
 
@@ -671,9 +662,8 @@ test('Sidebar после удаления открытой заметки сбр
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const deletedHandler = vi.fn();
-  component.$on('fileDeleted', deletedHandler);
+  const { component } = render(Sidebar, { events: { fileDeleted: deletedHandler } });
   await treeLoaded();
   component.setSelected('notes/Work/Alpha.md');
 
@@ -694,9 +684,8 @@ test('Sidebar после перемещения заметки открывае�
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  render(Sidebar, { events: { navigate: navigateHandler } });
   await treeLoaded();
 
   await fireEvent.click(screen.getByText('Work').closest('button'));
@@ -739,9 +728,8 @@ test('Sidebar newest selection intent during a move refresh suppresses stale mov
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  render(Sidebar, { events: { navigate: navigateHandler } });
   await treeLoaded();
   await fireEvent.click(screen.getByText('Work').closest('button'));
   const alpha = await screen.findByText('Alpha');
@@ -775,9 +763,8 @@ test('Sidebar при открытии заметки не пересоздаёт
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Sidebar);
   const navigateHandler = vi.fn();
-  component.$on('navigate', navigateHandler);
+  render(Sidebar, { events: { navigate: navigateHandler } });
   await treeLoaded();
 
   // Lazy-loading заменяет ветку данными, но не пересоздаёт строку папки: иначе второй Enter теряет фокус.

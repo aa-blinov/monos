@@ -1,16 +1,15 @@
 import fs from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/svelte';
 import { afterEach, expect, test, vi } from 'vitest';
+import TitleBar from './TitleBar.svelte';
 
 afterEach(() => {
   cleanup();
   delete window.monosWindow;
-  vi.resetModules();
 });
 
-async function mount(bridge, props = { title: 'CV — Monos' }) {
+function mount(bridge, props = { title: 'CV — Monos' }) {
   if (bridge) window.monosWindow = bridge;
-  const { default: TitleBar } = await import('./TitleBar.svelte');
   return render(TitleBar, props);
 }
 

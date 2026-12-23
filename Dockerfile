@@ -1,14 +1,18 @@
 FROM node:22-slim AS frontend-build
 WORKDIR /app
 
-COPY package.json package-lock.json ./
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
 COPY webui/frontend/package.json webui/frontend/package-lock.json ./webui/frontend/
 RUN npm --prefix webui/frontend ci
 
+COPY package.json ./
 COPY webui/frontend ./webui/frontend
-RUN npm --prefix webui/frontend run build:cloud
+RUN NODE_OPTIONS=--max-old-space-size=2048 npm --prefix webui/frontend run build:cloud
 
-FROM node:22-slim AS runtime
+FROM node:22-slim AS cloud
 WORKDIR /app
 
 ENV NODE_ENV=production \
@@ -22,6 +26,7 @@ COPY cloud/api/package.json cloud/api/package-lock.json ./cloud/api/
 RUN npm --prefix cloud/api ci --omit=dev
 
 COPY cloud/api/src ./cloud/api/src
+COPY webui/frontend/package.json ./webui/frontend/package.json
 COPY webui/frontend/src/lib/frontmatter.js ./webui/frontend/src/lib/frontmatter.js
 COPY webui/frontend/src/lib/card-excerpt.js ./webui/frontend/src/lib/card-excerpt.js
 COPY --from=frontend-build /app/webui/frontend/dist-cloud ./webui/frontend/dist-cloud

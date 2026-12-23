@@ -131,9 +131,8 @@ test('Header показывает восстановленный запрос', 
 });
 
 test('Header растягивает поиск и показывает quick note справа', async () => {
-  const { component } = render(Header);
   const quickNoteHandler = vi.fn();
-  component.$on('createQuickNote', quickNoteHandler);
+  render(Header, { events: { createQuickNote: quickNoteHandler } });
 
   const header = screen.getByRole('banner');
   expect(header.className).toContain('px-4');
@@ -148,9 +147,8 @@ test('Header растягивает поиск и показывает quick not
 });
 
 test('Header показывает быструю заметку иконкой, а подпись — подсказкой при наведении', async () => {
-  const { component } = render(Header);
   const quickNoteHandler = vi.fn();
-  component.$on('createQuickNote', quickNoteHandler);
+  render(Header, { events: { createQuickNote: quickNoteHandler } });
 
   const button = screen.getByRole('button', { name: uiText.sidebar.quickNoteFromClipboard });
   expect(button.textContent.trim()).toBe('');
@@ -223,20 +221,20 @@ test('Header не даёт старому поисковому ответу пе
 });
 
 test('Header диспатчит toggleSidebar', async () => {
-  const { component } = render(Header);
   const sidebarHandler = vi.fn();
-  component.$on('toggleSidebar', sidebarHandler);
+  render(Header, { events: { toggleSidebar: sidebarHandler } });
 
   await fireEvent.click(screen.getByRole('button', { name: uiText.header.openSidebar }));
   expect(sidebarHandler).toHaveBeenCalledTimes(1);
 });
 
 test('Header показывает стрелку назад из открытой заметки на desktop', async () => {
-  const { component } = render(Header, { noteOpen: true, showBack: true, showSearch: false });
   const homeHandler = vi.fn();
   const sidebarHandler = vi.fn();
-  component.$on('goHome', homeHandler);
-  component.$on('toggleSidebar', sidebarHandler);
+  render(Header, {
+    props: { noteOpen: true, showBack: true, showSearch: false },
+    events: { goHome: homeHandler, toggleSidebar: sidebarHandler },
+  });
 
   await fireEvent.click(screen.getByRole('button', { name: uiText.header.back }));
   expect(homeHandler).toHaveBeenCalledTimes(1);
@@ -245,9 +243,11 @@ test('Header показывает стрелку назад из открыто�
 });
 
 test('Header показывает действие закрытия панели, когда сайдбар открыт', async () => {
-  const { component } = render(Header, { showBack: true, showSearch: false, sidebarOpen: true });
   const sidebarHandler = vi.fn();
-  component.$on('toggleSidebar', sidebarHandler);
+  render(Header, {
+    props: { showBack: true, showSearch: false, sidebarOpen: true },
+    events: { toggleSidebar: sidebarHandler },
+  });
 
   await fireEvent.click(screen.getByRole('button', { name: uiText.header.closeSidebar }));
   expect(sidebarHandler).toHaveBeenCalledTimes(1);
@@ -289,14 +289,16 @@ test('Cloud: showSearch false mit newNoteInHeader zeigt Notizerstellung, keine S
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
 
-  const { component } = render(Header, {
-    showBack: false,
-    showSearch: false,
-    newFolderInHeader: true,
-    newNoteInHeader: true,
-  });
   const newNoteHandler = vi.fn();
-  component.$on('newNote', newNoteHandler);
+  render(Header, {
+    props: {
+      showBack: false,
+      showSearch: false,
+      newFolderInHeader: true,
+      newNoteInHeader: true,
+    },
+    events: { newNote: newNoteHandler },
+  });
 
   const noteButton = screen.getByTestId('header-new-note');
   expect(screen.queryByPlaceholderText(uiText.header.search), 'no search field without the capability').toBeNull();

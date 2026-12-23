@@ -1,5 +1,5 @@
-// Imported first in main.js: svelte-routing reads the address when its module loads, and it throws
-// "URI malformed" on a broken percent sequence, so the address has to be mended before that.
+// Imported first in main.js: routing reads the address when the app mounts, and malformed
+// percent sequences should be repaired before any route matching runs.
 import { repairPercentEncoding } from './lib/note-url.js';
 
 const repaired = repairPercentEncoding(window.location.pathname);
