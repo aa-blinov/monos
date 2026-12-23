@@ -196,25 +196,29 @@
             disabled={busy}
             autocomplete="username"
           />
-          <PasswordField
-            id="cloud-login-password"
-            variant="boxed"
-            size="md"
-            label={$localizedText.cloud.login.password}
-            showLabel={$localizedText.cloud.showPassword}
-            bind:value={password}
-            disabled={busy}
-            autocomplete="current-password"
-          />
+          <div class="space-y-1.5">
+            <PasswordField
+              id="cloud-login-password"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.login.password}
+              showLabel={$localizedText.cloud.showPassword}
+              bind:value={password}
+              disabled={busy}
+              autocomplete="current-password"
+            />
+            <div class="flex justify-end text-xs">
+              <Link href="/recovery" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/recovery'); }}>{$localizedText.cloud.login.recovery}</Link>
+            </div>
+          </div>
           <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full>{$localizedText.cloud.login.submit}</Button>
           {#if error}
             <Notice tone="danger">{error}</Notice>
           {/if}
           <Separator />
-          <nav class="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+          <nav class="flex flex-col items-start gap-2 text-xs">
             <Link href="/invite" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
             <Link href="/verify" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.login.verify}</Link>
-            <Link href="/recovery" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/recovery'); }}>{$localizedText.cloud.login.recovery}</Link>
             {#if !import.meta.env.PROD}
               <Link href="/bootstrap" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/bootstrap'); }}>{$localizedText.cloud.login.bootstrapOwner}</Link>
             {/if}
@@ -255,7 +259,7 @@
             <Notice tone="success">{notice}</Notice>
           {/if}
           <Separator />
-          <nav class="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+          <nav class="flex flex-wrap items-center justify-between gap-2 text-xs">
             <Link href="/verify" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.inviteView.toVerify}</Link>
             <Link href="/login" tone="soft" underline="hover" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.inviteView.toLogin}</Link>
           </nav>
