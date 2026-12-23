@@ -5,6 +5,7 @@ import monosPreset from '@monos/ui/tailwind-preset';
 export default {
   content: [
     "./index.html",
+    "./cloud.html",
     "./src/**/*.{svelte,js,ts}",
     "./node_modules/@monos/ui/src/**/*.{svelte,js}"
   ],

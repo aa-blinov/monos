@@ -7,6 +7,7 @@ import { locale, uiText } from '../lib/strings.js';
 import { boardSort } from '../lib/dashboard.js';
 import { boardColumns, boardGroupByColor, boardGroupByFolder } from '../stores.js';
 import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
+import { CLOUD_PARITY_CAPABILITIES } from '../lib/vault/contract.js';
 
 function jsonResponse(data, ok = true) {
   return {
@@ -414,4 +415,41 @@ test('Cloud: доска показывает ref-поля и группу зак
   expect(card.textContent).toContain('alpha body');
   // The group heading and the card's own pin label both read "Pinned": assert presence, not uniqueness.
   expect(screen.getAllByText(uiText.app.board.pinnedGroup).length).toBeGreaterThan(0);
+});
+
+test('Cloud full parity: доска показывает сортировку, группировку, перетаскивание и меню карточки без Local-запросов', async () => {
+  configureVaultRuntime(createCloudRuntime({
+    user: { id: 'user-1' },
+    vaultId: 'vault-1',
+    capabilities: CLOUD_PARITY_CAPABILITIES,
+  }));
+  const fetchMock = vi.fn(async (input) => {
+    const url = String(input);
+    if (url.includes('/color')) return jsonResponse({ ok: true });
+    return jsonResponse({}, false);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  render(NoteBoard, {
+    notes: [cloudRef()],
+    showCreateCard: true,
+  });
+
+  expect(document.querySelector('#board-sort')).toBeTruthy();
+  expect(screen.getByTestId('board-group-color')).toBeTruthy();
+  expect(screen.getByTestId('board-group-folder')).toBeTruthy();
+
+  const card = screen.getByRole('button', { name: /Alpha/ });
+  expect(card.draggable).toBe(true);
+
+  await fireEvent.contextMenu(card, { clientX: 20, clientY: 30 });
+  expect(screen.getByTestId('card-pin-toggle')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#8ec07c') }));
+
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+    `/api/cloud/notes/${CLOUD_UUID_1}/color`,
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ color: '#8ec07c' }) }),
+  ));
+  expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/api/cloud/'))).toBe(true);
 });

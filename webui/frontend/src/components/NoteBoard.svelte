@@ -32,7 +32,16 @@
   const vault = getVaultRuntime();
   const localMode = vault.mode === 'local';
   const can = (name) => vault.capabilities.includes(name);
-  const caps = { tags: can('tags.list'), tree: can('tree.read'), create: can('notes.create') };
+  const caps = {
+    tags: can('tags.list'),
+    tree: can('tree.read'),
+    create: can('notes.create'),
+    color: can('notes.color'),
+    pins: can('notes.pins'),
+    move: can('notes.move'),
+    sort: localMode || can('tree.read'),
+    context: localMode || can('notes.color') || can('notes.pins'),
+  };
 
   const dispatch = createEventDispatcher();
 
@@ -291,7 +300,7 @@
   }
 
   // «Показать в Finder» есть только в приложении для компьютера: там оболочка умеет открыть папку.
-  const canRevealInFinder = typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+  const canRevealInFinder = localMode && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
 
   function revealInFinder(path) {
     closeContextMenu();
@@ -299,11 +308,11 @@
   }
 
   async function recolorNote(note, color) {
-    if (!note?.path) return;
+    if (!noteKey(note)) return;
     try {
-      await setItemColorRequest(note.path, color);
+      await setItemColorRequest(note, color);
       const nextNote = { ...note, color };
-      orderedNotes = orderedNotes.map((item) => item.path === note.path ? nextNote : item);
+      orderedNotes = orderedNotes.map((item) => noteKey(item) === noteKey(note) ? nextNote : item);
       closeContextMenu();
       dispatch('noteTouched', nextNote);
     } catch (error) {
@@ -317,7 +326,7 @@
   // the rebuildable index would not follow the note to another device the way a pin does.
   // Drag-drop is a Local surface: Cloud cards are not draggable.
   function handleCardDragStart(event, note) {
-    if (!localMode || !noteKey(note)) return;
+    if (!(localMode || caps.move) || !noteKey(note)) return;
     writeNoteDragPayload(event.dataTransfer, [note.path]);
   }
 
@@ -335,8 +344,7 @@
   }
 
   function handleCardContext(event) {
-    // Context actions (pin, colours, reveal, Finder) are a Local surface.
-    if (!localMode) return;
+    if (!caps.context) return;
     const { note, x, y, byKeyboard = false, opener = null } = event.detail;
     menuOpener = opener;
     contextMenu = { show: true, note, x, y, byKeyboard };
@@ -352,7 +360,7 @@
      edge are the same step, so a card cannot show through the strip. -->
 <div class="sticky top-0 z-30 mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-2 sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
   <div data-testid="board-toolbar" class="relative z-30 col-start-1 row-start-1 inline-flex items-center gap-1 justify-self-start max-sm:p-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_65%,transparent)] p-1 shadow-sm shadow-black/5 backdrop-blur-sm">
-    {#if localMode}
+    {#if caps.sort}
     <Menu
       items={sortMenuItems}
       label={$localizedText.app.board.sortLabel}
@@ -377,7 +385,11 @@
         </Button>
       </svelte:fragment>
     </Menu>
+    {/if}
+    {#if caps.sort && (caps.color || caps.tree)}
     <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
+    {/if}
+    {#if caps.color}
     <IconButton
       bare
       label={$boardGroupByColor ? $localizedText.app.board.ungroupByColor : $localizedText.app.board.groupByColor}
@@ -389,6 +401,8 @@
       <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
       <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByColorShort}</span>
     </IconButton>
+    {/if}
+    {#if caps.tree}
     <!-- The board by project: a folder with two hundred notes on one sheet is a wall, and the folder was a small grey
          word on the card. -->
     <IconButton
@@ -402,6 +416,8 @@
       <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
       <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByFolderShort}</span>
     </IconButton>
+    {/if}
+    {#if caps.color || caps.tree}
     <!-- A phone has one line for the order: the grouping is a select there, not two pressed buttons. -->
     <div class="shrink-0 sm:hidden">
       <FieldControl
@@ -420,7 +436,9 @@
     </div>
     {/if}
     {#if !mobile && availableColumnCounts.length > 1}
+      {#if caps.sort || caps.color || caps.tree}
       <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
+      {/if}
       <!-- The word names the group, so the numbers need no "columns" after each. -->
       <span class="px-1 text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]" aria-hidden="true">{$localizedText.app.board.columnsLabel}</span>
       {#each availableColumnCounts as columnCount}
@@ -511,7 +529,7 @@
             {query}
             {highlight}
             compact={mobile}
-            draggable={!highlight && localMode}
+            draggable={!highlight && (localMode || caps.move)}
             on:dragStart={(event) => handleCardDragStart(event.detail.event, event.detail.note)}
             on:open={(event) => openFull(event.detail)}
             on:context={handleCardContext}
@@ -538,9 +556,11 @@
     on:click|stopPropagation
     on:keydown={handleMenuKeys}
   >
+    {#if localMode || caps.pins}
     <Button variant="quiet" size="md" role="menuitem" data-testid="card-pin-toggle" on:click={() => togglePin(contextMenu.note)} class={menuItemClass}>
       <Pin size="14" strokeWidth="1.7" fill={contextMenu.note?.pinned ? 'currentColor' : 'none'} aria-hidden="true" /> {contextMenu.note?.pinned ? $localizedText.sidebar.context.unpin : $localizedText.sidebar.context.pin}
     </Button>
+    {/if}
     <Button variant="quiet" size="md" role="menuitem" on:click={() => openFull(contextMenu.note)} class={menuItemClass}>
       <ExternalLink size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.openFull}
     </Button>
@@ -555,6 +575,7 @@
         <FolderOpen size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.showInFinder}
       </Button>
     {/if}
+    {#if localMode || caps.color}
     <div class="mt-1 border-t border-line px-4 py-2">
       <div class="mb-2 flex items-center gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">
         <Palette size="12" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.color}
@@ -574,5 +595,6 @@
         {/each}
       </div>
     </div>
+    {/if}
   </div>
 {/if}

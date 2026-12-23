@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button, FieldControl, Modal, Portal } from '@monos/ui';
+  import { Button, Card, Modal, Notice, Portal, TextArea } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
 
   // The Cloud stale-write boundary. A 409 note_changed never merges silently:
@@ -19,8 +19,6 @@
 
   const dispatch = createEventDispatcher();
 
-  // 'choose' offers the three actions; 'merge' shows the latest read-only
-  // beside the editable merged text. The view resets each time the modal opens.
   let view = 'choose';
   let mergedText = '';
   let wasOpen = false;
@@ -47,49 +45,50 @@
     widthClass="w-[90%] lg:w-[36rem]"
   >
     <div class="space-y-4" data-testid="cloud-conflict-modal">
-      <p class="text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.editor.cloudConflict.hint}</p>
+      <p class="text-sm leading-relaxed text-ink-soft">{$localizedText.editor.cloudConflict.hint}</p>
       {#if error}
-        <p role="alert" class="text-sm leading-relaxed text-[var(--red-text)]" data-testid="cloud-conflict-error">{error}</p>
+        <div data-testid="cloud-conflict-error">
+          <Notice tone="danger">{error}</Notice>
+        </div>
       {/if}
 
       {#if view === 'choose'}
         <div class="space-y-3">
-          <div>
+          <Card padding="sm" class="space-y-2">
             <Button variant="secondary" size="sm" disabled={busy} data-testid="conflict-reload" on:click={() => dispatch('reload')}>
               {$localizedText.editor.cloudConflict.reload}
             </Button>
-            <p class="mt-1 text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.editor.cloudConflict.reloadHint}</p>
-          </div>
-          <div>
+            <p class="text-xs leading-relaxed text-ink-faint">{$localizedText.editor.cloudConflict.reloadHint}</p>
+          </Card>
+          <Card padding="sm" class="space-y-2">
             <Button variant="secondary" size="sm" disabled={busy} data-testid="conflict-save-copy" on:click={() => dispatch('saveAsCopy')}>
               {$localizedText.editor.cloudConflict.saveAsCopy}
             </Button>
-            <p class="mt-1 text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.editor.cloudConflict.saveAsCopyHint}</p>
-          </div>
+            <p class="text-xs leading-relaxed text-ink-faint">{$localizedText.editor.cloudConflict.saveAsCopyHint}</p>
+          </Card>
         </div>
       {:else}
         <div class="grid gap-3 lg:grid-cols-2">
-          <div>
-            <p class="mb-1 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">
+          <div class="min-w-0">
+            <p class="mb-1 text-whisper font-bold uppercase tracking-[0.2em] text-ink-faint">
               {$localizedText.editor.cloudConflict.latestLabel}
             </p>
-            <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 text-xs leading-relaxed text-[var(--text-secondary)]" data-testid="conflict-latest">{latestContent}</pre>
+            <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-ui border border-line bg-surface p-2 font-mono text-xs leading-relaxed text-ink-soft" data-testid="conflict-latest">{latestContent}</pre>
           </div>
-          <div>
-            <p class="mb-1 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">
+          <div class="min-w-0">
+            <p class="mb-1 text-whisper font-bold uppercase tracking-[0.2em] text-ink-faint">
               {$localizedText.editor.cloudConflict.mergedLabel}
             </p>
-            <FieldControl
-              bare
-              as="textarea"
-              rows="8"
-              class="w-full resize-y rounded-ui border border-[var(--border-subtle)] bg-transparent p-2 font-mono text-xs leading-relaxed text-[var(--text-primary)] outline-none"
+            <TextArea
+              variant="boxed"
+              rows={8}
+              class="font-mono"
               data-testid="conflict-merged-text"
               bind:value={mergedText}
             />
           </div>
         </div>
-        <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.editor.cloudConflict.mergeHint}</p>
+        <p class="text-xs leading-relaxed text-ink-faint">{$localizedText.editor.cloudConflict.mergeHint}</p>
       {/if}
     </div>
 

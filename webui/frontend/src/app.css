@@ -65,6 +65,7 @@
   --aqua: var(--ui-success);
   --text-whisper: var(--ui-text-whisper);
   --text-whisper-lg: var(--ui-text-whisper-lg);
+  --ui-font: var(--font-family, 'Medeo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif);
 
   /* The colour of text that says "error", "warning" or "done". The raw palette colours are fills (a dot, a border);
      as text on paper or on a tinted banner they fall to 2.5:1 on some palettes. The kit's `-text` variants are
@@ -151,6 +152,19 @@
         высоту за компонент, и расхождение в 1px вернётся. */
   :where(input[type="text"], textarea) {
     @apply bg-transparent border-b border-[var(--border-subtle)] focus:border-[var(--text-secondary)] outline-none transition-all;
+  }
+
+  /* Keep browser autofill inside the active palette instead of painting a light-blue box in dark mode. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: var(--ui-ink);
+    caret-color: var(--ui-ink);
+    -webkit-box-shadow: 0 0 0 1000px var(--ui-surface) inset;
+    box-shadow: 0 0 0 1000px var(--ui-surface) inset;
+    transition: background-color 9999s ease-out 0s;
   }
 }
 

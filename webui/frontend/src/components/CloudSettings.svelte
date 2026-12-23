@@ -1,6 +1,17 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button, Card, FieldControl, SegmentedControl } from '@monos/ui';
+  import {
+    Avatar,
+    Badge,
+    Button,
+    Card,
+    Notice,
+    SegmentedControl,
+    SelectField,
+    Separator,
+    TextField,
+  } from '@monos/ui';
+  import SettingsNav from './SettingsNav.svelte';
   import { themes } from '../lib/themes.js';
   import {
     fontOptions,
@@ -9,6 +20,7 @@
     lineHeightOptions,
     contentWidthOptions,
   } from '../lib/fonts.js';
+  import { applyWritingPreset as applyWritingPresetToStores, WRITING_PRESET } from '../lib/writing-preset.js';
   import { isSupportedLocale, locale, localeOptions, localizedText } from '../lib/strings.js';
   import {
     activeTheme,
@@ -38,6 +50,7 @@
 
   const dispatch = createEventDispatcher();
 
+  let activeSection = 'cloud-settings-appearance';
   let exportBusy = false;
   let dataStatus = '';
   let dataError = '';
@@ -54,7 +67,12 @@
   let logoutBusy = false;
   let logoutError = '';
 
-  $: themeOptions = Object.entries(themes).map(([value, entry]) => ({ value, label: entry.name || value }));
+  $: navItems = [
+    { id: 'cloud-settings-appearance', label: $localizedText.cloud.settings.sections.appearance },
+    { id: 'cloud-settings-data', label: $localizedText.cloud.settings.sections.data },
+    { id: 'cloud-settings-account', label: $localizedText.cloud.settings.sections.account },
+  ];
+
   $: themeModeChoices = [
     { value: 'system', label: $localizedText.settings.themeModeSystem },
     { value: 'light', label: $localizedText.settings.themeModeLight },
@@ -97,8 +115,14 @@
   $: isOwner = user?.role === 'owner';
   $: roleLabel = isOwner ? $localizedText.cloud.settings.roleOwner : $localizedText.cloud.settings.roleMember;
 
-  function onThemeChange(event) {
-    const next = event?.detail?.currentTarget?.value ?? event?.detail?.target?.value ?? event?.target?.value;
+  function goToSection(event) {
+    const id = event.detail;
+    activeSection = id;
+    const node = document.getElementById(id);
+    node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function selectTheme(next) {
     if (next && themes[next]) {
       activeTheme.set(next);
       saveCloudPreference({ theme: next });
@@ -114,8 +138,23 @@
   }
 
   function onLocaleChange(event) {
-    const next = event?.detail?.currentTarget?.value ?? event?.detail?.target?.value ?? event?.target?.value;
+    const next = event?.currentTarget?.value ?? event?.target?.value;
     if (isSupportedLocale(next)) locale.set(next);
+  }
+
+  function applyWritingPreset() {
+    applyWritingPresetToStores({ fontFamily, editorFontSize, contentWidth, lineHeight });
+    saveCloudPreference({ ...WRITING_PRESET });
+  }
+
+  function bindPrefSelect(store, key) {
+    return (event) => {
+      const next = event?.currentTarget?.value ?? event?.target?.value;
+      if (next !== undefined && next !== '') {
+        store.set(next);
+        saveCloudPreference({ [key]: next });
+      }
+    };
   }
 
   async function handleExport() {
@@ -216,158 +255,253 @@
   }
 </script>
 
-<section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="cloud-settings">
-  <div class="mx-auto max-w-3xl space-y-6">
-    <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.cloud.settings.title}</h1>
+<div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="cloud-settings">
+  <div class="mx-auto w-full max-w-6xl">
+    <div class="mb-6">
+      <h1 class="truncate font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.settings.title}</h1>
+      <p class="mt-2 max-w-xl text-sm leading-relaxed text-ink-soft">{$localizedText.cloud.settings.hint}</p>
+    </div>
 
-    <Card class="space-y-4 p-6" data-testid="cloud-settings-appearance">
-      <h2 class="text-sm font-semibold text-[var(--text-primary)]">{$localizedText.cloud.settings.sections.appearance}</h2>
-      <div class="space-y-3">
-        <div class="space-y-1.5">
-          <span class="block text-xs text-[var(--text-secondary)]">{$localizedText.settings.themeMode}</span>
-          <SegmentedControl
-            options={themeModeChoices}
-            value={$themeMode}
-            on:change={onThemeModeChange}
+    <div class="lg:grid lg:grid-cols-[9.5rem_minmax(0,1fr)] lg:gap-8">
+      <SettingsNav items={navItems} active={activeSection} on:go={goToSection} />
+
+      <div class="min-w-0 space-y-8">
+        <section
+          id="cloud-settings-appearance"
+          class="space-y-6 scroll-mt-8"
+          data-testid="cloud-settings-appearance"
+          aria-label={$localizedText.cloud.settings.sections.appearance}
+        >
+          <SelectField
+            id="cloud-pref-locale"
+            label={$localizedText.settings.interfaceLanguage}
+            options={localeSelectOptions}
+            value={$locale}
+            on:change={onLocaleChange}
+            data-testid="cloud-pref-locale"
+            class="sm:max-w-xs"
           />
-        </div>
 
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div class="min-w-0">
-            <label for="cloud-pref-theme" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.theme}</label>
-            <FieldControl as="select" id="cloud-pref-theme" options={themeOptions} value={$activeTheme} on:change={onThemeChange} data-testid="cloud-pref-theme" />
+          <div class="space-y-2">
+            <span class="block text-xs uppercase tracking-[0.12em] text-ink-soft">{$localizedText.settings.themeMode}</span>
+            <SegmentedControl
+              label={$localizedText.settings.themeMode}
+              full
+              options={themeModeChoices}
+              value={$themeMode}
+              on:change={onThemeModeChange}
+            />
           </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-locale" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.interfaceLanguage}</label>
-            <FieldControl as="select" id="cloud-pref-locale" options={localeSelectOptions} value={$locale} on:change={onLocaleChange} data-testid="cloud-pref-locale" />
-          </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-font" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.font}</label>
-            <FieldControl as="select" id="cloud-pref-font" options={fontSelectOptions} bind:value={$fontFamily} />
-          </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-size" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.size}</label>
-            <FieldControl as="select" id="cloud-pref-size" options={fontSizeSelectOptions} bind:value={$fontSize} />
-          </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-editor-size" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.fontSize}</label>
-            <FieldControl as="select" id="cloud-pref-editor-size" options={editorFontSizeSelectOptions} bind:value={$editorFontSize} />
-          </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-line-height" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.richEditor.lineHeight}</label>
-            <FieldControl as="select" id="cloud-pref-line-height" options={lineHeightSelectOptions} bind:value={$lineHeight} />
-          </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-content-width" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.richEditor.contentWidth}</label>
-            <FieldControl as="select" id="cloud-pref-content-width" options={contentWidthSelectOptions} bind:value={$contentWidth} />
-          </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-tabs" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.tabsToSpaces}</label>
-            <FieldControl as="select" id="cloud-pref-tabs" options={tabsSelectOptions} bind:value={$tabsToSpaces} />
-          </div>
-          <div class="min-w-0">
-            <label for="cloud-pref-note-mode" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.noteMode}</label>
-            <FieldControl as="select" id="cloud-pref-note-mode" options={noteModeSelectOptions} bind:value={$noteMode} />
-          </div>
-        </div>
-      </div>
-    </Card>
 
-    <Card class="space-y-4 p-6" data-testid="cloud-settings-data">
-      <div class="space-y-1">
-        <h2 class="text-sm font-semibold text-[var(--text-primary)]">{$localizedText.cloud.settings.sections.data}</h2>
-        <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.cloud.settings.dataHint}</p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <Button variant="secondary" size="sm" disabled={exportBusy} on:click={handleExport} data-testid="cloud-export-zip">
-          {$localizedText.cloud.settings.exportArchive}
-        </Button>
-        <Button variant="secondary" size="sm" disabled={previewBusy || importBusy} on:click={() => importInput?.click()} data-testid="cloud-import-zip-trigger">
-          {$localizedText.cloud.settings.importArchive}
-        </Button>
-        <input
-          bind:this={importInput}
-          type="file"
-          accept=".zip,application/zip,application/x-zip-compressed"
-          class="hidden"
-          data-testid="cloud-import-zip-input"
-          on:change={handleFileSelected}
-        />
-      </div>
-
-      {#if importPreview}
-        <div class="space-y-3 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4" data-testid="cloud-import-preview">
-          <h3 class="text-xs font-semibold text-[var(--text-primary)]">{$localizedText.cloud.settings.importPreviewTitle}</h3>
-          <p class="text-xs text-[var(--text-secondary)]">
-            {$localizedText.cloud.settings.importPreviewSummary(
-              importPreview.notesCount ?? 0,
-              importPreview.attachmentsCount ?? 0,
-              Array.isArray(importPreview.collisions) ? importPreview.collisions.length : Number(importPreview.collisions ?? 0),
-            )}
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <Button variant="primary" size="sm" disabled={importBusy} on:click={confirmImport} data-testid="cloud-import-confirm">
-              {$localizedText.cloud.settings.importPreviewConfirm}
-            </Button>
-            <Button variant="text" size="sm" disabled={importBusy} on:click={cancelImport} data-testid="cloud-import-cancel">
-              {$localizedText.cloud.settings.importPreviewCancel}
-            </Button>
+          <div class="space-y-2">
+            <span class="block text-xs uppercase tracking-[0.12em] text-ink-soft">{$localizedText.settings.colorTheme}</span>
+            <div class="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-6">
+              {#each Object.entries(themes) as [key, t]}
+                <Card
+                  as="button"
+                  type="button"
+                  interactive
+                  selected={$activeTheme === key}
+                  padding="none"
+                  aria-pressed={$activeTheme === key}
+                  data-testid={`cloud-pref-theme-${key}`}
+                  class="p-1.5 text-left"
+                  on:click={() => selectTheme(key)}
+                >
+                  <span class="flex h-12 overflow-hidden rounded-ui" aria-hidden="true">
+                    {#each [t.light, t.dark] as palette}
+                      <span class="flex flex-1 items-end justify-between gap-1 px-2 pb-1.5" style="background: {palette['--bg-primary']}; color: {palette['--text-primary']};">
+                        <span class="text-sm font-bold leading-none">Aa</span>
+                        <span class="mb-0.5 h-1 w-3 rounded-ui" style="background: {palette['--yellow'] || palette['--orange'] || palette['--text-secondary']};"></span>
+                      </span>
+                    {/each}
+                  </span>
+                  <span class="mt-1.5 block truncate px-0.5 text-xs {$activeTheme === key ? 'font-bold text-ink' : 'text-ink-soft'}">{t.name}</span>
+                </Card>
+              {/each}
+            </div>
           </div>
-        </div>
-      {/if}
 
-      {#if dataStatus}
-        <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="cloud-data-status">{dataStatus}</p>
-      {/if}
-      {#if dataError}
-        <p class="text-xs text-[var(--red-text)]" role="alert" data-testid="cloud-data-error">{dataError}</p>
-      {/if}
-    </Card>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button variant="secondary" size="sm" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
+            <p class="max-w-lg text-xs leading-relaxed text-ink-faint">{$localizedText.settings.presetWritingHint}</p>
+          </div>
 
-    <Card class="space-y-4 p-6" data-testid="cloud-settings-account">
-      <h2 class="text-sm font-semibold text-[var(--text-primary)]">{$localizedText.cloud.settings.sections.account}</h2>
-      {#if user}
-        <div class="space-y-1 text-xs text-[var(--text-secondary)]">
-          <p>{$localizedText.cloud.settings.accountEmail}: <span class="font-medium text-[var(--text-primary)]" data-testid="cloud-account-email">{user.email}</span></p>
-          <p>{$localizedText.cloud.settings.accountRole}: <span class="font-medium text-[var(--text-primary)]" data-testid="cloud-account-role">{roleLabel}</span></p>
-        </div>
-      {/if}
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+            <SelectField
+              id="cloud-pref-font"
+              label={$localizedText.settings.font}
+              options={fontSelectOptions}
+              value={$fontFamily}
+              on:change={bindPrefSelect(fontFamily, 'fontFamily')}
+            />
+            <SelectField
+              id="cloud-pref-size"
+              label={$localizedText.settings.size}
+              hint={$localizedText.settings.sizeHint}
+              options={fontSizeSelectOptions}
+              value={$fontSize}
+              on:change={bindPrefSelect(fontSize, 'fontSize')}
+            />
+            <SelectField
+              id="cloud-pref-editor-size"
+              label={$localizedText.settings.fontSize}
+              hint={$localizedText.settings.fontSizeHint}
+              options={editorFontSizeSelectOptions}
+              value={$editorFontSize}
+              on:change={bindPrefSelect(editorFontSize, 'editorFontSize')}
+            />
+            <SelectField
+              id="cloud-pref-tabs"
+              label={$localizedText.settings.tabsToSpaces}
+              options={tabsSelectOptions}
+              value={$tabsToSpaces}
+              on:change={bindPrefSelect(tabsToSpaces, 'tabsToSpaces')}
+            />
+            <SelectField
+              id="cloud-pref-note-mode"
+              label={$localizedText.settings.noteMode}
+              options={noteModeSelectOptions}
+              value={$noteMode}
+              on:change={bindPrefSelect(noteMode, 'noteMode')}
+            />
+            <SelectField
+              id="cloud-pref-content-width"
+              label={$localizedText.richEditor.contentWidth}
+              options={contentWidthSelectOptions}
+              value={$contentWidth}
+              on:change={bindPrefSelect(contentWidth, 'contentWidth')}
+            />
+            <SelectField
+              id="cloud-pref-line-height"
+              label={$localizedText.richEditor.lineHeight}
+              options={lineHeightSelectOptions}
+              value={$lineHeight}
+              on:change={bindPrefSelect(lineHeight, 'lineHeight')}
+            />
+          </div>
+        </section>
 
-      {#if isOwner}
-        <form class="space-y-2 border-t border-[var(--border-subtle)] pt-4" on:submit|preventDefault={handleInvite} data-testid="cloud-invite-form">
-          <p class="text-xs text-[var(--text-secondary)]">{$localizedText.cloud.settings.inviteHint}</p>
-          <div class="flex flex-wrap items-end gap-2">
-            <div class="min-w-[220px] flex-1">
-              <label for="cloud-invite-email" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.cloud.inviteEmailLabel}</label>
-              <FieldControl
-                id="cloud-invite-email"
-                type="email"
-                bind:value={inviteEmail}
-                disabled={inviteBusy}
-                data-testid="cloud-invite-email"
+        <section id="cloud-settings-data" class="scroll-mt-8" data-testid="cloud-settings-data">
+          <Card padding="lg" class="space-y-4">
+            <div class="space-y-1">
+              <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.settings.sections.data}</h2>
+              <p class="text-xs leading-relaxed text-ink-soft">{$localizedText.cloud.settings.dataHint}</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" disabled={exportBusy} loading={exportBusy} on:click={handleExport} data-testid="cloud-export-zip">
+                {$localizedText.cloud.settings.exportArchive}
+              </Button>
+              <Button variant="secondary" size="sm" disabled={previewBusy || importBusy} loading={previewBusy} on:click={() => importInput?.click()} data-testid="cloud-import-zip-trigger">
+                {$localizedText.cloud.settings.importArchive}
+              </Button>
+              <input
+                bind:this={importInput}
+                type="file"
+                accept=".zip,application/zip,application/x-zip-compressed"
+                class="hidden"
+                data-testid="cloud-import-zip-input"
+                on:change={handleFileSelected}
               />
             </div>
-            <Button variant="secondary" size="sm" type="submit" disabled={inviteBusy || !inviteEmail.trim()} data-testid="cloud-invite-submit">
-              {$localizedText.cloud.inviteSend}
-            </Button>
-          </div>
-          {#if inviteStatus}
-            <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="cloud-invite-status">{inviteStatus}</p>
-          {/if}
-          {#if inviteError}
-            <p class="text-xs text-[var(--red-text)]" role="alert" data-testid="cloud-invite-error">{inviteError}</p>
-          {/if}
-        </form>
-      {/if}
 
-      <div class="border-t border-[var(--border-subtle)] pt-4">
-        <Button variant="secondary" size="sm" disabled={logoutBusy} on:click={handleLogout} data-testid="cloud-settings-logout">
-          {$localizedText.cloud.logout}
-        </Button>
-        {#if logoutError}
-          <p class="mt-2 text-xs text-[var(--red-text)]" role="alert">{logoutError}</p>
-        {/if}
+            {#if importPreview}
+              <div class="space-y-3 rounded-ui border border-line bg-canvas p-4" data-testid="cloud-import-preview">
+                <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.importPreviewTitle}</h3>
+                <p class="text-xs text-ink-soft">
+                  {$localizedText.cloud.settings.importPreviewSummary(
+                    importPreview.notesCount ?? 0,
+                    importPreview.attachmentsCount ?? 0,
+                    Array.isArray(importPreview.collisions) ? importPreview.collisions.length : Number(importPreview.collisions ?? 0),
+                  )}
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <Button variant="primary" size="sm" disabled={importBusy} loading={importBusy} on:click={confirmImport} data-testid="cloud-import-confirm">
+                    {$localizedText.cloud.settings.importPreviewConfirm}
+                  </Button>
+                  <Button variant="quiet" size="sm" disabled={importBusy} on:click={cancelImport} data-testid="cloud-import-cancel">
+                    {$localizedText.cloud.settings.importPreviewCancel}
+                  </Button>
+                </div>
+              </div>
+            {/if}
+
+            {#if dataStatus}
+              <div data-testid="cloud-data-status">
+                <Notice tone="success">{dataStatus}</Notice>
+              </div>
+            {/if}
+            {#if dataError}
+              <div data-testid="cloud-data-error">
+                <Notice tone="danger">{dataError}</Notice>
+              </div>
+            {/if}
+          </Card>
+        </section>
+
+        <section id="cloud-settings-account" class="scroll-mt-8" data-testid="cloud-settings-account">
+          <Card padding="lg" class="space-y-4">
+            <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.settings.sections.account}</h2>
+            {#if user}
+              <div class="flex items-center gap-3">
+                <Avatar name={user.email} size="md" />
+                <div class="min-w-0 space-y-1">
+                  <p class="truncate text-sm font-bold text-ink" data-testid="cloud-account-email">{user.email}</p>
+                  <span data-testid="cloud-account-role">
+                    <Badge tone={isOwner ? 'accent' : 'neutral'} dot={isOwner}>{roleLabel}</Badge>
+                  </span>
+                </div>
+              </div>
+            {/if}
+
+            {#if isOwner}
+              <Separator />
+              <form class="space-y-3" on:submit|preventDefault={handleInvite} data-testid="cloud-invite-form">
+                <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
+                <div class="flex flex-wrap items-end gap-2">
+                  <div class="min-w-56 flex-1">
+                    <TextField
+                      id="cloud-invite-email"
+                      type="email"
+                      variant="boxed"
+                      size="sm"
+                      label={$localizedText.cloud.inviteEmailLabel}
+                      bind:value={inviteEmail}
+                      disabled={inviteBusy}
+                      data-testid="cloud-invite-email"
+                    />
+                  </div>
+                  <Button variant="secondary" size="sm" type="submit" disabled={inviteBusy || !inviteEmail.trim()} loading={inviteBusy} data-testid="cloud-invite-submit">
+                    {$localizedText.cloud.inviteSend}
+                  </Button>
+                </div>
+                {#if inviteStatus}
+                  <div data-testid="cloud-invite-status">
+                    <Notice tone="success">{inviteStatus}</Notice>
+                  </div>
+                {/if}
+                {#if inviteError}
+                  <div data-testid="cloud-invite-error">
+                    <Notice tone="danger">{inviteError}</Notice>
+                  </div>
+                {/if}
+              </form>
+            {/if}
+
+            <Separator />
+            <div>
+              <Button variant="secondary" size="sm" disabled={logoutBusy} loading={logoutBusy} on:click={handleLogout} data-testid="cloud-settings-logout">
+                {$localizedText.cloud.logout}
+              </Button>
+              {#if logoutError}
+                <div class="mt-2">
+                  <Notice tone="danger">{logoutError}</Notice>
+                </div>
+              {/if}
+            </div>
+          </Card>
+        </section>
       </div>
-    </Card>
+    </div>
   </div>
-</section>
+</div>

@@ -110,7 +110,7 @@ test('a 401 login renders the localized invalid-credentials line and dispatches 
   await fireEvent.input(screen.getByLabelText(uiText.cloud.login.email), { target: { value: 'owner@example.com' } });
   await fireEvent.input(screen.getByLabelText(uiText.cloud.login.password), { target: { value: 'wrong' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.login.submit }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(uiText.cloud.errors.invalid_credentials));
+  await waitFor(() => expect(screen.getByRole('alert').textContent.trim()).toBe(uiText.cloud.errors.invalid_credentials));
   expect(events.verified).toHaveLength(0);
 });
 
@@ -122,7 +122,7 @@ test('a rate-limited login renders the mapped localized line, not the raw code',
   await fireEvent.input(screen.getByLabelText(uiText.cloud.login.email), { target: { value: 'owner@example.com' } });
   await fireEvent.input(screen.getByLabelText(uiText.cloud.login.password), { target: { value: 'secret' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.login.submit }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(uiText.cloud.errors.too_many_requests));
+  await waitFor(() => expect(screen.getByRole('alert').textContent.trim()).toBe(uiText.cloud.errors.too_many_requests));
   expect(screen.getByRole('alert').textContent).not.toContain('too_many_requests');
 });
 
@@ -133,7 +133,7 @@ test('the invite view accepts a code and password and shows the check-your-email
   await fireEvent.input(screen.getByLabelText(uiText.cloud.inviteView.code), { target: { value: 'invite-code' } });
   await fireEvent.input(screen.getByLabelText(uiText.cloud.inviteView.password), { target: { value: 'secret' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.inviteView.submit }));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(uiText.cloud.inviteView.success));
+  await waitFor(() => expect(screen.getByRole('status').textContent.trim()).toBe(uiText.cloud.inviteView.success));
   const call = calls.find((c) => c.url === '/api/cloud/auth/accept-invite');
   expect(call.method).toBe('POST');
   expect(call.init.credentials).toBe('same-origin');
@@ -155,7 +155,7 @@ test('the verify view verifies a code into a verified dispatch and requests a ne
 
   await fireEvent.input(screen.getByLabelText(uiText.cloud.verifyView.requestEmail), { target: { value: 'member@example.com' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.verifyView.requestSubmit }));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(uiText.cloud.verifyView.requestSent));
+  await waitFor(() => expect(screen.getByRole('status').textContent.trim()).toBe(uiText.cloud.verifyView.requestSent));
   const requestCall = calls.find((c) => c.url === '/api/cloud/auth/verification/request');
   expect(JSON.parse(requestCall.init.body)).toEqual({ email: 'member@example.com' });
 });
@@ -169,12 +169,12 @@ test('the recovery view requests a code generically and confirms a new password'
   expect(screen.getByTestId('cloud-recovery-form')).toBeTruthy();
   await fireEvent.input(screen.getByLabelText(uiText.cloud.recoveryView.email), { target: { value: 'owner@example.com' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.recoveryView.requestSubmit }));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(uiText.cloud.recoveryView.requestSent));
+  await waitFor(() => expect(screen.getByRole('status').textContent.trim()).toBe(uiText.cloud.recoveryView.requestSent));
 
   await fireEvent.input(screen.getByLabelText(uiText.cloud.recoveryView.code), { target: { value: 'recovery-code' } });
   await fireEvent.input(screen.getByLabelText(uiText.cloud.recoveryView.password), { target: { value: 'new-secret' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.recoveryView.confirmSubmit }));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(uiText.cloud.recoveryView.confirmed));
+  await waitFor(() => expect(screen.getByRole('status').textContent.trim()).toBe(uiText.cloud.recoveryView.confirmed));
   const confirmCall = calls.find((c) => c.url === '/api/cloud/auth/recovery/confirm');
   expect(JSON.parse(confirmCall.init.body)).toEqual({ code: 'recovery-code', password: 'new-secret' });
 });
@@ -204,7 +204,7 @@ test('a closed bootstrap renders the localized refusal', async () => {
   await fireEvent.input(screen.getByLabelText(uiText.cloud.bootstrapView.email), { target: { value: 'owner@example.com' } });
   await fireEvent.input(screen.getByLabelText(uiText.cloud.bootstrapView.password), { target: { value: 'secret' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.bootstrapView.submit }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(uiText.cloud.errors.bootstrap_closed));
+  await waitFor(() => expect(screen.getByRole('alert').textContent.trim()).toBe(uiText.cloud.errors.bootstrap_closed));
 });
 
 test('production mode removes the bootstrap form and its route', async () => {
@@ -222,7 +222,7 @@ test('an unverified account sees only the verify surface and can request a new c
   expect(screen.getByTestId('cloud-unverified').textContent).toContain(unverifiedUser.email);
   expect(screen.queryByTestId('cloud-login-form')).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.unverified.requestSubmit }));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(uiText.cloud.unverified.requestSent));
+  await waitFor(() => expect(screen.getByRole('status').textContent.trim()).toBe(uiText.cloud.unverified.requestSent));
   const call = calls.find((c) => c.url === '/api/cloud/auth/verification/request');
   expect(JSON.parse(call.init.body)).toEqual({ email: unverifiedUser.email });
 });
@@ -239,7 +239,7 @@ test('auth links dispatch navigate instead of reloading the document', async () 
 test('a boot error renders as a localized alert with a retry action', async () => {
   installFetch({});
   const { events } = mount({ path: '/login', initialError: new ApiError(0, null, 'Network error') });
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(uiText.cloud.errors.network));
+  await waitFor(() => expect(screen.getByRole('alert').textContent.trim()).toBe(uiText.cloud.errors.network));
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.retry }));
   expect(events.retry).toHaveLength(1);
 });
@@ -250,4 +250,13 @@ test('the Russian locale renders the same surfaces in Russian', () => {
   mount({ path: '/login' });
   expect(screen.getByRole('button', { name: translations.ru.cloud.login.submit })).toBeTruthy();
   expect(screen.getByLabelText(translations.ru.cloud.login.email)).toBeTruthy();
+});
+
+test('password field includes an accessible show/hide toggle', async () => {
+  installFetch({});
+  mount({ path: '/login' });
+  const input = document.getElementById('cloud-login-password');
+  expect(input.getAttribute('type')).toBe('password');
+  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.showPassword }));
+  expect(input.getAttribute('type')).toBe('text');
 });

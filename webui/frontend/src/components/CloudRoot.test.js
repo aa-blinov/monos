@@ -110,7 +110,7 @@ test('a verified boot mounts App once, behind the session bar, with the Cloud ru
   await waitFor(() => expect(loadAppSpy).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
   expect(screen.getByTestId('cloud-session-bar')).toBeTruthy();
-  expect(screen.getByTestId('cloud-mode').textContent).toBe(uiText.cloud.mode);
+  expect(screen.getByTestId('cloud-mode').textContent.trim()).toBe(uiText.cloud.mode);
   expect(screen.getByTestId('cloud-account-email').textContent).toBe(verifiedUser.email);
   const runtime = getVaultRuntime();
   expect(runtime.mode).toBe('cloud');
@@ -383,7 +383,7 @@ test('a rejected App import renders the localized network error with retry, pres
   const host = screen.getByTestId('cloud-app-host');
   const alert = host.querySelector('[role="alert"]');
   expect(alert).toBeTruthy();
-  expect(alert.textContent).toBe(uiText.cloud.errors.network);
+  expect(alert.textContent.trim()).toBe(uiText.cloud.errors.network);
 
   // The session bar and the verified session are preserved.
   expect(screen.getByTestId('cloud-session-bar')).toBeTruthy();

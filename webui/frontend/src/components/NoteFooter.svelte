@@ -95,7 +95,7 @@
         aria-expanded={openPanel === 'tags'}
         label={tagsLabel}
         on:click={() => togglePanel('tags')}
-        class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'ui-selected' : ''}"
+        class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition lg:w-auto lg:gap-1.5 lg:px-2 max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'ui-selected' : ''}"
       >
         <Tag size="14" strokeWidth="1.7" aria-hidden="true" />
         <span class={footerWord}>{$localizedText.editor.footer.tags}{tagsCount ? ` ${tagsCount}` : ''}</span>
@@ -115,7 +115,7 @@
         aria-expanded={openPanel === 'due'}
         label={dueLabel}
         on:click={() => togglePanel('due')}
-        class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'ui-selected-surface' : ''} {dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : 'text-[var(--text-secondary)]'}"
+        class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition lg:w-auto lg:gap-1.5 lg:px-2 max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:min-w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'ui-selected-surface' : ''} {dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : 'text-[var(--text-secondary)]'}"
       >
         <CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />
         <span class={footerWord}>{$localizedText.editor.footer.due}</span>
@@ -158,7 +158,7 @@
       pressed={pinnedNow}
       label={pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo}
       on:click={onTogglePin}
-      class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {pinnedNow ? 'ui-selected' : ''}"
+      class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition lg:w-auto lg:gap-1.5 lg:px-2 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {pinnedNow ? 'ui-selected' : ''}"
     >
       <Pin size="14" strokeWidth="1.7" fill={pinnedNow ? 'currentColor' : 'none'} aria-hidden="true" />
       <span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{pinnedNow ? $localizedText.editor.pinUnpin : $localizedText.editor.pinDo}</span>

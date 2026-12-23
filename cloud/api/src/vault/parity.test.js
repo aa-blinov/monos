@@ -296,3 +296,23 @@ test('logout revokes lock sessions so unlocked notes are re-sealed', async (t) =
   assert.equal(f.vaultRepo.getLockSession({ sessionKey: hashCode(token), vaultId: vault.id, noteId }), null);
   assert.equal((await f.req('GET', `/notes/${noteId}`, { headers: a.headers })).status, 401);
 });
+
+test('graph returns title on nodes and from/to display paths on edges for NoteMap', async (t) => {
+  const f = await setup(t);
+  const a = await f.sessionFor('alice@example.com');
+  await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: { path: 'Work/Alpha.md', content: '---\ntitle: Alpha\n---\n\nSee [[Beta]].\n' },
+  });
+  await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: { path: 'Work/Beta.md', content: '---\ntitle: Beta\n---\n\nTarget note.\n' },
+  });
+  const graph = await f.req('GET', '/graph', { headers: a.headers });
+  assert.equal(graph.status, 200);
+  assert.equal(graph.body.nodes.length, 2);
+  assert.equal(graph.body.edges.length, 1);
+  assert.equal(graph.body.nodes.find((n) => n.path === 'notes/Work/Alpha.md')?.title, 'Alpha');
+  assert.equal(graph.body.edges[0].from, 'notes/Work/Alpha.md');
+  assert.equal(graph.body.edges[0].to, 'notes/Work/Beta.md');
+});
