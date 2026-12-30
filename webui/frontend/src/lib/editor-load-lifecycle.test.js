@@ -669,3 +669,19 @@ test('Cloud load: устаревший ответ не принимается, �
   assert.ok(cloudNames(failed.state).some((n) => n === 'logError'));
   assert.ok(!cloudNames(failed.state).includes('loadFileContent'), 'no Local fallback on a Cloud failure');
 });
+
+test('Cloud load: заблокированная заметка ставит lockedFilePath и failedLoadPath без цикла перезагрузки', async () => {
+  const { lifecycle, state } = makeCloudLoad({
+    readNote: async () => ({
+      ref: { id: 'uuid-1', path: 'notes/a.md', version: 'v7' },
+      content: '',
+      info: { locked: true, unlocked: false, e2ee: true, ciphertext: '---\nmonos-e2ee: v1\n---\ncipher', metadata: {} },
+    }),
+  });
+  await lifecycle.load();
+  assert.equal(state.lockedPath, 'notes/a.md');
+  assert.equal(state.loadedPath, null);
+  assert.equal(state.failed, 'notes/a.md');
+  assert.equal(state.content, '');
+  assert.ok(!cloudNames(state).includes('dispatchOpened'), 'locked note must not dispatchOpened');
+});

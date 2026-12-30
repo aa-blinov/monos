@@ -108,6 +108,7 @@ export function createLoadLifecycle(deps) {
             deps.setEditableCategory('');
             deps.setLockedFilePath(filePath);
             deps.setLoadedFilePath(null);
+            deps.setFailedLoadPath(filePath);
             deps.setDisplayedFile({ ...deps.getCurrentFile() });
             return;
           }
