@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, IconButton, SidebarItem } from '@monos/ui';
-  import { displayFolderName, localizedText } from '../lib/strings.js';
+  import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { longPress } from '../lib/mobile-gestures.js';
   import { Icon } from '../lib/tree-icons.js';
   import { conflictedNotes } from '../lib/git-conflicts.js';
@@ -27,6 +27,8 @@
   export let searchMode = false;
   export let selectedPath = null;
   export let selectedPaths = new Set();
+  export let sharedFolders = new Set();
+  export let publishedFolders = new Set();
 
   let isExpanded = expanded;
   let _manualToggle = false;
@@ -208,6 +210,16 @@
     <span class="truncate {node.is_dir ? 'font-medium' : ''}">{fileName}</span>
 
     <span slot="trailing" class="flex shrink-0 items-center gap-1">
+      {#if node.is_dir && sharedFolders.has(node.path)}
+        <span title={$locale === 'ru' ? 'Общая папка' : 'Shared folder'} data-testid="tree-folder-shared" class="inline-flex text-[var(--text-tertiary)]">
+          <Icon.Users size="12" strokeWidth="1.7" aria-hidden="true" />
+        </span>
+      {/if}
+      {#if node.is_dir && publishedFolders.has(node.path)}
+        <span title={$locale === 'ru' ? 'Опубликованный раздел' : 'Published section'} data-testid="tree-folder-published" class="inline-flex text-[var(--text-tertiary)]">
+          <Icon.Globe size="12" strokeWidth="1.7" aria-hidden="true" />
+        </span>
+      {/if}
       {#if !node.is_dir && $agentTouched.has(node.path) && !$conflictedNotes.has(node.path)}
         <span class="h-2 w-2 rounded-full bg-[var(--blue)]" title={$localizedText.agentReview.badgeHint} data-testid="tree-agent"></span>
         <span class="sr-only">{$localizedText.agentReview.badge}</span>
@@ -243,6 +255,8 @@
             {selectedPath}
             {selectedPaths}
             {expandedPaths}
+            {sharedFolders}
+            {publishedFolders}
             {searchMode}
             expanded={searchMode || expandedPaths.has(child.path)}
             on:navigate={(e) => dispatch('navigate', e.detail)}

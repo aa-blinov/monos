@@ -101,7 +101,21 @@ test('account security, sessions, owner admin, named MCP tokens, and audit log w
 
     // Re-enable allows login again
     assert.equal((await post(`/api/cloud/auth/admin/users/${memberId}/enable`, {}, ownerCookie1)).status, 200);
-    assert.equal((await post('/api/cloud/auth/login', { email: 'member@example.com', password: 'member-password-123' })).status, 200);
+    const reloginMember = await post('/api/cloud/auth/login', { email: 'member@example.com', password: 'member-password-123' });
+    assert.equal(reloginMember.status, 200);
+    const memberCookieActive = cookieFrom(reloginMember);
+
+    // Owner creates verified member directly; member cannot create users; duplicate returns 409
+    const directRes = await post('/api/cloud/auth/admin/users', { email: 'direct@example.com', password: 'direct-password-123' }, ownerCookie1);
+    assert.equal(directRes.status, 201);
+    const directUser = (await directRes.json()).user;
+    assert.equal(directUser.role, 'member');
+    assert.equal(Number.isInteger(directUser.verifiedAt), true);
+    assert.equal((await post('/api/cloud/auth/login', { email: 'direct@example.com', password: 'direct-password-123' })).status, 200);
+    assert.equal((await post('/api/cloud/auth/admin/users', { email: 'direct@example.com', password: 'direct-password-456' }, ownerCookie1)).status, 409);
+    const memberCreateRes = await post('/api/cloud/auth/admin/users', { email: 'nope@example.com', password: 'nope-password-123' }, memberCookieActive);
+    assert.equal(memberCreateRes.status, 403);
+    assert.equal((await memberCreateRes.json()).code, 'owner_required');
 
     // 3. Named MCP token + audit log
     const createdTok = await post('/api/cloud/mcp/tokens', { name: 'Cursor Laptop' }, ownerCookie1);

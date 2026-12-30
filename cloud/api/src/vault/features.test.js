@@ -327,12 +327,17 @@ test('threaded comments, @mention SSE, shared-folder notes/attachments, public s
   const bobAttBad = await f.req('GET', `/api/cloud/shared/${shareId}/attachments/raw?path=${encodeURIComponent('Private/_attachments/x.png')}`, { headers: bobHeaders });
   assert.equal(bobAttBad.status, 404);
 
-  // Threaded comments + resolve + @mention.
+  // Threaded comments + resolve + @mention + openCommentsCount.
   const c1 = await f.req('POST', `/api/cloud/shared/${shareId}/notes/${idxId}/comments`, {
     headers: bobHeaders,
     body: { quote: 'Handbook', body: 'Hey @alice@example.com please check this' },
   });
   assert.equal(c1.status, 201);
+  const ownerBeforeResolve = await f.req('GET', `/api/cloud/notes/${idxId}`, { headers: f.headers });
+  assert.equal(ownerBeforeResolve.json.note.openCommentsCount, 1);
+  const bobBeforeResolve = await f.req('GET', `/api/cloud/shared/${shareId}/notes/${idxId}`, { headers: bobHeaders });
+  assert.equal(bobBeforeResolve.json.note.openCommentsCount, 1);
+
   const reply = await f.req('POST', `/api/cloud/notes/${idxId}/comments`, {
     headers: f.headers,
     body: { parentId: c1.json.comment.id, body: 'Checked, looks good' },
@@ -344,6 +349,8 @@ test('threaded comments, @mention SSE, shared-folder notes/attachments, public s
   });
   assert.equal(resolved.status, 200);
   assert.ok(resolved.json.comment.resolvedAt);
+  const ownerAfterResolve = await f.req('GET', `/api/cloud/notes/${idxId}`, { headers: f.headers });
+  assert.equal(ownerAfterResolve.json.note.openCommentsCount ?? 0, 0);
   const listC = await f.req('GET', `/api/cloud/notes/${idxId}/comments`, { headers: f.headers });
   assert.equal(listC.json.comments.length, 2);
 

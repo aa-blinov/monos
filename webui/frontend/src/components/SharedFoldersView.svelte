@@ -1,15 +1,20 @@
 <script>
-  import { onDestroy, onMount, tick } from 'svelte';
-  import { Button, FieldControl, Spinner } from '@monos/ui';
-  import { ArrowLeft, Copy, ExternalLink, Folder, Globe, MessageSquare, Plus, Trash2, Users } from 'lucide-svelte';
+  import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
+  import { Button, FieldControl, IconButton, Spinner } from '@monos/ui';
+  import { ArrowLeft, Copy, ExternalLink, Folder, Globe, Link2, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { cloudSession } from '../lib/cloud/session.js';
+  import { cloudSession, invite } from '../lib/cloud/session.js';
   import { createCollabSession } from '../lib/cloud/collab.js';
-  import { replaceFrontmatterBody } from '../lib/frontmatter.js';
+  import { replaceFrontmatterBody, parseFrontmatter, upsertFrontmatter } from '../lib/frontmatter.js';
+  import { navigate } from '../lib/router.js';
   import { locale } from '../lib/strings.js';
   import RichEditor from './RichEditor.svelte';
   import CollabPresenceBar from './CollabPresenceBar.svelte';
   import CommentsPanel from './CommentsPanel.svelte';
+
+  export let routePath = '/shared';
+
+  const dispatch = createEventDispatcher();
 
   let loading = true;
   let error = '';
@@ -22,7 +27,9 @@
 
   let shareFolder = '';
   let shareEmail = '';
-  let sharePermission = 'read';
+  let sharePermission = 'write';
+  let inviteCandidateEmail = '';
+  let inviting = false;
   let busy = false;
 
   let pubFolder = '';
@@ -31,14 +38,17 @@
   let pubDays = '';
   let pubAllowCopy = true;
   let copiedToken = '';
+  let copiedNoteLink = false;
 
   let activeShare = null;
   let sharedNotes = [];
   let activeNote = null;
+  let sharedTitle = '';
   let editContent = '';
   let savingNote = false;
   let newNoteTitle = '';
   let creatingNote = false;
+  let sharedListOpen = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
 
   let richEditor = null;
   let collabSession = null;
@@ -49,7 +59,10 @@
   let commentsCount = 0;
   let commentsRefreshTick = 0;
   let commentsQuote = '';
+  let lastSyncedRoute = '';
+  let routeSyncSeq = 0;
 
+  $: isOwner = $cloudSession.user?.role === 'owner';
   $: isRu = $locale === 'ru';
   $: labels = isRu
     ? {
@@ -62,6 +75,8 @@
         readOnly: 'Только чтение',
         readWrite: 'Чтение и запись',
         shareBtn: 'Поделиться',
+        inviteFallback: (e) => `Пригласить ${e}`,
+        invited: (e) => `Приглашение отправлено на ${e}`,
         outgoing: 'Я поделился',
         incoming: 'Доступные мне',
         empty: 'Пока нет общих папок',
@@ -70,11 +85,14 @@
         revoke: 'Отозвать',
         leave: 'Выйти',
         back: 'К папкам',
+        notesList: 'Заметки раздела',
         save: 'Сохранить',
         saved: 'Сохранено',
-        newNotePlaceholder: 'Название новой заметки',
-        newNoteBtn: 'Новая заметка',
+        newNotePlaceholder: 'Новая заметка',
+        newNoteBtn: 'Создать',
         comments: 'Комментарии',
+        copyLink: 'Копировать ссылку',
+        linkCopied: 'Ссылка скопирована',
         publishTitle: 'Заголовок раздела (необязательно)',
         publishPassword: 'Пароль (необязательно)',
         publishDays: 'Дней до истечения',
@@ -86,15 +104,17 @@
         protected: 'Под паролем',
       }
     : {
-        title: 'Shared & Published',
+        title: 'Shared and Published',
         tabCollab: 'Collaborators',
         tabPublish: 'Published sections',
         folder: 'Folder',
         email: 'User email',
         permission: 'Access',
         readOnly: 'Read only',
-        readWrite: 'Read & write',
+        readWrite: 'Read and write',
         shareBtn: 'Share folder',
+        inviteFallback: (e) => `Invite ${e}`,
+        invited: (e) => `Invitation sent to ${e}`,
         outgoing: 'Shared by me',
         incoming: 'Shared with me',
         empty: 'No shared folders yet',
@@ -103,11 +123,14 @@
         revoke: 'Revoke',
         leave: 'Leave',
         back: 'Back to folders',
+        notesList: 'Section notes',
         save: 'Save',
         saved: 'Saved',
         newNotePlaceholder: 'New note title',
-        newNoteBtn: 'New note',
+        newNoteBtn: 'Create',
         comments: 'Comments',
+        copyLink: 'Copy link',
+        linkCopied: 'Link copied',
         publishTitle: 'Section title (optional)',
         publishPassword: 'Password (optional)',
         publishDays: 'Expires in days',
@@ -118,6 +141,19 @@
         open: 'Open',
         protected: 'Password protected',
       };
+
+  function parseSharedRoute(rawPath) {
+    const clean = String(rawPath || '/shared').split(/[?#]/)[0].replace(/\/+$/, '');
+    const parts = clean.split('/').filter(Boolean);
+    if (parts[0] !== 'shared') return { shareId: '', noteId: '' };
+    const safeDecode = (s) => {
+      try { return decodeURIComponent(s || ''); } catch { return s || ''; }
+    };
+    return {
+      shareId: safeDecode(parts[1]),
+      noteId: safeDecode(parts[2]),
+    };
+  }
 
   function teardownCollab() {
     if (collabSession) {
@@ -132,6 +168,20 @@
     collabPeers = [];
     collabStatus = '';
     pendingSeedBody = null;
+  }
+
+  function applyRemoteTitle(nextTitle, nextVersion = null) {
+    const clean = String(nextTitle || '').trim();
+    if (!clean) return;
+    sharedTitle = clean;
+    if (activeNote) {
+      activeNote = {
+        ...activeNote,
+        name: clean,
+        ...(nextVersion ? { version: nextVersion } : {}),
+      };
+      sharedNotes = sharedNotes.map((n) => (n.id === activeNote.id ? { ...n, name: clean } : n));
+    }
   }
 
   function startCollabForNote(share, note) {
@@ -151,6 +201,7 @@
       },
       onPeersChange: (peers) => { collabPeers = peers; },
       onStatusChange: (next) => { collabStatus = next; },
+      onTitleChange: (msg) => { applyRemoteTitle(msg?.title, msg?.version); },
       onSaved: (msg) => {
         if (activeNote && msg?.version) {
           activeNote = { ...activeNote, version: msg.version };
@@ -197,6 +248,26 @@
     return { name: data.name, relativePath: `_attachments/${encodeURIComponent(data.name).replace(/\(/g, '%28').replace(/\)/g, '%29')}` };
   }
 
+  function stemOf(p) {
+    return String(p || '').split('/').pop().replace(/\.md$/i, '');
+  }
+
+  function handleSharedWikiLink(event) {
+    const detail = event?.detail || {};
+    const candidates = [detail.target, detail.name, stemOf(detail.path)]
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (candidates.length === 0 || !activeShare?.id) return;
+    const target = sharedNotes.find((n) => {
+      const nName = String(n.name || '').trim().toLowerCase();
+      const nStem = stemOf(n.path).toLowerCase();
+      return candidates.some((c) => c === nName || c === nStem);
+    });
+    if (target) {
+      navigate(`/shared/${encodeURIComponent(activeShare.id)}/${encodeURIComponent(target.id)}`);
+    }
+  }
+
   async function loadAll() {
     loading = true;
     error = '';
@@ -212,7 +283,9 @@
       incoming = shares?.incoming || [];
       publicSections = pub?.shares || [];
       folders = (Array.isArray(dirs) ? dirs : []).map((d) => String(d).replace(/^notes\/?/, '')).filter(Boolean);
-      const paramFolder = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('folder') || '' : '';
+      const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const paramFolder = params?.get('folder') || '';
+      if (params?.get('tab') === 'publish') tab = 'publish';
       if (paramFolder && folders.includes(paramFolder)) {
         shareFolder = paramFolder;
         pubFolder = paramFolder;
@@ -227,24 +300,95 @@
     }
   }
 
+  async function syncFromRoute(rawPath) {
+    const seq = ++routeSyncSeq;
+    const { shareId, noteId } = parseSharedRoute(rawPath);
+    if (!shareId) {
+      teardownCollab();
+      activeShare = null;
+      sharedNotes = [];
+      activeNote = null;
+      sharedTitle = '';
+      commentsOpen = false;
+      return;
+    }
+    error = '';
+    try {
+      const runtime = getVaultRuntime();
+      if (!activeShare || activeShare.id !== shareId || sharedNotes.length === 0) {
+        const data = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(shareId)}/notes`);
+        if (seq !== routeSyncSeq) return;
+        activeShare = data.share;
+        sharedNotes = data.notes || [];
+      }
+      if (!noteId) {
+        teardownCollab();
+        activeNote = null;
+        sharedTitle = '';
+        commentsOpen = false;
+        return;
+      }
+      if (activeNote?.id === noteId && collabSession) return;
+      status = '';
+      const noteData = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(shareId)}/notes/${encodeURIComponent(noteId)}`);
+      if (seq !== routeSyncSeq) return;
+      activeNote = noteData.note;
+      sharedTitle = noteData.note.name || stemOf(noteData.note.path);
+      editContent = noteData.note.content || '';
+      commentsCount = Number(noteData.note?.openCommentsCount || 0);
+      startCollabForNote(activeShare, activeNote);
+    } catch (err) {
+      if (seq === routeSyncSeq) {
+        error = err?.body?.detail || err?.message || 'Failed to open shared item';
+      }
+    }
+  }
+
+  $: if (!loading && routePath !== lastSyncedRoute) {
+    lastSyncedRoute = routePath;
+    void syncFromRoute(routePath);
+  }
+
   async function createShare() {
-    if (!shareFolder || !shareEmail || busy) return;
+    const email = shareEmail.trim();
+    if (!shareFolder || !email || busy) return;
     busy = true;
     error = '';
     status = '';
+    inviteCandidateEmail = '';
     try {
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudPost('/api/cloud/shares/folders', {
         folderPath: shareFolder,
-        email: shareEmail.trim(),
+        email,
         permission: sharePermission,
       });
       shareEmail = '';
       await loadAll();
+      dispatch('sharesChanged');
     } catch (err) {
+      if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
+        inviteCandidateEmail = email;
+      }
       error = err?.body?.detail || err?.message || 'Failed to share folder';
     } finally {
       busy = false;
+    }
+  }
+
+  async function sendInviteFallback() {
+    if (!inviteCandidateEmail || inviting) return;
+    inviting = true;
+    error = '';
+    status = '';
+    try {
+      await invite(inviteCandidateEmail);
+      status = labels.invited(inviteCandidateEmail);
+      inviteCandidateEmail = '';
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to send invitation';
+    } finally {
+      inviting = false;
     }
   }
 
@@ -254,10 +398,10 @@
       await runtime.adapter.cloudDel(`/api/cloud/shares/folders/${encodeURIComponent(id)}`);
       if (activeShare?.id === id) {
         teardownCollab();
-        activeShare = null;
-        activeNote = null;
+        navigate('/shared');
       }
       await loadAll();
+      dispatch('sharesChanged');
     } catch (err) {
       error = err?.message || 'Failed to remove share';
     }
@@ -281,6 +425,7 @@
       pubPassword = '';
       pubDays = '';
       await loadAll();
+      dispatch('sharesChanged');
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to publish section';
     } finally {
@@ -293,6 +438,7 @@
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudDel(`/api/cloud/shares/public-folders?path=${encodeURIComponent(folderPath)}`);
       await loadAll();
+      dispatch('sharesChanged');
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to revoke section';
     }
@@ -306,19 +452,22 @@
     } catch { /* ignore */ }
   }
 
-  async function openSharedFolder(share) {
-    error = '';
-    teardownCollab();
+  async function copyActiveNoteLink() {
+    if (!activeShare?.id || !activeNote?.id) return;
     try {
-      const runtime = getVaultRuntime();
-      const data = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(share.id)}/notes`);
-      activeShare = data.share;
-      sharedNotes = data.notes || [];
-      activeNote = null;
-      commentsOpen = false;
-    } catch (err) {
-      error = err?.message || 'Failed to open shared folder';
-    }
+      await navigator.clipboard.writeText(`${window.location.origin}/shared/${encodeURIComponent(activeShare.id)}/${encodeURIComponent(activeNote.id)}`);
+      copiedNoteLink = true;
+      setTimeout(() => { copiedNoteLink = false; }, 1800);
+    } catch { /* ignore */ }
+  }
+
+  function openSharedFolder(share) {
+    navigate(`/shared/${encodeURIComponent(share.id)}`);
+  }
+
+  function openSharedNote(noteSummary) {
+    if (!activeShare?.id || !noteSummary?.id) return;
+    navigate(`/shared/${encodeURIComponent(activeShare.id)}/${encodeURIComponent(noteSummary.id)}`);
   }
 
   async function createNoteInSharedFolder() {
@@ -330,8 +479,11 @@
       const runtime = getVaultRuntime();
       const res = await runtime.adapter.cloudPost(`/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes`, { title, content: '' });
       newNoteTitle = '';
-      await openSharedFolder(activeShare);
-      if (res?.note) await openSharedNote(res.note);
+      const data = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes`);
+      sharedNotes = data.notes || [];
+      if (res?.note?.id) {
+        navigate(`/shared/${encodeURIComponent(activeShare.id)}/${encodeURIComponent(res.note.id)}`);
+      }
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to create note';
     } finally {
@@ -339,18 +491,20 @@
     }
   }
 
-  async function openSharedNote(noteSummary) {
-    error = '';
-    status = '';
-    commentsCount = 0;
-    try {
-      const runtime = getVaultRuntime();
-      const data = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(noteSummary.id)}`);
-      activeNote = data.note;
-      editContent = data.note.content || '';
-      startCollabForNote(activeShare, activeNote);
-    } catch (err) {
-      error = err?.message || 'Failed to open note';
+  async function commitSharedTitle() {
+    if (!activeNote || activeShare?.permission !== 'write') return;
+    const next = sharedTitle.trim();
+    if (!next) {
+      sharedTitle = activeNote.name || stemOf(activeNote.path);
+      return;
+    }
+    if (next === activeNote.name) return;
+    editContent = upsertFrontmatter(editContent, { ...parseFrontmatter(editContent), title: next });
+    applyRemoteTitle(next);
+    if (collabSession) {
+      collabSession.sendTitle(next);
+    } else {
+      await saveSharedNoteFallback();
     }
   }
 
@@ -381,28 +535,92 @@
 
   function closeActiveNote() {
     teardownCollab();
-    activeNote = null;
-    commentsOpen = false;
+    if (activeShare?.id) navigate(`/shared/${encodeURIComponent(activeShare.id)}`);
+    else navigate('/shared');
   }
 
-  onMount(() => { void loadAll(); });
+  onMount(() => {
+    void loadAll().then(() => {
+      lastSyncedRoute = routePath;
+      void syncFromRoute(routePath);
+    });
+    const onCloudCommentsChanged = (event) => {
+      if (!activeNote?.id || event?.detail?.noteId !== activeNote.id) return;
+      commentsRefreshTick += 1;
+      if (!commentsOpen && activeShare?.id) {
+        const runtime = getVaultRuntime();
+        void runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(activeNote.id)}/comments`)
+          .then((data) => {
+            const list = Array.isArray(data?.comments) ? data.comments : [];
+            commentsCount = list.filter((c) => !c.parentId && !c.resolvedAt).length;
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
+    return () => window.removeEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
+  });
   onDestroy(() => { teardownCollab(); });
 </script>
 
 <div class="mx-auto flex h-full w-full {activeNote ? 'max-w-none px-0 py-0' : 'max-w-4xl px-4 py-6 lg:px-8'} flex-col gap-4 overflow-hidden" data-testid="shared-folders-view">
-  {#if activeNote}
+  {#if activeNote && activeShare}
     <div class="flex h-full min-h-0 flex-1 overflow-hidden">
+      {#if sharedListOpen}
+        <aside class="flex h-full w-56 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] max-lg:hidden" data-testid="shared-notes-sidebar">
+          <div class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
+            <span class="truncate text-xs font-semibold text-[var(--text-secondary)]">{activeShare.folderPath}</span>
+          </div>
+          <div class="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+            {#each sharedNotes as n (n.id)}
+              <button
+                type="button"
+                class="flex w-full items-center rounded-ui px-2 py-2 text-left text-xs transition {n.id === activeNote.id ? 'bg-[var(--bg-secondary)] font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
+                on:click={() => openSharedNote(n)}
+              >
+                <span class="truncate">{n.name}</span>
+              </button>
+            {/each}
+          </div>
+          {#if activeShare.permission === 'write'}
+            <form class="shrink-0 space-y-1.5 border-t border-[var(--border-subtle)] p-2" on:submit|preventDefault={createNoteInSharedFolder}>
+              <FieldControl type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="h-8 w-full text-xs" />
+              <Button variant="secondary" size="sm" type="submit" disabled={creatingNote || !newNoteTitle.trim()} class="w-full">
+                <Plus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.newNoteBtn}
+              </Button>
+            </form>
+          {/if}
+        </aside>
+      {/if}
+
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
-          <div class="min-w-0">
-            <h2 class="truncate font-serif text-lg font-semibold text-[var(--text-primary)]">{activeNote.name}</h2>
-            <p class="truncate text-xs text-[var(--text-tertiary)]">{activeShare.ownerEmail} / {activeShare.folderPath}</p>
+          <div class="flex min-w-0 flex-1 items-center gap-2">
+            <IconButton bare class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] max-lg:hidden" label={labels.notesList} data-testid="shared-sidebar-toggle" on:click={() => { sharedListOpen = !sharedListOpen; }}>
+              <PanelLeft size="16" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+            <div class="min-w-0 flex-1">
+              {#if activeShare.permission === 'write'}
+                <input
+                  type="text"
+                  data-testid="shared-note-title"
+                  bind:value={sharedTitle}
+                  on:blur={commitSharedTitle}
+                  on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+                  class="h-8 w-full bg-transparent font-serif text-lg font-semibold text-[var(--text-primary)] outline-none focus:underline"
+                />
+              {:else}
+                <h2 class="truncate font-serif text-lg font-semibold text-[var(--text-primary)]" data-testid="shared-note-title">{sharedTitle}</h2>
+              {/if}
+              <p class="truncate text-xs text-[var(--text-tertiary)]">{activeShare.ownerEmail} / {activeShare.folderPath}</p>
+            </div>
           </div>
           <div class="flex items-center gap-2">
-            {#if collabPeers.length > 0}
-              <CollabPresenceBar peers={collabPeers} status={collabStatus} />
-            {/if}
+            <CollabPresenceBar peers={collabPeers} status={collabStatus} />
             {#if status}<span class="text-xs text-[var(--text-tertiary)]">{status}</span>{/if}
+            <IconButton bare class="inline-flex h-8 w-8 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={copiedNoteLink ? labels.linkCopied : labels.copyLink} data-testid="shared-copy-link" on:click={copyActiveNoteLink}>
+              <Link2 size="16" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
             <Button variant={commentsOpen ? 'secondary' : 'text'} size="sm" data-testid="shared-comments-toggle" on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}>
               <MessageSquare size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />
               <span>{labels.comments}{commentsCount > 0 ? ` (${commentsCount})` : ''}</span>
@@ -425,11 +643,12 @@
             editable={activeShare.permission === 'write'}
             collab={collabSession}
             notePath={activeNote.path}
-            linksResolve={false}
+            linksResolve={true}
             attachmentsEnabled={activeShare.permission === 'write'}
             localFilesEnabled={false}
             resolveImageSrc={resolveSharedImageSrc}
             onImageFile={handleSharedImageFile}
+            on:openNote={handleSharedWikiLink}
             onUpdate={(md) => {
               editContent = replaceFrontmatterBody(editContent, md);
               if (activeShare?.permission === 'write') collabSession?.sendCheckpoint(md);
@@ -445,6 +664,7 @@
           selectedQuote={commentsQuote}
           refreshTick={commentsRefreshTick}
           on:count={(e) => { commentsCount = e.detail; }}
+          on:jumpQuote={(e) => { richEditor?.findText?.(e.detail); }}
           onClose={() => { commentsOpen = false; }}
         />
       {/if}
@@ -457,14 +677,25 @@
           <span>{labels.title}</span>
         </h1>
         {#if activeShare}
-          <Button variant="text" size="sm" on:click={() => { teardownCollab(); activeShare = null; activeNote = null; }}>
+          <Button variant="text" size="sm" on:click={() => { teardownCollab(); navigate('/shared'); }}>
             <ArrowLeft size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.back}
           </Button>
         {/if}
       </div>
 
       {#if error}
-        <p role="alert" class="rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+        <div role="alert" class="space-y-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+          <p>{error}</p>
+          {#if inviteCandidateEmail}
+            <Button variant="secondary" size="sm" disabled={inviting} data-testid="shared-invite-fallback" on:click={sendInviteFallback}>
+              <UserPlus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.inviteFallback(inviteCandidateEmail)}
+            </Button>
+          {/if}
+        </div>
+      {/if}
+
+      {#if status}
+        <p role="status" class="rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-3 py-2 text-xs text-[var(--text-primary)]">{status}</p>
       {/if}
 
       {#if loading}

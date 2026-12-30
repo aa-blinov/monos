@@ -829,3 +829,11 @@ test('build: the artifact boundary is wired only into the Cloud build, never int
     );
   }
 });
+
+test('captureReturnTo preserves query parameters across auth paths', () => {
+  captureReturnTo('/?copyShare=tok123&kind=folder');
+  assert.equal(isCloudAuthPath('/login?next=1'), true);
+  captureReturnTo('/login?next=1');
+  assert.equal(consumeReturnTo(), '/?copyShare=tok123&kind=folder');
+  assert.equal(consumeReturnTo(), '/');
+});

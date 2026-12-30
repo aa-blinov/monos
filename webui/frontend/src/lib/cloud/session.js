@@ -101,9 +101,9 @@ let returnTo = DEFAULT_RETURN;
 // The auth surfaces are exact. /bootstrap counts only when the caller — the
 // development entry — allows it; a production build never does.
 export function isCloudAuthPath(path, { bootstrap = false } = {}) {
-  const target = String(path ?? '');
-  if (AUTH_PATHS.includes(target)) return true;
-  return bootstrap && target === '/bootstrap';
+  const pathname = String(path ?? '').split(/[?#]/)[0];
+  if (AUTH_PATHS.includes(pathname)) return true;
+  return bootstrap && pathname === '/bootstrap';
 }
 
 // Captures a deep link worth returning to. Auth paths never overwrite a link

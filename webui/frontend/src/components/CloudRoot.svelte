@@ -42,13 +42,17 @@
     return { bootstrap: !import.meta.env.PROD };
   }
 
+  function currentLocationUrl() {
+    return typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/';
+  }
+
   function applyVerified(result) {
     if (result?.status !== 'verified') return;
     const target = consumeReturnTo();
-    if (target !== window.location.pathname) {
+    if (target !== currentLocationUrl()) {
       window.history.replaceState({}, '', target);
     }
-    path = target;
+    path = target.split(/[?#]/)[0] || '/';
     appReady = true;
   }
 
@@ -77,12 +81,12 @@
 
   onMount(() => {
     configureCloudSessionReload(reload);
-    captureReturnTo(window.location.pathname, authOptions());
+    captureReturnTo(currentLocationUrl(), authOptions());
     boot();
     const onPopState = () => {
       if (appReady) return;
       path = window.location.pathname;
-      captureReturnTo(path, authOptions());
+      captureReturnTo(currentLocationUrl(), authOptions());
     };
     window.addEventListener('popstate', onPopState);
 

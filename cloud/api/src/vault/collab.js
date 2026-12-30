@@ -99,6 +99,7 @@ export function createCollabHub({
       type: 'init',
       permission: client.permission,
       version: room.version,
+      title: room.title,
       seeded: room.seeded,
       shouldSeed,
       initialBody: shouldSeed ? room.initialBody : '',
@@ -189,6 +190,7 @@ export function createCollabHub({
       seedTimer: null,
       pendingClients: new Set(),
       version: bootstrap.version,
+      title: bootstrap.title || '',
       initialBody: bootstrap.body,
       lastSavedBody: bootstrap.body,
       writeChain: Promise.resolve(),
@@ -260,6 +262,40 @@ export function createCollabHub({
       if (room.seedClientWs === ws || !room.seeded) {
         markRoomSeeded(room);
       }
+      return;
+    }
+
+    if (payload.type === 'title') {
+      if (client.permission !== 'write') return;
+      if (typeof payload.title !== 'string') return;
+      const nextTitle = payload.title;
+      room.writeChain = room.writeChain.then(async () => {
+        try {
+          const saved = await vaultService.saveCollabNoteTitle({
+            vaultId: room.vaultId,
+            noteId: room.noteId,
+            userId: client.user.id,
+            title: nextTitle,
+          });
+          if (saved) {
+            room.version = saved.version;
+            room.title = saved.title;
+            const frame = encodeMeta({
+              type: 'title_changed',
+              title: saved.title,
+              version: saved.version,
+              updatedBy: client.user.email,
+            });
+            for (const targetWs of room.clients.keys()) sendBinary(targetWs, frame);
+          }
+        } catch (err) {
+          sendBinary(ws, encodeMeta({
+            type: 'error',
+            code: err instanceof CloudError ? err.code : 'save_failed',
+            detail: err instanceof CloudError ? err.message : 'Failed to update note title',
+          }));
+        }
+      });
       return;
     }
 
@@ -481,6 +517,14 @@ export function createCollabHub({
     for (const ws of room.clients.keys()) sendBinary(ws, frame);
   }
 
+  function notifyTitleChanged(vaultId, noteId, title) {
+    const room = rooms.get(`${vaultId}:${noteId}`);
+    if (!room || !title) return;
+    room.title = String(title);
+    const frame = encodeMeta({ type: 'title_changed', title: room.title });
+    for (const ws of room.clients.keys()) sendBinary(ws, frame);
+  }
+
   function close() {
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
@@ -507,5 +551,5 @@ export function createCollabHub({
     try { wss.close(); } catch { /* ignore */ }
   }
 
-  return { attachToServer, notifyCommentsChanged, close, roomCount: () => rooms.size };
+  return { attachToServer, notifyCommentsChanged, notifyTitleChanged, close, roomCount: () => rooms.size };
 }

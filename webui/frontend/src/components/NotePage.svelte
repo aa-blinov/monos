@@ -113,6 +113,7 @@
         on:noteColorChanged={(e) => dispatch('noteColorChanged', e.detail)}
         on:revealInTree={(e) => dispatch('revealInTree', e.detail)}
         on:showOnMap={(e) => dispatch('showOnMap', e.detail)}
+        on:openFolderShare={(e) => dispatch('openFolderShare', e.detail)}
       />
     </div>
   </div>

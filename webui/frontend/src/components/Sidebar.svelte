@@ -212,6 +212,28 @@
 
   // Context Menu State
   let contextMenu = { show: false, x: 0, y: 0, targetPath: null, targetName: '', isDir: false };
+  let incomingShares = [];
+  let sharedFolders = new Set();
+  let publishedFolders = new Set();
+
+  export async function refreshShares() {
+    if (!isCloudSidebar) return;
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      const [shares, pub] = await Promise.all([
+        runtime.adapter.cloudGet('/api/cloud/shares/folders'),
+        runtime.adapter.cloudGet('/api/cloud/shares/public-folders'),
+      ]);
+      const outgoing = Array.isArray(shares?.outgoing) ? shares.outgoing : [];
+      incomingShares = Array.isArray(shares?.incoming) ? shares.incoming : [];
+      const pubList = Array.isArray(pub?.shares) ? pub.shares : [];
+      sharedFolders = new Set(outgoing.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
+      publishedFolders = new Set(pubList.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
+    } catch {
+      /* leave existing share badges intact on transient error */
+    }
+  }
   // A favourite is a property of the note, not part of the tree: the note's own properties are read when the
   // menu opens, so the item says whether it will add the mark or take it off.
   let contextFavorite = false;
@@ -1041,7 +1063,7 @@
       showCreateFolderModal = true;
     } else if (action === 'shareFolder') {
       closeContextMenu();
-      dispatch('openShared', { folder: categoryPath });
+      dispatch('openFolderShare', { folderPath: categoryPath, tab: 'collab' });
     } else if (action === 'setIcon') {
       iconPickerIsDir = contextMenu.isDir;
       iconPickerTarget = path;
@@ -1363,6 +1385,7 @@
     loadDirectories();
     loadTags();
     void loadSavedSearches();
+    if (isCloudSidebar) void refreshShares();
     window.addEventListener('click', closeContextMenu);
     window.addEventListener('dragend', resetDragOver);
     return () => {
@@ -1540,6 +1563,8 @@
               {selectedPath}
               {selectedPaths}
               {expandedPaths}
+              {sharedFolders}
+              {publishedFolders}
               searchMode={false}
               expanded={expandedPaths.has(node.path)}
               on:navigate={handleSelectFile}
@@ -1561,6 +1586,27 @@
               on:click={() => loadChildren('notes', { append: true })}
             >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
           {/if}
+        {/if}
+        {#if isCloudSidebar && incomingShares.length > 0}
+          <div class="mt-4 space-y-1 border-t border-[var(--monos-hairline)] pt-3" data-testid="sidebar-shared-with-me">
+            <p class="px-2 text-xs font-semibold text-[var(--text-secondary)]">{$locale === 'ru' ? 'Доступные мне' : 'Shared with me'}</p>
+            {#each incomingShares as s (s.id)}
+              <SidebarItem
+                data-testid="sidebar-shared-folder-item"
+                title={`${s.ownerEmail} (${s.permission})`}
+                on:click={() => {
+                  dispatch('openShared', { shareId: s.id });
+                  if (mobile) dispatch('toggleSidebar');
+                }}
+                class={mobile ? 'min-h-11 gap-2' : 'lg:text-xs'}
+              >
+                <svelte:fragment slot="icon">
+                  <Icon.Users size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                </svelte:fragment>
+                <span class="truncate">{s.folderPath}</span>
+              </SidebarItem>
+            {/each}
+          </div>
         {/if}
       </div>
     {:else}

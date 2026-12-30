@@ -1,9 +1,11 @@
 <script>
-  import { onMount } from 'svelte';
+  import { createEventDispatcher } from 'svelte';
   import { Button, FieldControl } from '@monos/ui';
   import { Copy, ExternalLink, Link2, Trash2 } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { locale } from '../lib/strings.js';
+
+  const dispatch = createEventDispatcher();
 
   export let noteId = '';
   export let folderPath = '';
@@ -146,9 +148,11 @@
     <p role="alert" class="mt-2 text-xs text-[var(--red-text)]">{error}</p>
   {/if}
   {#if folderPath}
-    <a
-      href={`/shared?folder=${encodeURIComponent(folderPath)}`}
-      class="mt-2 block border-t border-[var(--border-subtle)] pt-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-    >{isRu ? 'Опубликовать или открыть весь раздел' : 'Share or publish entire section'}</a>
+    <button
+      type="button"
+      data-testid="share-panel-publish-folder"
+      class="mt-2 block w-full border-t border-[var(--border-subtle)] pt-2 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      on:click={() => dispatch('openFolderShare', { folderPath, tab: 'publish' })}
+    >{isRu ? 'Опубликовать или открыть весь раздел' : 'Share or publish entire section'}</button>
   {/if}
 </div>

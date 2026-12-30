@@ -234,6 +234,7 @@ export function createVaultService({
   uploadTempDir = '',
   vapidSubject = 'mailto:admin@monos.local',
   onCommentsChanged = null,
+  onTitleChanged = null,
 } = {}) {
   if (typeof generateId !== 'function') {
     throw new CloudError(500, 'invalid_service_config', 'createVaultService requires an explicit generateId function');
@@ -605,6 +606,8 @@ export function createVaultService({
             permission: s.permission,
           }));
         }
+        const openCommentsCount = repo.countOpenNoteComments?.({ vaultId, noteId: record.id }) || 0;
+        if (openCommentsCount > 0) detail.openCommentsCount = openCommentsCount;
       }
       return detail;
     },
@@ -776,6 +779,11 @@ export function createVaultService({
       const baseVersion = patch.baseVersion || existing.currentVersion;
       const storedContent = r.locked ? sealWithSession(nextPlain, r.lockSession) : nextPlain;
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion, storedContent, now, summary: 'metadata' });
+      const prevTitle = parseFrontmatter(r.content).title || '';
+      const nextTitle = parseFrontmatter(nextPlain).title || '';
+      if (nextTitle && nextTitle !== prevTitle) {
+        try { onTitleChanged?.(vaultId, updated.id, nextTitle); } catch { /* ignore */ }
+      }
       publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
       return presentNoteDetail(updated, nextPlain, { locked: r.locked, unlocked: r.unlocked });
     },
@@ -835,6 +843,7 @@ export function createVaultService({
           plain = upsertFrontmatter(r.content, { ...fm, title: cleanName });
           const stored = r.locked ? sealWithSession(plain, r.lockSession) : plain;
           note = await writeVersionedNote({ vaultId, noteId, baseVersion: note.currentVersion, storedContent: stored, now, summary: 'renamed' });
+          try { onTitleChanged?.(vaultId, note.id, cleanName); } catch { /* ignore */ }
         }
       }
       const linkInfo = await relinkVault(vaultId, [{ oldPath: moved.oldPath, newPath }], now, sessionKey);
@@ -2420,12 +2429,19 @@ export function createVaultService({
         permission: permission === 'write' ? 'write' : 'read',
         now,
       });
+      publishChange(userId, { kind: 'shares_changed' });
+      publishChange(targetUser.id, { kind: 'shares_changed' });
       return share;
     },
 
     async deleteFolderShare({ userId, shareId }) {
+      const existing = repo.findFolderShareById?.(shareId);
       const ok = repo.deleteFolderShare?.({ shareId, userId });
       if (!ok) throw new CloudError(404, 'not_found', 'Shared folder not found');
+      if (existing) {
+        publishChange(existing.ownerUserId, { kind: 'shares_changed' });
+        publishChange(existing.targetUserId, { kind: 'shares_changed' });
+      }
       return { deleted: true };
     },
 
@@ -2456,7 +2472,9 @@ export function createVaultService({
       if (!rec || !rec.path.startsWith(`${share.folderPath}/`)) throw noteNotFound();
       const raw = await readRawContent(share.ownerVaultId, rec);
       if (isLockedNote(raw)) throw lockedError();
-      return { share, note: presentNoteDetail(rec, raw) };
+      const note = presentNoteDetail(rec, raw);
+      note.openCommentsCount = repo.countOpenNoteComments?.({ vaultId: share.ownerVaultId, noteId: rec.id }) || 0;
+      return { share, note };
     },
 
     async updateSharedFolderNote({ userId, shareId, noteId, content, baseVersion }) {
@@ -2490,12 +2508,44 @@ export function createVaultService({
       if (!record) throw noteNotFound();
       const raw = await readRawContent(vaultId, record);
       if (isLockedNote(raw)) throw lockedError();
+      const fm = parseFrontmatter(raw);
       return {
         version: record.currentVersion,
         path: displayPathOf(record.path),
+        title: fm.title || record.path.split('/').pop().replace(/\.md$/i, ''),
         body: splitFrontmatter(raw).body,
         raw,
       };
+    },
+
+    async saveCollabNoteTitle({ vaultId, noteId, userId, title }) {
+      const cleanTitle = String(title || '').replace(/[\r\n]/g, ' ').trim().slice(0, 200);
+      if (!cleanTitle) return null;
+      const now = readNow();
+      const record = await repo.findNote({ vaultId, noteId });
+      if (!record) throw noteNotFound();
+      const raw = await readRawContent(vaultId, record);
+      if (isLockedNote(raw)) throw lockedError();
+      const fm = parseFrontmatter(raw);
+      if (fm.title === cleanTitle) {
+        return { title: cleanTitle, version: record.currentVersion, updatedAt: record.updatedAt, unchanged: true };
+      }
+      const nextFull = upsertFrontmatter(raw, { ...fm, title: cleanTitle });
+      const updated = await writeVersionedNote({
+        vaultId,
+        noteId,
+        baseVersion: record.currentVersion,
+        storedContent: nextFull,
+        now,
+        summary: 'collab_title',
+      });
+      const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: vaultId, notePath: updated.path }) || [];
+      const ownerId = covering[0]?.ownerUserId || userId;
+      const recipients = new Set([ownerId, userId, ...covering.map((s) => s.targetUserId)]);
+      for (const recipientId of recipients) {
+        publishChange(recipientId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
+      }
+      return { title: cleanTitle, version: updated.currentVersion, updatedAt: updated.updatedAt };
     },
 
     async saveCollabNoteBody({ vaultId, noteId, userId, body }) {
@@ -2707,14 +2757,18 @@ export function createVaultService({
       );
       if (mentionedEmails.size > 0) {
         const excerpt = cleanBody.slice(0, 140);
+        const noteTitle = parseFrontmatter(raw).title || rec.path.split('/').pop().replace(/\.md$/i, '');
         let vapid = null;
         for (const [targetId, targetEmail] of participants.entries()) {
           if (targetId === userId) continue;
           if (!mentionedEmails.has(String(targetEmail || '').toLowerCase())) continue;
+          const targetShare = targetId === ownerUserId ? null : covering.find((s) => s.targetUserId === targetId);
           publishChange(targetId, {
             kind: 'mention',
             noteId: rec.id,
             notePath: displayPathOf(rec.path),
+            noteTitle,
+            shareId: targetShare?.id || '',
             authorEmail: String(authorEmail || ''),
             excerpt,
           });
@@ -2727,7 +2781,7 @@ export function createVaultService({
                 payload: {
                   title: `${String(authorEmail || 'Someone')} mentioned you`,
                   body: excerpt.slice(0, 120),
-                  url: `/notes/${rec.id}`,
+                  url: targetShare ? `/shared/${targetShare.id}/${rec.id}` : `/notes/${rec.id}`,
                   tag: `monos-mention-${comment.id}`,
                 },
                 vapid,

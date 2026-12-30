@@ -54,6 +54,12 @@ const changePasswordBody = z
     revokeOtherSessions: z.boolean().optional(),
   })
   .strict();
+const adminCreateUserBody = z
+  .object({
+    email: z.string(),
+    password: z.string(),
+  })
+  .strict();
 
 function invalidRequestError() {
   return new CloudError(400, 'invalid_request', INVALID_REQUEST_DETAIL);
@@ -387,6 +393,24 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     owner,
     asyncRoute(async (req, res) => {
       res.json(await service.listAdminUsers());
+    }),
+  );
+
+  router.post(
+    '/admin/users',
+    session,
+    verified,
+    owner,
+    origin,
+    limiter(),
+    validateBody(adminCreateUserBody),
+    asyncRoute(async (req, res) => {
+      const user = await service.createMember({
+        actor: req.auth.user,
+        email: req.body.email,
+        password: req.body.password,
+      });
+      sendUser(res, 201, user);
     }),
   );
 

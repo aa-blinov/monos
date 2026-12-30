@@ -63,6 +63,7 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | DELETE | `/api/cloud/auth/sessions/:id` | session + verified + Origin | `200 { revoked, current }` |
 | POST | `/api/cloud/auth/sessions/revoke-others` | session + verified + Origin | `200 { revoked }` |
 | GET | `/api/cloud/auth/admin/users` | owner session + verified | `200 { users, invitations }` |
+| POST | `/api/cloud/auth/admin/users` | owner session + verified + Origin + rate limit | `201 { user }` (creates verified member directly) |
 | DELETE | `/api/cloud/auth/invitations/:id` | owner session + verified + Origin | `200 { revoked }` |
 | POST | `/api/cloud/auth/admin/users/:id/disable` | owner session + verified + Origin | `200 { user }` (revokes sessions & disables MCP) |
 | POST | `/api/cloud/auth/admin/users/:id/enable` | owner session + verified + Origin | `200 { user }` |
@@ -461,8 +462,8 @@ an `undefined` `verifiedAt` or serialize `NaN` as `null`).
 
 - **Real-time Yjs WebSocket (`WS /api/cloud/collab?noteId=...&shareId=...`):** authenticates using the
   `monos_cloud_session` cookie and exact `Origin` allow-list. Refuses locked/E2EE notes (`423`), enforces
-  read-only collaborators on sync updates and checkpoint messages, coordinates single-client initial
-  seeding, and persists body checkpoints while preserving YAML frontmatter.
+  read-only collaborators on sync updates, title updates, and checkpoint messages, coordinates single-client
+  initial seeding, broadcasts live `title_changed` updates, and persists body/title while preserving YAML frontmatter.
 - **Shared folder notes & attachments:**
   - `POST /api/cloud/shared/:shareId/notes` — create a note inside a writable shared folder.
   - `GET /api/cloud/shared/:shareId/attachments/raw?path=...` — read an attachment scoped to the shared folder.

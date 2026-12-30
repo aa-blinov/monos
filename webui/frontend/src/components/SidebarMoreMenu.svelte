@@ -49,10 +49,10 @@
       : null,
     { value: 'openTemplatesManager', label: $localizedText.sidebar.templates, icon: Icon.LayoutTemplate, testid: 'open-templates' },
     showTasksLink
-      ? { value: 'openTasks', label: 'Tasks', icon: Icon.CheckSquare, testid: 'open-tasks' }
+      ? { value: 'openTasks', label: $localizedText.sidebar.tasks, icon: Icon.CheckSquare, testid: 'open-tasks' }
       : null,
     showSharedLink
-      ? { value: 'openShared', label: 'Shared', icon: Icon.Users, testid: 'open-shared' }
+      ? { value: 'openShared', label: $localizedText.sidebar.shared, icon: Icon.Users, testid: 'open-shared' }
       : null,
     { separator: true },
     { value: 'openTrash', label: $localizedText.sidebar.trash, icon: Icon.Trash2, testid: 'open-trash', danger: true },

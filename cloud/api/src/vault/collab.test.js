@@ -218,8 +218,11 @@ test('collab WS merges concurrent edits from two users, protects seeding, enforc
   assert.equal(initCollabRo.permission, 'read');
   collabRo.doc.getText('content').insert(0, 'HACKED-');
   collabRo.sendMeta({ type: 'checkpoint', body: 'HACKED' });
+  collabRo.sendMeta({ type: 'title', title: 'HACKED TITLE' });
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(ownerRo.doc.getText('content').toString(), 'Base', 'read-only collaborator must not mutate room doc');
+  const roCheck = await rig.req('GET', `/api/cloud/notes/${shareRo.body.note.id}`, { cookie: rig.ownerCookie });
+  assert.match(roCheck.body.note.content, /title: RO/);
   await ownerRo.close();
   await collabRo.close();
 
@@ -263,6 +266,14 @@ test('collab WS merges concurrent edits from two users, protects seeding, enforc
   const readBack = await rig.req('GET', `/api/cloud/notes/${noteId}`, { cookie: rig.ownerCookie });
   assert.match(readBack.body.note.content, /^---\ntitle: Plan\ntags: \["team"\]\n---\n/);
   assert.match(readBack.body.note.content, /\[A\] Initial \[B\]/);
+
+  // Real-time title sync from write collaborator to owner.
+  const titleChangedPromise = c1.nextMeta((m) => m.type === 'title_changed');
+  c2.sendMeta({ type: 'title', title: 'Updated Plan' });
+  const titleMeta = await titleChangedPromise;
+  assert.equal(titleMeta.title, 'Updated Plan');
+  const readTitle = await rig.req('GET', `/api/cloud/notes/${noteId}`, { cookie: rig.ownerCookie });
+  assert.match(readTitle.body.note.content, /title:\s*"?Updated Plan"?/);
 
   await c1.close();
   await c2.close();

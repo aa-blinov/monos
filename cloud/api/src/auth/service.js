@@ -516,6 +516,22 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       return { users, invitations };
     },
 
+    async createMember({ actor, email, password } = {}) {
+      if (actor?.role !== 'owner') {
+        throw new CloudError(403, 'owner_required', 'Owner role required');
+      }
+      const normalizedEmail = validateEmail(email);
+      validatePassword(password);
+      const passwordHash = await hashPassword(password);
+      const user = await repo.createUser({
+        email: normalizedEmail,
+        passwordHash,
+        role: 'member',
+        verifiedAt: readNow(),
+      });
+      return assertPublicUserShape(user);
+    },
+
     async revokeInvitation({ id }) {
       if (typeof repo.revokeInvitation !== 'function') return false;
       return repo.revokeInvitation({ id, now: readNow() });

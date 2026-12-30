@@ -168,6 +168,7 @@ export function createApp(args) {
     thumbCacheDir,
     uploadTempDir,
     onCommentsChanged: (vaultId, noteId) => collabHub?.notifyCommentsChanged(vaultId, noteId),
+    onTitleChanged: (vaultId, noteId, title) => collabHub?.notifyTitleChanged(vaultId, noteId, title),
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
   });
   collabHub = createCollabHub({ repo, vaultRepo, vaultService, config, clock });

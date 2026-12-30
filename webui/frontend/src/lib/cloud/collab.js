@@ -54,6 +54,7 @@ export function createCollabSession({
   origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost',
   onSeed = null,
   onSaved = null,
+  onTitleChange = null,
   onPeersChange = null,
   onCommentsChanged = null,
   onStatusChange = null,
@@ -158,6 +159,8 @@ export function createCollabSession({
           onPeersChange?.(Array.isArray(msg.peers) ? msg.peers : []);
         } else if (msg.type === 'saved') {
           onSaved?.(msg);
+        } else if (msg.type === 'title_changed') {
+          onTitleChange?.(msg);
         } else if (msg.type === 'comments_changed') {
           onCommentsChanged?.();
         } else if (msg.type === 'error') {
@@ -221,6 +224,12 @@ export function createCollabSession({
     sendBytes(encodeMeta({ type: 'seeded' }));
   }
 
+  function sendTitle(title) {
+    const clean = String(title || '').replace(/[\r\n]/g, ' ').trim();
+    if (permission !== 'write' || !clean) return;
+    sendBytes(encodeMeta({ type: 'title', title: clean }));
+  }
+
   function flushCheckpoint(body = undefined) {
     if (checkpointTimer) {
       clearTimeout(checkpointTimer);
@@ -270,6 +279,7 @@ export function createCollabSession({
     getPermission: () => permission,
     getStatus: () => status,
     markSeeded,
+    sendTitle,
     sendCheckpoint,
     flushCheckpoint,
     destroy,

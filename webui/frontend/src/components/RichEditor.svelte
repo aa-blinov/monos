@@ -219,6 +219,26 @@
     tick().then(() => { findInput?.focus(); findInput?.select(); });
   }
 
+  export function findText(query) {
+    const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!clean) return;
+    openFind();
+    tick().then(() => {
+      applyFindTerm(clean);
+      const view = editor?.isDestroyed ? null : editor?.view;
+      if (view) {
+        const pos = view.state?.selection?.from;
+        if (Number.isInteger(pos)) {
+          try {
+            const domAt = view.domAtPos(pos);
+            const el = domAt?.node?.nodeType === 1 ? domAt.node : domAt?.node?.parentElement;
+            el?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+          } catch { /* ignore */ }
+        }
+      }
+    });
+  }
+
   export function closeFind({ focus = false } = {}) {
     findCtl.close();
     const view = editor?.isDestroyed ? null : editor?.view;

@@ -116,12 +116,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let sidebarComponent;
   // Подсказка в углу: она говорит, что произошло, и молчит через несколько секунд.
   let notice = '';
+  let noticeAction = null;
   let noticeTimer;
 
-  function showNotice(text) {
+  function showNotice(text, { action = null, ms = 4000 } = {}) {
     notice = text;
+    noticeAction = action;
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => { notice = ''; }, 4000);
+    noticeTimer = setTimeout(() => { notice = ''; noticeAction = null; }, ms);
   }
 
   function showLinksNotice(event) {
@@ -162,6 +164,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // left open while Settings opens must not leave the Library row filled beside the Settings row.
   $: currentPlace = routePath === '/settings' ? ''
     : placeByRoute[routePath]
+      || (routePath.startsWith('/shared/') ? 'openShared' : '')
       || (tagPanelOpen ? 'openTags' : savedSearchPanelOpen ? 'openSavedSearches' : '');
   $: settingsOpen = routePath === '/settings';
 
@@ -180,7 +183,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/tasks': 'tasks',
     '/shared': 'shared',
   };
-  $: unavailableRoute = routeCapabilities[routePath] && !caps[routeCapabilities[routePath]] ? routePath : null;
+  $: requiredRouteCap = routeCapabilities[routePath] || (routePath.startsWith('/shared/') ? 'shared' : null);
+  $: unavailableRoute = requiredRouteCap && !caps[requiredRouteCap] ? routePath : null;
 
   let boardScrollContainer = null;
   let boardScrollTop = 0;
@@ -266,6 +270,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       || pathname === '/favorites'
       || pathname === '/tasks'
       || pathname === '/shared'
+      || pathname.startsWith('/shared/')
       || pathname === '/help'
       || pathname.startsWith('/notes/');
   }
@@ -634,6 +639,37 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             if (typeof Notification === 'function' && Notification.permission === 'granted') {
               try { new Notification(event.title || 'Monos Reminder', { body: `Due: ${String(event.due || '').replace('T', ' ')}` }); } catch { /* ignore */ }
             }
+          } else if (event?.kind === 'mention') {
+            const targetName = event.noteTitle || (event.notePath ? event.notePath.split('/').pop().replace(/\.md$/i, '') : '');
+            const text = $locale === 'ru'
+              ? `${event.authorEmail || 'Пользователь'} упомянул вас${targetName ? ` в «${targetName}»` : ''}`
+              : `${event.authorEmail || 'Someone'} mentioned you${targetName ? ` in "${targetName}"` : ''}`;
+            showNotice(text, {
+              ms: 8000,
+              action: {
+                label: $locale === 'ru' ? 'Открыть' : 'Open',
+                onClick: () => {
+                  notice = '';
+                  noticeAction = null;
+                  if (event.shareId) {
+                    void openShared({ detail: { shareId: event.shareId, noteId: event.noteId } });
+                  } else if (event.noteId) {
+                    handleNavigate({ detail: { id: event.noteId, path: event.notePath || '', name: targetName, isDir: false } });
+                  }
+                },
+              },
+            });
+            if (typeof Notification === 'function' && Notification.permission === 'granted') {
+              try { new Notification(text, { body: String(event.excerpt || '') }); } catch { /* ignore */ }
+            }
+          } else if (event?.kind === 'comments_changed') {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('monos:cloud-comments-changed', { detail: event }));
+            }
+            return;
+          } else if (event?.kind === 'shares_changed') {
+            void sidebarComponent?.refreshShares?.();
+            return;
           }
           void loadHomeRecentNotes();
           void sidebarComponent?.loadTree?.();
@@ -1036,12 +1072,32 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     void runDuplicateShare({ kind, token });
   });
 
+  let folderShareModal = null;
+
+  function openFolderShareModal(event) {
+    const folderPath = String(event?.detail?.folderPath || '').replace(/^notes\/?/, '').trim();
+    if (!folderPath) return;
+    folderShareModal = { folderPath, tab: event?.detail?.tab === 'publish' ? 'publish' : 'collab' };
+  }
+
   async function openShared(event = null) {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    const shareId = typeof event?.detail?.shareId === 'string' ? event.detail.shareId.trim() : '';
+    const noteId = typeof event?.detail?.noteId === 'string' ? event.detail.noteId.trim() : '';
     const folder = typeof event?.detail?.folder === 'string' ? event.detail.folder.replace(/^notes\/?/, '').trim() : '';
-    const target = folder ? `/shared?folder=${encodeURIComponent(folder)}` : '/shared';
-    setRoutePath('/shared');
+    const tab = typeof event?.detail?.tab === 'string' ? event.detail.tab.trim() : '';
+    let target = '/shared';
+    if (shareId) {
+      target = noteId
+        ? `/shared/${encodeURIComponent(shareId)}/${encodeURIComponent(noteId)}`
+        : `/shared/${encodeURIComponent(shareId)}`;
+    } else if (folder) {
+      const qs = new URLSearchParams({ folder });
+      if (tab) qs.set('tab', tab);
+      target = `/shared?${qs.toString()}`;
+    }
+    setRoutePath(target.split('?')[0]);
     clearSearch();
     navigate(target);
   }
@@ -1493,6 +1549,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:openTemplatesManager={openTemplatesManager}
           on:openTasks={openTasks}
           on:openShared={openShared}
+          on:openFolderShare={openFolderShareModal}
           on:openQuickSwitcher={() => openCommandPalette('notes')}
           on:toggleSidebar={toggleSidebar}
           on:openCreateNote={openNewNoteFlow}
@@ -1619,6 +1676,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:noteColorChanged={handleNoteColorChanged}
               on:revealInTree={revealInTree}
               on:showOnMap={(e) => openMap(e.detail.path)}
+              on:openFolderShare={openFolderShareModal}
             />
           {/await}
         {:else if routePath === '/settings'}
@@ -1646,9 +1704,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:openNote={(event) => handleNavigate({ detail: localMode ? { path: event.detail.path, name: event.detail.name, isDir: false } : { id: event.detail.id, path: event.detail.path, name: event.detail.name, isDir: false } })}
             />
           {/await}
-        {:else if routePath === '/shared'}
+        {:else if routePath === '/shared' || routePath.startsWith('/shared/')}
           {#await import('./components/SharedFoldersView.svelte') then sharedModule}
-            <svelte:component this={sharedModule.default} />
+            <svelte:component this={sharedModule.default} {routePath} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} />
           {/await}
         {:else if routePath === '/trash'}
           {#await import('./components/TrashView.svelte') then trashModule}
@@ -1849,8 +1907,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         </div>
       {/if}
       {#if notice}
-        <div class="pointer-events-auto max-w-xs animate-toast-in" role="status">
-          <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-sm shadow-2xl">{notice}</div>
+        <div class="pointer-events-auto max-w-sm animate-toast-in" role="status">
+          <div class="flex items-center gap-3 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-sm shadow-2xl">
+            <span class="min-w-0 flex-1">{notice}</span>
+            {#if noticeAction}
+              <Button variant="text" size="sm" data-testid="notice-action" class="shrink-0" on:click={noticeAction.onClick}>{noticeAction.label}</Button>
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
@@ -1864,6 +1927,18 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     on:close={() => agentReviewOpen.set(false)}
     on:open={(event) => { agentReviewOpen.set(false); handleNavigate({ detail: { path: event.detail, name: event.detail.split('/').pop(), isDir: false } }); }}
   />
+{/if}
+
+{#if folderShareModal}
+  {#await import('./components/FolderShareModal.svelte') then folderShareModule}
+    <svelte:component
+      this={folderShareModule.default}
+      folderPath={folderShareModal.folderPath}
+      initialTab={folderShareModal.tab}
+      onClose={() => { folderShareModal = null; }}
+      on:changed={() => sidebarComponent?.refreshShares?.()}
+    />
+  {/await}
 {/if}
 
 {#if copySharePrompt}

@@ -1055,6 +1055,7 @@
       await flushPendingEdits();
       // Renaming the file is a Local surface (notes.rename); in Cloud the title
       // lives in the frontmatter the metadata save just wrote.
+      if (collabSession) collabSession.sendTitle(next);
       if (can('notes.rename')) {
         const data = await renameItemRequest(loadedRef || currentFile || filePath, `${next}.md`);
         announceNoteLinksUpdated(data);
@@ -1865,6 +1866,31 @@
   let commentsCount = 0;
   let commentsRefreshTick = 0;
   let commentsQuote = '';
+  let lastCommentCountInfo = null;
+
+  $: if (fileInfo && fileInfo !== lastCommentCountInfo) {
+    lastCommentCountInfo = fileInfo;
+    commentsCount = Number(fileInfo.openCommentsCount || 0);
+  }
+
+  onMount(() => {
+    if (localMode) return undefined;
+    const onCloudCommentsChanged = (event) => {
+      const noteId = event?.detail?.noteId || '';
+      if (!activeCloudNoteId || noteId !== activeCloudNoteId) return;
+      commentsRefreshTick += 1;
+      if (!commentsOpen) {
+        void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(activeCloudNoteId)}/comments`)
+          .then((data) => {
+            const list = Array.isArray(data?.comments) ? data.comments : [];
+            commentsCount = list.filter((c) => !c.parentId && !c.resolvedAt).length;
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
+    return () => window.removeEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
+  });
 
   function teardownCollab() {
     if (collabSession) {
@@ -1911,6 +1937,13 @@
       },
       onPeersChange: (peers) => { collabPeers = peers; },
       onStatusChange: (next) => { collabStatus = next; },
+      onTitleChange: (msg) => {
+        if (msg?.title) {
+          title = msg.title;
+          editedTitle = msg.title;
+        }
+        if (msg?.version) diskVersion = msg.version;
+      },
       onSaved: (msg) => {
         if (msg?.version) diskVersion = msg.version;
         saveMessage = $localizedText.editor.saved;
@@ -2274,6 +2307,7 @@
           selectedQuote={commentsQuote}
           refreshTick={commentsRefreshTick}
           on:count={(e) => { commentsCount = e.detail; }}
+          on:jumpQuote={(e) => { richEditor?.findText?.(e.detail); }}
           onClose={() => { commentsOpen = false; }}
         />
       {/if}
@@ -2434,6 +2468,10 @@
             panelClass={panelClass}
             labelClass={panelLabelClass}
             focusAction={focusFirstControl}
+            on:openFolderShare={(e) => {
+              propertyPanels.reset();
+              dispatch('openFolderShare', e.detail);
+            }}
           />
         {/if}
       </svelte:fragment>

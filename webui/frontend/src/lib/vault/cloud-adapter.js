@@ -149,6 +149,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         unlocked,
         ...(isE2ee ? { e2ee: true, ciphertext: note?.ciphertext || '' } : {}),
         ...(Array.isArray(note?.sharedWith) && note.sharedWith.length > 0 ? { sharedWith: note.sharedWith } : {}),
+        openCommentsCount: Number(note?.openCommentsCount || 0),
       },
     };
   }

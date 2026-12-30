@@ -769,6 +769,16 @@ export function createMemoryVaultRepository() {
       return c && c.vaultId === vaultId ? { ...c } : null;
     },
 
+    countOpenNoteComments({ vaultId, noteId }) {
+      let count = 0;
+      for (const c of noteCommentsById.values()) {
+        if (c.vaultId === vaultId && c.noteId === noteId && !c.parentId && !c.resolvedAt) {
+          count += 1;
+        }
+      }
+      return count;
+    },
+
     createNoteComment({ id, vaultId, noteId, parentId = null, authorUserId, authorEmail, quote = '', body, now }) {
       assertNow(now);
       const rec = {

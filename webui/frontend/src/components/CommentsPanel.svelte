@@ -47,6 +47,7 @@
         close: 'Закрыть',
         clearQuote: 'Убрать цитату',
         mentions: 'Упомянуть',
+        jumpToQuote: 'Найти в заметке',
       }
     : {
         title: 'Comments',
@@ -64,6 +65,7 @@
         close: 'Close',
         clearQuote: 'Clear quote',
         mentions: 'Mention',
+        jumpToQuote: 'Find in note',
       };
 
   $: effectiveCanWrite = Boolean(canWrite && serverCanWrite);
@@ -219,10 +221,16 @@
       return '';
     }
   }
+  function jumpToQuote(quote) {
+    dispatch('jumpQuote', quote);
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)')?.matches) {
+      onClose();
+    }
+  }
 </script>
 
 <aside
-  class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-primary)]"
+  class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-l-0"
   data-testid="comments-panel"
   aria-label={labels.title}
 >
@@ -258,7 +266,13 @@
       {#each visibleRoots as comment (comment.id)}
         <div class="space-y-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] p-3" data-testid="comment-thread">
           {#if comment.quote}
-            <blockquote class="border-l-2 border-[var(--monos-cta)] pl-2 text-xs italic text-[var(--text-secondary)]">{comment.quote}</blockquote>
+            <button
+              type="button"
+              data-testid="comment-quote-jump"
+              title={labels.jumpToQuote}
+              class="block w-full border-l-2 border-[var(--monos-cta)] pl-2 text-left text-xs italic text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+              on:click={() => jumpToQuote(comment.quote)}
+            >{comment.quote}</button>
           {/if}
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">

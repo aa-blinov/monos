@@ -1111,6 +1111,13 @@ export function createSqliteVaultRepository(handle) {
       };
     },
 
+    countOpenNoteComments({ vaultId, noteId }) {
+      const row = db.prepare(
+        'SELECT COUNT(*) AS cnt FROM note_comments WHERE vault_id = ? AND note_id = ? AND parent_id IS NULL AND resolved_at IS NULL',
+      ).get(vaultId, noteId);
+      return Number(row?.cnt ?? 0);
+    },
+
     createNoteComment({ id, vaultId, noteId, parentId = null, authorUserId, authorEmail, quote = '', body, now }) {
       assertNow(now);
       db.prepare(`

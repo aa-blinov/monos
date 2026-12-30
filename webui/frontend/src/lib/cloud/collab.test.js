@@ -66,9 +66,9 @@ test('collab helpers produce deterministic colors, display names, and ws URLs', 
   );
 });
 
-test('createCollabSession handles init/seed, peers, comments_changed, checkpoint, and read-only guard', () => {
+test('createCollabSession handles init/seed, peers, comments_changed, title_changed, checkpoint, and read-only guard', () => {
   FakeWebSocket.instances = [];
-  const events = { seed: [], peers: [], saved: [], comments: 0, status: [] };
+  const events = { seed: [], peers: [], saved: [], titles: [], comments: 0, status: [] };
   const session = createCollabSession({
     noteId: 'n1',
     shareId: 's1',
@@ -79,6 +79,7 @@ test('createCollabSession handles init/seed, peers, comments_changed, checkpoint
     onSeed: (body) => events.seed.push(body),
     onPeersChange: (p) => events.peers.push(p),
     onSaved: (m) => events.saved.push(m),
+    onTitleChange: (m) => events.titles.push(m),
     onCommentsChanged: () => { events.comments += 1; },
     onStatusChange: (s) => events.status.push(s),
   });
@@ -100,6 +101,7 @@ test('createCollabSession handles init/seed, peers, comments_changed, checkpoint
   assert.equal(session.getStatus(), 'connected');
 
   session.markSeeded();
+  session.sendTitle('Shared Title');
   session.flushCheckpoint('Hello world');
   const metaSent = ws.sent.filter((frame) => {
     const dec = decoding.createDecoder(frame);
@@ -109,17 +111,24 @@ test('createCollabSession handles init/seed, peers, comments_changed, checkpoint
     decoding.readVarUint(dec);
     return JSON.parse(decoding.readVarString(dec));
   });
-  assert.deepEqual(metaSent, [{ type: 'seeded' }, { type: 'checkpoint', body: 'Hello world' }]);
+  assert.deepEqual(metaSent, [
+    { type: 'seeded' },
+    { type: 'title', title: 'Shared Title' },
+    { type: 'checkpoint', body: 'Hello world' },
+  ]);
 
   ws.receive(encodeMetaFrame({ type: 'comments_changed' }));
+  ws.receive(encodeMetaFrame({ type: 'title_changed', title: 'Remote Title', version: 'v2' }));
   ws.receive(encodeMetaFrame({ type: 'saved', version: 'v2' }));
   assert.equal(events.comments, 1);
+  assert.equal(events.titles[0].title, 'Remote Title');
   assert.equal(events.saved[0].version, 'v2');
 
   ws.receive(encodeMetaFrame({ type: 'init', permission: 'read', version: 'v2', shouldSeed: false, peers: [] }));
   const before = ws.sent.length;
   session.flushCheckpoint('Should not send');
-  assert.equal(ws.sent.length, before, 'read-only collaborator must not send checkpoints');
+  session.sendTitle('Should not send');
+  assert.equal(ws.sent.length, before, 'read-only collaborator must not send checkpoints or titles');
 
   session.destroy();
 });
