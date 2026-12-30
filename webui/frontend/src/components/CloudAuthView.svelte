@@ -258,18 +258,20 @@
             {/if}
           </div>
           <div class="mt-auto flex flex-col gap-3 pt-6 sm:mt-0 sm:pt-0" data-testid="cloud-login-actions">
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
-            <div class="flex justify-end text-xs">
-              <Link href="/recovery" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/recovery'); }}>{$localizedText.cloud.login.recovery}</Link>
+            <div class="flex flex-col gap-1 sm:gap-3">
+              <div class="flex justify-end text-xs">
+                <Link href="/recovery" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/recovery'); }}>{$localizedText.cloud.login.recovery}</Link>
+              </div>
+              <nav class="flex flex-col items-end gap-1 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                <Link href="/invite" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
+                <Link href="/verify" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.login.verify}</Link>
+                {#if !import.meta.env.PROD}
+                  <Link href="/bootstrap" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/bootstrap'); }}>{$localizedText.cloud.login.bootstrapOwner}</Link>
+                {/if}
+              </nav>
             </div>
             <Separator />
-            <nav class="flex flex-col items-end gap-1 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
-              <Link href="/invite" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
-              <Link href="/verify" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.login.verify}</Link>
-              {#if !import.meta.env.PROD}
-                <Link href="/bootstrap" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/bootstrap'); }}>{$localizedText.cloud.login.bootstrapOwner}</Link>
-              {/if}
-            </nav>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
           </div>
         </form>
       {/if}
@@ -308,12 +310,12 @@
             {/if}
           </div>
           <div class="mt-auto flex flex-col gap-3 pt-6 sm:mt-0 sm:pt-0">
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.inviteView.submit}</Button>
-            <Separator />
             <nav class="flex flex-col items-end gap-1 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
               <Link href="/verify" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.inviteView.toVerify}</Link>
               <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.inviteView.toLogin}</Link>
             </nav>
+            <Separator />
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.inviteView.submit}</Button>
           </div>
         </form>
       {/if}
@@ -468,11 +470,11 @@
             {/if}
           </div>
           <div class="mt-auto flex flex-col gap-3 pt-6 sm:mt-0 sm:pt-0">
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.bootstrapView.submit}</Button>
-            <Separator />
             <nav class="flex justify-end text-xs sm:justify-start">
               <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.bootstrapView.toLogin}</Link>
             </nav>
+            <Separator />
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.bootstrapView.submit}</Button>
           </div>
         </form>
       {/if}

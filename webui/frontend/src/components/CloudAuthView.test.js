@@ -311,6 +311,15 @@ test('unified auth header groups language and theme controls and keeps login act
   expect(get(themeMode)).toBe('dark');
 
   const actions = screen.getByTestId('cloud-login-actions');
-  expect(actions.querySelector('button[type="submit"]')).toBeTruthy();
-  expect(actions.querySelector('a[href="/recovery"]')).toBeTruthy();
+  const submitBtn = actions.querySelector('button[type="submit"]');
+  const recoveryLink = actions.querySelector('a[href="/recovery"]');
+  const inviteLink = actions.querySelector('a[href="/invite"]');
+  const verifyLink = actions.querySelector('a[href="/verify"]');
+  expect(submitBtn).toBeTruthy();
+  expect(recoveryLink).toBeTruthy();
+  expect(inviteLink).toBeTruthy();
+  expect(verifyLink).toBeTruthy();
+  expect(recoveryLink.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(inviteLink.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(verifyLink.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

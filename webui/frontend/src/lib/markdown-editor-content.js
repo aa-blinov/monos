@@ -253,11 +253,12 @@ function convertListItemToTaskItem(item) {
   if (item?.type !== 'listItem' || first?.type !== 'paragraph') return item;
 
   const text = first.content?.[0];
-  if (text?.type !== 'text' || !TASK_MARKER.test(text.text || '')) return item;
+  if (text?.type !== 'text' || text.marks?.length || !TASK_MARKER.test(text.text || '')) return item;
 
   const checked = /[xX]/.test(TASK_MARKER.exec(text.text)[1]);
   const rest = { ...text, text: text.text.replace(TASK_MARKER, '') };
-  const paragraph = { ...first, content: rest.text ? [rest] : [] };
+  const tail = first.content.slice(1);
+  const paragraph = { ...first, content: rest.text ? [rest, ...tail] : tail };
 
   // Вложенные списки остаются вложенными; convertTaskLists может вернуть
   // несколько узлов (смешанный список режется на группы), поэтому разворачиваем

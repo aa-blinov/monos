@@ -281,3 +281,45 @@ test('a line of dashes under a sentence is still not a table', () => {
   const kinds = markdownToEditorContent('Just a sentence\n---\n').content.map((node) => node.type);
   assert.ok(!kinds.includes('table'), kinds.join(','));
 });
+
+test('задача сохраняет inline-код, форматирование, ссылки и перенос строки', () => {
+  const codeTask = markdownToEditorContent('- [x] MCP-сервер на `/mcp`\n').content[0].content[0].content[0];
+  assert.deepEqual(codeTask.content, [
+    { type: 'text', text: 'MCP-сервер на ' },
+    { type: 'text', text: '/mcp', marks: [{ type: 'code' }] },
+  ]);
+
+  const boldStart = markdownToEditorContent('- [ ] **Важно** и *срочно*\n').content[0].content[0].content[0];
+  assert.deepEqual(boldStart.content, [
+    { type: 'text', text: 'Важно', marks: [{ type: 'bold' }] },
+    { type: 'text', text: ' и ' },
+    { type: 'text', text: 'срочно', marks: [{ type: 'italic' }] },
+  ]);
+
+  const codeStart = markdownToEditorContent('- [x] `/mcp`\n').content[0].content[0].content[0];
+  assert.deepEqual(codeStart.content, [
+    { type: 'text', text: '/mcp', marks: [{ type: 'code' }] },
+  ]);
+
+  const linkStart = markdownToEditorContent('- [ ] [док](https://example.com)\n').content[0].content[0].content[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(linkStart.content)), [
+    { type: 'text', text: 'док', marks: [{ type: 'link', attrs: { href: 'https://example.com', title: null } }] },
+  ]);
+
+  const softBreakTask = markdownToEditorContent('- [ ] первая строка\n  вторая строка\n').content[0].content[0].content[0];
+  assert.deepEqual(softBreakTask.content, [
+    { type: 'text', text: 'первая строка' },
+    { type: 'softBreak' },
+    { type: 'text', text: 'вторая строка' },
+  ]);
+});
+
+test('пункт списка с [x] внутри code или bold остаётся обычным пунктом', () => {
+  const codeBullet = markdownToEditorContent('- `[x]` код\n').content[0];
+  assert.equal(codeBullet.type, 'bulletList');
+  assert.equal(codeBullet.content[0].type, 'listItem');
+
+  const boldBullet = markdownToEditorContent('- **[x] текст**\n').content[0];
+  assert.equal(boldBullet.type, 'bulletList');
+  assert.equal(boldBullet.content[0].type, 'listItem');
+});

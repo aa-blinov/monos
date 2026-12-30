@@ -47,9 +47,6 @@
   // Below sm a footer action is a 44px column: its glyph over one short word, because a phone has no tooltip to
   // name it and eight bare icons are eight guesses. min-w-0 lets truncate shrink the word instead of letting
   // it spill over the button's edge onto its neighbour («Folder» over the tag icon).
-  // Below sm a footer action is a 44px column: its glyph over one short word, because a phone has no tooltip to
-  // name it and eight bare icons are eight guesses. min-w-0 lets truncate shrink the word instead of letting
-  // it spill over the button's edge onto its neighbour («Folder» over the tag icon).
   const footerWord = 'hidden max-sm:block w-full min-w-0 truncate text-center text-[length:var(--text-whisper)] leading-none tracking-normal normal-case';
 </script>
 
@@ -86,7 +83,7 @@
          раздвигала их. Пока надписи нет, она не занимает место: пустой элемент в ряду с отступами
          раздвигает иконки вдвое. На телефоне места в ряду нет вовсе — там надпись ложится полосой
          над нижней панелью, как окошки свойств. -->
-    <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? '' : 'sr-only'} {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:justify-start max-sm:whitespace-normal max-sm:bg-[var(--note-page-panel)] max-sm:px-3 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>{/if}</p>
+    <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? 'max-sm:border-t max-sm:border-[var(--note-page-border)]' : 'sr-only'} {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:bottom-full max-sm:justify-start max-sm:whitespace-normal max-sm:bg-[var(--note-page-panel)] max-sm:px-3 max-sm:py-1">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>{/if}</p>
 
     <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-panel-anchor="tags">
       <IconButton
