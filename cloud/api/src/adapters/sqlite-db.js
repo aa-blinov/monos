@@ -313,6 +313,15 @@ function runMigrations(db) {
       stmtInsertMigrated.run(id, row.user_id, 'Default', row.token_hash, row.token_prefix || 'mcp_', row.enabled ? 1 : 0, row.created_at || Date.now());
     }
   }
+
+  // Force one-time reindex so pre-existing notes populate due/todo/tasks/source_url columns.
+  const idxVerRow = db.prepare("SELECT value_json FROM app_kv WHERE key = 'note_index_schema_version'").get();
+  let idxVer = 0;
+  try { idxVer = Number(JSON.parse(idxVerRow?.value_json || '0')) || 0; } catch { idxVer = 0; }
+  if (idxVer < 2) {
+    db.exec("UPDATE note_index SET indexed_version = ''");
+    db.prepare("INSERT INTO app_kv (key, value_json) VALUES ('note_index_schema_version', '2') ON CONFLICT(key) DO UPDATE SET value_json = '2'").run();
+  }
 }
 
 export function openCloudDatabase(dbPath) {

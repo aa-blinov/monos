@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { buildZipBuffer } from './archive.js';
-import { detectAndParseImportArchive, parseEnexArchive, parseJexArchive } from './importers.js';
+import { detectAndParseImportArchive, parseEnexArchive, parseJexArchive, readTarEntries } from './importers.js';
 
 function makeTarBuffer(entries) {
   const blocks = [];
@@ -127,4 +127,58 @@ test('detectAndParseImportArchive rejects garbage buffers with invalid_archive',
     () => detectAndParseImportArchive(Buffer.from('not an archive at all'), 'bad.bin'),
     (err) => err.code === 'invalid_archive' && err.status === 400,
   );
+});
+
+test('importers handle leading ./ ZIP paths, .txt resources, split CDATA, literal </note>, and PAX byte-length framing', () => {
+  const zip = buildZipBuffer([
+    { name: './Notes/Readme.md', data: Buffer.from('# Hi\n\n![log](_resources/info.txt)') },
+    { name: './Notes/_resources/info.txt', data: Buffer.from('raw log attachment') },
+  ]);
+  const parsedZip = detectAndParseImportArchive(zip, 'dot.zip');
+  assert.equal(parsedZip.notes.length, 1);
+  assert.equal(parsedZip.attachments.length, 1);
+  assert.equal(parsedZip.attachments[0].path, 'Notes/_attachments/info.txt');
+
+  const enex = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<en-export>
+  <note>
+    <title>Edge ENEX</title>
+    <content><![CDATA[<en-note><p>Before ]]]]><![CDATA[> </note> After &#99999999; &amp;lt;b&amp;gt;</p></en-note>]]></content>
+    <tag>real</tag>
+  </note>
+</en-export>`, 'utf8');
+  const parsedEnex = parseEnexArchive(enex);
+  assert.equal(parsedEnex.notes.length, 1);
+  const enexText = parsedEnex.notes[0].data.toString('utf8');
+  assert.match(enexText, /Before \]\]>\s+After\s+&lt;b&gt;/);
+  assert.match(enexText, /tags: \["real"\]/);
+
+  // PAX extended header with embedded newline in an earlier attribute must still extract path=.
+  const rec1 = '22 comment=hello\nworld\n';
+  const paxRec1 = `${Buffer.byteLength(rec1)} comment=hello\nworld\n`;
+  const pathVal = 'folder/long-pax-note.md';
+  const rec2Body = ` path=${pathVal}\n`;
+  let paxLen = Buffer.byteLength(rec2Body) + 2;
+  while (Buffer.byteLength(`${paxLen}${rec2Body}`) !== paxLen) paxLen = Buffer.byteLength(`${paxLen}${rec2Body}`);
+  const paxData = `${paxLen}${rec2Body}`;
+  const paxTar = makeTarBuffer([
+    { name: 'PaxHeader/ignored', data: Buffer.from(`${paxRec1}${paxData}`, 'utf8') },
+    { name: 'placeholder.md', data: 'pax-ok' },
+  ]);
+  paxTar.write('x', 156, 1, 'ascii');
+  let paxSum = 0;
+  paxTar.fill(32, 148, 156);
+  for (let i = 0; i < 512; i += 1) paxSum += paxTar[i];
+  paxTar.write(`${paxSum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+  const paxEntries = readTarEntries(paxTar);
+  assert.equal(paxEntries.length, 1);
+  assert.equal(paxEntries[0].name, pathVal);
+
+  // GNU TAR with non-empty atime field (bytes 345..356) must NOT corrupt filename.
+  const gnuTar = makeTarBuffer([{ name: 'abc.md', data: 'ok' }]);
+  gnuTar.write('ustar ', 257, 6, 'ascii');
+  gnuTar.write('14234567012\0', 345, 12, 'ascii');
+  const gnuEntries = readTarEntries(gnuTar);
+  assert.equal(gnuEntries.length, 1);
+  assert.equal(gnuEntries[0].name, 'abc.md');
 });

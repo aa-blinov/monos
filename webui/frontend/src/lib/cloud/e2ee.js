@@ -8,6 +8,9 @@ import { writable } from 'svelte/store';
 export const E2EE_BEGIN = '-----BEGIN MONOS E2EE NOTE-----';
 export const E2EE_END = '-----END MONOS E2EE NOTE-----';
 const PBKDF2_ITERATIONS = 310_000;
+const MIN_PBKDF2_ITERATIONS = 10_000;
+const MAX_PBKDF2_ITERATIONS = 2_000_000;
+const FM_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 let activeMasterKey = null; // { passphrase: string, fingerprint: string }
 
@@ -33,9 +36,8 @@ function base64ToBytes(b64) {
 
 export function isClientE2eeNote(text) {
   const raw = String(text ?? '');
-  return /^---[\s\S]*?monos-e2ee:\s*v1[\s\S]*?---/m.test(raw)
-    && raw.includes(E2EE_BEGIN)
-    && raw.includes(E2EE_END);
+  const fm = FM_RE.exec(raw);
+  return Boolean(fm && /^monos-e2ee:\s*v1\s*$/m.test(fm[1]) && raw.includes(E2EE_BEGIN) && raw.includes(E2EE_END));
 }
 
 export async function deriveE2eeKey(passphrase, saltBytes, iterations = PBKDF2_ITERATIONS) {
@@ -81,6 +83,11 @@ export async function encryptE2eeNote(plaintext, passphrase) {
 }
 
 export async function decryptE2eeNote(sealedText, passphrase) {
+  if (!passphrase) {
+    const err = new Error('passphrase_required');
+    err.code = 'passphrase_required';
+    throw err;
+  }
   const raw = String(sealedText ?? '');
   const start = raw.indexOf(E2EE_BEGIN);
   const end = raw.indexOf(E2EE_END);
@@ -89,24 +96,32 @@ export async function decryptE2eeNote(sealedText, passphrase) {
     err.code = 'lock_damaged';
     throw err;
   }
-  let envelope;
+  let salt;
+  let iv;
+  let ct;
+  let iter;
   try {
     const inner = raw.slice(start + E2EE_BEGIN.length, end).replace(/\s+/g, '');
-    envelope = JSON.parse(new TextDecoder().decode(base64ToBytes(inner)));
+    const envelope = JSON.parse(new TextDecoder().decode(base64ToBytes(inner)));
+    if (!envelope || envelope.v !== 1 || typeof envelope.salt !== 'string' || typeof envelope.iv !== 'string' || typeof envelope.ct !== 'string') {
+      throw new Error('bad_envelope');
+    }
+    iter = envelope.iter === undefined ? PBKDF2_ITERATIONS : Number(envelope.iter);
+    if (!Number.isInteger(iter) || iter < MIN_PBKDF2_ITERATIONS || iter > MAX_PBKDF2_ITERATIONS) {
+      throw new Error('bad_iter');
+    }
+    salt = base64ToBytes(envelope.salt);
+    iv = base64ToBytes(envelope.iv);
+    ct = base64ToBytes(envelope.ct);
+    if (salt.length < 8 || iv.length !== 12 || ct.length === 0) {
+      throw new Error('bad_lengths');
+    }
   } catch {
     const err = new Error('lock_damaged');
     err.code = 'lock_damaged';
     throw err;
   }
-  if (!envelope || envelope.v !== 1 || !envelope.salt || !envelope.iv || !envelope.ct) {
-    const err = new Error('lock_damaged');
-    err.code = 'lock_damaged';
-    throw err;
-  }
-  const salt = base64ToBytes(envelope.salt);
-  const iv = base64ToBytes(envelope.iv);
-  const ct = base64ToBytes(envelope.ct);
-  const key = await deriveE2eeKey(passphrase, salt, Number(envelope.iter) || PBKDF2_ITERATIONS);
+  const key = await deriveE2eeKey(passphrase, salt, iter);
   try {
     const plain = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
     return new TextDecoder().decode(plain);

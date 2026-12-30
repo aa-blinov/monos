@@ -537,6 +537,20 @@ export function createSqliteVaultRepository(handle) {
             stmtUpsertFolderConfig.run(vaultId, `${newPrefix}${cfg.path.slice(prefix.length)}`, bindValue(cfg.icon), bindValue(cfg.color));
           }
         }
+        // Update shared folder paths and attachment paths under the renamed folder.
+        const folderShares = db.prepare('SELECT id, folder_path FROM folder_shares WHERE owner_vault_id = ?').all(vaultId);
+        const stmtUpdateShareFolder = db.prepare('UPDATE folder_shares SET folder_path = ? WHERE id = ?');
+        for (const s of folderShares) {
+          if (s.folder_path === oldPath) stmtUpdateShareFolder.run(newPath, s.id);
+          else if (s.folder_path.startsWith(prefix)) stmtUpdateShareFolder.run(`${newPrefix}${s.folder_path.slice(prefix.length)}`, s.id);
+        }
+        for (const att of stmtListAttachments.all(vaultId)) {
+          if (att.path.startsWith(prefix)) {
+            const nextAttPath = `${newPrefix}${att.path.slice(prefix.length)}`;
+            const nextMeta = { ...mapAttachment(att), path: nextAttPath, modified: now };
+            stmtUpdateAttachment.run(nextAttPath, att.name, now, JSON.stringify(nextMeta), vaultId, att.id);
+          }
+        }
         return renames;
       });
     },
@@ -555,7 +569,22 @@ export function createSqliteVaultRepository(handle) {
         for (const f of stmtListFolders.all(vaultId).map((r) => r.path)) {
           if (f === path || f.startsWith(prefix)) stmtDeleteFolder.run(vaultId, f);
         }
-        stmtDeleteFolderConfig.run(vaultId, path);
+        for (const cfg of stmtGetFolderConfigs.all(vaultId)) {
+          if (cfg.path === path || cfg.path.startsWith(prefix)) stmtDeleteFolderConfig.run(vaultId, cfg.path);
+        }
+        // Revoke shared-folder access so recreating the same folder path never leaks future notes.
+        db.prepare('DELETE FROM folder_shares WHERE owner_vault_id = ? AND (folder_path = ? OR folder_path LIKE ?)').run(vaultId, path, `${path}/%`);
+        // Trash attachments residing under the deleted folder.
+        const movedAtts = [];
+        for (const att of stmtListAttachments.all(vaultId)) {
+          if (att.path.startsWith(prefix)) {
+            stmtDeleteAttachment.run(vaultId, att.id);
+            movedAtts.push({ ...mapAttachment(att), deletedAt: now });
+          }
+        }
+        if (movedAtts.length > 0) {
+          stmtInsertAttachmentTrash.run(vaultId, `folder-${now}-${Math.random().toString(36).slice(2, 8)}`, now, JSON.stringify(movedAtts));
+        }
         return trashed;
       });
     },

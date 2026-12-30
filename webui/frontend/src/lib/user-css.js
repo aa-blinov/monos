@@ -6,18 +6,39 @@ import { persisted } from './stores/persisted.js';
 
 const STYLE_ELEMENT_ID = 'monos-user-css';
 
+let safeModeLatched = false;
+if (typeof window !== 'undefined') {
+  try {
+    safeModeLatched = new URLSearchParams(String(window.location?.search || '')).get('safemode') === '1';
+  } catch {
+    safeModeLatched = false;
+  }
+}
+
 export const userCss = persisted('userCss', '', {
   server: true,
   serialize: (v) => String(v ?? ''),
   deserialize: (s) => String(s ?? ''),
 });
 
-export function isSafeMode(search = typeof window !== 'undefined' ? window.location.search : '') {
+export function isSafeMode(search) {
+  if (search !== undefined) {
+    try {
+      return new URLSearchParams(String(search || '')).get('safemode') === '1';
+    } catch {
+      return false;
+    }
+  }
+  if (safeModeLatched) return true;
   try {
-    return new URLSearchParams(String(search || '')).get('safemode') === '1';
+    if (typeof window !== 'undefined' && new URLSearchParams(String(window.location?.search || '')).get('safemode') === '1') {
+      safeModeLatched = true;
+      return true;
+    }
   } catch {
     return false;
   }
+  return false;
 }
 
 export function applyUserCss(css, { doc = typeof document !== 'undefined' ? document : null, search } = {}) {

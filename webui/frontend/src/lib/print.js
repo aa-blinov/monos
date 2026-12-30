@@ -100,7 +100,8 @@ export function openPrintView({ scope = 'note', path = '', id = '', autoPrint = 
     const query = scope === 'note'
       ? `/api/cloud/print/note?${resolvedId ? `id=${encodeURIComponent(resolvedId)}` : `path=${encodeURIComponent(path)}`}${printFlag}`
       : `/api/cloud/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
-    const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank', 'noopener');
+    const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank');
+    if (opened) opened.opener = null;
     return Boolean(opened) || 'monosMenu' in window;
   }
   requireLocalExport();
@@ -108,7 +109,8 @@ export function openPrintView({ scope = 'note', path = '', id = '', autoPrint = 
   const query = scope === 'note'
     ? `/api/print/note?path=${encodeURIComponent(path)}`
     : `/api/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
-  const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank', 'noopener');
+  const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank');
+  if (opened) opened.opener = null;
   // In the desktop app the shell creates this window itself and denies `window.open`, so the handle
   // is null although the window opened; a null in a plain browser still means "blocked".
   return Boolean(opened) || 'monosMenu' in window;

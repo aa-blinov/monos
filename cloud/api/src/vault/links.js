@@ -3,7 +3,7 @@ import { displayPathOf } from './path.js';
 
 const FENCED_CODE_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
 const WIKI_LINK_RE = /(!?)\[\[([^\]\r\n]+)\]\]/g;
-const ATTACHMENT_REF_RE = /(?:!\[[^\]]*\]\(([^)]+)\)|\[\[([^\]]+)\]\])/g;
+const ATTACHMENT_REF_RE = /(?:!?\[[^\]]*\]\(([^)]+)\)|\[\[([^\]]+)\]\])/g;
 
 function stemOf(portablePath) {
   const seg = String(portablePath ?? '').split('/').pop() ?? '';
@@ -104,13 +104,19 @@ export function extractAttachmentRefs(content) {
   const refs = new Set();
   const masked = blankCodeBlocks(content);
   for (const match of masked.matchAll(ATTACHMENT_REF_RE)) {
-    const candidate = (match[1] || match[2] || '').split('|')[0].split('#')[0].trim();
+    const rawTarget = (match[1] || match[2] || '').trim();
+    const isMarkdownLink = match[1] !== undefined;
+    // Strip optional Markdown title ("title") and query/hash fragments.
+    const withoutTitle = isMarkdownLink ? rawTarget.replace(/\s+"[^"]*"\s*$/, '').replace(/\s+'[^']*'\s*$/, '') : rawTarget;
+    const candidate = withoutTitle.split('|')[0].split('#')[0].split('?')[0].trim().replace(/^<|>$/g, '');
     if (!candidate) continue;
-    const decoded = candidate.replace(/^<|>$/g, '');
+    let decoded = candidate;
+    try { decoded = decodeURIComponent(candidate); } catch { decoded = candidate; }
     const idx = decoded.lastIndexOf('_attachments/');
     if (idx !== -1) {
-      refs.add(decoded.slice(idx + '_attachments/'.length).replace(/^\/+/, ''));
-    } else if (!decoded.includes('/') && /\.[a-z0-9]{1,8}$/i.test(decoded)) {
+      const name = decoded.slice(idx + '_attachments/'.length).replace(/^\/+/, '');
+      if (name) refs.add(name);
+    } else if (!decoded.includes('/') && /\.[a-z0-9]{1,8}$/i.test(decoded) && !/\.md$/i.test(decoded)) {
       refs.add(decoded);
     }
   }

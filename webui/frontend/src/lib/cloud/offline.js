@@ -1,10 +1,11 @@
 import { writable } from 'svelte/store';
+import { isClientE2eeNote } from './e2ee.js';
 
 // User-scoped IndexedDB mirror and offline write queue for Monos Cloud.
 // Security invariants:
-//   - Locked notes are NEVER cached in plaintext.
-//   - Logout, 401, or account change wipes the entire offline store and asks
-//     cloud-sw.js to clear its runtime caches.
+//   - Locked / E2EE notes are NEVER cached in plaintext.
+//   - Logout, 401, or account change wipes the entire offline store and
+//     removes private attachment caches.
 //   - Queued writes preserve their original baseVersion so real conflicts
 //     surface as 409 note_changed instead of silently overwriting.
 
@@ -12,6 +13,41 @@ const DB_NAME = 'monos-cloud-offline';
 const DB_VERSION = 1;
 const STORE_KV = 'kv';
 const STORE_QUEUE = 'queue';
+const ATTACH_CACHE_NAME = 'monos-cloud-attachments-v1';
+
+function isLockedSnapshot(snapshot) {
+  if (!snapshot) return false;
+  return Boolean(
+    snapshot.locked
+    || snapshot.info?.locked
+    || snapshot.info?.e2ee
+    || snapshot.ref?.locked
+    || snapshot.info?.metadata?.locked
+    || isClientE2eeNote(snapshot.content),
+  );
+}
+
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function resolveAttachmentRelativePath(baseDir, rawRel) {
+  const cleanRel = String(rawRel || '').replace(/^\/+/, '');
+  const combined = cleanRel.startsWith('_attachments/') || cleanRel.startsWith('../')
+    ? `${baseDir ? `${baseDir}/` : ''}${cleanRel}`
+    : `${baseDir ? `${baseDir}/` : ''}_attachments/${cleanRel}`;
+  const out = [];
+  for (const seg of combined.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') out.pop();
+    else out.push(seg);
+  }
+  return out.length > 0 ? `notes/${out.join('/')}` : '';
+}
 
 export const cloudOfflineState = writable({
   offline: false,
@@ -69,14 +105,16 @@ async function kvGet(key) {
   }
 }
 
-async function kvPut(key, value) {
+async function kvPut(key, value, stamp = cacheEpoch) {
+  if (stamp !== cacheEpoch) return;
   if (customStorage) return customStorage.kvPut(key, value);
   if (!hasIndexedDb()) {
-    memoryKv.set(key, value);
+    if (stamp === cacheEpoch) memoryKv.set(key, value);
     return;
   }
   try {
     const db = await openDb();
+    if (stamp !== cacheEpoch) return;
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_KV, 'readwrite');
       tx.objectStore(STORE_KV).put(value, key);
@@ -85,6 +123,42 @@ async function kvPut(key, value) {
     });
   } catch {
     // non-fatal offline cache write error
+  }
+}
+
+async function kvDelete(key) {
+  if (customStorage) {
+    if (typeof customStorage.kvDelete === 'function') return customStorage.kvDelete(key);
+    return;
+  }
+  memoryKv.delete(key);
+  if (!hasIndexedDb()) return;
+  try {
+    const db = await openDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_KV, 'readwrite');
+      tx.objectStore(STORE_KV).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+async function kvKeys() {
+  if (customStorage) return typeof customStorage.kvKeys === 'function' ? customStorage.kvKeys() : [];
+  if (!hasIndexedDb()) return [...memoryKv.keys()];
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_KV, 'readonly');
+      const req = tx.objectStore(STORE_KV).getAllKeys();
+      req.onsuccess = () => resolve((req.result || []).map(String));
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return [];
   }
 }
 
@@ -175,13 +249,12 @@ export async function refreshPendingCount(userId) {
 export async function saveOfflineSession(snapshot) {
   if (!snapshot?.user?.id) return;
   const stamp = cacheEpoch;
-  if (stamp !== cacheEpoch) return;
   await kvPut('session', {
     user: snapshot.user,
     vaultId: snapshot.vaultId ?? null,
     capabilities: Array.isArray(snapshot.capabilities) ? snapshot.capabilities : [],
     savedAt: Date.now(),
-  });
+  }, stamp);
 }
 
 export async function loadOfflineSession() {
@@ -192,12 +265,34 @@ export async function loadOfflineSession() {
 
 export async function cacheNote(userId, noteId, snapshot) {
   if (!userId || !noteId || !snapshot) return;
-  // Security invariant: never store plaintext of locked notes in IndexedDB.
-  if (snapshot.locked || snapshot.info?.metadata?.locked) return;
+  // Security invariant: never store plaintext of locked/E2EE notes in IndexedDB.
+  if (isLockedSnapshot(snapshot)) return;
   await kvPut(`note:${userId}:${noteId}`, {
     snapshot,
     cachedAt: Date.now(),
-  });
+  }, cacheEpoch);
+}
+
+export async function removeCachedNote(userId, noteId) {
+  if (!userId || !noteId) return;
+  await kvDelete(`note:${userId}:${noteId}`);
+}
+
+export async function listOfflineConflicts(userId) {
+  if (!userId) return [];
+  const prefix = `conflict:${userId}:`;
+  const keys = (await kvKeys()).filter((k) => k.startsWith(prefix));
+  const out = [];
+  for (const key of keys) {
+    const val = await kvGet(key);
+    if (val) out.push(val);
+  }
+  return out;
+}
+
+export async function clearOfflineConflict(userId, noteId) {
+  if (!userId || !noteId) return;
+  await kvDelete(`conflict:${userId}:${noteId}`);
 }
 
 export async function getCachedNote(userId, noteId) {
@@ -262,16 +357,29 @@ export async function flushOfflineWrites(userId, writeFn) {
     let failed = 0;
     for (const [key, item] of entries) {
       try {
-        await writeFn(item);
-        await queueDelete(key);
+        const res = await writeFn(item);
+        if (res?.offlineQueued) {
+          failed += 1;
+          continue;
+        }
+        // Only delete if no newer offline edit replaced this queue entry while writeFn ran.
+        const current = (await queueAll()).find(([k]) => k === key)?.[1];
+        if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
+          await queueDelete(key);
+        }
         synced += 1;
       } catch (err) {
         if (err?.status === 409 || err?.body?.code === 'note_changed') {
           conflicts += 1;
-          await queueDelete(key);
-        } else if (err?.status === 404 || err?.status === 410 || err?.status === 423) {
+          await kvPut(`conflict:${userId}:${item.noteId}`, { ...item, detectedAt: Date.now() }, cacheEpoch);
+          const current = (await queueAll()).find(([k]) => k === key)?.[1];
+          if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
+            await queueDelete(key);
+          }
+        } else if (err?.status === 404 || err?.status === 410) {
           await queueDelete(key);
         } else {
+          // Retain 423 (locked / passphrase required) and transient errors so edits are never silently dropped.
           failed += 1;
         }
       }
@@ -291,10 +399,13 @@ export async function flushOfflineWrites(userId, writeFn) {
 
 export async function syncVaultForOffline(userId, adapter, onProgress = null) {
   if (!userId || !adapter) return { notesCached: 0, attachmentsCached: 0, skippedLocked: 0 };
+  const stamp = cacheEpoch;
   const list = await adapter.listNotes({ limit: 100, offset: 0 });
+  if (stamp !== cacheEpoch) return { notesCached: 0, attachmentsCached: 0, skippedLocked: 0 };
   const notes = [...(list?.notes || [])];
   let offset = notes.length;
   while (list?.total && offset < list.total && offset < 2000) {
+    if (stamp !== cacheEpoch) return { notesCached: 0, attachmentsCached: 0, skippedLocked: 0 };
     const page = await adapter.listNotes({ limit: 100, offset });
     const items = page?.notes || [];
     if (items.length === 0) break;
@@ -308,6 +419,7 @@ export async function syncVaultForOffline(userId, adapter, onProgress = null) {
   const attachUrls = new Set();
 
   for (let i = 0; i < notes.length; i += 1) {
+    if (stamp !== cacheEpoch) return { notesCached, attachmentsCached, skippedLocked };
     const ref = notes[i];
     if (ref?.locked) {
       skippedLocked += 1;
@@ -315,17 +427,29 @@ export async function syncVaultForOffline(userId, adapter, onProgress = null) {
     }
     try {
       const snap = await adapter.readNote(ref);
-      if (snap?.locked || snap?.info?.metadata?.locked) {
+      if (stamp !== cacheEpoch) return { notesCached, attachmentsCached, skippedLocked };
+      if (isLockedSnapshot(snap)) {
         skippedLocked += 1;
       } else {
         await cacheNote(userId, ref.id, snap);
         notesCached += 1;
         const raw = String(snap?.content || '');
         const dir = String(ref.path || '').replace(/^notes\//, '').split('/').slice(0, -1).join('/');
-        for (const m of raw.matchAll(/_attachments\/([^)\s"'#?]+)/g)) {
-          const attPath = `notes/${dir ? `${dir}/` : ''}_attachments/${decodeURIComponent(m[1])}`;
+        for (const m of raw.matchAll(/(?:\.\.\/)*_attachments\/([^)\s"'#?]+)/g)) {
+          const attPath = resolveAttachmentRelativePath(dir, safeDecode(m[0]));
+          if (!attPath) continue;
           attachUrls.add(`/api/cloud/attachments/raw?path=${encodeURIComponent(attPath)}`);
-          if (/\.(png|jpe?g|webp|avif|bmp)$/i.test(m[1])) {
+          if (/\.(png|jpe?g|webp|avif|bmp)$/i.test(attPath)) {
+            attachUrls.add(`/api/cloud/attachments/thumb?path=${encodeURIComponent(attPath)}&w=1600`);
+          }
+        }
+        for (const m of raw.matchAll(/!\[\[([^\]|#]+)/g)) {
+          const target = m[1].trim();
+          if (!target || !/\.[a-z0-9]{1,8}$/i.test(target) || /\.md$/i.test(target)) continue;
+          const attPath = resolveAttachmentRelativePath(dir, safeDecode(target));
+          if (!attPath) continue;
+          attachUrls.add(`/api/cloud/attachments/raw?path=${encodeURIComponent(attPath)}`);
+          if (/\.(png|jpe?g|webp|avif|bmp)$/i.test(attPath)) {
             attachUrls.add(`/api/cloud/attachments/thumb?path=${encodeURIComponent(attPath)}&w=1600`);
           }
         }
@@ -336,15 +460,16 @@ export async function syncVaultForOffline(userId, adapter, onProgress = null) {
     onProgress?.({ phase: 'notes', done: i + 1, total: notes.length });
   }
 
-  if (typeof globalThis.caches !== 'undefined' && attachUrls.size > 0) {
-    const cache = await globalThis.caches.open('monos-cloud-attachments-v1');
+  if (typeof globalThis.caches !== 'undefined' && attachUrls.size > 0 && stamp === cacheEpoch) {
+    const cache = await globalThis.caches.open(ATTACH_CACHE_NAME);
     let idx = 0;
     for (const url of attachUrls) {
+      if (stamp !== cacheEpoch) break;
       idx += 1;
       try {
         const res = await fetch(url, { credentials: 'same-origin' });
         const len = Number(res.headers.get('content-length') || 0);
-        if (res.ok && (!len || len <= 15 * 1024 * 1024)) {
+        if (stamp === cacheEpoch && res.ok && (!len || len <= 15 * 1024 * 1024)) {
           await cache.put(url, res);
           attachmentsCached += 1;
         }
@@ -357,18 +482,51 @@ export async function syncVaultForOffline(userId, adapter, onProgress = null) {
   return { notesCached, attachmentsCached, skippedLocked };
 }
 
+async function notifySwClearPrivateCache() {
+  if (typeof globalThis.navigator === 'undefined' || !globalThis.navigator.serviceWorker) return;
+  try {
+    const reg = await globalThis.navigator.serviceWorker.getRegistration('/cloud-sw.js');
+    const worker = reg?.active || globalThis.navigator.serviceWorker.controller;
+    if (!worker?.postMessage) return;
+    if (typeof globalThis.MessageChannel === 'function') {
+      await new Promise((resolve) => {
+        const ch = new globalThis.MessageChannel();
+        const timer = setTimeout(resolve, 400);
+        ch.port1.onmessage = () => { clearTimeout(timer); resolve(); };
+        try { worker.postMessage({ type: 'CLEAR_PRIVATE_CACHE' }, [ch.port2]); } catch { clearTimeout(timer); resolve(); }
+      });
+    } else {
+      worker.postMessage({ type: 'CLEAR_PRIVATE_CACHE' });
+    }
+  } catch {
+    // ignore if service worker is unavailable
+  }
+}
+
+export async function clearCloudCachedDataOnly() {
+  cacheEpoch += 1;
+  const keys = await kvKeys();
+  for (const key of keys) {
+    if (key.startsWith('note:') || key.startsWith('list:') || key.startsWith('tree:')) {
+      await kvDelete(key);
+    }
+  }
+  if (typeof globalThis.caches !== 'undefined') {
+    try { await globalThis.caches.delete(ATTACH_CACHE_NAME); } catch { /* ignore */ }
+  }
+  await notifySwClearPrivateCache();
+  await refreshPendingCount();
+  return { pendingPreserved: (await queueAll()).length };
+}
+
 export async function clearCloudOfflineCache() {
   cacheEpoch += 1;
   await clearAllStores();
   cloudOfflineState.set({ offline: false, pendingCount: 0, syncing: false, conflictCount: 0 });
-  if (typeof globalThis.navigator !== 'undefined' && globalThis.navigator.serviceWorker) {
-    try {
-      const reg = await globalThis.navigator.serviceWorker.getRegistration('/cloud-sw.js');
-      reg?.active?.postMessage?.({ type: 'CLEAR_CACHE' });
-    } catch {
-      // ignore if service worker is unavailable
-    }
+  if (typeof globalThis.caches !== 'undefined') {
+    try { await globalThis.caches.delete(ATTACH_CACHE_NAME); } catch { /* ignore */ }
   }
+  await notifySwClearPrivateCache();
 }
 
 export function shouldRegisterCloudServiceWorker(loc = globalThis.location) {

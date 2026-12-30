@@ -10,16 +10,18 @@ import { getVaultRuntime } from './vault/runtime.js';
 import { capabilityRequired } from './vault/contract.js';
 
 function cloudRuntimeForBackup() {
+  let runtime;
   try {
-    const runtime = getVaultRuntime();
-    if (runtime.mode === 'cloud') {
-      runtime.adapter.requireCapability('export');
-      return runtime;
-    }
-    return null;
-  } catch {
-    return null;
+    runtime = getVaultRuntime();
+  } catch (err) {
+    if (err?.code === 'vault_runtime_missing') return null;
+    throw err;
   }
+  if (runtime?.mode === 'cloud') {
+    runtime.adapter.requireCapability('export');
+    return runtime;
+  }
+  return null;
 }
 
 function archiveNameFromResponse(response) {
@@ -113,13 +115,18 @@ export function pickAndImport({ onDone, onError } = {}) {
   input.accept = '.zip,.jex,.enex,application/zip,application/x-zip-compressed,application/x-tar,application/xml,text/xml';
   input.style.display = 'none';
   document.body.appendChild(input);
+  input.addEventListener('cancel', () => { input.remove(); });
   input.addEventListener('change', async () => {
     const file = input.files?.[0];
     input.remove();
     if (!file) return;
-    const result = await importNotesArchive(file);
-    if (result.ok) onDone?.(result.data);
-    else onError?.(result.detail || 'Import failed');
+    try {
+      const result = await importNotesArchive(file);
+      if (result.ok) onDone?.(result.data);
+      else onError?.(result.detail || 'Import failed');
+    } catch (err) {
+      onError?.(err?.message || 'Import failed');
+    }
   });
   input.click();
 }

@@ -39,7 +39,7 @@
   import { noteMode } from '../lib/note-mode.js';
   import { exportNotesArchive, importNotesArchive, previewNotesImport } from '../lib/backup.js';
   import { userCss } from '../lib/user-css.js';
-  import { clearCloudOfflineCache, syncVaultForOffline } from '../lib/cloud/offline.js';
+  import { clearCloudCachedDataOnly, removeCachedNote, syncVaultForOffline } from '../lib/cloud/offline.js';
   import {
     decryptE2eeNote,
     e2eeSession,
@@ -106,6 +106,7 @@
   let mcpBusy = false;
   let mcpError = '';
   let mcpCheckboxNonce = 0;
+  let emailCheckboxNonce = 0;
   let mcpCopied = '';
   let mcpCopyTimer;
   let confirmingMcpRenew = false;
@@ -303,8 +304,12 @@
   }
 
   async function clearOfflineData() {
-    await clearCloudOfflineCache();
-    offlineStatus = $locale === 'ru' ? 'Офлайн-кэш очищен' : 'Offline cache cleared';
+    const res = await clearCloudCachedDataOnly();
+    offlineStatus = res?.pendingPreserved > 0
+      ? ($locale === 'ru'
+          ? `Офлайн-кэш очищен (неотправленные правки сохранены: ${res.pendingPreserved})`
+          : `Offline cache cleared (${res.pendingPreserved} unsynced edits preserved)`)
+      : ($locale === 'ru' ? 'Офлайн-кэш очищен' : 'Offline cache cleared');
   }
 
   async function runOcrReindex() {
@@ -350,6 +355,7 @@
       emailStatus = $locale === 'ru' ? 'Сохранено' : 'Saved';
     } catch (err) {
       emailError = err?.body?.detail || err?.message || 'Failed';
+      emailCheckboxNonce += 1;
     } finally {
       emailBusy = false;
     }
@@ -365,6 +371,7 @@
       emailCfg = { ...emailCfg, ...res };
     } catch (err) {
       emailError = err?.body?.detail || err?.message || 'Failed';
+      emailCheckboxNonce += 1;
     } finally {
       emailBusy = false;
     }
@@ -451,17 +458,25 @@
     let count = 0;
     try {
       const runtime = getVaultRuntime();
-      const list = await runtime.adapter.listNotes({ limit: 100, offset: 0 });
-      for (const n of list.notes || []) {
-        if (n.locked) continue;
-        const snap = await runtime.adapter.readNote(n);
-        if (snap.info?.locked || isClientE2eeNote(snap.content)) continue;
-        const sealed = await encryptE2eeNote(snap.content, pass);
-        await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(n.id)}`, {
-          content: sealed,
-          baseVersion: snap.ref.version,
-        });
-        count += 1;
+      let offset = 0;
+      while (offset < 2000) {
+        const list = await runtime.adapter.listNotes({ limit: 100, offset });
+        const batch = list.notes || [];
+        if (batch.length === 0) break;
+        for (const n of batch) {
+          if (n.locked) continue;
+          const snap = await runtime.adapter.readNote(n);
+          if (snap.info?.locked || isClientE2eeNote(snap.content)) continue;
+          const sealed = await encryptE2eeNote(snap.content, pass);
+          await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(n.id)}`, {
+            content: sealed,
+            baseVersion: snap.ref.version,
+          });
+          if (user?.id) await removeCachedNote(user.id, n.id);
+          count += 1;
+        }
+        offset += batch.length;
+        if (!list.total || offset >= list.total) break;
       }
       e2eeStatus = $locale === 'ru' ? `Зашифровано заметок: ${count}` : `Encrypted ${count} notes`;
     } catch (err) {
@@ -479,17 +494,25 @@
     let count = 0;
     try {
       const runtime = getVaultRuntime();
-      const list = await runtime.adapter.listNotes({ limit: 100, offset: 0 });
-      for (const n of list.notes || []) {
-        const res = await runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(n.id)}`);
-        const note = res?.note;
-        if (!note?.e2ee || !note?.ciphertext) continue;
-        const plain = await decryptE2eeNote(note.ciphertext, pass);
-        await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(n.id)}/e2ee-content`, {
-          content: plain,
-          baseVersion: note.version,
-        });
-        count += 1;
+      let offset = 0;
+      while (offset < 2000) {
+        const list = await runtime.adapter.listNotes({ limit: 100, offset });
+        const batch = list.notes || [];
+        if (batch.length === 0) break;
+        for (const n of batch) {
+          const res = await runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(n.id)}`);
+          const note = res?.note;
+          if (!note?.e2ee || !note?.ciphertext) continue;
+          const plain = await decryptE2eeNote(note.ciphertext, pass);
+          await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(n.id)}/e2ee-content`, {
+            content: plain,
+            baseVersion: note.version,
+          });
+          runtime.adapter.untrackE2eeNote?.(n.id);
+          count += 1;
+        }
+        offset += batch.length;
+        if (!list.total || offset >= list.total) break;
       }
       e2eeStatus = $locale === 'ru' ? `Расшифровано заметок: ${count}` : `Decrypted ${count} notes`;
     } catch (err) {
@@ -1135,9 +1158,7 @@
                     data-testid="cloud-user-css"
                     value={$userCss}
                     on:input={(e) => {
-                      const val = e.currentTarget.value;
-                      userCss.set(val);
-                      saveCloudPreference({ userCss: val });
+                      userCss.set(e.currentTarget.value);
                     }}
                     placeholder="/* Custom styles (recover with ?safemode=1) */"
                     class="w-full rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2.5 font-mono text-xs text-ink outline-none"
@@ -1516,9 +1537,11 @@
             <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-email-section">
               <h3 class="text-xs font-semibold text-ink">Email-to-Note</h3>
               <div class="flex flex-wrap items-center gap-2">
-                <Checkbox id="cloud-email-enabled" checked={emailCfg.enabled} disabled={emailBusy} on:change={(e) => saveEmailConfig(e.target.checked)}>
-                  {$locale === 'ru' ? 'Принимать входящие письма' : 'Accept inbound emails'}
-                </Checkbox>
+                {#key emailCheckboxNonce}
+                  <Checkbox id="cloud-email-enabled" checked={emailCfg.enabled} disabled={emailBusy} on:change={(e) => saveEmailConfig(e.target.checked)}>
+                    {$locale === 'ru' ? 'Принимать входящие письма' : 'Accept inbound emails'}
+                  </Checkbox>
+                {/key}
                 <FieldControl type="text" bind:value={emailCfg.folder} placeholder="Inbox" class="h-8 w-36 text-xs" />
                 <Button variant="secondary" size="sm" disabled={emailBusy} on:click={() => saveEmailConfig(emailCfg.enabled)}>
                   {$locale === 'ru' ? 'Сохранить' : 'Save'}

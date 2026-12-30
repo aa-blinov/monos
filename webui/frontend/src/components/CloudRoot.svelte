@@ -102,7 +102,7 @@
         const runtime = getVaultRuntime();
         if (runtime.mode !== 'cloud') return;
         const result = await flushOfflineWrites(current.user.id, (item) =>
-          runtime.adapter.updateNote(item.noteId, { content: item.content, baseVersion: item.baseVersion }),
+          runtime.adapter.updateNote(item.noteId, { content: item.content, baseVersion: item.baseVersion, allowOfflineQueue: false }),
         );
         if (result.synced > 0 || result.conflicts > 0) announceNotesPulled();
       } catch {

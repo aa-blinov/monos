@@ -4,6 +4,7 @@ import { parseMultipartUpload, MAX_ARCHIVE_BYTES, streamZipToWritable } from './
 import { streamAttachmentUpload } from './upload-stream.js';
 import { clampThumbWidth } from './thumbnails.js';
 import { attachmentMimeForPath, isRenderableAttachment, MAX_ATTACHMENT_BYTES } from './service.js';
+import { isValidPushEndpoint } from './web-push.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -568,6 +569,9 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
   }));
 
   router.post('/push/subscribe', session, verified, origin, validateBody(pushSubBody), asyncRoute(async (req, res) => {
+    if (!isValidPushEndpoint(req.body.endpoint)) {
+      throw new CloudError(400, 'invalid_endpoint', 'Push endpoint must be a public HTTPS URL');
+    }
     const sub = service.subscribePush({
       userId: req.auth.user.id,
       subscription: req.body,

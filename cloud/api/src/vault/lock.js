@@ -84,6 +84,18 @@ function parseEnvelope(text) {
   if (!envelope || envelope.v !== 1 || envelope.kdf !== 'scrypt' || !validParams) {
     throw new CloudError(400, 'lock_format', 'Unsupported lock format');
   }
+  const hasStrings = typeof envelope.salt === 'string' && envelope.salt.length > 0
+    && typeof envelope.iv === 'string' && envelope.iv.length > 0
+    && typeof envelope.tag === 'string' && envelope.tag.length > 0
+    && typeof envelope.data === 'string' && envelope.data.length > 0;
+  if (!hasStrings) {
+    throw new CloudError(400, 'lock_damaged', 'The locked note is damaged');
+  }
+  const ivLen = Buffer.from(envelope.iv, 'base64').length;
+  const tagLen = Buffer.from(envelope.tag, 'base64').length;
+  if (ivLen !== 12 || tagLen !== 16) {
+    throw new CloudError(400, 'lock_damaged', 'The locked note is damaged');
+  }
   return envelope;
 }
 

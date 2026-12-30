@@ -90,6 +90,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     favorites: can('favorites'),
     properties: can('notes.properties'),
     savedSearches: can('savedSearches'),
+    tasks: !localMode && can('notes.read'),
+    shared: !localMode && can('notes.read'),
     git: can('localGit'),
     terminal: can('terminal'),
     palette: can('commandPalette'),
@@ -175,8 +177,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/favorites': 'favorites',
     '/attachments': 'attachments',
     '/map': 'map',
-    '/tasks': 'search',
-    '/shared': 'notes.read',
+    '/tasks': 'tasks',
+    '/shared': 'shared',
   };
   $: unavailableRoute = routeCapabilities[routePath] && !caps[routeCapabilities[routePath]] ? routePath : null;
 
@@ -658,6 +660,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       if (onThisComputer) void startAutoSyncWithSavedChoices();
     }
     if (caps.search) restoreSearchFromUrl();
+    if (!localMode && caps.settings) {
+      try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz) saveCloudPreference({ timeZone: tz });
+      } catch { /* ignore */ }
+    }
     searchUrlReady.set(true);
     const handlePopState = () => {
       setRoutePath(window.location.pathname);
@@ -908,7 +916,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     importError = '';
     pickAndImport({
       onDone: async (data) => {
-        importStatus = $localizedText.settings.importComplete(data);
+        importStatus = localMode
+          ? $localizedText.settings.importComplete(data)
+          : $localizedText.cloud.settings.importDone(Number(data?.imported ?? 0));
         await loadHomeRecentNotes();
       },
       onError: (detail) => {
@@ -992,11 +1002,19 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (!tab) return;
     handleNavigate({ detail: localMode ? { path: tab.path, name: tab.title, isDir: false } : { id: tab.id, path: tab.path, name: tab.title, isDir: false } });
   }
+  function normTabPath(p) {
+    return String(p || '').replace(/^notes\/?/, '').trim();
+  }
   function handleTabClose(event) {
     const tab = event.detail;
     if (!tab) return;
     const activeKey = noteRouteParam(routePath);
-    const closingActive = activeKey && (tab.id === activeKey || tab.path === activeKey || tab.path?.endsWith(`/${activeKey}`));
+    const activeNorm = normTabPath(activeKey);
+    const tabNorm = normTabPath(tab.path);
+    const closingActive = Boolean(activeKey && (
+      (tab.id && tab.id === activeKey)
+      || (activeNorm && tabNorm && tabNorm === activeNorm)
+    ));
     const neighbor = closeTab(tab.id || tab.path);
     if (closingActive) {
       if (neighbor) handleTabSelect({ detail: neighbor });
@@ -1226,8 +1244,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function handleNoteRenamed(event) {
     const note = event.detail;
     if (!note?.path) return;
-    renameTab(note.oldPath || note.path, note);
-    const nextPath = noteRoute(note.path);
+    renameTab(note.id || note.oldPath || note.path, note);
+    const nextPath = noteRoute(localMode ? note.path : note);
     setRoutePath(nextPath);
     navigate(nextPath, { replace: true });
     if (sidebarComponent) {
@@ -1530,8 +1548,24 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:openSettings={openSettings}
               on:fileDeleted={() => showDashboard({ refreshTree: true, replace: true, closeSidebar: false, skipFlush: true })}
               on:fileOpened={(e) => {
-                if (sidebarComponent) sidebarComponent.setSelected(e.detail);
-                if (e.detail) openTab(typeof e.detail === 'string' ? { id: e.detail, path: e.detail } : e.detail);
+                const detail = e.detail;
+                const selectedPath = typeof detail === 'string' ? detail : detail?.path;
+                if (sidebarComponent && selectedPath) sidebarComponent.setSelected(selectedPath);
+                if (detail) {
+                  const routeId = noteRouteParam(routePath);
+                  if (typeof detail === 'string') {
+                    const resolvedId = localMode
+                      ? detail
+                      : (routeId || vault.adapter.resolveNoteId?.(detail) || detail);
+                    openTab({ id: resolvedId, path: detail });
+                  } else {
+                    openTab({
+                      id: detail.id || (localMode ? detail.path : (routeId || vault.adapter.resolveNoteId?.(detail.path) || detail.path)),
+                      path: detail.path || '',
+                      title: detail.title || detail.name || '',
+                    });
+                  }
+                }
               }}
               on:fileSaved={handleNoteSaved}
               on:noteColorChanged={handleNoteColorChanged}

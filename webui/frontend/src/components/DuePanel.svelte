@@ -96,10 +96,10 @@
       <Button
         type="button"
         data-testid="due-quick"
-        aria-pressed={date === isoDayFromToday(days)}
-        variant={date === isoDayFromToday(days) ? 'secondary' : 'text'}
+        aria-pressed={parsedDue.date === isoDayFromToday(days)}
+        variant={parsedDue.date === isoDayFromToday(days) ? 'secondary' : 'text'}
         size="sm"
-        class="{date === isoDayFromToday(days) ? 'ui-selected' : ''}"
+        class="{parsedDue.date === isoDayFromToday(days) ? 'ui-selected' : ''}"
         on:click={() => pickDate(isoDayFromToday(days))}
       >{$localizedText.editor.dueQuick[days]}</Button>
     {/each}

@@ -96,11 +96,17 @@
     });
   }
 
+  const isCompletedItem = (item) => Boolean(item.todoCompleted || (item.tasks.length > 0 && item.tasks.every((t) => t.checked)));
+  $: completedItemsCount = items.filter(isCompletedItem).length;
+  $: overdueItemsCount = items.filter((item) => !isCompletedItem(item) && item.dueStatus === 'overdue').length;
+  $: todayItemsCount = items.filter((item) => !isCompletedItem(item) && item.dueStatus === 'today').length;
+  $: upcomingItemsCount = items.filter((item) => !isCompletedItem(item) && (item.dueStatus === 'soon' || item.dueStatus === 'later')).length;
+
   $: filtered = items.filter((item) => {
-    if (filter === 'completed') return item.todoCompleted || (item.tasks.length > 0 && item.tasks.every((t) => t.checked));
-    if (filter === 'overdue') return !item.todoCompleted && item.dueStatus === 'overdue';
-    if (filter === 'today') return !item.todoCompleted && item.dueStatus === 'today';
-    if (filter === 'upcoming') return !item.todoCompleted && (item.dueStatus === 'soon' || item.dueStatus === 'later');
+    if (filter === 'completed') return isCompletedItem(item);
+    if (filter === 'overdue') return !isCompletedItem(item) && item.dueStatus === 'overdue';
+    if (filter === 'today') return !isCompletedItem(item) && item.dueStatus === 'today';
+    if (filter === 'upcoming') return !isCompletedItem(item) && (item.dueStatus === 'soon' || item.dueStatus === 'later');
     return true;
   });
 
@@ -118,10 +124,10 @@
     <div class="flex flex-wrap items-center gap-1">
       {#each [
         { id: 'all', label: labels.all, count: items.length },
-        { id: 'overdue', label: labels.overdue, count: counts.overdue },
-        { id: 'today', label: labels.today, count: counts.today },
-        { id: 'upcoming', label: labels.upcoming, count: counts.upcoming },
-        { id: 'completed', label: labels.completed, count: counts.completed },
+        { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
+        { id: 'today', label: labels.today, count: todayItemsCount },
+        { id: 'upcoming', label: labels.upcoming, count: upcomingItemsCount },
+        { id: 'completed', label: labels.completed, count: completedItemsCount },
       ] as tab (tab.id)}
         <Button
           variant={filter === tab.id ? 'secondary' : 'text'}

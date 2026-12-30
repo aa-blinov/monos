@@ -30,7 +30,9 @@ function imageCaption(attributes, attachmentPath) {
   if (alt) return alt.replace(/\.[^.]+$/, '');
 
   const rawPath = attachmentPath || attributes.src || '';
-  const fileName = decodeURIComponent(String(rawPath).split('/').pop() || '').trim();
+  const segment = String(rawPath).split('/').pop() || '';
+  let fileName = segment;
+  try { fileName = decodeURIComponent(segment).trim(); } catch { fileName = segment.trim(); }
   return fileName.replace(/\.[^.]+$/, '') || 'image';
 }
 
@@ -43,19 +45,61 @@ const AttachmentImage = Image.extend({
     };
   },
 
+  parseHTML() {
+    return [
+      {
+        tag: 'span.editor-image-frame',
+        getAttrs(dom) {
+          const img = dom.querySelector?.('img');
+          if (!img) return false;
+          const rawSrc = dom.getAttribute('data-raw-src') || img.getAttribute('data-raw-src') || img.getAttribute('src') || '';
+          return {
+            src: rawSrc,
+            alt: img.getAttribute('alt') || '',
+            title: img.getAttribute('title') || null,
+            wiki: dom.getAttribute('data-wiki') === 'true',
+          };
+        },
+        contentElement: () => null,
+      },
+      ...(this.parent?.() || []).map((rule) => (
+        typeof rule === 'object' && rule.tag === 'img[src]'
+          ? {
+              ...rule,
+              getAttrs(dom) {
+                const base = typeof rule.getAttrs === 'function' ? rule.getAttrs(dom) : {};
+                if (base === false) return false;
+                const rawSrc = dom.getAttribute('data-raw-src') || dom.getAttribute('src') || '';
+                return { ...base, src: rawSrc, wiki: dom.getAttribute('data-wiki') === 'true' };
+              },
+            }
+          : rule
+      )),
+    ];
+  },
+
   renderHTML({ HTMLAttributes }) {
-    const src = this.options.resolveImageSrc(HTMLAttributes.src);
-    const attachmentPath = this.options.resolveImagePath(HTMLAttributes.src);
-    const attrs = attachmentPath
-      ? { src, 'data-attachment-path': attachmentPath }
-      : { src };
+    const rawSrc = HTMLAttributes.src || '';
+    const src = this.options.resolveImageSrc(rawSrc);
+    const attachmentPath = this.options.resolveImagePath(rawSrc);
+    const attrs = {
+      src,
+      'data-raw-src': rawSrc,
+      ...(HTMLAttributes.wiki ? { 'data-wiki': 'true' } : {}),
+      ...(attachmentPath ? { 'data-attachment-path': attachmentPath } : {}),
+    };
     const imageAttrs = mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, attrs);
     const caption = imageCaption(HTMLAttributes, attachmentPath);
     // A dated name the app made up (image-20261016-105833) says nothing; the picture goes without a caption.
     const showsCaption = !/^image-\d{8}-\d{6}(?:[-\s]\d+)?$/.test(caption);
     return [
       'span',
-      { class: 'editor-image-frame', contenteditable: 'false' },
+      {
+        class: 'editor-image-frame',
+        contenteditable: 'false',
+        'data-raw-src': rawSrc,
+        ...(HTMLAttributes.wiki ? { 'data-wiki': 'true' } : {}),
+      },
       ['img', imageAttrs],
       ...(showsCaption ? [['span', { class: 'editor-image-caption' }, caption]] : []),
     ];
@@ -146,7 +190,7 @@ export function createRichEditorExtensions(placeholder, {
     MermaidBlock,
     NoteEmbed,
     PdfEmbed.configure({ resolveSrc: resolveImageSrc, resolvePath: resolveLocalPath, open: onOpenLocalPath, shell: hasShell }),
-    FileAttachment.configure({ resolve: resolveLocalPath, resolveSrc: resolveImageSrc, open: onOpenLocalPath }),
+    FileAttachment.configure({ resolve: resolveLocalPath, resolveSrc: resolveImageSrc, open: onOpenLocalPath, shell: hasShell }),
     LocalFileLinks.configure({ resolve: resolveLocalPath, onOpen: onOpenLocalPath }),
     Callouts,
     WikiLinks.configure({ onActivate: onWikiLinkActivate }),

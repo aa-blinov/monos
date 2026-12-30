@@ -10,6 +10,7 @@ import {
   getCachedNote,
   getCachedNoteList,
   getCachedTree,
+  removeCachedNote,
   setCloudOffline,
 } from '../cloud/offline.js';
 import {
@@ -116,6 +117,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     registerNoteRef(ref);
     const isE2ee = Boolean(note?.e2ee || isClientE2eeNote(note?.ciphertext || note?.content));
     if (isE2ee) e2eeNoteIds.add(ref.id);
+    else e2eeNoteIds.delete(ref.id);
     const locked = decryptedOverride !== null ? false : Boolean(note?.locked);
     const unlocked = decryptedOverride !== null ? true : Boolean(note?.unlocked);
     const readable = decryptedOverride !== null || !locked || unlocked;
@@ -159,6 +161,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       }
       const snapshot = snapshotOf(note, decrypted);
       if (userId && !note?.e2ee && !snapshot.info.locked) void cacheNote(userId, id, snapshot);
+      else if (userId && (note?.e2ee || snapshot.info.locked)) void removeCachedNote(userId, id);
       return snapshot;
     } catch (err) {
       if (userId && err instanceof ApiError && err.status === 0) {
@@ -229,6 +232,28 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     const portablePath = category ? `${category}/${cleanTitle}.md` : `${cleanTitle}.md`;
     if (openIfExists) {
       return call(async () => {
+        const pass = getActiveE2eePassphrase();
+        const autoEnc = Boolean(getStore(e2eeSession)?.autoEncrypt && pass);
+        if (autoEnc && !isClientE2eeNote(body)) {
+          try {
+            const encryptedBody = await encryptE2eeNote(body, pass);
+            const data = await post('/api/cloud/notes', { path: portablePath, content: encryptedBody }, SAME_ORIGIN);
+            const ref = cloudNoteRef(data?.note);
+            e2eeNoteIds.add(ref.id);
+            registerNoteRef(ref);
+            return ref;
+          } catch (err) {
+            if (!(err instanceof ApiError && err.status === 409)) throw err;
+            const resolved = await get('/api/cloud/notes/resolve-link', { name: portablePath }, SAME_ORIGIN);
+            if (resolved?.found && resolved?.id) {
+              const existing = await get(`/api/cloud/notes/${encodeURIComponent(resolved.id)}`, undefined, SAME_ORIGIN);
+              const ref = cloudNoteRef(existing?.note);
+              registerNoteRef(ref);
+              return ref;
+            }
+            throw err;
+          }
+        }
         const data = await post('/api/cloud/notes', { title: cleanTitle, category, tags, content, openIfExists: true }, SAME_ORIGIN);
         const ref = cloudNoteRef(data?.note);
         registerNoteRef(ref);
@@ -254,7 +279,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     });
   }
 
-  async function updateNote(ref, { content, baseVersion, keepalive = false } = {}) {
+  async function updateNote(ref, { content, baseVersion, keepalive = false, allowOfflineQueue = true } = {}) {
     requireCapability('notes.update');
     const id = requireCloudNoteId(ref);
     if (baseVersion === null || baseVersion === undefined || baseVersion === '') {
@@ -262,6 +287,12 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     }
     return call(async () => {
       const pass = getActiveE2eePassphrase();
+      if (e2eeNoteIds.has(id) && !isClientE2eeNote(content) && !pass) {
+        const err = new Error('Unlock E2EE passphrase before saving');
+        err.code = 'passphrase_required';
+        err.status = 423;
+        throw err;
+      }
       const shouldEncrypt = e2eeNoteIds.has(id) && pass && !isClientE2eeNote(content);
       const wireContent = shouldEncrypt ? await encryptE2eeNote(content, pass) : content;
       try {
@@ -273,16 +304,20 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         const note = data?.note;
         const nextRef = cloudNoteRef(note);
         registerNoteRef(nextRef);
-        if (userId && note && !note.e2ee && !shouldEncrypt) void cacheNote(userId, id, snapshotOf(note));
+        if (userId && note && !note.e2ee && !note.locked && !shouldEncrypt) {
+          void cacheNote(userId, id, snapshotOf(note));
+        } else if (userId && note && (note.e2ee || note.locked || shouldEncrypt)) {
+          void removeCachedNote(userId, id);
+        }
         return { ref: nextRef, version: note?.version ?? null, modified: note?.updatedAt ?? null };
       } catch (err) {
-        if (userId && !keepalive && err instanceof ApiError && err.status === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (allowOfflineQueue && userId && !keepalive && err instanceof ApiError && err.status === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
           setCloudOffline(true);
           const nowIso = new Date().toISOString();
           await enqueueOfflineWrite(userId, { noteId: id, content: wireContent, baseVersion });
-          if (!shouldEncrypt) {
+          if (!shouldEncrypt && !e2eeNoteIds.has(id)) {
             const cached = await getCachedNote(userId, id);
-            if (cached) {
+            if (cached && !cached.info?.locked && !cached.info?.e2ee) {
               await cacheNote(userId, id, { ...cached, content, info: { ...cached.info, modified: nowIso } });
             }
           }
@@ -292,6 +327,10 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         throw err;
       }
     });
+  }
+
+  function untrackE2eeNote(id) {
+    if (id) e2eeNoteIds.delete(String(id));
   }
 
   function requireResolvedId(refOrPath) {
@@ -308,6 +347,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     createNoteAt,
     updateNote,
     registerNoteRef,
+    untrackE2eeNote,
     resolveNoteId,
     requireResolvedId,
     requireCapability,

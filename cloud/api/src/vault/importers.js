@@ -64,28 +64,52 @@ const META_FILES = new Set([
   'monos-saved-searches.json',
 ]);
 
-const RESERVED_FILE_RE = /[\\/?%*:|"<>\u0000-\u001f]/g;
+const RESERVED_FILE_RE = /[\\/?%*:|"<>\u0000-\u001f\u007f]/g;
+const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const MARKDOWN_REF_RE = /(!?)\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)((?:\s+"[^"]*")?)\s*\)/g;
 const EMBED_REF_RE = /!\[\[([^\]|#\n]+?)(?:\|([^\]\n]*))?\]\]/g;
-const HTML_IMG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi;
+const HTML_IMG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])((?:(?!\2).)+)\2/gi;
 
-function sanitizeSegment(raw, fallback = 'untitled') {
-  const cleaned = String(raw ?? '')
+function truncateUtf8(str, maxBytes) {
+  let out = '';
+  let bytes = 0;
+  for (const ch of String(str ?? '')) {
+    const b = Buffer.byteLength(ch, 'utf8');
+    if (bytes + b > maxBytes) break;
+    out += ch;
+    bytes += b;
+  }
+  return out;
+}
+
+function sanitizeSegment(raw, fallback = 'untitled', maxBytes = 180) {
+  let cleaned = String(raw ?? '')
     .replace(RESERVED_FILE_RE, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^\.+/, '')
     .replace(/[. ]+$/, '');
   if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
-  return cleaned.slice(0, 100).trim() || fallback;
+  if (WINDOWS_RESERVED_RE.test(cleaned)) cleaned = `_${cleaned}`;
+  cleaned = truncateUtf8(cleaned, maxBytes).replace(/[. ]+$/, '').trim();
+  return cleaned || fallback;
 }
 
 function sanitizeFileName(raw, fallbackExt = '') {
   const base = path.posix.basename(String(raw ?? '').replace(/\\/g, '/'));
-  const ext = path.posix.extname(base).replace(/[^\w.]/g, '').toLowerCase() || fallbackExt;
-  const stem = ext ? base.slice(0, base.length - path.posix.extname(base).length) : base;
-  const safeStem = sanitizeSegment(stem, 'attachment').replace(/\s+/g, '-');
-  return `${safeStem.slice(0, 80)}${ext}`;
+  const cleanFallback = String(fallbackExt || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
+  const normFallback = cleanFallback ? (cleanFallback.startsWith('.') ? cleanFallback : `.${cleanFallback}`) : '';
+  const rawExt = path.posix.extname(base).replace(/[^\w.]/g, '').toLowerCase();
+  const ext = (rawExt && rawExt !== '.' && rawExt.length <= 16) ? rawExt : normFallback;
+  const stem = rawExt ? base.slice(0, base.length - path.posix.extname(base).length) : base;
+  const maxStemBytes = Math.max(16, 175 - Buffer.byteLength(ext, 'utf8'));
+  const safeStem = sanitizeSegment(stem, 'attachment', maxStemBytes).replace(/\s+/g, '-').replace(/[. ]+$/, '');
+  return `${safeStem || 'attachment'}${ext}`;
+}
+
+function encodeMarkdownAttPath(name) {
+  const enc = encodeURIComponent(String(name ?? '')).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return `_attachments/${enc}`;
 }
 
 function quoteYaml(value) {
@@ -148,16 +172,20 @@ function decodeTarget(raw) {
   return target;
 }
 
+function safeFromCodePoint(cp) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return '';
+  return String.fromCodePoint(cp);
+}
+
+const NAMED_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 function decodeEntities(text) {
-  return String(text ?? '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)));
+  return String(text ?? '').replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot|apos);/gi, (full, ent) => {
+    const low = ent.toLowerCase();
+    if (low in NAMED_ENTITIES) return NAMED_ENTITIES[low];
+    if (low.startsWith('#x')) return safeFromCodePoint(parseInt(low.slice(2), 16));
+    if (low.startsWith('#')) return safeFromCodePoint(parseInt(low.slice(1), 10));
+    return full;
+  });
 }
 
 function isZipBuffer(buffer) {
@@ -223,13 +251,17 @@ export function readTarEntries(buffer) {
     offset += padded;
 
     if (typeFlag === 'x') {
-      // PAX extended header for long UTF-8 paths.
-      const text = data.toString('utf8');
-      for (const line of text.split('\n')) {
-        const space = line.indexOf(' ');
-        if (space === -1) continue;
-        const kv = line.slice(space + 1);
-        if (kv.startsWith('path=')) paxPath = kv.slice(5);
+      // POSIX PAX extended header framed as `<byte_len> <keyword>=<value>\n`.
+      let pos = 0;
+      while (pos < data.length) {
+        const sp = data.indexOf(0x20, pos);
+        if (sp === -1) break;
+        const lenStr = data.subarray(pos, sp).toString('ascii');
+        const recLen = Number.parseInt(lenStr, 10);
+        if (!Number.isFinite(recLen) || recLen <= sp - pos + 1 || pos + recLen > data.length) break;
+        const rec = data.subarray(sp + 1, pos + recLen - (data[pos + recLen - 1] === 0x0a ? 1 : 0)).toString('utf8');
+        if (rec.startsWith('path=')) paxPath = rec.slice(5);
+        pos += recLen;
       }
       continue;
     }
@@ -244,7 +276,8 @@ export function readTarEntries(buffer) {
     gnuLongName = null;
     if (!name) {
       const rawName = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
-      const prefix = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '');
+      const magic = header.subarray(257, 263).toString('ascii');
+      const prefix = magic === 'ustar\0' ? header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '') : '';
       name = prefix ? `${prefix}/${rawName}` : rawName;
     }
     name = name.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
@@ -385,16 +418,24 @@ export function parseJexArchive(buffer) {
   }
 
   const usedNotePaths = new Set();
-  const noteTitleById = new Map();
+  const noteTargetById = new Map();
+  const titleCounts = new Map();
   const preparedNotes = notes.map((note) => {
     const folder = resolveFolderPath(note.parentId);
     const title = note.title || 'Untitled';
     const fileName = `${sanitizeSegment(title, 'Untitled')}.md`;
     const candidate = folder ? `${folder}/${fileName}` : fileName;
     const finalPath = uniquePathInSet(candidate, usedNotePaths);
-    noteTitleById.set(note.id, title);
-    return { note, folder, title, finalPath };
+    const cleanTitle = title.replace(/[|\]]/g, ' ').trim() || 'Untitled';
+    const key = cleanTitle.toLowerCase();
+    titleCounts.set(key, (titleCounts.get(key) || 0) + 1);
+    return { note, folder, title, cleanTitle, finalPath };
   });
+  for (const p of preparedNotes) {
+    const isUniqueTitle = (titleCounts.get(p.cleanTitle.toLowerCase()) || 0) === 1;
+    const stemPath = p.finalPath.replace(/\.md$/i, '').replace(/[|\]]/g, ' ');
+    noteTargetById.set(p.note.id, isUniqueTitle ? p.cleanTitle : stemPath);
+  }
 
   const usedAttachmentPaths = new Set();
   const placedResByDir = new Map(); // `${resId}|${folder}` -> safeFileName
@@ -436,19 +477,20 @@ export function parseJexArchive(buffer) {
 
     let body = note.body;
     body = replaceOutsideCode(body, MARKDOWN_REF_RE, (whole, bang, label, rawTarget, titleAttr) => {
-      const m = /^:\/([0-9a-f]{16,})$/i.exec(rawTarget.trim());
+      const m = /^<?:\/([0-9a-f]{16,})(#[^>]*)?>?$/i.exec(rawTarget.trim());
       if (!m) return null;
       const targetId = m[1].toLowerCase();
+      const anchor = m[2] || '';
       if (resourceBlobs.has(targetId)) {
         const storedName = placeResource(targetId, folder);
         if (!storedName) return null;
         relinkedCount += 1;
-        return `${bang}[${label}](${encodeURI(`_attachments/${storedName}`)}${titleAttr || ''})`;
+        return `${bang}[${label}](${encodeMarkdownAttPath(storedName)}${anchor}${titleAttr || ''})`;
       }
-      if (noteTitleById.has(targetId)) {
-        const targetTitle = noteTitleById.get(targetId);
+      if (noteTargetById.has(targetId)) {
+        const targetRef = `${noteTargetById.get(targetId)}${anchor}`;
         relinkedCount += 1;
-        return label && label !== targetTitle ? `[[${targetTitle}|${label}]]` : `[[${targetTitle}]]`;
+        return label && label !== targetRef ? `[[${targetRef}|${label}]]` : `[[${targetRef}]]`;
       }
       unresolved.push(`${path.posix.basename(finalPath)}: :/${targetId}`);
       return null;
@@ -463,7 +505,7 @@ export function parseJexArchive(buffer) {
         return null;
       }
       relinkedCount += 1;
-      return `${prefix}${quote}${encodeURI(`_attachments/${storedName}`)}${quote}`;
+      return `${prefix}${quote}${encodeMarkdownAttPath(storedName)}${quote}`;
     });
 
     const frontmatter = buildFrontmatterBlock({
@@ -508,19 +550,70 @@ function enmlDateToIso(raw) {
   return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`;
 }
 
+function extractXmlCdataOrText(raw) {
+  const s = String(raw ?? '');
+  const parts = [];
+  let hasCdata = false;
+  let pos = 0;
+  while (pos < s.length) {
+    const start = s.indexOf('<![CDATA[', pos);
+    if (start === -1) break;
+    const end = s.indexOf(']]>', start + 9);
+    if (end === -1) break;
+    hasCdata = true;
+    parts.push(s.slice(start + 9, end));
+    pos = end + 3;
+  }
+  if (hasCdata) return parts.join('');
+  return decodeEntities(s);
+}
+
+function scanEnexNoteBlocks(xml) {
+  const blocks = [];
+  let pos = 0;
+  while (pos < xml.length) {
+    const open = xml.indexOf('<note', pos);
+    if (open === -1) break;
+    const nextCh = xml[open + 5];
+    if (nextCh !== '>' && nextCh !== ' ' && nextCh !== '\t' && nextCh !== '\r' && nextCh !== '\n') {
+      pos = open + 5;
+      continue;
+    }
+    const openEnd = xml.indexOf('>', open + 5);
+    if (openEnd === -1) break;
+    let scan = openEnd + 1;
+    let closeIdx = -1;
+    while (scan < xml.length) {
+      const cdStart = xml.indexOf('<![CDATA[', scan);
+      const endTag = xml.indexOf('</note>', scan);
+      if (endTag === -1) break;
+      if (cdStart !== -1 && cdStart < endTag) {
+        const cdEnd = xml.indexOf(']]>', cdStart + 9);
+        if (cdEnd === -1) break;
+        scan = cdEnd + 3;
+        continue;
+      }
+      closeIdx = endTag;
+      break;
+    }
+    if (closeIdx === -1) break;
+    blocks.push(xml.slice(openEnd + 1, closeIdx));
+    pos = closeIdx + 7;
+  }
+  return blocks;
+}
+
 function convertEnmlToMarkdown(enml, resolveMedia) {
-  let html = String(enml ?? '');
-  const cdata = /<!\[CDATA\[([\s\S]*?)\]\]>/.exec(html);
-  if (cdata) html = cdata[1];
+  let html = extractXmlCdataOrText(enml);
   const bodyMatch = /<en-note[^>]*>([\s\S]*?)<\/en-note>/i.exec(html);
   if (bodyMatch) html = bodyMatch[1];
 
   // Replace Evernote checkboxes and media elements before generic tag stripping.
-  html = html.replace(/<en-todo\b[^>]*?checked\s*=\s*["']true["'][^>]*\/?>/gi, '- [x] ');
+  html = html.replace(/<en-todo\b[^>]*?checked\s*=\s*(["'])true\1[^>]*\/?>/gi, '- [x] ');
   html = html.replace(/<en-todo\b[^>]*\/?>/gi, '- [ ] ');
   html = html.replace(/<en-media\b([^>]*)\/?>/gi, (_, attrs) => {
-    const hash = /\bhash\s*=\s*["']([0-9a-f]+)["']/i.exec(attrs)?.[1]?.toLowerCase() || '';
-    const type = /\btype\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] || '';
+    const hash = /\bhash\s*=\s*(["'])([0-9a-f]+)\1/i.exec(attrs)?.[2]?.toLowerCase() || '';
+    const type = /\btype\s*=\s*(["'])((?:(?!\1).)+)\1/i.exec(attrs)?.[2] || '';
     return resolveMedia(hash, type);
   });
 
@@ -538,7 +631,7 @@ function convertEnmlToMarkdown(enml, resolveMedia) {
   html = html.replace(/<strong\b[^>]*>([\s\S]*?)<\/strong>|<b\b[^>]*>([\s\S]*?)<\/b>/gi, (_, a, b) => `**${a ?? b}**`);
   html = html.replace(/<em\b[^>]*>([\s\S]*?)<\/em>|<i\b[^>]*>([\s\S]*?)<\/i>/gi, (_, a, b) => `*${a ?? b}*`);
   html = html.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) => `\`${decodeEntities(inner.replace(/<[^>]+>/g, ''))}\``);
-  html = html.replace(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
+  html = html.replace(/<a\b[^>]*?href\s*=\s*(["'])((?:(?!\1).)+)\1[^>]*>([\s\S]*?)<\/a>/gi, (_, _q, href, label) => {
     const cleanHref = decodeEntities(href).trim();
     const cleanLabel = label.replace(/<[^>]+>/g, '').trim() || cleanHref;
     return /^(https?:|mailto:)/i.test(cleanHref) ? `[${cleanLabel}](${cleanHref})` : cleanLabel;
@@ -578,7 +671,10 @@ export function parseEnexArchive(buffer) {
   if (!/<en-export[\s>]/i.test(xml)) {
     throw new CloudError(400, 'invalid_archive', 'Invalid Evernote ENEX file');
   }
-  const noteMatches = [...xml.matchAll(/<note\b[^>]*>([\s\S]*?)<\/note>/gi)];
+  const noteBlocks = scanEnexNoteBlocks(xml);
+  if (noteBlocks.length > MAX_ENTRIES) {
+    throw new CloudError(400, 'archive_too_many_entries', 'Archive contains too many entries');
+  }
   const usedNotePaths = new Set();
   const usedAttachmentPaths = new Set();
   const notes = [];
@@ -586,24 +682,38 @@ export function parseEnexArchive(buffer) {
   const unresolved = [];
   let relinkedCount = 0;
   let totalBytes = 0;
+  let entryCount = 0;
 
-  for (const match of noteMatches) {
-    const block = match[1];
-    const title = xmlTagText(block, 'title') || 'Untitled';
-    const created = enmlDateToIso(xmlTagText(block, 'created'));
-    const updated = enmlDateToIso(xmlTagText(block, 'updated'));
-    const tags = xmlTagTexts(block, 'tag').filter(Boolean);
-    const sourceUrl = xmlTagText(block, 'source-url');
-    const author = xmlTagText(block, 'author');
+  for (const block of noteBlocks) {
+    entryCount += 1;
+    if (entryCount > MAX_ENTRIES) {
+      throw new CloudError(400, 'archive_too_many_entries', 'Archive contains too many entries');
+    }
     const contentRaw = /<content\b[^>]*>([\s\S]*?)<\/content>/i.exec(block)?.[1] || '';
+    const metaBlock = block
+      .replace(/<content\b[^>]*>[\s\S]*?<\/content>/gi, '')
+      .replace(/<resource\b[^>]*>[\s\S]*?<\/resource>/gi, '');
+    const title = xmlTagText(metaBlock, 'title') || 'Untitled';
+    const created = enmlDateToIso(xmlTagText(metaBlock, 'created'));
+    const updated = enmlDateToIso(xmlTagText(metaBlock, 'updated'));
+    const tags = xmlTagTexts(metaBlock, 'tag').filter(Boolean);
+    const sourceUrl = xmlTagText(metaBlock, 'source-url');
+    const author = xmlTagText(metaBlock, 'author');
 
     const notePath = uniquePathInSet(`${sanitizeSegment(title, 'Untitled')}.md`, usedNotePaths);
     const resByHash = new Map();
     for (const rMatch of block.matchAll(/<resource\b[^>]*>([\s\S]*?)<\/resource>/gi)) {
+      entryCount += 1;
+      if (entryCount > MAX_ENTRIES) {
+        throw new CloudError(400, 'archive_too_many_entries', 'Archive contains too many entries');
+      }
       const rXml = rMatch[1];
       const dataB64 = /<data\b[^>]*>([\s\S]*?)<\/data>/i.exec(rXml)?.[1]?.replace(/\s+/g, '') || '';
       if (!dataB64) continue;
       const blob = Buffer.from(dataB64, 'base64');
+      if (blob.length > MAX_FILE_ENTRY_BYTES) {
+        throw new CloudError(400, 'entry_too_large', 'Archive entry exceeds the maximum allowed size');
+      }
       const mime = xmlTagText(rXml, 'mime').toLowerCase();
       const fileName = xmlTagText(rXml, 'file-name');
       const ext = MIME_EXT_MAP[mime] || '';
@@ -612,6 +722,9 @@ export function parseEnexArchive(buffer) {
       const storedName = path.posix.basename(finalAttPath);
       attachments.push({ path: finalAttPath, data: blob });
       totalBytes += blob.length;
+      if (totalBytes > MAX_TOTAL_BYTES) {
+        throw new CloudError(413, 'archive_too_large', 'Archive exceeds the maximum allowed size');
+      }
       const md5 = cryptoMd5Hex(blob);
       resByHash.set(md5, { storedName, mime });
     }
@@ -623,7 +736,7 @@ export function parseEnexArchive(buffer) {
         return '';
       }
       relinkedCount += 1;
-      const encoded = encodeURI(`_attachments/${found.storedName}`);
+      const encoded = encodeMarkdownAttPath(found.storedName);
       return (found.mime || mime).startsWith('image/')
         ? `\n\n![${found.storedName}](${encoded})\n\n`
         : `\n\n[${found.storedName}](${encoded})\n\n`;
@@ -638,7 +751,13 @@ export function parseEnexArchive(buffer) {
       updatedAt: updated,
     });
     const data = Buffer.from(`${frontmatter}${body}\n`, 'utf8');
+    if (data.length > MAX_FILE_ENTRY_BYTES) {
+      throw new CloudError(400, 'entry_too_large', 'Archive entry exceeds the maximum allowed size');
+    }
     totalBytes += data.length;
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      throw new CloudError(413, 'archive_too_large', 'Archive exceeds the maximum allowed size');
+    }
     notes.push({ path: notePath, data });
   }
 
@@ -665,7 +784,9 @@ function normalizeZipPath(rawName) {
   const cleaned = String(rawName ?? '')
     .replace(/\\/g, '/')
     .replace(/^[a-zA-Z]:(?=\/)/, '')
+    .replace(/^(?:\.\/)+/, '')
     .replace(/^\/+/, '')
+    .replace(/^(?:\.\/)+/, '')
     .replace(/^notes\/?/, '');
   const segs = cleaned.split('/').filter(Boolean);
   if (segs.length === 0) return '';
@@ -685,14 +806,18 @@ export function parseExternalZipArchive(entries) {
   const skipped = [];
 
   for (const entry of entries) {
-    if (META_FILES.has(entry.name)) continue;
+    const baseMeta = entry.name.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+    if (META_FILES.has(baseMeta)) continue;
     const clean = normalizeZipPath(entry.name);
     if (!clean) {
       skipped.push(entry.name);
       continue;
     }
+    const lower = clean.toLowerCase();
+    const inAttDir = lower.startsWith('_attachments/') || lower.includes('/_attachments/')
+      || lower.startsWith('_resources/') || lower.includes('/_resources/');
     const ext = path.posix.extname(clean).toLowerCase();
-    if (ext === '.md' || ext === '.markdown' || ext === '.txt') {
+    if (!inAttDir && (ext === '.md' || ext === '.markdown' || ext === '.txt')) {
       const normalized = ext === '.md' ? clean : `${clean.slice(0, clean.length - ext.length)}.md`;
       noteEntries.push({ origPath: clean, path: normalized, data: entry.data });
     } else {
@@ -763,7 +888,7 @@ export function parseExternalZipArchive(entries) {
       }
       const storedName = placeFile(file, noteDir);
       relinkedCount += 1;
-      return `${bang}[${label}](${encodeURI(`_attachments/${storedName}`)}${titleAttr || ''})`;
+      return `${bang}[${label}](${encodeMarkdownAttPath(storedName)}${titleAttr || ''})`;
     });
     text = replaceOutsideCode(text, EMBED_REF_RE, (whole, target, alias) => {
       const file = resolveFile(target, noteDir);
@@ -771,7 +896,7 @@ export function parseExternalZipArchive(entries) {
       const storedName = placeFile(file, noteDir);
       relinkedCount += 1;
       const isImg = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(storedName);
-      const encoded = encodeURI(`_attachments/${storedName}`);
+      const encoded = encodeMarkdownAttPath(storedName);
       return isImg
         ? `![${alias || storedName}](${encoded})`
         : `[${alias || storedName}](${encoded})`;
@@ -781,7 +906,7 @@ export function parseExternalZipArchive(entries) {
       if (!file) return null;
       const storedName = placeFile(file, noteDir);
       relinkedCount += 1;
-      return `${prefix}${quote}${encodeURI(`_attachments/${storedName}`)}${quote}`;
+      return `${prefix}${quote}${encodeMarkdownAttPath(storedName)}${quote}`;
     });
 
     const data = Buffer.from(text, 'utf8');
@@ -832,7 +957,8 @@ export function detectAndParseImportArchive(buffer, filename = '') {
 
   if (isZipBuffer(buffer)) {
     const entries = readZipEntries(buffer);
-    const manifestEntry = entries.find((e) => e.name === TRANSFER_MANIFEST_FILE);
+    const stripLeadingDotSlash = (n) => String(n || '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+    const manifestEntry = entries.find((e) => stripLeadingDotSlash(e.name) === TRANSFER_MANIFEST_FILE);
     if (manifestEntry) {
       let manifest;
       try {
@@ -851,21 +977,22 @@ export function detectAndParseImportArchive(buffer, filename = '') {
       let savedSearches = null;
       let totalBytes = 0;
       for (const entry of entries) {
-        if (entry.name === TRANSFER_MANIFEST_FILE) continue;
-        if (entry.name === 'monos-folders.json') {
+        const entryBase = stripLeadingDotSlash(entry.name);
+        if (entryBase === TRANSFER_MANIFEST_FILE) continue;
+        if (entryBase === 'monos-folders.json') {
           try { folders = JSON.parse(entry.data.toString('utf8')) || {}; } catch { /* ignore */ }
           continue;
         }
-        if (entry.name === 'monos-templates.json') {
+        if (entryBase === 'monos-templates.json') {
           try { templates = JSON.parse(entry.data.toString('utf8')); } catch { /* ignore */ }
           continue;
         }
-        if (entry.name === 'monos-saved-searches.json') {
+        if (entryBase === 'monos-saved-searches.json') {
           try { savedSearches = JSON.parse(entry.data.toString('utf8')); } catch { /* ignore */ }
           continue;
         }
         totalBytes += entry.data.length;
-        const clean = entry.name.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^notes\/?/, '');
+        const clean = entryBase.replace(/^notes\/?/, '');
         if (clean.split('/').some((seg) => seg.startsWith('.') || seg === '..' || seg === '__MACOSX')) {
           skipped.push(entry.name);
           continue;
@@ -895,12 +1022,12 @@ export function detectAndParseImportArchive(buffer, filename = '') {
     return parseExternalZipArchive(entries);
   }
 
-  if (lowerName.endsWith('.enex') || isEnexBuffer(buffer)) {
-    return parseEnexArchive(buffer);
-  }
-
   if (lowerName.endsWith('.jex') || lowerName.endsWith('.tar') || isTarBuffer(buffer)) {
     return parseJexArchive(buffer);
+  }
+
+  if (lowerName.endsWith('.enex') || isEnexBuffer(buffer)) {
+    return parseEnexArchive(buffer);
   }
 
   throw new CloudError(400, 'invalid_archive', 'Unsupported archive format. Use .zip, .jex (Joplin), or .enex (Evernote).');

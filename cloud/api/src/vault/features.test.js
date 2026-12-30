@@ -206,3 +206,60 @@ test('Web Clipper Bearer token auth works across folders, clipping with extensio
   });
   assert.equal(denied.status, 401);
 });
+
+test('public share serves spaced/Cyrillic attachments + PDF links, handles %, and inbound email sanitizes macOS colons', async (t) => {
+  const f = await startFixture(t);
+  const created = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: {
+      path: 'Public/Media.md',
+      content: '# Media\n\n![pic](_attachments/%D1%84%D0%BE%D1%82%D0%BE%20%D1%82%D0%B5%D1%81%D1%82%D0%B0.png)\n\n[doc](_attachments/doc.pdf)\n\n![pct](https://example.com/100%_chart.png)\n',
+    },
+  });
+  assert.equal(created.status, 201);
+  const noteId = created.json.note.id;
+
+  const upImg = await f.req('POST', `/api/cloud/attachments?noteId=${noteId}&name=${encodeURIComponent('фото теста.png')}`, {
+    headers: f.headers,
+    rawBody: TINY_PNG,
+    contentType: 'image/png',
+  });
+  assert.equal(upImg.status, 201);
+  const upPdf = await f.req('POST', `/api/cloud/attachments?noteId=${noteId}&name=doc.pdf`, {
+    headers: f.headers,
+    rawBody: Buffer.from('%PDF-1.4\n'),
+    contentType: 'application/pdf',
+  });
+  assert.equal(upPdf.status, 201);
+
+  const share = await f.req('POST', `/api/cloud/notes/${noteId}/share`, { headers: f.headers, body: {} });
+  assert.equal(share.status, 201);
+  const page = await f.req('GET', `/s/${share.json.token}`);
+  assert.equal(page.status, 200);
+  assert.match(page.text, /\/s\/.*\/asset\/doc\.pdf/);
+
+  const cyrAsset = await f.req('GET', `/s/${share.json.token}/asset/${encodeURIComponent('фото теста.png')}`);
+  assert.equal(cyrAsset.status, 200);
+  const pdfAsset = await f.req('GET', `/s/${share.json.token}/asset/doc.pdf`);
+  assert.equal(pdfAsset.status, 200);
+
+  // Inbound email with colon in macOS screenshot filename succeeds cleanly.
+  const emailCfg = await f.req('PUT', '/api/cloud/inbound-email', { headers: f.headers, body: { enabled: true, folder: 'Inbox' } });
+  const received = await f.req('POST', `/api/cloud/inbound-email/receive/${emailCfg.json.token}`, {
+    body: {
+      from: 'a@example.com',
+      subject: 'Mac Shot',
+      text: 'body',
+      attachments: [{ filename: 'Screenshot 2026-12-30 at 12:30:00.png', contentBase64: TINY_PNG.toString('base64') }],
+    },
+  });
+  assert.equal(received.status, 201);
+  assert.equal(received.json.attachmentsSaved, 1);
+
+  // SSRF push subscribe endpoint rejected cleanly.
+  const badPush = await f.req('POST', '/api/cloud/push/subscribe', {
+    headers: f.headers,
+    body: { endpoint: 'https://127.0.0.1/internal', keys: { p256dh: 'abcdefghijkl', auth: '12345678' } },
+  });
+  assert.equal(badPush.status, 400);
+});

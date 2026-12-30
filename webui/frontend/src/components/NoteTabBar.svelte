@@ -8,9 +8,15 @@
 
   const dispatch = createEventDispatcher();
 
+  function normPath(p) {
+    return String(p || '').replace(/^notes\/?/, '').trim();
+  }
+
   function isActive(tab) {
-    if (activeId && tab.id === activeId) return true;
-    return Boolean(activePath && tab.path && tab.path === activePath);
+    if (activeId && tab.id && tab.id === activeId) return true;
+    const ap = normPath(activePath);
+    const tp = normPath(tab.path);
+    return Boolean(ap && tp && tp === ap);
   }
 
   function handleKeydown(event) {

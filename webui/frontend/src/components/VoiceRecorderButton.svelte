@@ -15,6 +15,7 @@
   let stream = null;
   let chunks = [];
   let timer = null;
+  let destroyed = false;
 
   function formatTime(sec) {
     const m = String(Math.floor(sec / 60)).padStart(2, '0');
@@ -29,28 +30,43 @@
     recording = false;
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
+    if (mediaRecorder) {
+      mediaRecorder.ondataavailable = null;
+      mediaRecorder.onstop = null;
+    }
     mediaRecorder = null;
   }
 
   async function toggle() {
-    if (!supported) return;
+    if (!supported || destroyed) return;
     if (recording) {
       mediaRecorder?.stop();
       return;
     }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
+      const nextStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (destroyed) {
+        nextStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream = nextStream;
+      const mimeType = MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')
+        ? 'audio/ogg;codecs=opus'
         : MediaRecorder.isTypeSupported('audio/mp4')
           ? 'audio/mp4'
-          : '';
+          : MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : '';
       chunks = [];
       mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       mediaRecorder.ondataavailable = (ev) => { if (ev.data?.size > 0) chunks.push(ev.data); };
       mediaRecorder.onstop = () => {
+        if (destroyed) {
+          cleanup();
+          return;
+        }
         const type = mediaRecorder?.mimeType || 'audio/webm';
-        const ext = type.includes('mp4') ? 'm4a' : 'webm';
+        const ext = type.includes('ogg') ? 'ogg' : type.includes('mp4') ? 'm4a' : 'webm';
         const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
         const blob = new Blob(chunks, { type });
         cleanup();
@@ -68,7 +84,13 @@
   }
 
   onDestroy(() => {
-    if (recording) mediaRecorder?.stop();
+    destroyed = true;
+    if (mediaRecorder) {
+      mediaRecorder.onstop = null;
+      if (recording && mediaRecorder.state !== 'inactive') {
+        try { mediaRecorder.stop(); } catch { /* ignore */ }
+      }
+    }
     cleanup();
   });
 </script>

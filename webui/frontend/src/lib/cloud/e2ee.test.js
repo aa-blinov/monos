@@ -25,3 +25,20 @@ test('client-side E2EE encrypts/decrypts round-trip, rejects wrong passphrase, a
   lockE2eeSession();
   assert.equal(getActiveE2eePassphrase(), null);
 });
+
+test('isClientE2eeNote matches BOM frontmatter and rejects body false positives', async () => {
+  const sealed = await encryptE2eeNote('hi', 'master-pass-123');
+  assert.equal(isClientE2eeNote(`\uFEFF${sealed}`), true);
+  assert.equal(isClientE2eeNote(`Body text\n\n---\nmonos-e2ee: v1\n---\n\n${sealed}`), false);
+  assert.equal(isClientE2eeNote(sealed.replace('monos-e2ee: v1', 'monos-e2ee: v10')), false);
+
+  await assert.rejects(() => decryptE2eeNote(sealed, ''), (err) => err.code === 'passphrase_required');
+
+  const badIter = btoa(JSON.stringify({ v: 1, salt: btoa('1234567890123456'), iv: btoa('123456789012'), ct: btoa('abc'), iter: 99_999_999 }));
+  const badEnvelope = `---\nmonos-locked: true\nmonos-e2ee: v1\n---\n\n-----BEGIN MONOS E2EE NOTE-----\n${badIter}\n-----END MONOS E2EE NOTE-----\n`;
+  await assert.rejects(() => decryptE2eeNote(badEnvelope, 'pass'), (err) => err.code === 'lock_damaged');
+
+  const badB64 = btoa(JSON.stringify({ v: 1, salt: '***', iv: btoa('123456789012'), ct: btoa('abc'), iter: 310000 }));
+  const badB64Envelope = `---\nmonos-locked: true\nmonos-e2ee: v1\n---\n\n-----BEGIN MONOS E2EE NOTE-----\n${badB64}\n-----END MONOS E2EE NOTE-----\n`;
+  await assert.rejects(() => decryptE2eeNote(badB64Envelope, 'pass'), (err) => err.code === 'lock_damaged');
+});

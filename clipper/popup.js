@@ -25,14 +25,19 @@ function setStatus(message, tone = '') {
 
 async function ensureHostPermission(endpoint) {
   if (isLocalEndpoint(endpoint) || !chrome.permissions?.request) return true;
+  let u;
   try {
-    const u = new URL(endpoint);
-    const originPattern = `${u.protocol}//${u.hostname}/*`;
-    const granted = await chrome.permissions.contains({ origins: [originPattern] });
-    if (granted) return true;
-    return await chrome.permissions.request({ origins: [originPattern] });
+    u = new URL(endpoint);
   } catch {
-    return true;
+    return false;
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+  try {
+    const originPattern = `${u.protocol}//${u.hostname}/*`;
+    const granted = await chrome.permissions.request({ origins: [originPattern] });
+    return Boolean(granted);
+  } catch {
+    return false;
   }
 }
 
@@ -173,11 +178,14 @@ async function clip(mode) {
   setStatus('Clipping…');
   setButtonsDisabled(true);
   try {
-    await saveSettings();
     const endpoint = $('endpoint').value.trim().replace(/\/$/, '');
     const token = $('token').value.trim();
     if (!endpoint || !token) {
       setStatus('Enter server URL and token first.', 'error');
+      return;
+    }
+    if (mode === 'screenshot' && isLocalEndpoint(endpoint)) {
+      setStatus('Screenshot capture requires a Cloud server URL.', 'error');
       return;
     }
     const allowed = await ensureHostPermission(endpoint);
@@ -185,6 +193,7 @@ async function clip(mode) {
       setStatus('Host permission denied for server URL.', 'error');
       return;
     }
+    await saveSettings();
 
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) {
@@ -224,7 +233,7 @@ async function clip(mode) {
           folder,
           sourceUrl: extracted.url,
           selectedText: mode === 'selection' && extracted.selection ? [extracted.selection] : [],
-          markdown: mode === 'bookmark' ? `[${title}](${extracted.url})` : (mode === 'selection' ? '' : extracted.markdown),
+          content: mode === 'bookmark' ? `[${title}](${extracted.url})` : (mode === 'selection' ? '' : extracted.markdown),
         }
       : {
           title,

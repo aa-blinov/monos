@@ -144,9 +144,11 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data?.type === 'CLEAR_CACHE') {
+  if (event.data?.type === 'CLEAR_CACHE' || event.data?.type === 'CLEAR_PRIVATE_CACHE') {
     event.waitUntil(
-      caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('monos-cloud-')).map((k) => caches.delete(k)))),
+      caches.delete(ATTACH_CACHE).finally(() => {
+        try { event.ports?.[0]?.postMessage({ ok: true }); } catch { /* ignore */ }
+      }),
     );
   }
 });
@@ -174,10 +176,12 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = event.notification.data?.url || '/';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: false }).then(async (clients) => {
       for (const client of clients) {
         if ('focus' in client) {
-          client.navigate?.(targetUrl);
+          if (typeof client.navigate === 'function') {
+            await client.navigate(targetUrl).catch(() => null);
+          }
           return client.focus();
         }
       }
@@ -197,9 +201,16 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.open(ATTACH_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
-        if (cached && url.searchParams.has('v')) return cached;
         try {
           const res = await fetch(req);
+          if (res.status === 401) {
+            await caches.delete(ATTACH_CACHE);
+            return res;
+          }
+          if (res.status === 403 || res.status === 404) {
+            await cache.delete(req);
+            return res;
+          }
           const len = Number(res.headers.get('content-length') || 0);
           if (res.ok && (!len || len <= 15 * 1024 * 1024)) {
             cache.put(req, res.clone()).catch(() => {});
@@ -219,7 +230,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          const ct = String(res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && ct.includes('text/html')) {
             const copy = res.clone();
             caches.open(SHELL_CACHE).then((c) => c.put('/cloud.html', copy)).catch(() => {});
           }

@@ -64,6 +64,48 @@ function hkdfExpand(prk, info, length) {
 /**
  * Encrypts a UTF-8 JSON payload per RFC 8291 (`aes128gcm` content encoding).
  */
+const MAX_SINGLE_RECORD_PAYLOAD_BYTES = 3993;
+
+function isPrivateOrBlockedHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    return true;
+  }
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const octets = ipv4.slice(1).map(Number);
+    if (octets.some((o) => o < 0 || o > 255)) return true;
+    const [a, b] = octets;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (host.includes(':')) {
+    if (host === '::' || host === '::1') return true;
+    if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80') || host.startsWith('::ffff:')) {
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+export function isValidPushEndpoint(rawEndpoint) {
+  try {
+    const u = new URL(String(rawEndpoint || ''));
+    if (u.protocol !== 'https:') return false;
+    if (u.username || u.password) return false;
+    if (isPrivateOrBlockedHost(u.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function encryptWebPushPayload({ payload, p256dh, auth }) {
   const uaPublicBytes = base64UrlDecode(p256dh);
   const authSecret = base64UrlDecode(auth);
@@ -91,8 +133,12 @@ export function encryptWebPushPayload({ payload, p256dh, auth }) {
   const cek = hkdfExpand(prk, Buffer.from('Content-Encoding: aes128gcm\0', 'utf8'), 16);
   const nonce = hkdfExpand(prk, Buffer.from('Content-Encoding: nonce\0', 'utf8'), 12);
 
+  const rawPayload = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8');
+  if (rawPayload.length > MAX_SINGLE_RECORD_PAYLOAD_BYTES) {
+    throw new Error('push_payload_too_large');
+  }
   const plaintext = Buffer.concat([
-    Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8'),
+    rawPayload,
     Buffer.from([0x02]), // single-record delimiter
   ]);
   const cipher = crypto.createCipheriv('aes-128-gcm', cek, nonce);
@@ -121,7 +167,7 @@ export async function sendWebPush({
   fetchImpl = globalThis.fetch,
 }) {
   const endpoint = String(subscription?.endpoint || '');
-  if (!/^https:\/\//i.test(endpoint)) {
+  if (!isValidPushEndpoint(endpoint)) {
     return { ok: false, status: 400, gone: true };
   }
   const body = encryptWebPushPayload({
@@ -140,6 +186,7 @@ export async function sendWebPush({
 
   const res = await fetchImpl(endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       Authorization: authHeader,
       'Content-Encoding': 'aes128gcm',

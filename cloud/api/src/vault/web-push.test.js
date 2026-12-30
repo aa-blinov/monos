@@ -34,3 +34,32 @@ test('VAPID generation, JWT auth header, and RFC 8291 encryption produce valid o
   assert.equal(sent.ok, false);
   assert.equal(sent.gone, true);
 });
+
+test('web-push blocks SSRF endpoints and oversize payloads (> 3993 bytes)', async () => {
+  const vapid = generateVapidKeys();
+  const ua = crypto.createECDH('prime256v1');
+  ua.generateKeys();
+  const p256dh = ua.getPublicKey().toString('base64url');
+  const auth = crypto.randomBytes(16).toString('base64url');
+
+  for (const badUrl of [
+    'http://push.example.com/1',
+    'https://127.0.0.1/hook',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://10.0.0.5/hook',
+    'https://[::1]/hook',
+    'https://localhost/hook',
+    'https://user:pass@push.example.com/1',
+  ]) {
+    const res = await sendWebPush({
+      subscription: { endpoint: badUrl, p256dh, auth },
+      payload: { title: 'Test' },
+      vapid,
+      fetchImpl: async () => { throw new Error('should_not_fetch'); },
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 400);
+  }
+
+  assert.throws(() => encryptWebPushPayload({ payload: 'x'.repeat(4000), p256dh, auth }), /push_payload_too_large/);
+});

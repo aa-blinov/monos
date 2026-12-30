@@ -89,26 +89,39 @@ export function createLoadLifecycle(deps) {
           if (!isCurrentLoad(requestId, filePath)) return;
           const nextContent = snapshot?.content ?? '';
           const nextFileInfo = snapshot?.info ?? null;
+          const nextTitle = nextFileInfo?.metadata?.title || fileName.replace('.md', '');
+          deps.setDiskVersion(snapshot?.version ?? snapshot?.ref?.version ?? '');
+          deps.setFileInfo(nextFileInfo);
+          deps.setCurrentNoteColor(nextFileInfo?.color || '');
+          deps.setBacklinks([]);
+          deps.setUnlinkedMentions([]);
+          deps.setNeighborhood({ nodes: [], edges: [] });
+          deps.setLinkMentionFailed(false);
+          deps.applyConflictEntry(null);
+          if (nextFileInfo?.locked && !nextFileInfo?.unlocked) {
+            deps.setContent('');
+            deps.setEditedContent('');
+            deps.setConflictCount(0);
+            deps.setTitle(nextTitle);
+            deps.setEditedTitle(nextTitle);
+            deps.setEditableTags([]);
+            deps.setEditableCategory('');
+            deps.setLockedFilePath(filePath);
+            deps.setLoadedFilePath(null);
+            deps.setDisplayedFile({ ...deps.getCurrentFile() });
+            return;
+          }
           deps.setContent(nextContent);
           deps.setEditedContent(nextContent);
           deps.setRawModeState(rawModeTransition({
             hasHtml: hasRawHtml(nextContent),
             ...deps.getRawModeState(),
           }));
-          deps.setDiskVersion(snapshot?.version ?? snapshot?.ref?.version ?? '');
           deps.setConflictCount(summarizeConflicts(nextContent).count);
-          deps.applyConflictEntry(null);
-          deps.setFileInfo(nextFileInfo);
-          deps.setCurrentNoteColor(nextFileInfo?.color || '');
-          const nextTitle = nextFileInfo?.metadata?.title || fileName.replace('.md', '');
           deps.setTitle(nextTitle);
           deps.setEditedTitle(nextTitle);
           deps.setEditableTags(nextFileInfo?.metadata?.tags || []);
           deps.setEditableCategory(nextFileInfo?.metadata?.category || '');
-          deps.setBacklinks([]);
-          deps.setUnlinkedMentions([]);
-          deps.setNeighborhood({ nodes: [], edges: [] });
-          deps.setLinkMentionFailed(false);
           deps.setLoadedFilePath(filePath);
           deps.setLockedFilePath(null);
           deps.setDisplayedFile({ ...deps.getCurrentFile() });

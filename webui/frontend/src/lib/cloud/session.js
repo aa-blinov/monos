@@ -3,6 +3,7 @@ import { ApiError, del, get, post } from '../api/client.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
 import { clearCloudOfflineCache, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
 import { lockE2eeSession } from './e2ee.js';
+import { clearTabs } from '../open-tabs.js';
 
 // The Cloud web session over the identity routes at /api/cloud/auth and the
 // vault answer at /api/cloud/vault. Every request is same-origin JSON with
@@ -54,11 +55,19 @@ function setSession(status, user = null) {
   cloudSession.set({ status, user });
 }
 
-function clearSessionState() {
+function clearMemorySessionState() {
   setSession('anonymous', null);
   configureVaultRuntime(null);
   lockE2eeSession();
-  void clearCloudOfflineCache();
+  clearTabs();
+}
+
+async function clearSessionState() {
+  clearMemorySessionState();
+  await Promise.race([
+    clearCloudOfflineCache(),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]);
 }
 
 // The injected Cloud session gate, wired as the runtime's onUnauthorized and
@@ -71,8 +80,16 @@ export function cloudSessionGate() {
   if (gateFired) return;
   gateFired = true;
   epoch += 1;
-  clearSessionState();
-  reloadPage();
+  clearMemorySessionState();
+  if (typeof globalThis.indexedDB === 'undefined' && typeof globalThis.caches === 'undefined') {
+    void clearCloudOfflineCache();
+    reloadPage();
+    return;
+  }
+  void Promise.race([
+    clearCloudOfflineCache(),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]).finally(() => reloadPage());
 }
 
 // --- returnTo: the in-memory deep link -------------------------------------
@@ -309,7 +326,7 @@ export async function logout() {
     const alreadyGone = err instanceof ApiError && (err.status === 401 || err.status === 403);
     if (!alreadyGone) throw err;
   }
-  clearSessionState();
+  await clearSessionState();
   reloadPage();
 }
 

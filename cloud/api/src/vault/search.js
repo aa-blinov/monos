@@ -242,7 +242,7 @@ export function searchIndexedVaultNotes(indexedNotes, { query = '', ftsHitIds = 
         const inBody = hasInlineContent
           ? bodyLower.includes(token.value)
           : (hitSet ? hitSet.has(note.id) : inExcerpt);
-        const inAtt = Boolean(attachmentSnippet);
+        const inAtt = Boolean(attachmentSnippet && attachmentSnippet.toLowerCase().includes(token.value));
         hit = inTitle || inTags || inPath || inBody || inAtt;
         if (inTitle) score += titleLower === token.value ? 100 : 50;
         if (inTags) score += 25;

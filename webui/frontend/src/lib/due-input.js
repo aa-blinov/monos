@@ -67,7 +67,7 @@ export function combineDueValue(date, time) {
   const d = String(date || '').trim();
   if (!d) return '';
   const t = String(time || '').trim();
-  if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return d;
+  if (!t || !/^\d{1,2}:\d{2}$/.test(t) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
   const [h, m] = t.split(':').map(Number);
   if (h < 0 || h > 23 || m < 0 || m > 59) return d;
   return `${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;

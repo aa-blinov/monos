@@ -1,4 +1,4 @@
-import { parseFrontmatter, parseNoteExtras } from '../../../../webui/frontend/src/lib/frontmatter.js';
+import { parseFrontmatter, parseNoteExtras, splitFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
 
 // Safe, self-contained HTML printer and public-share renderer for Cloud notes.
 // Escapes all raw HTML from note bodies so scripts or event handlers can never
@@ -30,7 +30,7 @@ function safeImageSrc(url, resolveImage) {
   return '';
 }
 
-function inlineFormat(text, { resolveImage } = {}) {
+function inlineFormat(text, { resolveImage, resolveLink } = {}) {
   const tokens = [];
   const stash = (html) => {
     const key = `\u0000I${tokens.length}\u0000`;
@@ -38,7 +38,7 @@ function inlineFormat(text, { resolveImage } = {}) {
     return key;
   };
 
-  let src = String(text ?? '');
+  let src = String(text ?? '').replace(/\u0000/g, '');
   src = src.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
   src = src.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt, target) => {
     const imgSrc = safeImageSrc(target, resolveImage);
@@ -46,7 +46,8 @@ function inlineFormat(text, { resolveImage } = {}) {
     return stash(`<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(alt)}" loading="lazy">`);
   });
   src = src.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, target) => {
-    const href = safeHref(target);
+    const rawHref = typeof resolveLink === 'function' ? (resolveLink(target) || target) : target;
+    const href = safeHref(rawHref);
     if (!href) return stash(escapeHtml(label));
     const isExt = /^https?:/i.test(href);
     const rel = isExt ? ' target="_blank" rel="noopener noreferrer"' : '';
@@ -60,7 +61,10 @@ function inlineFormat(text, { resolveImage } = {}) {
   out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   out = out.replace(/==([^=]+)==/g, '<mark>$1</mark>');
   out = out.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-  return out.replace(/\u0000I(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+  for (let pass = 0; pass < 4 && out.includes('\u0000I'); pass += 1) {
+    out = out.replace(/\u0000I(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+  }
+  return out;
 }
 
 function splitTableCells(line) {
@@ -68,7 +72,7 @@ function splitTableCells(line) {
 }
 
 export function markdownToSafeHtml(content, options = {}) {
-  const withoutFm = String(content ?? '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
+  const withoutFm = splitFrontmatter(String(content ?? '')).body;
   const lines = withoutFm.split(/\r?\n/);
   const html = [];
   let inCode = false;

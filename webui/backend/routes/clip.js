@@ -164,7 +164,10 @@ export function registerClipRoutes(app, { appOrigins } = {}) {
         throw httpError(401, 'Invalid clipper token');
       }
 
-      const body = typeof req.body?.content === 'string' ? req.body.content.slice(0, MAX_BODY) : '';
+      const rawContent = typeof req.body?.content === 'string'
+        ? req.body.content
+        : (typeof req.body?.markdown === 'string' ? req.body.markdown : '');
+      const body = rawContent.slice(0, MAX_BODY);
       const title = String(req.body?.title || '').trim().slice(0, MAX_TITLE);
       const source = String(req.body?.sourceUrl || '').trim().slice(0, 1000);
       const selected = Array.isArray(req.body?.selectedText)

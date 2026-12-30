@@ -60,6 +60,7 @@
     loadNeighborsRequest,
     loadUnlinkedMentionsRequest,
     renameAttachment,
+    resolveWikiLink,
     saveFileContent,
     saveFileContentOnLeave,
     saveFileMetadata,
@@ -194,7 +195,7 @@
       if (inFm) { if (line.trim() === '---') inFm = false; continue; }
       if (/^```|^~~~/.test(line.trim())) { inFence = !inFence; continue; }
       if (inFence) continue;
-      const m = /^([ \t]*[-*]\s+\[)([ xX])(\]\s+.*)$/.exec(line);
+      const m = /^((?:[ \t]*>[ \t]*)*[ \t]*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s+.*)$/.exec(line);
       if (m) {
         if (seen === index) {
           lines[i] = `${m[1]}${checked ? 'x' : ' '}${m[3]}`;
@@ -206,8 +207,9 @@
     }
   }
   async function handleVoiceRecorded(file) {
+    const targetPath = loadedFilePath || currentFile?.path;
     const uploaded = await handleDocumentFile(file);
-    if (!uploaded?.name) return;
+    if (!uploaded?.name || !targetPath || (loadedFilePath || currentFile?.path) !== targetPath) return;
     const embed = `![[${uploaded.name}]]`;
     editedContent = `${editedContent.trimEnd()}\n\n${embed}\n`;
   }
@@ -636,7 +638,12 @@
     setTitle: (t) => { title = t; },
     setEditedTitle: (t) => { editedTitle = t; },
     setDiskVersion: (v) => { diskVersion = v; },
-    setRawModeState: (s) => { rawMode = s.rawMode; rawForHtml = s.rawForHtml; rawModeBeforeHtml = s.rawModeBeforeHtml; },
+    setRawModeState: (s) => {
+      rawMode = s.rawMode;
+      rawForHtml = s.rawForHtml;
+      rawModeBeforeHtml = s.rawModeBeforeHtml;
+      if (s.rawForHtml) splitMode = false;
+    },
     setConflictCount: (n) => { conflictCount = n; },
     setDeletedConflict: (v) => { deletedConflict = v; },
     applyConflictEntry,
@@ -836,7 +843,11 @@
     dueTextInput.oninput = () => { dueInvalid = false; };
   }
   function setDueIso(iso) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+    if (iso === '') {
+      clearDue();
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(iso)) return;
     dueInvalid = false;
     applyDue(iso);
     dueText = formatDueInput(iso, $locale);
@@ -982,9 +993,19 @@
     backlinks = await fetchBacklinks(filePath);
   }
 
-  function openLinkedNote(item) {
-    if (!item?.path) return;
-    dispatch('navigate', { path: item.path, name: item.name, isDir: false });
+  async function openLinkedNote(item) {
+    if (item?.path) {
+      dispatch('navigate', { path: item.path, name: item.name, isDir: false });
+      return;
+    }
+    if (item?.target && can('links.resolve')) {
+      try {
+        const res = await resolveWikiLink(item.target);
+        if (res?.found && res?.path) {
+          dispatch('navigate', { ...(res.id ? { id: res.id } : {}), path: res.path, name: res.name || item.target, isDir: false });
+        }
+      } catch { /* ignore unresolved link */ }
+    }
   }
 
   // The title is the file's name. Editing it and leaving the field (or pressing Enter) renames the file,
@@ -1035,7 +1056,7 @@
         const data = await renameItemRequest(loadedRef || currentFile || filePath, `${next}.md`);
         announceNoteLinksUpdated(data);
         const nextId = data?.id || loadedRef?.id;
-        dispatch('renamed', { ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name, isDir: false });
+        dispatch('renamed', { ...(nextId ? { id: nextId } : {}), oldPath: filePath, path: data.path, name: data.name, isDir: false });
       }
     } catch (error) {
       saveMessage = isTrashedNameClash(error)
@@ -1134,7 +1155,13 @@
       fileInfo = fileInfo ? { ...fileInfo, modified } : fileInfo;
       if (response?.version) diskVersion = response.version;
     }
-    const detail = { path: filePath, modified, savedAt: Date.now() };
+    const detail = {
+      ...(loadedRef?.id || currentFile?.id ? { id: loadedRef?.id || currentFile?.id } : {}),
+      path: filePath,
+      title: editedTitle || title || '',
+      modified,
+      savedAt: Date.now(),
+    };
     // The rename-coordination announcement is a Local surface; the save signal
     // and the event stay mode-neutral.
     if (localMode) announceNoteContentChanged(filePath);
@@ -1652,7 +1679,7 @@
       propertyPanels.reset();
       const nextPath = moved?.path || (target ? `notes/${target}/${name}` : `notes/${name}`);
       const nextId = moved?.id || loadedRef?.id || currentFile?.id;
-      dispatch('renamed', { ...(nextId ? { id: nextId } : {}), path: nextPath, name, isDir: false });
+      dispatch('renamed', { ...(nextId ? { id: nextId } : {}), oldPath: filePath, path: nextPath, name, isDir: false });
       showToast($localizedText.editor.movedToFolder(folderLabel(target)));
     } catch (error) {
       showToast(isTrashedNameClash(error)
@@ -1975,11 +2002,9 @@
         e2ee={Boolean(fileInfo?.e2ee)}
         ciphertext={fileInfo?.ciphertext || ''}
         on:unlocked={(e) => {
-          if (e.detail?.e2ee && typeof e.detail.content === 'string') {
-            editedContent = e.detail.content;
-            content = e.detail.content;
-            fileInfo = fileInfo ? { ...fileInfo, locked: false, unlocked: true } : fileInfo;
-            lockedFilePath = null;
+          lockedFilePath = null;
+          if (e.detail?.e2ee) {
+            void loadFile();
           } else {
             loadFile();
           }
@@ -2067,12 +2092,12 @@
               <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1 text-xs text-[var(--text-tertiary)]">
                 <span>Markdown</span>
                 {#if can('attachments') && !lockedFilePath}
-                  <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+                  {#key loadedFilePath}
+                    <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+                  {/key}
                 {/if}
               </div>
-              <FieldControl
-                bare
-                as="textarea"
+              <textarea
                 data-testid="raw-source"
                 readonly={cloudCopyHandoff ? true : null}
                 on:scroll={handleSplitScroll}
@@ -2080,7 +2105,7 @@
                 placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
                 spellcheck="false"
                 bind:value={editedContent}
-              />
+              ></textarea>
             </div>
             <div class="hidden h-full min-h-0 md:flex md:flex-col">
               <SplitMarkdownPreview
@@ -2096,7 +2121,9 @@
           <div class="flex h-full min-h-0 flex-col">
           {#if can('attachments') && !lockedFilePath}
             <div class="flex shrink-0 items-center justify-end border-b border-[var(--border-subtle)] px-3 py-1">
-              <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+              {#key loadedFilePath}
+                <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+              {/key}
             </div>
           {/if}
           {#if rawForHtml}

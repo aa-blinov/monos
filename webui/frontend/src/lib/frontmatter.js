@@ -29,7 +29,14 @@ function quoteYamlString(value) {
 }
 
 function unquoteYamlString(value) {
-  return String(value || '').trim().replace(/^"(.*)"$/s, '$1');
+  const s = String(value || '').trim();
+  if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+    try { return JSON.parse(s); } catch { return s.slice(1, -1).replace(/\\(["\\])/g, '$1'); }
+  }
+  if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+    return s.slice(1, -1).replace(/''/g, "'");
+  }
+  return s;
 }
 
 /**
@@ -66,7 +73,7 @@ function headerMatch(match) {
 
 export function splitFrontmatter(content) {
   const raw = String(content || '');
-  const match = headerMatch(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/));
+  const match = headerMatch(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/));
   if (!match) return { frontmatter: '', body: raw };
   return { frontmatter: match[1], body: raw.slice(match[0].length).replace(/^\s*\n/, '') };
 }
@@ -81,7 +88,7 @@ export function splitFrontmatter(content) {
  */
 export function replaceFrontmatterBody(content, body) {
   const raw = String(content || '');
-  const match = headerMatch(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/));
+  const match = headerMatch(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/));
   const eol = match && match[0].includes('\r\n') ? '\r\n' : '\n';
   const nextBody = String(body || '').replace(/^\s*\n/, '');
   if (!match) return nextBody;
@@ -109,6 +116,7 @@ export function parseFrontmatter(content) {
   const lines = frontmatter.split(/\r?\n/);
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
+    if (/^\s/.test(line)) continue;
     const separator = line.indexOf(':');
     if (separator === -1) continue;
     const key = line.slice(0, separator).trim().toLowerCase();
@@ -126,18 +134,16 @@ export function parseFrontmatter(content) {
     }
     if (key === 'tags') {
       const items = [];
-      // Блочный стиль — обычный YAML: `tags:` и список ниже. Раньше читался
-      // только однострочный вариант, и теги были не видны в панели, а при
-      // первом же сохранении пропадали совсем.
+      // Блочный стиль — обычный YAML: `tags:` и список ниже (с отступом или без).
       if (!value) {
-        while (index + 1 < lines.length && /^\s+-\s/.test(lines[index + 1])) {
+        while (index + 1 < lines.length && /^\s*-\s/.test(lines[index + 1])) {
           index += 1;
           const item = lines[index].trim().replace(/^-\s*/, '');
           const unquoted = unquoteYamlString(item);
           if (unquoted) items.push(unquoted);
         }
       } else {
-        for (const item of value.match(/"([^"]*)"|'([^']*)'|[^,\[\]]+/g) || []) {
+        for (const item of value.match(/"((?:\\.|[^"\\])*)"|'((?:''|[^'])*)'|[^,\[\]]+/g) || []) {
           const trimmed = item.trim();
           if (!trimmed) continue;
           items.push(unquoteYamlString(trimmed));
@@ -160,6 +166,7 @@ export function parseNoteExtras(content) {
   const result = { sourceUrl: '', todo: false, todoCompleted: false };
   if (!frontmatter) return result;
   for (const line of frontmatter.split(/\r?\n/)) {
+    if (/^\s/.test(line)) continue;
     const separator = line.indexOf(':');
     if (separator === -1) continue;
     const key = line.slice(0, separator).trim().toLowerCase();
@@ -193,7 +200,11 @@ function preservedLines(frontmatter, rewrittenKeys) {
     // значения: `- "срочно: очень"`. Раньше такая строка читалась как новый
     // ключ, `inManagedBlock` сбрасывался, и она оставалась в шапке сиротой —
     // YAML переставал разбираться во всём frontmatter.
-    if (/^\s+-\s/.test(line)) {
+    if (/^\s*-\s/.test(line)) {
+      if (!inManagedBlock) kept.push(line);
+      continue;
+    }
+    if (/^\s/.test(line)) {
       if (!inManagedBlock) kept.push(line);
       continue;
     }
@@ -284,18 +295,48 @@ export function setFrontmatterKey(content, key, value) {
  * @param {Date} [now]
  * @returns {'none' | 'overdue' | 'today' | 'soon' | 'later'}
  */
-export function dueStatus(due, now = new Date()) {
+function parseDueDate(due) {
   const iso = String(due || '').trim();
-  if (!iso) return 'none';
+  if (!iso) return null;
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso);
+  if (hasTz) {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return null;
+    const pad = (n) => String(n).padStart(2, '0');
+    return {
+      date: parsed,
+      hasTime: true,
+      timeText: `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`,
+    };
+  }
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(iso);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hasTime = m[4] !== undefined;
+  const hour = hasTime ? Number(m[4]) : 0;
+  const minute = hasTime ? Number(m[5]) : 0;
+  const second = m[6] !== undefined ? Number(m[6]) : 0;
+  const parsed = new Date(year, month - 1, day, hour, minute, second);
+  if (Number.isNaN(parsed.getTime()) || parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) {
+    return null;
+  }
+  const pad = (n) => String(n).padStart(2, '0');
+  return {
+    date: parsed,
+    hasTime,
+    timeText: hasTime ? `${pad(hour)}:${pad(minute)}` : '',
+  };
+}
 
-  const hasTime = /[T ]\d{2}:\d{2}/.test(iso);
-  const dueDate = new Date(hasTime ? iso.replace(' ', 'T') : `${iso}T00:00:00`);
-  if (Number.isNaN(dueDate.getTime())) return 'none';
-
-  if (hasTime && dueDate.getTime() < now.getTime()) return 'overdue';
+export function dueStatus(due, now = new Date()) {
+  const parsed = parseDueDate(due);
+  if (!parsed) return 'none';
+  if (parsed.hasTime && parsed.date.getTime() < now.getTime()) return 'overdue';
 
   const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const days = Math.round((startOfDay(dueDate) - startOfDay(now)) / 86400000);
+  const days = Math.round((startOfDay(parsed.date) - startOfDay(now)) / 86400000);
 
   if (days < 0) return 'overdue';
   if (days === 0) return 'today';
@@ -305,19 +346,15 @@ export function dueStatus(due, now = new Date()) {
 
 /** Human label for a due date (or datetime), e.g. «просрочено на 3 дн.» or «сегодня 14:30». */
 export function dueLabel(due, now = new Date(), strings = {}) {
-  const iso = String(due || '').trim();
-  if (!iso) return '';
-
-  const timeMatch = /[T ](\d{2}:\d{2})/.exec(iso);
-  const dueDate = new Date(timeMatch ? iso.replace(' ', 'T') : `${iso}T00:00:00`);
-  if (Number.isNaN(dueDate.getTime())) return '';
-  const suffix = timeMatch ? ` ${timeMatch[1]}` : '';
+  const parsed = parseDueDate(due);
+  if (!parsed) return '';
+  const suffix = parsed.hasTime ? ` ${parsed.timeText}` : '';
   const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const days = Math.round((startOfDay(dueDate) - startOfDay(now)) / 86400000);
+  const days = Math.round((startOfDay(parsed.date) - startOfDay(now)) / 86400000);
 
   if (days < 0) return `${strings.overdue(Math.abs(days))}${suffix}`;
   if (days === 0) return `${strings.today}${suffix}`;
   if (days === 1) return `${strings.tomorrow}${suffix}`;
   if (days <= 3) return `${strings.inDays(days)}${suffix}`;
-  return `${strings.onDate(dueDate)}${suffix}`;
+  return `${strings.onDate(parsed.date)}${suffix}`;
 }

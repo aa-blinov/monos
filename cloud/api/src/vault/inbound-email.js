@@ -29,6 +29,48 @@ function generateInboundToken() {
   };
 }
 
+const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function truncateUtf8(str, maxBytes) {
+  let out = '';
+  let bytes = 0;
+  for (const ch of String(str ?? '')) {
+    const b = Buffer.byteLength(ch, 'utf8');
+    if (bytes + b > maxBytes) break;
+    out += ch;
+    bytes += b;
+  }
+  return out;
+}
+
+function sanitizeSafeSegment(raw, fallback, maxBytes = 180) {
+  let cleaned = String(raw || '')
+    .replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[\\/?%*:|"<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+    .replace(/[. ]+$/, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
+  if (WINDOWS_RESERVED_RE.test(cleaned)) cleaned = `_${cleaned}`;
+  cleaned = truncateUtf8(cleaned, maxBytes).replace(/[. ]+$/, '').trim();
+  return cleaned || fallback;
+}
+
+function sanitizeAttachmentFilename(raw) {
+  const base = String(raw || 'attachment').replace(/\\/g, '/').split('/').pop() || 'attachment';
+  const dot = base.lastIndexOf('.');
+  const rawExt = dot > 0 ? base.slice(dot).toLowerCase().replace(/[^a-z0-9.]/g, '') : '';
+  const ext = (rawExt && rawExt !== '.' && rawExt.length <= 16) ? rawExt : '';
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const maxStemBytes = Math.max(16, 175 - Buffer.byteLength(ext, 'utf8'));
+  return `${sanitizeSafeSegment(stem, 'attachment', maxStemBytes)}${ext}`;
+}
+
+function encodeMarkdownAttPath(name) {
+  return `_attachments/${encodeURIComponent(String(name || '')).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
+}
+
 function normalizeEmailPayload(body) {
   const src = body && typeof body === 'object' ? body : {};
   const from = String(src.from || src.From || src.sender || '').trim();
@@ -38,7 +80,8 @@ function normalizeEmailPayload(body) {
   const rawAtts = Array.isArray(src.attachments || src.Attachments) ? (src.attachments || src.Attachments) : [];
   const attachments = [];
   for (const att of rawAtts.slice(0, MAX_EMAIL_ATTACHMENTS)) {
-    const name = String(att?.filename || att?.name || att?.Name || 'attachment').trim();
+    const rawName = String(att?.filename || att?.name || att?.Name || 'attachment').trim();
+    const name = sanitizeAttachmentFilename(rawName);
     const b64 = String(att?.contentBase64 || att?.content || att?.Content || '').replace(/\s+/g, '');
     if (!b64) continue;
     const buf = Buffer.from(b64, 'base64');
@@ -49,8 +92,7 @@ function normalizeEmailPayload(body) {
 }
 
 function sanitizeNoteTitle(raw, fallback) {
-  const cleaned = String(raw || '').replace(/[\r\n]+/g, ' ').replace(/[\\/?%*:|"<>]/g, ' ').replace(/\s+/g, ' ').trim();
-  return (cleaned || fallback).slice(0, 120);
+  return sanitizeSafeSegment(raw, fallback, 180);
 }
 
 export function createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock = () => Date.now() } = {}) {
@@ -158,10 +200,17 @@ export function createInboundEmailRouter({ repo, vaultRepo, vaultService, config
       const token = String(req.params.token || '').trim();
       if (token.length < 16) throw new CloudError(401, 'unauthorized', 'Invalid inbound token');
       const now = readValidClock(clock, 'invalid_clock', 'Clock error');
-      const bucket = rateBuckets.get(token.slice(0, 12)) || { count: 0, resetAt: now + 60_000 };
+      if (rateBuckets.size > 500) {
+        for (const [k, v] of rateBuckets.entries()) {
+          if (now > v.resetAt) rateBuckets.delete(k);
+        }
+        if (rateBuckets.size > 2000) rateBuckets.clear();
+      }
+      const bucketKey = `${String(req.ip || 'local')}:${token.slice(0, 12)}`;
+      const bucket = rateBuckets.get(bucketKey) || { count: 0, resetAt: now + 60_000 };
       if (now > bucket.resetAt) { bucket.count = 0; bucket.resetAt = now + 60_000; }
       bucket.count += 1;
-      rateBuckets.set(token.slice(0, 12), bucket);
+      rateBuckets.set(bucketKey, bucket);
       if (bucket.count > 60) throw new CloudError(429, 'rate_limited', 'Too many inbound emails');
 
       const cfg = await vaultRepo.findInboundEmailByHash?.(hashCode(token));
@@ -188,7 +237,8 @@ export function createInboundEmailRouter({ repo, vaultRepo, vaultService, config
           sha256: createHash('sha256').update(att.buf).digest('hex'),
         });
         const isImg = /\.(png|jpe?g|gif|webp|avif)$/i.test(saved.name);
-        savedLinks.push(isImg ? `![${saved.name}](${encodeURI(saved.relativePath)})` : `[${saved.name}](${encodeURI(saved.relativePath)})`);
+        const encoded = encodeMarkdownAttPath(saved.name);
+        savedLinks.push(isImg ? `![${saved.name}](${encoded})` : `[${saved.name}](${encoded})`);
       }
 
       if (savedLinks.length > 0) {

@@ -1612,7 +1612,7 @@
           on:openShared={() => dispatch('openShared')}
           on:openTrash={() => dispatch('openTrash')}
         />
-        {#if terminalBridge}
+        {#if terminalBridge && !isCloudSidebar}
           <SidebarItem
             data-testid="phone-terminal"
             aria-pressed={$terminalOpen}
@@ -1705,7 +1705,7 @@
           on:openShared={() => dispatch('openShared')}
           on:openTrash={() => dispatch('openTrash')}
         />
-        {#if terminalBridge}
+        {#if terminalBridge && !isCloudSidebar}
           <!-- The panel docks at the bottom of the content column; its switch stays at the bottom edge too. -->
           <SidebarItem
             data-testid="sidebar-terminal"

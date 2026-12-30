@@ -26,6 +26,8 @@ export function documentTitle({ route, noteTitle = '', texts }) {
   else if (path === '/attachments') page = texts.attachments.title;
   else if (path === '/favorites') page = texts.favorites.title;
   else if (path === '/map') page = texts.map.title;
+  else if (path === '/tasks') page = texts.sidebar?.tasks || 'Tasks';
+  else if (path === '/shared') page = texts.sidebar?.shared || 'Shared';
   else if (path === '/help') page = texts.help.title;
   else page = texts.app.notFound.title;
   return page ? `${page} — ${APP_NAME}` : APP_NAME;

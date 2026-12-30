@@ -11,6 +11,7 @@
   export let focusAction;
 
   let loading = true;
+  let loadSeq = 0;
   let busy = false;
   let error = '';
   let share = { shared: false };
@@ -45,17 +46,24 @@
 
   $: fullUrl = share?.url && typeof window !== 'undefined' ? `${window.location.origin}${share.url}` : '';
 
-  async function loadShare() {
-    if (!noteId) return;
+  async function loadShare(id) {
+    const seq = ++loadSeq;
+    if (!id) {
+      share = { shared: false };
+      error = '';
+      loading = false;
+      return;
+    }
     loading = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
-      share = await runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(noteId)}/share`);
+      const res = await runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/share`);
+      if (seq === loadSeq) share = res;
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to load share state';
+      if (seq === loadSeq) error = err?.body?.detail || err?.message || 'Failed to load share state';
     } finally {
-      loading = false;
+      if (seq === loadSeq) loading = false;
     }
   }
 
@@ -101,7 +109,7 @@
     } catch { /* ignore */ }
   }
 
-  onMount(() => { void loadShare(); });
+  $: void loadShare(noteId);
 </script>
 
 <div use:focusAction role="dialog" aria-label={labels.title} data-testid="property-panel" data-panel="share" class="{panelClass} w-72 sm:left-auto sm:right-0">

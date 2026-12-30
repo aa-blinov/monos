@@ -35,16 +35,51 @@ const clipBodySchema = z.object({
   })).max(MAX_IMAGES).optional(),
 });
 
+function safeFromCodePoint(cp) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return '';
+  return String.fromCodePoint(cp);
+}
+
+const NAMED_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 function decodeEntities(text) {
-  return String(text ?? '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)));
+  return String(text ?? '').replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot|apos);/gi, (full, ent) => {
+    const low = ent.toLowerCase();
+    if (low in NAMED_ENTITIES) return NAMED_ENTITIES[low];
+    if (low.startsWith('#x')) return safeFromCodePoint(parseInt(low.slice(2), 16));
+    if (low.startsWith('#')) return safeFromCodePoint(parseInt(low.slice(1), 10));
+    return full;
+  });
+}
+
+const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+function truncateUtf8(str, maxBytes) {
+  let out = '';
+  let bytes = 0;
+  for (const ch of String(str ?? '')) {
+    const b = Buffer.byteLength(ch, 'utf8');
+    if (bytes + b > maxBytes) break;
+    out += ch;
+    bytes += b;
+  }
+  return out;
+}
+
+function sanitizeSafeSegment(raw, fallback, maxBytes) {
+  let clean = String(raw || '')
+    .replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[\\/?%*:|"<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+    .replace(/[. ]+$/, '');
+  if (!clean || clean === '.' || clean === '..') return fallback;
+  if (WINDOWS_RESERVED_RE.test(clean)) clean = `_${clean}`;
+  clean = truncateUtf8(clean, maxBytes).replace(/[. ]+$/, '').trim();
+  return clean || fallback;
+}
+
+function encodeMarkdownAttPath(name) {
+  return `_attachments/${encodeURIComponent(String(name || '')).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
 }
 
 /**
@@ -85,8 +120,8 @@ export function htmlToMarkdown(rawHtml) {
   });
 
   html = html.replace(/<img\b([^>]*)>/gi, (_, attrs) => {
-    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1] || '';
-    const alt = decodeEntities(/\balt\s*=\s*["']([^"']*)["']/i.exec(attrs)?.[1] || '').trim();
+    const src = /\bsrc\s*=\s*(["'])((?:(?!\1).)+)\1/i.exec(attrs)?.[2] || '';
+    const alt = decodeEntities(/\balt\s*=\s*(["'])((?:(?!\1).)*)\1/i.exec(attrs)?.[2] || '').trim();
     if (!src || /^javascript:/i.test(src.trim())) return '';
     return stash(`![${alt}](${src.trim()})`);
   });
@@ -99,7 +134,7 @@ export function htmlToMarkdown(rawHtml) {
     const text = decodeEntities(inner.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).trim();
     return text ? `\n\n${text.split('\n').map((l) => `> ${l.trim()}`).join('\n')}\n\n` : '';
   });
-  html = html.replace(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
+  html = html.replace(/<a\b[^>]*?href\s*=\s*(["'])((?:(?!\1).)+)\1[^>]*>([\s\S]*?)<\/a>/gi, (_, _q, href, label) => {
     const cleanHref = decodeEntities(href).trim();
     const cleanLabel = decodeEntities(label.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() || cleanHref;
     return /^(https?:|mailto:)/i.test(cleanHref) ? `[${cleanLabel}](${cleanHref})` : cleanLabel;
@@ -145,10 +180,8 @@ function presentedToken(req) {
 }
 
 function sanitizeImageName(raw, ext) {
-  const clean = String(raw || 'image')
-    .replace(/[^\p{L}\p{N}._-]+/gu, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60) || 'image';
+  const base = String(raw || 'image').replace(/\.[^.]+$/, '');
+  const clean = sanitizeSafeSegment(base.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, ''), 'image', 120);
   return clean.toLowerCase().endsWith(ext) ? clean : `${clean}${ext}`;
 }
 
@@ -274,7 +307,7 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
       const rawTitle = String(data.title || '').trim()
         || (sourceUrl ? new URL(sourceUrl).hostname : '')
         || `Clip ${new Date(now).toISOString().slice(0, 10)}`;
-      const title = rawTitle.replace(/[\r\n]+/g, ' ').replace(/[\\/?%*:|"<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Clip';
+      const title = sanitizeSafeSegment(rawTitle, 'Clip', 180);
 
       const parts = [];
       if (Array.isArray(data.selectedText) && data.selectedText.length > 0) {
@@ -306,7 +339,7 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
             sha256: createHash('sha256').update(decoded.buf).digest('hex'),
           });
           attachmentsSaved += 1;
-          body = `${body ? `${body}\n\n` : ''}![${title}](${encodeURI(saved.relativePath)})`;
+          body = `${body ? `${body}\n\n` : ''}![${title}](${encodeMarkdownAttPath(saved.name)})`;
         }
       }
 
@@ -326,7 +359,7 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
             sha256: createHash('sha256').update(decoded.buf).digest('hex'),
           });
           attachmentsSaved += 1;
-          const rel = encodeURI(saved.relativePath);
+          const rel = encodeMarkdownAttPath(saved.name);
           if (img.url && body.includes(img.url)) {
             body = body.split(img.url).join(rel);
           } else if (!body.includes(rel)) {

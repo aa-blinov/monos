@@ -35,8 +35,12 @@ function cookieNameFor(token) {
   return `monos_share_${crypto.createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
 }
 
-function cookieValueFor(token, passwordHash) {
-  return crypto.createHash('sha256').update(`${token}:${passwordHash}`).digest('hex');
+function cookieValueFor(token, passwordHash, secret) {
+  return crypto.createHmac('sha256', secret).update(`${token}:${passwordHash}`).digest('hex');
+}
+
+function safeDecode(value) {
+  try { return decodeURIComponent(value); } catch { return ''; }
 }
 
 function readCookie(req, name) {
@@ -45,18 +49,18 @@ function readCookie(req, name) {
     const idx = part.indexOf('=');
     if (idx === -1) continue;
     if (part.slice(0, idx).trim() === name) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+      return safeDecode(part.slice(idx + 1).trim());
     }
   }
   return '';
 }
 
-function isAuthorizedShare(req, share) {
+function isAuthorizedShare(req, share, secret) {
   if (!share.passwordHash) return true;
-  const given = readCookie(req, cookieNameFor(share.token));
-  const expected = cookieValueFor(share.token, share.passwordHash);
-  if (!given || given.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  const given = Buffer.from(readCookie(req, cookieNameFor(share.token)), 'utf8');
+  const expected = Buffer.from(cookieValueFor(share.token, share.passwordHash, secret), 'utf8');
+  if (given.length === 0 || given.length !== expected.length) return false;
+  return crypto.timingSafeEqual(given, expected);
 }
 
 function passwordPageHtml(token, errorMessage = '') {
@@ -80,9 +84,30 @@ export function createShareCredentials(password) {
 export function createPublicShareRouter({ vaultRepo, objects, config, clock = () => Date.now() } = {}) {
   const router = express.Router();
   const attempts = new Map();
+  let ephemeralSecret = null;
+
+  function getCookieSecret() {
+    if (typeof vaultRepo?.getAppKv === 'function') {
+      const stored = vaultRepo.getAppKv('share_cookie_secret');
+      if (typeof stored === 'string' && stored.length >= 32) return stored;
+      if (typeof vaultRepo?.setAppKv === 'function') {
+        const fresh = crypto.randomBytes(32).toString('hex');
+        vaultRepo.setAppKv('share_cookie_secret', fresh);
+        return fresh;
+      }
+    }
+    if (!ephemeralSecret) ephemeralSecret = crypto.randomBytes(32).toString('hex');
+    return ephemeralSecret;
+  }
 
   function checkRateLimit(ip) {
     const now = clock();
+    if (attempts.size > 500) {
+      for (const [k, v] of attempts.entries()) {
+        if (now > v.resetAt) attempts.delete(k);
+      }
+      if (attempts.size > 2000) attempts.clear();
+    }
     const bucket = attempts.get(ip) || { count: 0, resetAt: now + 60_000 };
     if (now > bucket.resetAt) {
       bucket.count = 0;
@@ -121,21 +146,24 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
         res.status(404).type('text/html; charset=utf-8').send(wrapDocument('Not found', '<h1>Note not found</h1><p>This link is invalid, expired, or has been revoked.</p>'));
         return;
       }
-      if (!isAuthorizedShare(req, resolved.share)) {
+      const secret = getCookieSecret();
+      if (!isAuthorizedShare(req, resolved.share, secret)) {
         res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(resolved.share.token));
         return;
       }
       const token = encodeURIComponent(resolved.share.token);
+      const rewriteAsset = (rawUrl) => {
+        const cleaned = safeDecode(String(rawUrl || '').split('?')[0].split('#')[0]) || String(rawUrl || '').split('?')[0].split('#')[0];
+        const m = /(?:^|\/)_attachments\/([^/]+)$/i.exec(cleaned);
+        if (!m) return null;
+        return `/s/${token}/asset/${encodeURIComponent(m[1])}`;
+      };
       const html = renderPrintableNote(
         { path: resolved.note.path, content: resolved.content },
         {
           footer: 'Shared via Monos Cloud',
-          resolveImage: (rawUrl) => {
-            const cleaned = decodeURIComponent(String(rawUrl || '').split('?')[0].split('#')[0]);
-            const m = /(?:^|\/)_attachments\/([^/]+)$/i.exec(cleaned);
-            if (!m) return null;
-            return `/s/${token}/asset/${encodeURIComponent(m[1])}`;
-          },
+          resolveImage: rewriteAsset,
+          resolveLink: rewriteAsset,
         },
       );
       res.status(200).type('text/html; charset=utf-8').send(html);
@@ -162,7 +190,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       }
       if (resolved.share.passwordHash) {
         const name = cookieNameFor(resolved.share.token);
-        const val = cookieValueFor(resolved.share.token, resolved.share.passwordHash);
+        const val = cookieValueFor(resolved.share.token, resolved.share.passwordHash, getCookieSecret());
         const secure = config?.isProduction ? '; Secure' : '';
         res.set('Set-Cookie', `${name}=${val}; HttpOnly; SameSite=Lax; Path=/s/${encodeURIComponent(resolved.share.token)}${secure}`);
       }
@@ -176,10 +204,11 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
     try {
       const resolved = await resolveValidShare(req.params.token);
       if (!resolved) throw new CloudError(404, 'not_found', 'Shared asset not found');
-      if (!isAuthorizedShare(req, resolved.share)) {
+      if (!isAuthorizedShare(req, resolved.share, getCookieSecret())) {
         throw new CloudError(401, 'unauthorized', 'Password required');
       }
-      const requestedName = decodeURIComponent(String(req.params.name || ''));
+      // Express already percent-decodes req.params.name once.
+      const requestedName = String(req.params.name || '');
       if (!requestedName || requestedName.includes('/') || requestedName.includes('..')) {
         throw new CloudError(400, 'invalid_path', 'Invalid asset name');
       }

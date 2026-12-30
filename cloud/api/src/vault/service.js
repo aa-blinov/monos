@@ -250,14 +250,15 @@ export function createVaultService({
   let stopped = false;
 
   function enqueueOcr(vaultId, attachment) {
-    if (stopped || !attachment?.blobId || !isOcrCandidate(attachment.name, attachment.mime)) return;
-    if (typeof repo?.upsertAttachmentText !== 'function') return;
+    if (stopped || !attachment?.blobId || !isOcrCandidate(attachment.name, attachment.mime)) return false;
+    if (typeof repo?.upsertAttachmentText !== 'function') return false;
     const key = `${vaultId}:${attachment.blobId}`;
-    if (ocrSeen.has(key)) return;
-    if (repo.getAttachmentText?.({ vaultId, blobId: attachment.blobId })) return;
+    if (ocrSeen.has(key)) return false;
+    if (repo.getAttachmentText?.({ vaultId, blobId: attachment.blobId })) return false;
     ocrSeen.add(key);
     ocrQueue.push({ vaultId, blobId: attachment.blobId, name: attachment.name, mime: attachment.mime });
     void drainOcrQueue();
+    return true;
   }
 
   async function drainOcrQueue() {
@@ -266,20 +267,27 @@ export function createVaultService({
     try {
       while (!stopped && ocrQueue.length > 0) {
         const job = ocrQueue.shift();
+        const key = `${job.vaultId}:${job.blobId}`;
         try {
           if (repo.getAttachmentText?.({ vaultId: job.vaultId, blobId: job.blobId })) continue;
           const meta = typeof objects.getBlobMeta === 'function'
             ? await objects.getBlobMeta({ vaultId: job.vaultId, blobId: job.blobId })
             : null;
           const buffer = meta?.path ? null : await objects.getBlob({ vaultId: job.vaultId, blobId: job.blobId });
-          if (!meta?.path && !buffer) continue;
+          if (!meta?.path && !buffer) {
+            ocrSeen.delete(key);
+            continue;
+          }
           const result = await extractAttachmentText({
             filePath: meta?.path || '',
             buffer,
             name: job.name,
             mime: job.mime,
           });
-          if (stopped) break;
+          if (stopped) {
+            ocrSeen.delete(key);
+            break;
+          }
           if (result.status !== 'skipped' && result.status !== 'unavailable') {
             repo.upsertAttachmentText({
               vaultId: job.vaultId,
@@ -288,9 +296,11 @@ export function createVaultService({
               status: result.status,
               now: readNow(),
             });
+          } else {
+            ocrSeen.delete(key);
           }
         } catch {
-          // OCR failures never break vault operations
+          ocrSeen.delete(key);
         }
       }
     } finally {
@@ -1281,6 +1291,7 @@ export function createVaultService({
         const attHits = repo.searchAttachmentFts({ vaultId, terms: positiveTerms }) || [];
         if (attHits.length === 0) return null;
         const allAtts = await repo.listAttachments({ vaultId });
+        const snippetByPath = new Map();
         const snippetByName = new Map();
         const textByBlob = new Map(attHits.map((h) => [h.blobId, h.text]));
         for (const att of allAtts) {
@@ -1290,16 +1301,20 @@ export function createVaultService({
           const idx = positiveTerms.map((t) => lower.indexOf(t)).find((i) => i !== -1) ?? 0;
           const start = Math.max(0, idx - 40);
           const snippet = `[${att.name}] ${start > 0 ? '…' : ''}${text.slice(start, start + 140).replace(/\s+/g, ' ').trim()}`;
-          snippetByName.set(att.name, snippet);
+          snippetByPath.set(att.path, snippet);
+          if (!snippetByName.has(att.name)) snippetByName.set(att.name, snippet);
         }
-        if (snippetByName.size === 0) return null;
+        if (snippetByPath.size === 0) return null;
         const hitMap = new Map();
         for (const n of notes) {
           if (n.locked && !n.unlocked) continue;
+          const noteDir = noteFolderOf(n.path);
           const refs = n.indexed ? (n.attachmentRefs || []) : extractAttachmentRefs(n.content || '');
           for (const ref of refs) {
-            if (snippetByName.has(ref)) {
-              hitMap.set(n.id, snippetByName.get(ref));
+            const candidate = noteDir ? `${noteDir}/_attachments/${ref}` : `_attachments/${ref}`;
+            const hit = snippetByPath.get(candidate) || snippetByName.get(ref);
+            if (hit) {
+              hitMap.set(n.id, hit);
               break;
             }
           }
@@ -1748,7 +1763,9 @@ export function createVaultService({
         {
           autoPrint,
           resolveImage: (rawUrl) => {
-            const decoded = decodeURIComponent(String(rawUrl || '').split('?')[0].split('#')[0]);
+            const stripped = String(rawUrl || '').split('?')[0].split('#')[0];
+            let decoded = stripped;
+            try { decoded = decodeURIComponent(stripped); } catch { decoded = stripped; }
             const m = /(?:^|\/)_attachments\/([^/]+)$/i.exec(decoded);
             return m && dataUriMap.has(m[1]) ? dataUriMap.get(m[1]) : null;
           },
@@ -1796,7 +1813,28 @@ export function createVaultService({
         .filter((n) => (!n.locked || n.unlocked))
         .filter((n) => (idSet ? idSet.has(n.id) : (!cleanFolder || n.path.startsWith(`${cleanFolder}/`))))
         .sort((a, b) => a.path.localeCompare(b.path));
-      return renderPrintableTree(selected, cleanFolder || 'Monos Cloud');
+      const allAtts = await repo.listAttachments({ vaultId });
+      const dataUriByName = new Map();
+      for (const n of selected) {
+        const noteDir = noteFolderOf(n.path);
+        for (const ref of extractAttachmentRefs(n.content)) {
+          if (dataUriByName.has(ref)) continue;
+          const candidate = noteDir ? `${noteDir}/_attachments/${ref}` : `_attachments/${ref}`;
+          const item = allAtts.find((a) => a.path === candidate) || allAtts.find((a) => a.name === ref);
+          if (!item || !item.mime?.startsWith('image/') || item.size > 4 * 1024 * 1024) continue;
+          const blob = await objects.getBlob({ vaultId, blobId: item.blobId });
+          if (blob) dataUriByName.set(ref, `data:${item.mime};base64,${blob.toString('base64')}`);
+        }
+      }
+      return renderPrintableTree(selected, cleanFolder || 'Monos Cloud', {
+        resolveImage: (rawUrl) => {
+          const stripped = String(rawUrl || '').split('?')[0].split('#')[0];
+          let decoded = stripped;
+          try { decoded = decodeURIComponent(stripped); } catch { decoded = stripped; }
+          const m = /(?:^|\/)_attachments\/([^/]+)$/i.exec(decoded);
+          return m && dataUriByName.has(m[1]) ? dataUriByName.get(m[1]) : null;
+        },
+      });
     },
 
     // --- Explicit Transfer (Versioned ZIP Export / Multi-format Import) ---
@@ -1955,6 +1993,8 @@ export function createVaultService({
       const importedNotes = [];
       const renamed = [];
       const renames = [];
+      const attRenamesByDir = new Map();
+      let attachmentsImported = 0;
 
       for (const att of parsed.attachments) {
         try {
@@ -1962,6 +2002,11 @@ export function createVaultService({
           const dir = idx === -1 ? '' : att.path.slice(0, idx);
           const rawName = att.path.split('/').pop();
           const { path: finalPath, name: finalName } = uniqueAttachmentPath(repo, vaultId, dir, rawName);
+          if (finalName !== rawName) {
+            let map = attRenamesByDir.get(dir);
+            if (!map) { map = []; attRenamesByDir.set(dir, map); }
+            map.push({ from: rawName, to: finalName });
+          }
           const blobId = contentBlobId(createHash('sha256').update(att.data).digest('hex'));
           await objects.putBlob({ vaultId, blobId, data: att.data });
           const attachment = {
@@ -1977,6 +2022,7 @@ export function createVaultService({
           };
           await repo.insertAttachment({ vaultId, attachment });
           enqueueOcr(vaultId, attachment);
+          attachmentsImported += 1;
         } catch {
           // ignore individual malformed attachment
         }
@@ -1990,7 +2036,17 @@ export function createVaultService({
         }
         const noteId = generateId();
         const version = generateId();
-        const content = n.data.toString('utf8');
+        let content = n.data.toString('utf8');
+        const noteDir = noteFolderOf(n.path);
+        const attRenames = attRenamesByDir.get(noteDir);
+        if (attRenames && !isLockedNote(content)) {
+          for (const ar of attRenames) {
+            const escFrom = ar.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const escEnc = encodeURIComponent(ar.from).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const toEnc = encodeURIComponent(ar.to).replace(/\(/g, '%28').replace(/\)/g, '%29');
+            content = content.replace(new RegExp(`_attachments/(?:${escFrom}|${escEnc})`, 'g'), `_attachments/${toEnc}`);
+          }
+        }
         await objects.putVersion({ vaultId, noteId, version, content });
         const created = await repo.insertNote({ vaultId, noteId, path: finalPath, currentVersion: version, now, summary: 'imported' });
         syncNoteIndex(vaultId, created.note, content);
@@ -2010,13 +2066,13 @@ export function createVaultService({
         }
       }
 
-      if (importedNotes.length > 0 || preview.attachmentsCount > 0) {
+      if (importedNotes.length > 0 || attachmentsImported > 0) {
         publishChange(userId, { kind: 'vault_imported', imported: importedNotes.length });
       }
       return {
         format: preview.format,
         imported: importedNotes.length,
-        attachmentsImported: preview.attachmentsCount,
+        attachmentsImported,
         relinkedCount: preview.relinkedCount,
         unresolved: preview.unresolved,
         skipped: preview.skipped,
@@ -2190,15 +2246,53 @@ export function createVaultService({
       let notified = 0;
       let vapid = null;
 
+      const zonedToUtcMs = (dueStr, timeZone) => {
+        const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(dueStr);
+        if (hasTz) return new Date(dueStr).getTime();
+        const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2}))?/.exec(dueStr);
+        if (!m) return NaN;
+        const y = Number(m[1]);
+        const mo = Number(m[2]);
+        const d = Number(m[3]);
+        const h = m[4] !== undefined ? Number(m[4]) : 9;
+        const mi = m[5] !== undefined ? Number(m[5]) : 0;
+        const utcGuess = Date.UTC(y, mo - 1, d, h, mi, 0);
+        try {
+          const dtf = new Intl.DateTimeFormat('en-US', {
+            timeZone: timeZone || 'UTC',
+            hour12: false,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          const parts = Object.fromEntries(dtf.formatToParts(new Date(utcGuess)).map((p) => [p.type, p.value]));
+          const asUtc = Date.UTC(
+            Number(parts.year),
+            Number(parts.month) - 1,
+            Number(parts.day),
+            Number(parts.hour === '24' ? 0 : parts.hour),
+            Number(parts.minute),
+            Number(parts.second),
+          );
+          return utcGuess - (asUtc - utcGuess);
+        } catch {
+          return utcGuess;
+        }
+      };
+
       for (const v of vaults) {
+        if (typeof authRepo?.isUserDisabled === 'function' && await authRepo.isUserDisabled(v.userId)) continue;
+        await ensureVaultIndexed(v.id);
         const notes = hasIndex ? repo.listIndexedNotes({ vaultId: v.id }) : [];
+        const prefs = repo.getPreferences?.({ vaultId: v.id }) || {};
+        const tz = typeof prefs.timeZone === 'string' && prefs.timeZone ? prefs.timeZone : 'UTC';
         const subs = repo.listPushSubscriptionsForUser?.(v.userId) || [];
         for (const n of notes) {
           if (n.locked || n.todoCompleted || !n.due) continue;
-          const hasTime = /[T ]\d{2}:\d{2}/.test(n.due);
-          const triggerAt = hasTime
-            ? new Date(n.due.replace(' ', 'T')).getTime()
-            : new Date(`${n.due}T09:00:00Z`).getTime();
+          const triggerAt = zonedToUtcMs(n.due, tz);
           if (!Number.isFinite(triggerAt) || triggerAt > nowMs) continue;
           // Do not spam alerts for dates older than 30 days on first boot.
           if (nowMs - triggerAt > 30 * 24 * 60 * 60 * 1000) continue;
@@ -2210,11 +2304,13 @@ export function createVaultService({
 
           if (subs.length > 0) {
             if (!vapid) vapid = getOrCreateVapidKeys();
+            const safeTitle = String(n.title || 'Reminder').slice(0, 120);
+            const safeBody = `Due: ${String(n.due).replace('T', ' ').slice(0, 64)}`;
             for (const sub of subs) {
               try {
                 const res = await sendWebPush({
                   subscription: sub,
-                  payload: { title: n.title || 'Reminder', body: `Due: ${n.due.replace('T', ' ')}`, url: `/notes/${n.id}`, tag: `monos-due-${n.id}` },
+                  payload: { title: safeTitle, body: safeBody, url: `/notes/${n.id}`, tag: `monos-due-${n.id}` },
                   vapid,
                   nowMs: now.getTime(),
                   fetchImpl,
@@ -2234,7 +2330,7 @@ export function createVaultService({
       const existing = await repo.findNote({ vaultId, noteId });
       if (!existing) throw noteNotFound();
       const share = repo.findNoteShareByNoteId?.({ vaultId, noteId });
-      if (!share) return { shared: false };
+      if (!share || (share.expiresAt && share.expiresAt <= readNow())) return { shared: false };
       return {
         shared: true,
         token: share.token,
@@ -2290,7 +2386,10 @@ export function createVaultService({
       }
       const targetEmail = String(email || '').trim().toLowerCase();
       const targetUser = await authRepo.findUserByEmail(targetEmail);
-      if (!targetUser || targetUser.disabledAt || !Number.isInteger(targetUser.verifiedAt)) {
+      const targetDisabled = typeof authRepo.isUserDisabled === 'function'
+        ? await authRepo.isUserDisabled(targetUser?.id)
+        : Boolean(targetUser?.disabledAt);
+      if (!targetUser || targetDisabled || !Number.isInteger(targetUser.verifiedAt)) {
         throw new CloudError(404, 'user_not_found', 'No verified user found with that email');
       }
       if (targetUser.id === userId) {
@@ -2360,6 +2459,9 @@ export function createVaultService({
       if (!rec || !rec.path.startsWith(`${share.folderPath}/`)) throw noteNotFound();
       const raw = await readRawContent(share.ownerVaultId, rec);
       if (isLockedNote(raw)) throw lockedError();
+      if (isLockedNote(content)) {
+        throw new CloudError(400, 'invalid_request', 'Collaborators cannot lock or encrypt a shared note');
+      }
       const updated = await writeVersionedNote({ vaultId: share.ownerVaultId, noteId, baseVersion, storedContent: content, now, summary: 'shared_edited' });
       publishChange(share.ownerUserId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
       return { note: presentNoteDetail(updated, content) };
@@ -2376,13 +2478,16 @@ export function createVaultService({
 
     async reindexOcr({ userId }) {
       const vaultId = await ensureVaultId(userId);
+      const prefix = `${vaultId}:`;
+      for (const k of [...ocrSeen]) {
+        if (k.startsWith(prefix)) ocrSeen.delete(k);
+      }
       const atts = await repo.listAttachments({ vaultId });
       let queued = 0;
       for (const att of atts) {
         if (!isOcrCandidate(att.name, att.mime)) continue;
         if (repo.getAttachmentText?.({ vaultId, blobId: att.blobId })) continue;
-        enqueueOcr(vaultId, att);
-        queued += 1;
+        if (enqueueOcr(vaultId, att)) queued += 1;
       }
       return { queued, pendingCount: ocrQueue.filter((j) => j.vaultId === vaultId).length };
     },

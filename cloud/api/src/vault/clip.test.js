@@ -26,3 +26,11 @@ test('htmlToMarkdown converts headings, formatting, links, code blocks, lists, a
   assert.match(md, /\| A \| B \|/);
   assert.match(md, /\| 1 \| 2 \|/);
 });
+
+test('htmlToMarkdown avoids double entity decoding, bounds numeric entities, and preserves apostrophes in attrs', () => {
+  const md = htmlToMarkdown('<p>&amp;lt;script&amp;gt; &#99999999; <a href="https://en.wikipedia.org/wiki/O\'Reilly">O\'Reilly</a> <img src="https://example.com/a.png" alt="It\'s fine"></p>');
+  assert.match(md, /&lt;script&gt;/);
+  assert.doesNotMatch(md, /<script>/);
+  assert.match(md, /\[O'Reilly\]\(https:\/\/en\.wikipedia\.org\/wiki\/O'Reilly\)/);
+  assert.match(md, /!\[It's fine\]\(https:\/\/example\.com\/a\.png\)/);
+});

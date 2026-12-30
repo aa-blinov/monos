@@ -50,10 +50,16 @@ function paletteSignature(palette) {
 }
 
 let lastSignature = '';
+let mermaidIdSeq = 0;
 
 async function getMermaid(palette) {
   if (!mermaidPromise) {
-    mermaidPromise = import('mermaid').then(({ default: mermaid }) => mermaid);
+    mermaidPromise = import('mermaid')
+      .then(({ default: mermaid }) => mermaid)
+      .catch((err) => {
+        mermaidPromise = null;
+        throw err;
+      });
   }
   const mermaid = await mermaidPromise;
 
@@ -244,11 +250,15 @@ export const MermaidBlock = Node.create({
       let token = 0;
       const draw = async (code) => {
         const myToken = ++token;
+        source.textContent = code;
+        source.classList.remove('math-error');
+        source.title = '';
         try {
           const mermaid = await getMermaid(readPalette());
-          // Mermaid находит свои элементы по id в документе; без id он отдаёт
+          // Mermaid находит свои элементы по id в документе; без уникального id он отдаёт
           // устаревший SVG от предыдущей перерисовки.
-          const { svg } = await mermaid.render(`monos-mermaid-${Date.now()}-${myToken}`, code);
+          mermaidIdSeq += 1;
+          const { svg } = await mermaid.render(`monos-mermaid-${mermaidIdSeq}`, code);
           if (myToken !== token) return;
           const host = document.createElement('div');
           host.innerHTML = svg;
@@ -737,11 +747,17 @@ export const PdfEmbed = Node.create({
 
       dom.append(head, frame);
 
+      let current = node.attrs;
+      let lastUrl = '';
       const paint = (attrs) => {
+        current = attrs;
         const url = options.resolveSrc(attrs.src);
         title.textContent = attrs.name;
         frame.title = attrs.name;
-        frame.src = url;
+        if (url !== lastUrl) {
+          lastUrl = url;
+          frame.src = url;
+        }
         if (!shell) open.href = url;
       };
       paint(node.attrs);
@@ -749,7 +765,7 @@ export const PdfEmbed = Node.create({
       if (shell) {
         open.addEventListener('click', (event) => {
           event.preventDefault();
-          options.open(options.resolvePath(node.attrs.src), node.attrs.name);
+          options.open(options.resolvePath(current.src), current.name);
         });
       }
 
@@ -768,7 +784,8 @@ export const PdfEmbed = Node.create({
     return {
       markdown: {
         serialize(state, node) {
-          state.write(`![[${node.attrs.name}]]`);
+          const target = String(node.attrs.src || '').replace(/^(?:\.\.\/)*_attachments\//i, '') || node.attrs.name;
+          state.write(`![[${target}]]`);
           state.closeBlock(node);
         },
       },
@@ -790,7 +807,7 @@ export const FileAttachment = Node.create({
 
   addOptions() {
     // `resolve` turns the note-relative path into an app path; `resolveSrc` returns a browser-loadable URL for inline audio.
-    return { resolve: (src) => src, resolveSrc: (src) => src, open: null };
+    return { resolve: (src) => src, resolveSrc: (src) => src, open: null, shell: false };
   },
 
   addAttributes() {
@@ -832,13 +849,20 @@ export const FileAttachment = Node.create({
       name.className = 'file-attachment-name';
       const hint = document.createElement('span');
       hint.className = 'file-attachment-hint';
-      const open = document.createElement('button');
-      open.type = 'button';
+      const shell = Boolean(options.shell && options.open);
+      const open = document.createElement(shell ? 'button' : 'a');
+      if (shell) {
+        open.type = 'button';
+      } else {
+        open.target = '_blank';
+        open.rel = 'noopener noreferrer';
+      }
       open.className = 'file-attachment-open';
       text.append(name, hint);
       dom.append(badge, text, open);
 
       let audioEl = null;
+      let lastAudioUrl = '';
       let current = node.attrs;
       const paint = (attrs) => {
         current = attrs;
@@ -850,7 +874,9 @@ export const FileAttachment = Node.create({
         open.textContent = words().fileOpen;
         dom.setAttribute('aria-label', `${attrs.name}. ${words().fileHint}`);
         badge.title = attrs.name;
-        if (kind === 'audio' && typeof options.resolveSrc === 'function') {
+        const resolvedUrl = typeof options.resolveSrc === 'function' ? options.resolveSrc(attrs.src) : '';
+        if (!shell && resolvedUrl) open.href = resolvedUrl;
+        if (kind === 'audio' && resolvedUrl) {
           if (!audioEl) {
             audioEl = document.createElement('audio');
             audioEl.controls = true;
@@ -859,27 +885,43 @@ export const FileAttachment = Node.create({
             audioEl.addEventListener('click', (e) => e.stopPropagation());
             text.append(audioEl);
           }
-          audioEl.src = options.resolveSrc(attrs.src);
+          if (resolvedUrl !== lastAudioUrl) {
+            lastAudioUrl = resolvedUrl;
+            audioEl.src = resolvedUrl;
+          }
         } else if (audioEl) {
           audioEl.remove();
           audioEl = null;
+          lastAudioUrl = '';
         }
       };
       paint(node.attrs);
 
       const activate = (event) => {
+        if (audioEl?.contains(event.target)) return;
+        if (!shell) {
+          if (open.href) {
+            event.stopPropagation();
+            if (event.target !== open) open.click();
+          }
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         options.open?.(options.resolve(current.src), current.name);
       };
       dom.addEventListener('click', activate);
       dom.addEventListener('keydown', (event) => {
+        if (audioEl?.contains(event.target)) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         activate(event);
       });
 
       return {
         dom,
+        stopEvent(event) {
+          return Boolean(audioEl && audioEl.contains(event.target));
+        },
         update(updated) {
           if (updated.type.name !== 'fileAttachment') return false;
           paint(updated.attrs);
@@ -893,7 +935,8 @@ export const FileAttachment = Node.create({
     return {
       markdown: {
         serialize(state, node) {
-          state.write(`![[${node.attrs.name}]]`);
+          const target = String(node.attrs.src || '').replace(/^(?:\.\.\/)*_attachments\//i, '') || node.attrs.name;
+          state.write(`![[${target}]]`);
           state.closeBlock(node);
         },
       },

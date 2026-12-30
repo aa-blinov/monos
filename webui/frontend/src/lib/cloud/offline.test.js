@@ -2,14 +2,48 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cacheNote,
+  clearCloudCachedDataOnly,
   clearCloudOfflineCache,
   enqueueOfflineWrite,
   flushOfflineWrites,
   getCachedNote,
+  listOfflineConflicts,
   loadOfflineSession,
   saveOfflineSession,
   shouldRegisterCloudServiceWorker,
 } from './offline.js';
+
+test('offline cache refuses Cloud info.locked / e2ee snapshots and clearCloudCachedDataOnly preserves queue', async () => {
+  await clearCloudOfflineCache();
+  await cacheNote('u1', 'locked1', { content: 'secret', info: { locked: true, unlocked: false } });
+  await cacheNote('u1', 'e2ee1', { content: 'secret', info: { e2ee: true } });
+  assert.equal(await getCachedNote('u1', 'locked1'), null);
+  assert.equal(await getCachedNote('u1', 'e2ee1'), null);
+
+  await cacheNote('u1', 'plain1', { content: 'hello', info: { locked: false } });
+  await enqueueOfflineWrite('u1', { noteId: 'plain1', content: 'unsynced', baseVersion: 'v1' });
+  await saveOfflineSession({ user: { id: 'u1', email: 'a@b.c', role: 'owner', verifiedAt: 100 }, vaultId: 'v1', capabilities: ['notes.read'] });
+
+  const { pendingPreserved } = await clearCloudCachedDataOnly();
+  assert.equal(pendingPreserved, 1);
+  assert.equal(await getCachedNote('u1', 'plain1'), null);
+  assert.equal((await loadOfflineSession())?.user?.id, 'u1');
+
+  const sent = [];
+  const res = await flushOfflineWrites('u1', async (item) => {
+    sent.push(item);
+    return { offlineQueued: true };
+  });
+  assert.equal(res.synced, 0);
+  assert.equal(res.failed, 1);
+
+  const conflictRes = await flushOfflineWrites('u1', async () => {
+    throw Object.assign(new Error('conflict'), { status: 409, body: { code: 'note_changed' } });
+  });
+  assert.equal(conflictRes.conflicts, 1);
+  assert.equal((await listOfflineConflicts('u1')).length, 1);
+  await clearCloudOfflineCache();
+});
 
 test('offline cache stores unlocked notes, refuses locked notes, and clears on logout', async () => {
   await clearCloudOfflineCache();

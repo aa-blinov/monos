@@ -132,7 +132,7 @@ export async function fetchExportBundle(noteRefOrPath, fileName, content, source
     const response = await cloud.adapter.cloudFetchRaw('/api/cloud/print/bundle', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(id ? { ids: [id] } : { path: localPathOf(noteRefOrPath) }),
+      body: JSON.stringify(id ? { ids: [id], fileName, content } : { path: localPathOf(noteRefOrPath), fileName, content }),
     });
     if (response.status === 204) return null;
     if (!response.ok) {
@@ -141,7 +141,7 @@ export async function fetchExportBundle(noteRefOrPath, fileName, content, source
     }
     return {
       blob: await response.blob(),
-      fileName: decodeURIComponent(response.headers.get('X-Bundle-Name') || '') || exportFileName(fileName || 'note', 'html'),
+      fileName: decodeURIComponent(response.headers.get('X-Bundle-Name') || '') || exportFileName(fileName || 'note', 'zip'),
     };
   }
   const response = await fetch('/api/print/bundle', {

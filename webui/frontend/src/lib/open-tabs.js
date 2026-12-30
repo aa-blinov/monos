@@ -40,6 +40,7 @@ function titleOf(ref) {
 export function openTab(ref) {
   const key = keyOf(ref);
   if (!key) return;
+  const hasExplicitTitle = Boolean(ref?.title || ref?.name);
   const entry = {
     id: ref?.id || key,
     path: ref?.path || '',
@@ -50,7 +51,12 @@ export function openTab(ref) {
     let next;
     if (idx !== -1) {
       next = [...tabs];
-      next[idx] = { ...next[idx], ...entry, title: entry.title || next[idx].title };
+      next[idx] = {
+        ...next[idx],
+        id: entry.id || next[idx].id,
+        path: entry.path || next[idx].path,
+        title: hasExplicitTitle ? entry.title : (next[idx].title || entry.title),
+      };
     } else {
       next = [...tabs, entry];
       if (next.length > MAX_TABS) next = next.slice(next.length - MAX_TABS);
@@ -101,8 +107,12 @@ export function renameTab(oldPath, nextRef) {
   if (!target || !nextRef) return;
   openTabs.update((tabs) => {
     const next = tabs.map((t) => (
-      t.path === target || t.id === target
-        ? { id: nextRef.id || t.id, path: nextRef.path || t.path, title: titleOf(nextRef) }
+      t.path === target || t.id === target || (nextRef.id && t.id === nextRef.id)
+        ? {
+            id: nextRef.id || (t.id === t.path && nextRef.path ? nextRef.path : t.id),
+            path: nextRef.path || t.path,
+            title: titleOf(nextRef),
+          }
         : t
     ));
     persist(next);

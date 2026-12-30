@@ -350,6 +350,26 @@ export function createMemoryVaultRepository() {
         folderConfigsByVaultId.set(vaultId, nextConfigs);
       }
 
+      for (const s of folderShares.values()) {
+        if (s.ownerVaultId === vaultId) {
+          if (s.folderPath === oldPath) s.folderPath = newPath;
+          else if (s.folderPath.startsWith(prefix)) s.folderPath = `${newPrefix}${s.folderPath.slice(prefix.length)}`;
+        }
+      }
+      const atts = attachmentsByVaultId.get(vaultId);
+      const attIndex = attachmentIdByPathByVaultId.get(vaultId);
+      if (atts && attIndex) {
+        for (const att of [...atts.values()]) {
+          if (att.path.startsWith(prefix)) {
+            const nextAttPath = `${newPrefix}${att.path.slice(prefix.length)}`;
+            attIndex.delete(att.path);
+            att.path = nextAttPath;
+            att.modified = now;
+            attIndex.set(nextAttPath, att.id);
+          }
+        }
+      }
+
       return renames.map(({ note, oldPath: o, newPath: n }) => ({ id: note.id, oldPath: o, newPath: n }));
     },
 
@@ -370,7 +390,32 @@ export function createMemoryVaultRepository() {
           if (f === path || f.startsWith(prefix)) folders.delete(f);
         }
       }
-      folderConfigsByVaultId.get(vaultId)?.delete(path);
+      const configs = folderConfigsByVaultId.get(vaultId);
+      if (configs) {
+        for (const k of [...configs.keys()]) {
+          if (k === path || k.startsWith(prefix)) configs.delete(k);
+        }
+      }
+      for (const [id, s] of [...folderShares.entries()]) {
+        if (s.ownerVaultId === vaultId && (s.folderPath === path || s.folderPath.startsWith(prefix))) {
+          folderShares.delete(id);
+        }
+      }
+      const atts = attachmentsByVaultId.get(vaultId);
+      const attIndex = attachmentIdByPathByVaultId.get(vaultId);
+      if (atts && attIndex) {
+        const moved = [];
+        for (const att of [...atts.values()]) {
+          if (att.path.startsWith(prefix)) {
+            atts.delete(att.id);
+            attIndex.delete(att.path);
+            moved.push({ ...att, deletedAt: now });
+          }
+        }
+        if (moved.length > 0) {
+          mapOf(attachmentTrashByVaultId, vaultId).set(`folder-${now}-${Math.random().toString(36).slice(2, 8)}`, { batchId: `folder-${now}`, deletedAt: now, items: moved });
+        }
+      }
       return trashed;
     },
 

@@ -83,9 +83,11 @@ export function firstAttachableFileFromDataTransfer(dataTransfer) {
  * attachments say the same thing about one file.
  */
 export function attachmentKindFromName(name) {
-  const ext = String(name || '').toLowerCase().match(/\.[a-z0-9]+$/)?.[0] || '';
+  const lower = String(name || '').toLowerCase();
+  const ext = lower.match(/\.[a-z0-9]+$/)?.[0] || '';
   if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.heic', '.tiff'].includes(ext)) return 'image';
   if (ext === '.pdf') return 'pdf';
+  if (ext === '.weba' || (ext === '.webm' && /^voice-/i.test(lower.split('/').pop() || ''))) return 'audio';
   if (['.mp4', '.mov', '.webm', '.m4v', '.mkv', '.avi', '.mpeg', '.mpg'].includes(ext)) return 'video';
   if (['.mp3', '.m4a', '.wav', '.ogg', '.flac', '.aac', '.opus', '.aiff'].includes(ext)) return 'audio';
   return 'file';
