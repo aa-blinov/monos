@@ -24,6 +24,14 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 30%, transparent);
 }
 
+/* Soft borderless active surface for popover rows and segmented micro-controls: keeps full
+   forced-colors accessibility without drawing a heavy double-bordered box around menu items. */
+.monos-pill-active.monos-pill-active.monos-pill-active {
+  border-color: transparent;
+  background-color: color-mix(in srgb, var(--ui-accent) 14%, transparent);
+  color: var(--ui-ink);
+}
+
 .monos-cta.monos-cta.monos-cta {
   border-color: var(--monos-cta);
   background-color: var(--monos-cta);
@@ -45,6 +53,11 @@
   .ui-selected-surface.ui-selected-surface.ui-selected-surface {
     border-color: Highlight;
     background-color: Highlight;
+  }
+  .monos-pill-active.monos-pill-active.monos-pill-active {
+    border-color: Highlight;
+    background-color: Highlight;
+    color: HighlightText;
   }
   .monos-cta.monos-cta.monos-cta {
     border-color: Highlight;
@@ -118,6 +131,15 @@
   --monos-card-border: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --monos-card-bg: color-mix(in srgb, var(--ui-surface) 62%, var(--ui-bg));
   --monos-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+/* Soften light Gruvbox from saturated yellow (#fbf1c7) to airy warm-cream notebook paper
+   while leaving dark mode and all other palettes untouched. */
+:root[data-theme="gruvbox"][data-mode="light"] {
+  --ui-bg: #fbf8f1;
+  --ui-surface: #f4efe3;
+  --ui-surface-2: #ebe4d4;
+  --monos-card-bg: #ffffff;
 }
 
 /* The kit themes set color-scheme at the root; Monos keeps that on form

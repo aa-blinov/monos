@@ -1,6 +1,7 @@
 import { themes } from './themes.js';
 
 export function themeColorFor(activeTheme, isDarkMode) {
+  if (activeTheme === 'gruvbox' && !isDarkMode) return '#fbf8f1';
   return themes[activeTheme]?.[isDarkMode ? 'dark' : 'light']?.['--bg-primary'] || (isDarkMode ? '#282828' : '#f9f7f2');
 }
 

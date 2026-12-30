@@ -1391,7 +1391,7 @@
         <IconButton
           bare
           on:click={() => dispatch('toggleSidebar')}
-          class="h-11 w-11 shrink-0 justify-center rounded-ui border border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          class="h-11 w-11 shrink-0 justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
           label={$localizedText.sidebar.close}
         >
           <Icon.X class="mx-auto h-5 w-5" strokeWidth="1.7" aria-hidden="true" />

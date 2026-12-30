@@ -6,7 +6,7 @@
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import { boardColumnCount, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags, noteKey } from '../lib/dashboard.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { ChevronDown, Copy, ExternalLink, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal } from 'lucide-svelte';
+  import { Check, ChevronDown, Copy, ExternalLink, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import BoardTags from './BoardTags.svelte';
@@ -402,7 +402,7 @@
           data-testid="board-view-toggle"
           aria-haspopup="dialog"
           aria-expanded={viewMenuOpen}
-          class="inline-flex h-9 max-sm:!h-11 max-sm:!min-h-11 items-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {hasActiveViewGrouping || viewMenuOpen ? 'ui-selected text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 max-sm:!h-11 max-sm:!min-h-11 items-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {hasActiveViewGrouping ? 'monos-pill-active text-[var(--text-primary)]' : viewMenuOpen ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { viewMenuOpen = !viewMenuOpen; }}
         >
           <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -422,42 +422,51 @@
               <div class="space-y-1">
                 <div class="px-2 pb-1 text-[length:var(--text-whisper)] font-medium text-[var(--text-tertiary)]">{$localizedText.app.board.groupLabel}</div>
                 <Button
-                  variant="quiet"
+                  variant="text"
                   size="sm"
                   type="button"
                   data-testid="board-group-none"
                   aria-pressed={!$boardGroupByColor && !$boardGroupByFolder}
-                  class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {!$boardGroupByColor && !$boardGroupByFolder ? 'ui-selected text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                  class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {!$boardGroupByColor && !$boardGroupByFolder ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
                   on:click={() => { $boardGroupByColor = false; $boardGroupByFolder = false; }}
                 >
                   <span>{$localizedText.app.board.groupNone}</span>
+                  {#if !$boardGroupByColor && !$boardGroupByFolder}
+                    <Check size="14" strokeWidth="1.7" class="ml-auto shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />
+                  {/if}
                 </Button>
                 {#if caps.color}
                   <Button
-                    variant="quiet"
+                    variant="text"
                     size="sm"
                     type="button"
                     data-testid="board-group-color"
                     aria-pressed={$boardGroupByColor}
-                    class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByColor ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                    class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByColor ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
                     on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; }}
                   >
                     <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
                     <span>{$localizedText.app.board.groupByColorShort}</span>
+                    {#if $boardGroupByColor}
+                      <Check size="14" strokeWidth="1.7" class="ml-auto shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />
+                    {/if}
                   </Button>
                 {/if}
                 {#if caps.tree}
                   <Button
-                    variant="quiet"
+                    variant="text"
                     size="sm"
                     type="button"
                     data-testid="board-group-folder"
                     aria-pressed={$boardGroupByFolder}
-                    class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByFolder ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                    class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByFolder ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
                     on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; }}
                   >
                     <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
                     <span>{$localizedText.app.board.groupByFolderShort}</span>
+                    {#if $boardGroupByFolder}
+                      <Check size="14" strokeWidth="1.7" class="ml-auto shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />
+                    {/if}
                   </Button>
                 {/if}
               </div>
@@ -469,7 +478,7 @@
                   {#each availableColumnCounts as columnCount}
                     <IconButton
                       bare
-                      class="h-8 flex-1 rounded-ui px-2 text-xs tabular-nums normal-case tracking-normal transition {drawnColumns === columnCount ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+                      class="h-8 flex-1 rounded-ui px-2 text-xs tabular-nums normal-case tracking-normal transition {drawnColumns === columnCount ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
                       label={$localizedText.app.board.columns(columnCount)}
                       pressed={drawnColumns === columnCount}
                       on:click={() => $boardColumns = String(columnCount)}

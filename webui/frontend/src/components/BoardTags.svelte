@@ -66,7 +66,7 @@
         data-testid="board-tags-more"
         aria-haspopup="dialog"
         aria-expanded={open}
-        class="h-9 max-sm:h-11 max-w-36 shrink-0 px-2 font-medium normal-case tracking-normal sm:max-w-none {open ? 'ui-selected text-[var(--text-primary)]' : '!border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'} {$boardTag ? 'max-sm:ui-selected' : ''}"
+        class="h-9 max-sm:h-11 max-w-36 shrink-0 px-2 font-medium normal-case tracking-normal sm:max-w-none {open ? '!border-transparent bg-[var(--bg-secondary)] text-[var(--text-primary)]' : '!border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'} {$boardTag ? 'max-sm:monos-pill-active' : ''}"
         on:click={toggle}
       >
         <Tag size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
@@ -94,15 +94,15 @@
             {#each visible as entry (entry.tag)}
               <li>
                 <Button
-                  variant={$boardTag === entry.tag ? 'secondary' : 'text'}
+                  variant="text"
                   size="sm"
                   data-testid="board-tag-option"
                   aria-pressed={$boardTag === entry.tag}
-                  class="w-full justify-start normal-case tracking-normal {$boardTag === entry.tag ? 'ui-selected' : ''}"
+                  class="w-full justify-start normal-case tracking-normal {$boardTag === entry.tag ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
                   on:click={() => pick($boardTag === entry.tag ? '' : entry.tag)}
                 >
                   <span class="min-w-0 flex-1 truncate text-left">{entry.tag}</span>
-                  {#if $boardTag === entry.tag}<Check size="12" strokeWidth="1.7" aria-hidden="true" />{/if}
+                  {#if $boardTag === entry.tag}<Check size="12" strokeWidth="1.7" class="shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />{/if}
                   <span class="tabular-nums text-[var(--text-tertiary)]">{entry.count}</span>
                 </Button>
               </li>
@@ -118,7 +118,7 @@
         active={true}
         data-testid="board-tag-active"
         title={$localizedText.app.board.clearTag}
-        class="hidden sm:inline-flex h-9 max-w-[12rem] shrink-0 ui-selected font-medium normal-case tracking-normal"
+        class="hidden sm:inline-flex h-9 max-w-[12rem] shrink-0 monos-pill-active font-medium normal-case tracking-normal"
         on:click={clearTag}
       >
         <span class="min-w-0 truncate">{$boardTag}</span>
