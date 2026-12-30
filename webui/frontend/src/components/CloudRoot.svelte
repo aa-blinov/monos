@@ -131,7 +131,9 @@
     <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
       <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} />
     </div>
-    <CloudAuthView {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />
+    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <CloudAuthView {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />
+    </div>
   </div>
 {:else if $cloudSession.status === 'anonymous' || bootFailed}
   <div class="flex app-viewport-min flex-col bg-canvas text-ink" data-testid="cloud-root">

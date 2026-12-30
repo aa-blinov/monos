@@ -572,6 +572,18 @@ textarea::placeholder,
   padding-top: calc(1rem + var(--safe-top));
 }
 
+.safe-auth-shell {
+  padding-top: calc(1.5rem + var(--safe-top));
+  padding-bottom: calc(1.5rem + var(--safe-bottom));
+}
+
+@media (min-width: 640px) {
+  .safe-auth-shell {
+    padding-top: 2rem;
+    padding-bottom: 2rem;
+  }
+}
+
 .safe-bottom {
   padding-bottom: var(--safe-bottom);
 }

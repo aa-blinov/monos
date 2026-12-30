@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import CloudAuthView from './CloudAuthView.svelte';
 import { locale, translations, uiText } from '../lib/strings.js';
+import { get } from 'svelte/store';
+import { themeMode } from '../stores.js';
 import { ApiError } from '../lib/api/client.js';
 import { cloudSession, configureCloudSessionReload, consumeReturnTo } from '../lib/cloud/session.js';
 import { configureVaultRuntime } from '../lib/vault/runtime.js';
@@ -292,4 +294,23 @@ test('password field includes an accessible show/hide toggle', async () => {
   expect(input.getAttribute('type')).toBe('password');
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.showPassword }));
   expect(input.getAttribute('type')).toBe('text');
+});
+
+test('unified auth header groups language and theme controls and keeps login actions in the bottom group', async () => {
+  themeMode.set('light');
+  installFetch({});
+  mount({ path: '/login' });
+  const controls = screen.getByTestId('cloud-auth-controls');
+  const ruBtn = screen.getByRole('button', { name: 'RU' });
+  const themeBtn = screen.getByTestId('cloud-auth-theme-toggle');
+  expect(controls.contains(ruBtn)).toBe(true);
+  expect(controls.contains(themeBtn)).toBe(true);
+  await fireEvent.click(ruBtn);
+  expect(get(locale)).toBe('ru');
+  await fireEvent.click(themeBtn);
+  expect(get(themeMode)).toBe('dark');
+
+  const actions = screen.getByTestId('cloud-login-actions');
+  expect(actions.querySelector('button[type="submit"]')).toBeTruthy();
+  expect(actions.querySelector('a[href="/recovery"]')).toBeTruthy();
 });
