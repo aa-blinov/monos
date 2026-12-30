@@ -318,7 +318,7 @@ async function main() {
     // The note opens by its own address: the tree changes from release to release.
     await page.goto(`${frontendUrl}/notes/Product/Launch%20Plan.md`);
     await page.waitForLoadState('domcontentloaded');
-    await page.locator('input[placeholder="Note Title"]').waitFor();
+    await page.locator('[placeholder="Note Title"]').waitFor();
     // The note's text arrives after the title: without it the screenshot catches an empty note.
     await page.getByRole('heading', { name: 'Monos desktop builds' }).waitFor({ timeout: 30000 });
     await page.screenshot({ path: path.join(outputDir, 'monos-editor.png'), fullPage: false });

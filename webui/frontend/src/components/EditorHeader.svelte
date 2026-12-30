@@ -1,4 +1,5 @@
 <script>
+  import { onMount, tick } from 'svelte';
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
@@ -44,13 +45,36 @@
   export let onOpenSettings = () => {};
   let titleFocused = false;
   let titleInput = null;
+  let titleWrap = null;
+  function autoSizeTitle() {
+    if (!titleInput) return;
+    titleInput.style.height = 'auto';
+    titleInput.style.height = `${titleInput.scrollHeight}px`;
+  }
   $: if (titleInput) {
-    titleInput.oninput = () => onTitleInput();
+    titleInput.oninput = (event) => {
+      const target = event?.currentTarget || titleInput;
+      if (target && /[\r\n]/.test(target.value)) {
+        const cleaned = target.value.replace(/\r?\n/g, ' ');
+        target.value = cleaned;
+        editedTitle = cleaned;
+      }
+      autoSizeTitle();
+      onTitleInput();
+    };
     titleInput.onfocus = () => { titleFocused = true; };
     titleInput.onblur = () => { titleFocused = false; onCommitTitle(); };
     titleInput.onkeydown = titleKeydown;
   }
   $: folded = compact && !titleFocused;
+  $: editedTitle, folded, tick().then(autoSizeTitle);
+  onMount(() => {
+    void tick().then(autoSizeTitle);
+    if (typeof ResizeObserver === 'undefined' || !titleWrap) return undefined;
+    const observer = new ResizeObserver(autoSizeTitle);
+    observer.observe(titleWrap);
+    return () => observer.disconnect();
+  });
   export let onTitleInput = () => {};
   export let onCommitTitle = () => {};
   export let onFinishTitle = () => {};
@@ -171,19 +195,20 @@
   </div>
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->
   <div class="ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))] flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8" class:hidden={folded}>
-    <div class="flex-1 min-w-0">
+    <div class="flex-1 min-w-0" bind:this={titleWrap}>
       <!-- The note's title is the page's heading; the field below is how it is edited. -->
       <h1 class="sr-only">{editedTitle}</h1>
       <FieldControl
         bare
-        type="text"
+        as="textarea"
+        rows="1"
         bind:value={editedTitle}
         bind:inputEl={titleInput}
         readonly={titleLocked || undefined}
         title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
         aria-label={$localizedText.editorHeader.noteTitle}
         placeholder={$localizedText.editorHeader.noteTitle}
-        class="text-lg lg:text-2xl leading-tight font-serif font-medium tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
+        class="block resize-none overflow-hidden text-lg lg:text-2xl leading-tight font-serif font-medium tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
       />
       {#if fileInfo}
         <!-- One sentence: the parts follow each other separated by commas. As plain text the line wraps

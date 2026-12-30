@@ -76,7 +76,7 @@ export async function createBlankNote(page, title) {
   else await page.locator('main').getByRole('button', { name: /^(\+\s*)?New note$/i }).click();
   await page.getByLabel('Name', { exact: true }).fill(title);
   await page.getByRole('button', { name: /^Create$/ }).click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
 }
 
 export async function openNote(page, name) {
@@ -89,7 +89,7 @@ export async function openNote(page, name) {
   const exact = page.getByRole('button', { name: new RegExp(`^\\s*${escaped}`, 'i') });
   const target = (await exact.count()) > 0 ? exact : any;
   await target.first().click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(new RegExp(name, 'i'));
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(new RegExp(name, 'i'));
 }
 
 export async function openBoardCard(page, title, filePath = '') {

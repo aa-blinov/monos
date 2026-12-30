@@ -296,6 +296,7 @@
     rawMode,
     focusMode,
     phone: footerPhone,
+    cloudMode: !localMode,
     canReveal: localMode && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal),
     relatedCount,
     hasTerminal: localMode && Boolean(terminalBridge),

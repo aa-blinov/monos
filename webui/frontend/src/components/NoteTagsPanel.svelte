@@ -28,3 +28,20 @@
     on:change
   />
 </div>
+
+<style>
+  @media (max-width: 639px) {
+    :global([data-panel="tags"] [role="group"] button) {
+      min-width: 2.25rem;
+      min-height: 2.25rem;
+    }
+    :global([data-panel="tags"] [data-testid="property-tags"]) {
+      min-height: 2.25rem;
+    }
+    :global([data-panel="tags"] [data-testid="tag-suggestions"] button) {
+      display: flex;
+      min-height: 2.75rem;
+      align-items: center;
+    }
+  }
+</style>

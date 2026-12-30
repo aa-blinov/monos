@@ -848,6 +848,7 @@ const enText = {
     title: 'Trash',
     hint: 'Notes in the trash are hidden from search, the board and the notes list until you restore them',
     where: 'The files wait in the hidden .trash folder inside your notes folder. Nothing is deleted by itself: a note leaves only when you press Delete forever',
+    whereCloud: 'Trashed notes stay in your cloud vault until you remove them forever. Nothing expires on its own',
     deletedOn(value) {
       return `Deleted ${value}`;
     },
@@ -1311,6 +1312,7 @@ const enText = {
     syncedNow: 'Sent to the repository',
     showFileInFinder: 'Show the file in Finder',
     copyFilePath: 'Copy the file path',
+    copyNotePath: 'Copy note path',
     pathCopied: 'Path copied',
     // One short word under each glyph in the note's footer below sm, where a phone has no tooltip to explain it.
     footer: { folder: 'Folder', tags: 'Tags', due: 'Due', fields: 'Fields', links: 'Links', history: 'History', export: 'Export', more: 'More' },
@@ -2520,6 +2522,7 @@ const ruText = {
     title: 'Корзина',
     hint: 'Заметки в корзине не видны в поиске, на доске и в списке заметок, пока вы их не восстановите',
     where: 'Файлы лежат в скрытой папке .trash внутри папки заметок. Само ничего не удаляется: заметка уходит только по нажатию «Удалить навсегда»',
+    whereCloud: 'Удалённые заметки хранятся в корзине облачного хранилища, пока вы не удалите их навсегда. Само ничего не исчезает',
     deletedOn(value) {
       return `Удалено ${value}`;
     },
@@ -2990,6 +2993,7 @@ const ruText = {
     syncedNow: 'Отправлено в репозиторий',
     showFileInFinder: 'Показать файл в Finder',
     copyFilePath: 'Скопировать путь к файлу',
+    copyNotePath: 'Скопировать путь заметки',
     pathCopied: 'Путь скопирован',
     footer: { folder: 'Папка', tags: 'Теги', due: 'Срок', fields: 'Поля', links: 'Связи', history: 'История', export: 'Экспорт', more: 'Ещё' },
     exportMarkdown: 'Markdown',

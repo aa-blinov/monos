@@ -113,7 +113,7 @@ async function createNoteViaBoard(page, title) {
   await page.getByLabel('Name', { exact: true }).fill(title);
   await page.getByRole('button', { name: /^Create$/ }).click();
   await expect(page.getByTestId('editor-shell')).toBeVisible({ timeout: 20000 });
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
   return noteIdFromUrl(page);
 }
 

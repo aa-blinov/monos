@@ -11,7 +11,7 @@ test('телефон: название заметки и свотчи её цв�
   // notes, and the plain board card is gone by the time this test looks for it.
   await openBoardCard(page, 'Alpha', 'notes/Work/Alpha.md');
 
-  const title = page.locator('input[placeholder="Note Title"]');
+  const title = page.locator('[placeholder="Note Title"]');
   expect((await title.boundingBox()).height).toBeGreaterThanOrEqual(44);
 
   await page.getByTestId('editor-more').click();

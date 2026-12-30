@@ -12,6 +12,14 @@
   import { searchHelp } from '../lib/help-search.js';
   import { renderMarkdownPreview } from '../lib/preview-html.js';
   import { platformKeys } from '../lib/shortcut-label.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
+
+  let vaultMode = 'local';
+  try {
+    vaultMode = getVaultRuntime().mode;
+  } catch {
+    vaultMode = 'local';
+  }
 
   let query = '';
   let searchField;
@@ -33,7 +41,7 @@
     summary: section.summary ? platformKeys(section.summary) : section.summary,
     items: section.items.map((item) => ({ ...item, title: platformKeys(item.title), body: platformKeys(item.body) })),
   }));
-  $: sections = forThisComputer(helpSections($locale));
+  $: sections = forThisComputer(helpSections($locale, vaultMode));
   $: results = searchHelp(sections, query);
   $: if (!activeSection && sections.length) activeSection = sections[0].id;
 
@@ -72,7 +80,7 @@
     const topic = new URLSearchParams(window.location.search).get('topic');
     if (topic) {
       const [sectionId, itemId] = topic.split('/');
-      if (helpSections($locale).some((section) => section.id === sectionId)) {
+      if (helpSections($locale, vaultMode).some((section) => section.id === sectionId)) {
         go(sectionId, itemId);
         return;
       }

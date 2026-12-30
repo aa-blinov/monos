@@ -146,7 +146,7 @@
     { id: 'undo', icon: Undo2, label: shortcutLabel($localizedText.richEditor.undo), run: () => run('undo'), on: false },
     { id: 'redo', icon: Redo2, label: shortcutLabel($localizedText.richEditor.redo), run: () => run('redo'), on: false },
   ];
-  $: menuTools = [...extraTools, ...undoRedoMenuTools];
+  $: menuTools = narrowToolbar ? [...extraTools, ...undoRedoMenuTools] : extraTools;
 
   // What a phone cannot fit in the row: the blocks it is made of, and the three settings of the view. The window is a
   // phone below `sm` (640px), the same line the styles use.
@@ -178,26 +178,27 @@
 
 <svelte:window on:click={closeMoreOnOutsideClick} on:keydown={closeMoreOnEscape} />
 <div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))]" role="presentation" on:mousedown|preventDefault data-more-tools>
+  <div class="relative min-w-0 flex-1">
   {#if toolbarRunsPast}
-    <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-[var(--note-page-panel,var(--bg-primary))] to-transparent lg:hidden" aria-hidden="true" data-testid="toolbar-more-hint"></span>
+    <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[var(--note-page-panel,var(--bg-primary))] to-transparent lg:hidden" aria-hidden="true" data-testid="toolbar-more-hint"></span>
   {/if}
-  <div class="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto toolbar-scroll" role="toolbar" aria-label={$localizedText.richEditor.toolbar} tabindex="0" bind:this={toolbarEl} on:scroll={measureToolbar}>
+  <div class="flex min-w-0 flex-nowrap items-center gap-0 sm:gap-0.5 overflow-x-auto max-sm:pr-6 toolbar-scroll" role="toolbar" aria-label={$localizedText.richEditor.toolbar} tabindex="0" bind:this={toolbarEl} on:scroll={measureToolbar}>
   <!-- Undo/Redo -->
   <!-- Undo and redo are keyboard actions, and on a phone the row opens with what a thumb reaches for: bold and
        italic. The pair waits in «…» there, so nothing is lost. -->
   <span class="contents max-sm:hidden">
     <IconButton bare on:click={() => run('undo')} disabled={!canUndo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
     <IconButton bare on:click={() => run('redo')} disabled={!canRedo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-    <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
+    <span class="w-px h-5 bg-[var(--border-subtle)] mx-1 sm:mx-1.5"></span>
   </span>
 
   <IconButton bare on:click={() => run('toggleBold')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bold ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.bold)}><Bold size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
   <IconButton bare on:click={() => run('toggleItalic')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.italic ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.italic)}><Italic size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
+  <span class="w-px h-5 bg-[var(--border-subtle)] mx-1 sm:mx-1.5"></span>
 
   <IconButton bare on:click={() => run('toggleHeading', { level: 1 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 1 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading1}><Heading1 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
   <IconButton bare on:click={() => run('toggleHeading', { level: 2 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 2 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading2}><Heading2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
+  <span class="w-px h-5 bg-[var(--border-subtle)] mx-1 sm:mx-1.5"></span>
 
   <IconButton bare on:click={() => run('toggleBulletList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bullet ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.bulletList}><List size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
   <IconButton bare on:click={() => run('toggleOrderedList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.ordered ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.numberedList}><ListOrdered size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
@@ -235,6 +236,7 @@
     {/if}
     </div>
   {/if}
+  </div>
   </div>
 
   <!-- The view of the text: its width and the line spacing. Pinned at the right, so they are always at hand — except

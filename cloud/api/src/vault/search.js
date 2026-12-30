@@ -32,8 +32,19 @@ function tokenizeQuery(rawQuery) {
   return tokens;
 }
 
-function buildExcerpt(body, terms) {
-  const clean = String(body ?? '').replace(/^---[\s\S]*?---(\r?\n|$)/, '').replace(/\s+/g, ' ').trim();
+function buildExcerpt(body, terms, title = '') {
+  let raw = String(body ?? '').replace(/^---[\s\S]*?---(\r?\n|$)/, '').trimStart();
+  const normalizedTitle = String(title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (normalizedTitle) {
+    const headingMatch = /^\s*#{1,6}\s+(.+?)\s*#*\s*(?:\r?\n|$)/.exec(raw);
+    if (headingMatch && headingMatch[1].replace(/\s+/g, ' ').trim().toLowerCase() === normalizedTitle) {
+      raw = raw.slice(headingMatch[0].length).trimStart();
+    }
+  }
+  const clean = raw
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!clean) return '';
   const lower = clean.toLowerCase();
   let bestIdx = 0;
@@ -115,7 +126,7 @@ export function searchVaultNotes(rawNotes, { query = '', limit = 50, offset = 0 
         favorite,
         locked,
         modified: new Date(note.updatedAt).toISOString(),
-        excerpt: locked ? '' : buildExcerpt(note.content ?? '', positiveTerms),
+        excerpt: locked ? '' : buildExcerpt(note.content ?? '', positiveTerms, fm.title || stem),
       },
     });
   }

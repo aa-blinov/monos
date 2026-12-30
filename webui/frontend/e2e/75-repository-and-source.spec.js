@@ -26,7 +26,7 @@ test('заметка: исходный Markdown открывается кноп�
   })).json();
 
   await page.goto(`/notes/${created.path.replace(/^notes\//, '').split('/').map(encodeURIComponent).join('/')}`);
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
 
   const toggle = page.getByTestId('source-toggle');
   await expect(toggle).toBeVisible();
@@ -40,7 +40,7 @@ test('заметка: исходный Markdown открывается кноп�
   // instead of trusting a fixed wait on a loaded runner.
   await expect.poll(async () => String((await (await page.request.get(`/api/file?path=${encodeURIComponent(created.path)}`)).json()).content), { timeout: 10_000 })
     .toContain('Edited by hand');
-  await page.locator('input[placeholder="Note Title"]').click();
+  await page.locator('[placeholder="Note Title"]').click();
   // Back to the rich view without losing the text.
   await toggle.click();
   await expect(page.getByTestId('raw-source')).toHaveCount(0);

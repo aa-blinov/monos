@@ -117,7 +117,7 @@
      with 8px above and below. The back arrow and the sidebar toggle are the same button in the same place, so
      they must not step down by four pixels when the screen changes. -->
 <header
-  class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]"
+  class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] sm:gap-2"
   data-sidebar-open={sidebarOpen ? 'true' : 'false'}
 >
   {#if showBack}

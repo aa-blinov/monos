@@ -32,7 +32,7 @@ test('restores a trashed note and opens it', async ({ page }) => {
 
   await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname))
     .toBe(`/notes/${created.path.replace(/^notes\//, '')}`);
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
 
   const restoredInfo = await page.request.get(`/api/file-info?path=${encodeURIComponent(created.path)}`);
   expect(restoredInfo.ok()).toBeTruthy();

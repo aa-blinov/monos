@@ -316,3 +316,66 @@ test('graph returns title on nodes and from/to display paths on edges for NoteMa
   assert.equal(graph.body.edges[0].from, 'notes/Work/Alpha.md');
   assert.equal(graph.body.edges[0].to, 'notes/Work/Beta.md');
 });
+
+test('UX review regressions: attachment kind/folder, trash excerpt/trashedAt, search duplicate heading, and monos-favorite hidden from properties', async (t) => {
+  const f = await setup(t);
+  const a = await f.sessionFor('ux@example.com');
+
+  await f.req('POST', '/folders', { headers: a.headers, body: { path: 'notes/Work' } });
+  const noteRes = await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: {
+      path: 'Work/Launch.md',
+      content: '---\ntitle: Launch Plan\nmonos-favorite: true\nstatus: active\n---\n\n# Launch Plan\n\nShort summary about cloud rollout.\n',
+    },
+  });
+  assert.equal(noteRes.status, 201);
+  const noteId = noteRes.body.note.id;
+
+  // Attachment kind & folder
+  const up = await f.req('POST', `/attachments?noteId=${noteId}&name=preview.png`, {
+    headers: a.headers,
+    rawBody: Buffer.from('fake-png-bytes'),
+    contentType: 'application/octet-stream',
+  });
+  assert.equal(up.status, 201);
+  const listAtt = await f.req('GET', '/attachments/all', { headers: a.headers });
+  assert.equal(listAtt.status, 200);
+  const attItem = listAtt.body.items.find((i) => i.name === 'preview.png');
+  assert.equal(attItem?.kind, 'image');
+  assert.equal(attItem?.folder, 'Work');
+
+  // Search strips duplicate leading # Title heading
+  const search = await f.req('POST', '/search', { headers: a.headers, body: { query: 'rollout' } });
+  assert.equal(search.status, 200);
+  assert.equal(search.body.results[0]?.excerpt, 'Short summary about cloud rollout.');
+
+  // Property table still supports filtering by prop:monos-favorite=true (used by FavoritesView)
+  const table = await f.req('GET', '/notes/table', { headers: a.headers });
+  assert.equal(table.status, 200);
+  assert.ok(table.body.keys.some((k) => k.key === 'status'));
+  const favTable = await f.req('GET', '/notes/table?query=prop:monos-favorite=true', { headers: a.headers });
+  assert.equal(favTable.status, 200);
+  assert.equal(favTable.body.rows.length, 1);
+  assert.equal(favTable.body.rows[0].id, noteId);
+  const detail = await f.req('GET', `/notes/${noteId}`, { headers: a.headers });
+  assert.equal(detail.body.note.favorite, true);
+
+  // Trash returns excerpt and trashedAt (empty excerpt for locked notes)
+  const del = await f.req('DELETE', `/notes/${noteId}`, { headers: a.headers });
+  assert.equal(del.status, 200);
+  const lockedRes = await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: { path: 'Work/Locked.md', content: '---\ntitle: Locked\n---\n\nhidden-trash-body\n' },
+  });
+  await f.req('POST', `/notes/${lockedRes.body.note.id}/lock`, { headers: a.headers, body: { passphrase: 'pw!' } });
+  await f.req('DELETE', `/notes/${lockedRes.body.note.id}`, { headers: a.headers });
+
+  const trash = await f.req('GET', '/trash', { headers: a.headers });
+  assert.equal(trash.status, 200);
+  const trashedLaunch = trash.body.find((item) => item.id === noteId);
+  assert.equal(trashedLaunch?.excerpt, 'Short summary about cloud rollout.');
+  assert.ok(trashedLaunch?.trashedAt);
+  const trashedLocked = trash.body.find((item) => item.id === lockedRes.body.note.id);
+  assert.equal(trashedLocked?.excerpt, '');
+});

@@ -346,9 +346,9 @@ await step('search finds the note by name, from anywhere (⌘K)', async () => {
   const box = win.getByRole('dialog').getByRole('combobox');
   await box.fill('Linked');
   await win.getByRole('option', { name: /Linked note/ }).first().click();
-  await win.locator('input[placeholder="Note Title"]').waitFor();
+  await win.locator('[placeholder="Note Title"]').waitFor();
   // Заметка открывается не мгновенно: ждём, пока в поле будет её название.
-  await poll(async () => (await win.locator('input[placeholder="Note Title"]').inputValue()) === 'Linked note', 'the note opens');
+  await poll(async () => (await win.locator('[placeholder="Note Title"]').inputValue()) === 'Linked note', 'the note opens');
 });
 
 await step('keys: ⌘N opens a new note, Esc closes it, ⌘B hides the sidebar and brings it back', async () => {

@@ -7,7 +7,13 @@
   import { interfaceDateTime } from '../lib/date-format.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   // The trash folder exists only in the desktop app's Finder: the page cannot open a folder in a browser.
-  const canReveal = getVaultRuntime().mode === 'local' && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+  let isCloud = false;
+  try {
+    isCloud = getVaultRuntime().mode === 'cloud';
+  } catch {
+    isCloud = false;
+  }
+  const canReveal = !isCloud && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
 
   export let initialNotes = null;
 
@@ -98,7 +104,7 @@
         <!-- Where the files are and whether anything expires: the two questions a person asks before pressing
              "Delete forever", and neither was answered anywhere. -->
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-tertiary)]" data-testid="trash-where">
-          {$localizedText.trash.where}
+          {isCloud ? $localizedText.trash.whereCloud : $localizedText.trash.where}
         </p>
         {#if canReveal}
           <Button variant="text" size="sm" class="mt-1 justify-start px-0 text-xs normal-case" data-testid="trash-reveal" on:click={() => window.monosMenu.reveal('notes/.trash')}>{$localizedText.trash.showTrashInFinder}</Button>

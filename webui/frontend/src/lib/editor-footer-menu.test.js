@@ -106,6 +106,19 @@ test('конфликт прячет историю; без файла — ист
   assert.ok(byValue(noPath, 'export'));
 });
 
+test('cloudMode использует copyNotePath вместо copyFilePath при наличии строки', () => {
+  const items = buildFooterMenuItems({
+    text: { ...TEXT, copyNotePath: 'Copy note path' },
+    propertiesTitle: 'Fields',
+    terminalLabel: 'Terminal',
+    askAgentLabel: 'Ask agent',
+    icons: ICONS,
+    hasPath: true,
+    cloudMode: true,
+  });
+  assert.equal(byValue(items, 'copy-path').label, 'Copy note path');
+});
+
 test('без оболочки нет терминала и агента; без связей нет related', () => {
   const items = build({ hasTerminal: false, relatedCount: 0 });
   assert.equal(byValue(items, 'terminal'), undefined);

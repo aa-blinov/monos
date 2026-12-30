@@ -32,7 +32,7 @@
   // stay quiet text buttons; they matter to some people, not to everyone.
   // The kit's own variant colour (`text-ink`) is an equal-weight utility and used to win over the label colour,
   // which made the label the colour of its own background; `!` is what keeps the label readable.
-  const primaryAction = '!bg-[var(--text-primary)] !text-[var(--bg-primary)] hover:!opacity-85';
+  const primaryAction = 'monos-cta';
   const kbd = 'rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5 text-[length:var(--text-whisper-lg)] text-[var(--text-primary)]';
 
   $: text = $localizedText.app.welcome;

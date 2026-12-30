@@ -64,13 +64,17 @@ test('строка сохранения видна, retry появляется �
   expect(calls.retry).toBe(1);
 });
 
-test('pin переключается, без репозитория git-кнопки нет', async () => {
-  const { calls } = mount();
+test('pin переключается, сохраняет стабильное имя и не показывает git-кнопку без репозитория', async () => {
+  const { calls, rerender } = mount();
   const pin = screen.getByTestId('property-pin');
   expect(pin.getAttribute('aria-pressed')).toBe('false');
+  expect(pin.getAttribute('aria-label')).toBe(uiText.editor.pinDo);
   await fireEvent.click(pin);
   expect(calls.pin).toBe(1);
   expect(screen.queryByTestId('footer-git-state')).toBeNull();
+  await rerender({ pinnedNow: true });
+  expect(pin.getAttribute('aria-pressed')).toBe('true');
+  expect(pin.getAttribute('aria-label')).toBe(uiText.editor.pinDo);
 });
 
 test('git-кнопка есть при состоянии репозитория и синхронизирует по клику', async () => {

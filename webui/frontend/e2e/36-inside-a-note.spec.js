@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openNote, pickNoteMenuItem, prepareMonos, uniqueTitle } from './support/monos.js';
 
-const titleInput = (page) => page.locator('input[placeholder="Note Title"]');
+const titleInput = (page) => page.locator('[placeholder="Note Title"]');
 const fileOf = async (page, path) => (await page.request.get(`/api/file?path=${encodeURIComponent(path)}`)).json();
 
 test('название — это имя файла: правка названия переименовывает файл и ссылки на него', async ({ page }) => {

@@ -1497,11 +1497,11 @@
             <p class="text-sm font-medium text-[var(--text-primary)]">{$localizedText.sidebar.emptyTitle}</p>
             <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.emptyHint}</p>
             <Button
-              variant="secondary"
+              variant="text"
               size="sm"
               type="button"
               data-testid="sidebar-empty-create"
-              class="mt-1"
+              class="mt-1 !px-0"
               on:click={() => dispatch('openCreateNote')}
             >
               {$localizedText.sidebar.emptyAction}
@@ -2120,5 +2120,11 @@
   :global(.template-preview input[type='checkbox']) {
     margin-right: 0.35rem;
     vertical-align: middle;
+  }
+
+  @media (max-width: 639px) {
+    :global([data-testid="pinned-toggle"]) {
+      min-height: 2.75rem;
+    }
   }
 </style>

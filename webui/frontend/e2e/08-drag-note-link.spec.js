@@ -27,7 +27,7 @@ test('dragging a note from the tree into the editor creates a wiki link', async 
   const target = await targetResponse.json();
 
   await page.goto(`/notes/${target.path.replace(/^notes\//, '')}`);
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(targetTitle);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(targetTitle);
   await expect(page.getByTestId('tree-drop-zone').getByRole('button', { name: sourceTitle })).toBeVisible();
   await expect(page.locator('.ProseMirror')).toBeVisible();
 

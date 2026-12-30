@@ -24,19 +24,19 @@ test('ссылка [[…]] в редакторе: видна как ссылка
   await expect(bar.getByRole('button', { name: new RegExp(`Open “${target}”`) })).toBeVisible();
   expect(page.url()).toBe(sourceUrl);
   await bar.getByRole('button', { name: new RegExp(`Open “${target}”`) }).click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(target);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(target);
 
   // Ctrl/⌘+click opens at once.
   await page.goBack();
   await expect(found).toBeVisible();
   await found.click({ modifiers: ['ControlOrMeta'] });
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(target);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(target);
 
   // A link that leads nowhere creates its note.
   await page.goBack();
   await absent.click();
   await page.getByTestId('wiki-link-bar').getByRole('button', { name: new RegExp(`Create note “${missing}”`) }).click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(missing);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(missing);
 
   const saved = (await (await page.request.get(`/api/file?path=${encodeURIComponent(sourcePath)}`)).json()).content;
   expect(saved).toContain(content);

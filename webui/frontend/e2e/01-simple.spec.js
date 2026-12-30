@@ -68,7 +68,7 @@ test('board mode is a full-width direct-open workspace', async ({ page }) => {
   await page.locator('main').getByRole('button', { name: /^Welcome\b/ }).first().click();
 
   await expect(page).toHaveURL(/\/notes\/Welcome/);
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue('Welcome');
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue('Welcome');
   await expect(editorBody(page)).toContainText('Welcome to Monos.');
 });
 
@@ -100,7 +100,7 @@ Before buying another subscription, inspect the process you are trying to improv
   await card.click();
 
   await expect(page).toHaveURL(/\/notes\/Articles\/Preview%20Layout%20Regression/);
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
   await expect(editorBody(page)).toContainText('Main rule');
 });
 

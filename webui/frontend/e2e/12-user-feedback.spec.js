@@ -209,7 +209,7 @@ test('занятое название предлагает создать коп
   await expect(page.getByRole('alert')).toContainText(/already exists/i);
 
   await page.getByRole('button', { name: `Create as ${title} 2` }).click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(`${title} 2`);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(`${title} 2`);
 });
 
 test('занятое название предлагает открыть существующую заметку', async ({ page }) => {
@@ -227,7 +227,7 @@ test('занятое название предлагает открыть сущ
   await expect(page.getByRole('alert')).toContainText(/already exists/i);
 
   await page.getByRole('button', { name: 'Open the existing note' }).click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
   await expect(editorBody(page)).toContainText('Existing text.');
 });
 

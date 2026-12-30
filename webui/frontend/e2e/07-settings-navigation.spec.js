@@ -23,7 +23,7 @@ test('sidebar tree opens a note from settings', async ({ page }) => {
   await page.getByTestId('tree-drop-zone').getByRole('button', { name: /Welcome/ }).click();
 
   await expect(page).toHaveURL(/\/notes\/Welcome\.md$/);
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue('Welcome');
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue('Welcome');
 });
 
 test('settings navigation remains clickable at compact desktop width', async ({ page }) => {

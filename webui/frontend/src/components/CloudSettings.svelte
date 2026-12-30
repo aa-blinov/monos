@@ -484,7 +484,7 @@
 
           <div class="space-y-2">
             <span class="block text-xs uppercase tracking-[0.12em] text-ink-soft">{$localizedText.settings.colorTheme}</span>
-            <div class="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-6">
+            <div class="grid grid-cols-3 gap-2 sm:gap-3 xl:grid-cols-6">
               {#each Object.entries(themes) as [key, t]}
                 <Card
                   as="button"

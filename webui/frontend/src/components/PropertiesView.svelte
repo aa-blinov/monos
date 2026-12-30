@@ -63,7 +63,7 @@
       const data = await loadPropertyTableRequest({ query: query.trim(), sort, dir });
       if (request !== latest) return;
       rows = Array.isArray(data.rows) ? data.rows : [];
-      keys = Array.isArray(data.keys) ? data.keys : [];
+      keys = (Array.isArray(data.keys) ? data.keys : []).filter((item) => !/^monos-/i.test(String(item.key)));
       total = Number(data.total) || rows.length;
       if (columns === null) columns = defaultColumns(keys);
       else columns = columns.filter((key) => keys.some((item) => item.key === key));

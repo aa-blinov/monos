@@ -14,7 +14,7 @@ test('заметка уходит в корзину без вопроса, и е
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await notice.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue(title);
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
   await expect(notice).toHaveCount(0);
   const trash = await (await page.request.get('/api/notes/trash')).json();
   expect(JSON.stringify(trash)).not.toContain(title);
@@ -25,7 +25,7 @@ test('Ctrl/⌘+N открывает создание заметки откуда
   await page.goto('/');
   await page.keyboard.press('ControlOrMeta+n');
   await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.locator('input[placeholder="Note Title"]').or(page.getByRole('dialog').getByRole('textbox')).first()).toBeFocused();
+  await expect(page.locator('[placeholder="Note Title"]').or(page.getByRole('dialog').getByRole('textbox')).first()).toBeFocused();
 });
 
 test('защита паролем открывается из меню «⋯», а не из свойств', async ({ page }) => {

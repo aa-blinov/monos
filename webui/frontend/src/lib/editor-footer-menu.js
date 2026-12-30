@@ -58,6 +58,7 @@ export function buildFooterMenuItems({
   rawMode = false,
   focusMode = false,
   phone = false,
+  cloudMode = false,
   canReveal = false,
   relatedCount = 0,
   hasTerminal = false,
@@ -86,7 +87,7 @@ export function buildFooterMenuItems({
     // where it is. A phone has no Finder and nothing to paste a disk path into, so these two stay
     // on the computer.
     hasPath && !phone
-      ? { value: 'copy-path', label: text.copyFilePath, icon: Copy, testid: 'menu-copy-path' }
+      ? { value: 'copy-path', label: cloudMode && text.copyNotePath ? text.copyNotePath : text.copyFilePath, icon: Copy, testid: 'menu-copy-path' }
       : null,
     hasPath && !phone && canReveal
       ? { value: 'reveal-file', label: text.showFileInFinder, icon: FolderOpen, testid: 'menu-reveal-file' }

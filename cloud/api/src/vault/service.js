@@ -2,6 +2,7 @@ import path from 'node:path';
 import { CloudError } from '../errors.js';
 import { readValidClock } from '../auth/time.js';
 import { parseFrontmatter, upsertFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
+import { cardExcerpt } from '../../../../webui/frontend/src/lib/card-excerpt.js';
 import {
   displayPathOf,
   stripNotesPrefix,
@@ -72,8 +73,31 @@ const MIME_BY_EXT = {
   '.json': 'application/json; charset=utf-8',
 };
 
+const KIND_BY_EXT = new Map([
+  ['.jpg', 'image'], ['.jpeg', 'image'], ['.png', 'image'], ['.gif', 'image'],
+  ['.webp', 'image'], ['.avif', 'image'], ['.svg', 'image'], ['.bmp', 'image'],
+  ['.heic', 'image'], ['.tiff', 'image'],
+  ['.pdf', 'pdf'],
+  ['.mp4', 'video'], ['.mov', 'video'], ['.webm', 'video'], ['.m4v', 'video'],
+  ['.mkv', 'video'], ['.avi', 'video'],
+  ['.mp3', 'audio'], ['.m4a', 'audio'], ['.wav', 'audio'], ['.ogg', 'audio'],
+  ['.flac', 'audio'], ['.aac', 'audio'], ['.opus', 'audio'],
+]);
+
 export function attachmentMimeForPath(filePath) {
   return MIME_BY_EXT[path.extname(String(filePath ?? '')).toLowerCase()] || 'application/octet-stream';
+}
+
+export function attachmentKind(name) {
+  return KIND_BY_EXT.get(path.extname(String(name ?? '')).toLowerCase()) || 'file';
+}
+
+function attachmentFolderOf(displayPath) {
+  const clean = stripNotesPrefix(displayPath);
+  const parts = clean.split('/').filter(Boolean);
+  const idx = parts.lastIndexOf('_attachments');
+  if (idx > 0) return parts.slice(0, idx).join('/');
+  return '';
 }
 
 export function isRenderableAttachment(filePath) {
@@ -633,7 +657,9 @@ export function createVaultService({
           path: displayPathOf(record.originalPath),
           originalPath: displayPathOf(record.originalPath),
           name: fm.title || stem,
+          excerpt: locked ? '' : cardExcerpt(content, 240, fm.title || stem),
           deletedAt: new Date(record.deletedAt).toISOString(),
+          trashedAt: new Date(record.deletedAt).toISOString(),
           locked,
         };
       }));
@@ -1119,10 +1145,13 @@ export function createVaultService({
       }
       const mapped = items.map((item) => {
         const usedBy = refsByFileName.get(item.name) || [];
+        const displayPath = displayPathOf(item.path);
         return {
           id: item.id,
-          path: displayPathOf(item.path),
+          path: displayPath,
           name: item.name,
+          kind: attachmentKind(item.name),
+          folder: attachmentFolderOf(displayPath),
           size: item.size,
           mime: item.mime,
           modified: new Date(item.modified).toISOString(),

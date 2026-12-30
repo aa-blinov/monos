@@ -733,6 +733,13 @@ textarea::placeholder,
   padding-right: calc(1rem + var(--window-inset-right, 0px) + var(--safe-right));
 }
 
+@media (max-width: 380px) {
+  .window-content-bar {
+    padding-left: calc(0.5rem + var(--window-inset-left, 0px) + var(--safe-left));
+    padding-right: calc(0.5rem + var(--window-inset-right, 0px) + var(--safe-right));
+  }
+}
+
 .window-editor-bar {
   margin-left: -1rem;
   margin-right: -1rem;

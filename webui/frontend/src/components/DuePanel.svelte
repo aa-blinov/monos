@@ -75,7 +75,7 @@
       <span
         data-testid="due-label"
         data-status={status}
-        class="rounded-ui px-2.5 py-1 text-[length:var(--text-whisper-lg)] uppercase {status === 'overdue' ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : status === 'today' ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : 'text-[var(--text-tertiary)]'} tracking-[0.12em]"
+        class="shrink-0 whitespace-nowrap rounded-ui px-2.5 py-1 text-[length:var(--text-whisper-lg)] uppercase {status === 'overdue' ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : status === 'today' ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : 'text-[var(--text-tertiary)]'} tracking-[0.12em]"
       >
         {label}
       </span>

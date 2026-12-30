@@ -17,7 +17,7 @@ for (const name of NAMES) {
     await page.goto('/');
     const card = page.locator('main [role=list]').getByText(name, { exact: true }).first();
     await card.click();
-    const title = page.locator('input[placeholder="Note Title"]');
+    const title = page.locator('[placeholder="Note Title"]');
     await expect(title).toHaveValue(name);
     // The address names this very note, and nothing leaked into the fragment or the query string.
     expect(new URL(page.url()).hash).toBe('');
@@ -37,7 +37,7 @@ test('адрес с битой процентной последовательн
   const shell = await (await page.request.get('/')).text();
   await page.route(/\/notes\/Names\/100%/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: shell }));
   await page.goto('/notes/Names/100%%20done.md');
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue('100% done');
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue('100% done');
   expect(errors.filter((message) => /URI malformed/i.test(message))).toEqual([]);
 });
 
@@ -46,6 +46,6 @@ test('поиск и палитра команд ведут по тому же а
   await page.goto('/');
   await page.getByRole('searchbox').first().fill('C# notes');
   await page.getByRole('button', { name: /C# notes/ }).first().click();
-  await expect(page.locator('input[placeholder="Note Title"]')).toHaveValue('C# notes');
+  await expect(page.locator('[placeholder="Note Title"]')).toHaveValue('C# notes');
   expect(new URL(page.url()).pathname).toContain('C%23%20notes.md');
 });

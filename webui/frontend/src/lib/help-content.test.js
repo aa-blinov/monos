@@ -64,3 +64,25 @@ test('platformKeys: на Mac символы, на остальных Ctrl и Shi
   assert.equal(platformKeys('⌘-click', false), 'Ctrl+click');
   assert.equal(platformKeys('Shift+F10', false), 'Shift+F10');
 });
+
+test('справка для Cloud: одинаковая структура ru/en, без локальных Finder/GitHub/.trash', () => {
+  const ru = helpSections('ru', 'cloud');
+  const en = helpSections('en', 'cloud');
+  assert.deepEqual(shape(ru), shape(en));
+  assert.equal(ru.at(-1).id, 'faq');
+  for (const [lang, sections] of [['ru', ru], ['en', en]]) {
+    const ids = new Set();
+    for (const section of sections) {
+      assert.ok(section.title);
+      for (const item of section.items) {
+        const key = `${section.id}/${item.id}`;
+        assert.ok(!ids.has(key), `${lang}:${key}`);
+        ids.add(key);
+        assert.ok(item.title && item.body.length > 40, `${lang}:${key}`);
+        const text = `${section.summary || ''} ${item.title} ${item.body}`;
+        assert.doesNotMatch(text, /\bFinder\b|репозитори[йя]\s+GitHub|GitHub\s+repo|\.trash|терминал|terminal/i, `${lang}:${key}`);
+      }
+    }
+  }
+  assert.deepEqual(keyRows(ru), keyRows(en));
+});

@@ -173,7 +173,7 @@
         aria-label={$localizedText.cloud.accountMenu}
         data-testid="cloud-account-menu"
         on:keydown={handleMenuKeydown}
-        class="fixed z-[120] w-60 {menuPanelClass}"
+        class="fixed z-[120] min-w-60 w-max max-w-80 {menuPanelClass}"
         style="top: {menuPos.top}px; right: {menuPos.right}px;"
       >
         <div class="flex items-center gap-2 px-3 py-2">

@@ -45,13 +45,14 @@ test('undo/redo готовы по canUndo/canRedo', () => {
   expect(screen.getByRole('button', { name: shortcutLabel(uiText.richEditor.redo) }).disabled).toBe(true);
 });
 
-test('меню «…» называет все инструменты, выбор выполняет и закрывает меню', async () => {
+test('меню «…» называет все редкие инструменты без дублирования undo/redo на широком экране, выбор выполняет и закрывает меню', async () => {
   const { calls } = mount();
   await fireEvent.click(screen.getByRole('button', { name: uiText.richEditor.more }));
   const menu = screen.getByRole('menu');
   const items = menu.querySelectorAll('[role="menuitem"]');
-  // Редкие инструменты плюс undo/redo; в jsdom ряд не меряется, extras в ряд не встают, но меню называет всех.
-  expect(items.length).toBeGreaterThanOrEqual(14);
+  // На широком экране undo/redo уже стоят в панели слева, поэтому в меню — только 12 редких инструментов.
+  expect(items.length).toBe(12);
+  expect(screen.queryByRole('menuitem', { name: new RegExp(uiText.richEditor.undo) })).toBeNull();
   await fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(uiText.richEditor.strikethrough) }));
   expect(calls.run).toEqual([['toggleStrike', undefined]]);
   expect(screen.queryByRole('menu')).toBeNull();
