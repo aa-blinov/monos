@@ -845,9 +845,9 @@
       [&_.ProseMirror_ul[data-type='taskList']]:list-none [&_.ProseMirror_ul[data-type='taskList']]:ml-0
       [&_label]:flex [&_label]:mt-0.5
       [&_.ProseMirror_blockquote]:border-l-2 [&_.ProseMirror_blockquote]:border-[var(--text-primary)] [&_.ProseMirror_blockquote]:pl-4 [&_.ProseMirror_blockquote]:italic [&_.ProseMirror_blockquote]:my-4
-      [&_.ProseMirror_code]:bg-[var(--bg-secondary)] [&_.ProseMirror_code]:px-1.5 [&_.ProseMirror_code]:py-0.5 [&_.ProseMirror_code]:rounded-ui [&_.ProseMirror_code]:text-sm
+      [&_.ProseMirror_code]:bg-[var(--bg-secondary)] [&_.ProseMirror_code]:border [&_.ProseMirror_code]:border-[color-mix(in_srgb,var(--border-subtle)_75%,transparent)] [&_.ProseMirror_code]:px-1.5 [&_.ProseMirror_code]:py-0.5 [&_.ProseMirror_code]:rounded-ui [&_.ProseMirror_code]:text-sm
       [&_.ProseMirror_pre]:bg-[var(--bg-secondary)] [&_.ProseMirror_pre]:p-4 [&_.ProseMirror_pre]:rounded-ui [&_.ProseMirror_pre]:my-4 [&_.ProseMirror_pre]:overflow-x-auto
-      [&_.ProseMirror_pre_code]:bg-transparent [&_.ProseMirror_pre_code]:p-0 [&_.ProseMirror_pre_code]:rounded-none [&_.ProseMirror_pre_code]:text-[length:var(--editor-font-size,16px)]
+      [&_.ProseMirror_pre_code]:bg-transparent [&_.ProseMirror_pre_code]:border-0 [&_.ProseMirror_pre_code]:p-0 [&_.ProseMirror_pre_code]:rounded-none [&_.ProseMirror_pre_code]:text-[length:var(--editor-font-size,16px)]
       [&_.ProseMirror_pre_code[class^='language-']]:text-left
       [&_.ProseMirror_hr]:border-[var(--border-subtle)] [&_.ProseMirror_hr]:my-6
       [&_.ProseMirror_a]:underline [&_.ProseMirror_s]:line-through
@@ -882,13 +882,14 @@
   /* A link to another note reads as a link: the faint hairline vanished next to the text, and "See also Welcome"
      then looked like a sentence about a word rather than a door. The brackets are hidden, so the line is what
      says a note is behind the name. */
-  :global(.ProseMirror .wiki-link) { color: var(--text-primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 70%, transparent); text-underline-offset: 2px; text-decoration-thickness: 1.5px; }
+  :global(.ProseMirror .wiki-link) { color: var(--ui-accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ui-accent) 65%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1.5px; border-radius: var(--radius); transition: background-color 120ms ease; }
+  :global(.ProseMirror .wiki-link:hover) { background: color-mix(in srgb, var(--ui-accent) 12%, transparent); }
   :global(.ProseMirror .external-link) { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 40%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
   /* A path in the text: dotted, because a file on this computer is neither a note nor a web page, and
      Ctrl/⌘+click opens it — the same gesture as the two kinds of link beside it. */
   :global(.ProseMirror .local-file-link) { text-decoration: underline; text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, var(--text-primary) 45%, transparent); text-underline-offset: 3px; cursor: pointer; }
   :global(.ProseMirror .wiki-link-bracket) { font-size: 0; }
-  :global(.ProseMirror .wiki-link-missing) { color: var(--text-secondary); text-decoration-style: dashed; }
+  :global(.ProseMirror .wiki-link-missing) { color: var(--text-secondary); text-decoration-style: dashed; text-decoration-color: color-mix(in srgb, var(--text-secondary) 55%, transparent); }
   :global(.ProseMirror .wiki-link-ambiguous) { text-decoration-style: double; }
   /* flow-root keeps the paragraphs' margins inside the editor: a collapsed margin would stick out past min-height and show a scrollbar on a short note. */
   :global(.ProseMirror) { --editor-caret: color-mix(in srgb, var(--text-primary) 82%, var(--yellow) 18%); display: flow-root; min-height: 100%; outline: none; caret-color: var(--editor-caret); }
@@ -932,15 +933,15 @@
     transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']:hover) {
-    border-color: color-mix(in srgb, var(--text-primary) 55%, var(--border-subtle));
+    border-color: var(--note-accent, var(--monos-cta));
   }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']:focus-visible) {
     outline: none;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--note-accent, var(--text-primary)) 18%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--note-accent, var(--monos-cta)) 22%, transparent);
   }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']:checked) {
-    border-color: var(--note-accent, var(--text-primary));
-    background: var(--note-accent, var(--text-primary));
+    border-color: var(--note-accent, var(--monos-cta));
+    background: var(--note-accent, var(--monos-cta));
   }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']:checked::after) {
     content: '';
@@ -949,7 +950,7 @@
     top: 0.12rem;
     width: 0.28rem;
     height: 0.55rem;
-    border: solid var(--bg-primary);
+    border: solid var(--monos-cta-ink);
     border-width: 0 0.12rem 0.12rem 0;
     transform: rotate(45deg);
   }

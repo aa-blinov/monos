@@ -27,8 +27,8 @@
     return parts.slice(0, -1).join('/');
   }
 
-  function excerptText(value) {
-    return cardExcerpt(value);
+  function excerptText(value, title = '') {
+    return cardExcerpt(value, 240, title);
   }
 
   function dateLocale(currentLocale = 'en') {
@@ -83,7 +83,7 @@
   $: compactTags = tags.slice(0, 2);
   $: visibleTags = compact ? compactTags : tags.slice(0, 3);
   $: hiddenTagCount = Math.max(0, tags.length - visibleTags.length);
-  $: excerpt = excerptText(note?.excerpt);
+  $: excerpt = excerptText(note?.excerpt, note?.name);
   $: visibleExcerpt = highlight && query ? searchSnippet(excerpt, query, compact ? 56 : 180) : excerpt;
   $: pathLabel = (visiblePath(note?.path) || '').replace(/^[^/]+/, (top) => displayFolderName(top, $localizedText));
   $: visibleName = String(note?.name || '');
@@ -100,9 +100,10 @@
   $: openedDateTime = cardDateTime(cardDateValue);
   $: openedDateTitle = cardDateValue ? `${cardDatePrefix} ${cardDateTitle(cardDateValue, $locale)}` : '';
   $: cardStyle = `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 13%, transparent); --note-glow: color-mix(in srgb, ${accent} 18%, transparent);`;
+  $: pinnedRail = note?.pinned && !note?.color ? 'border-l-[3px] border-l-[var(--monos-cta)]' : '';
   $: cardClass = compact
-    ? 'note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 pb-3 pt-3 text-left shadow-sm shadow-black/[0.03] transition hover:border-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)]'
-    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-4 text-left shadow-sm shadow-black/[0.03] transition hover:border-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] sm:px-4 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10';
+    ? `note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] ${pinnedRail} bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))]`
+    : `note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] ${pinnedRail} bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))] sm:px-4 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10`;
 </script>
 
 <div
@@ -133,7 +134,7 @@
       <!-- Pinned notes lead the board; the pin says why this one is first. The word is sr-only text:
            an aria-label on a bare svg without a role is not announced. -->
       <span class="sr-only">{$localizedText.app.board.pinned}</span>
-      <Pin class="mr-1.5 inline-block h-3.5 w-3.5 -translate-y-px align-baseline text-[var(--text-tertiary)]" fill="currentColor" strokeWidth="1.7" aria-hidden="true" data-testid="card-pinned" />
+      <Pin class="mr-1.5 inline-block h-3.5 w-3.5 -translate-y-px align-baseline text-[var(--monos-cta)]" fill="currentColor" strokeWidth="1.7" aria-hidden="true" data-testid="card-pinned" />
     {/if}
     {#if highlight && query}
       {@html highlightExcerpt(shownName, query)}
@@ -170,13 +171,13 @@
       {#if visibleTags.length > 0}
         <span class="flex min-w-0 gap-1.5 overflow-hidden">
           {#each visibleTags as tag}
-            <span class="min-w-0 truncate rounded-ui border border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-primary)_55%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--text-secondary)]">
+            <span class="min-w-0 truncate rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
               #{tag}
             </span>
           {/each}
           <!-- The rest are counted here too: a card that showed two of five tags said the note had two. -->
           {#if hiddenTagCount > 0}
-            <span class="shrink-0 rounded-ui border border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-primary)_55%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--text-secondary)]">
+            <span class="shrink-0 rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
               +{hiddenTagCount}
             </span>
           {/if}
@@ -197,12 +198,12 @@
       <span class="flex h-6 min-w-0 flex-wrap gap-1.5 overflow-hidden">
       {#if visibleTags.length > 0}
         {#each visibleTags as tag}
-          <span class="rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">
+          <span class="rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
             #{tag}
           </span>
         {/each}
         {#if hiddenTagCount > 0}
-          <span class="rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">
+          <span class="rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
             +{hiddenTagCount}
           </span>
         {/if}

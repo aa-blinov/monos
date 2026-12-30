@@ -240,7 +240,7 @@
       data-testid="header-new-note"
       title={$localizedText.app.board.newNoteAria}
       aria-label={$localizedText.app.board.newNoteAria}
-      class="inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 max-sm:min-h-11"
+      class="monos-cta inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 max-sm:min-h-11"
       on:click={newNote}
     >
       <Plus size="20" strokeWidth="1.7" aria-hidden="true" />

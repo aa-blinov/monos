@@ -24,3 +24,10 @@ test('cardExcerpt: длинный текст обрезается многото
   assert.ok(result.length <= 40);
   assert.ok(result.endsWith('…'));
 });
+
+test('cardExcerpt: убирает первый заголовок, если он повторяет имя карточки', () => {
+  assert.equal(cardExcerpt('# Запуск Monos Cloud\n\nКороткий план запуска.', 240, 'Запуск Monos Cloud'), 'Короткий план запуска.');
+  assert.equal(cardExcerpt('#   запуск   monos cloud\n\nКороткий план.', 240, 'Запуск Monos Cloud'), 'Короткий план.');
+  assert.equal(cardExcerpt('# Другой заголовок\n\nТекст.', 240, 'Запуск Monos Cloud'), 'Другой заголовок: Текст.');
+  assert.equal(cardExcerpt('# Запуск Monos Cloud\n\nТекст.'), 'Запуск Monos Cloud: Текст.');
+});

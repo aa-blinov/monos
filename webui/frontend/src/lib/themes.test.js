@@ -236,3 +236,23 @@ test('неизвестная тема в настройке начинает к�
   assert.equal(nextThemeName('nord-dark'), 'gruvbox');
   assert.equal(nextThemeName(undefined), 'gruvbox');
 });
+
+test('подпись тёплой кнопки --monos-cta и акцентные теги проходят AA 4.5:1 во всех 12 парах', () => {
+  const palettes = kitPalettes();
+  assert.equal(palettes.length, 12);
+  const lightShare = Number(appCss.match(/--monos-cta:\s*color-mix\(in srgb, var\(--ui-warning\) (\d+)%, black\)/)?.[1]) / 100;
+  const darkShare = Number(appCss.match(/:root\[data-mode="dark"\]\s*\{[^}]*--monos-cta:\s*color-mix\(in srgb, var\(--ui-warning\) (\d+)%, white\)/)?.[1]) / 100;
+  assert.ok(lightShare > 0 && darkShare > 0, '--monos-cta задан в app.css для светлой и тёмной тем');
+  for (const { name, mode, vars } of palettes) {
+    const cta = mode === 'light'
+      ? mixRgb(vars.warning, [0, 0, 0], lightShare)
+      : mixRgb(vars.warning, [255, 255, 255], darkShare);
+    const ink = mode === 'light' ? [255, 255, 255] : hexToRgb('#141211');
+    const ctaRatio = contrast(rgbToHex(ink), rgbToHex(cta));
+    assert.ok(ctaRatio >= 4.5, `${name}.${mode}: --monos-cta ${rgbToHex(cta)} и --monos-cta-ink дают ${ctaRatio.toFixed(2)}:1`);
+
+    const tagBg = mixRgb(vars.accent, vars.bg, 0.09);
+    const tagRatio = contrast(rgbToHex(vars['accent-text']), rgbToHex(tagBg));
+    assert.ok(tagRatio >= 4.5, `${name}.${mode}: акцентный тег ${rgbToHex(vars['accent-text'])} на ${rgbToHex(tagBg)} даёт ${tagRatio.toFixed(2)}:1`);
+  }
+});

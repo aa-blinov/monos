@@ -69,10 +69,10 @@ test('нижняя панель: «More actions» открывает «Толь�
   await page.getByRole('button', { name: 'More actions' }).click();
 
   await expect(page.getByRole('menuitem', { name: 'Text only' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Show file' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Markdown' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Note color' })).toBeVisible();
 
-  await page.getByRole('menuitem', { name: 'Show file' }).click();
+  await page.getByRole('menuitem', { name: 'Markdown' }).click();
   await expect(page.getByTestId('raw-source')).toBeVisible();
 });
 

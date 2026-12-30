@@ -362,15 +362,19 @@ const pngs = new Map(pngSizes.map((size) => [size, drawIcon(size)]));
 
 const publicDir = path.join(repoRoot, 'webui', 'frontend', 'public');
 const clipperDir = path.join(repoRoot, 'clipper');
-const siteMediaDir = path.join(repoRoot, 'site', 'media');
+const siteDir = path.join(repoRoot, 'site');
+const siteMediaDir = path.join(siteDir, 'media');
 
 for (const dir of [buildDir, publicDir, clipperDir, siteMediaDir]) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'icon.svg'), svg);
 }
 
+const ico = createIco([16, 32, 48, 64, 128, 256].map((size) => ({ size, data: pngs.get(size) })));
 fs.writeFileSync(path.join(buildDir, 'icon.png'), pngs.get(1024));
-fs.writeFileSync(path.join(buildDir, 'icon.ico'), createIco([16, 32, 48, 64, 128, 256].map((size) => ({ size, data: pngs.get(size) }))));
+fs.writeFileSync(path.join(buildDir, 'icon.ico'), ico);
+fs.writeFileSync(path.join(publicDir, 'favicon.ico'), ico);
+fs.writeFileSync(path.join(siteDir, 'favicon.ico'), ico);
 fs.writeFileSync(path.join(buildDir, 'icon.icns'), createIcns([
   { type: 'icp4', data: pngs.get(16) },
   { type: 'icp5', data: pngs.get(32) },

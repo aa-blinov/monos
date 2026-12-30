@@ -475,7 +475,7 @@
       size="sm"
       type="button"
       data-testid="board-new-note"
-      class="h-9 shrink-0 items-center gap-1.5 px-3"
+      class="monos-cta h-9 shrink-0 items-center gap-1.5 px-3"
       on:click={createNote}
     >
       <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -497,8 +497,8 @@
       {#if group.showHeading}
         <div class="flex items-center gap-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">
           <span
-            class="h-3 w-3 rounded-full border border-[var(--border-subtle)]"
-            style="background: {group.color || 'transparent'};"
+            class="h-3 w-3 rounded-full border {group.id === 'pinned' && !group.color ? 'border-[var(--monos-cta)] bg-[var(--monos-cta)]' : 'border-[var(--border-subtle)]'}"
+            style={group.color ? `background: ${group.color};` : undefined}
             aria-hidden="true"
           ></span>
           <span>{group.label}</span>

@@ -44,8 +44,10 @@
   // color (mirrors the dashboard NoteCard tint). When no color is set we fall
   // back to the generic subtle background so selected rows stay visible.
   $: activeBgStyle = active && hasColor
-    ? `background: color-mix(in srgb, ${node.color} 18%, transparent); ${accentStyle}`
-    : accentStyle;
+    ? `background: color-mix(in srgb, ${node.color} 18%, transparent); box-shadow: inset 3px 0 0 ${node.color}; ${accentStyle}`
+    : active
+      ? `box-shadow: inset 3px 0 0 var(--monos-cta); ${accentStyle}`
+      : accentStyle;
 
   function formatFileName(name = '') {
     return name.replace(/\.md$/i, '');

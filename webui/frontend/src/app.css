@@ -12,14 +12,28 @@
    ink (kit 3.5.1): the tint and the edge carry the state, not a coloured word. */
 .ui-selected.ui-selected.ui-selected {
   border-color: var(--ui-accent-text);
-  background-color: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  background-color: color-mix(in srgb, var(--ui-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 30%, transparent);
   color: var(--ui-ink);
 }
 
 /* A selected surface whose text carries a status colour of its own, such as an overdue due date. */
 .ui-selected-surface.ui-selected-surface.ui-selected-surface {
   border-color: var(--ui-accent-text);
-  background-color: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  background-color: color-mix(in srgb, var(--ui-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 30%, transparent);
+}
+
+.monos-cta.monos-cta.monos-cta {
+  border-color: var(--monos-cta);
+  background-color: var(--monos-cta);
+  color: var(--monos-cta-ink);
+}
+
+.monos-cta.monos-cta.monos-cta:hover:not(:disabled) {
+  border-color: var(--monos-cta-hover);
+  background-color: var(--monos-cta-hover);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--monos-cta) 24%, transparent);
 }
 
 @media (forced-colors: active) {
@@ -31,6 +45,11 @@
   .ui-selected-surface.ui-selected-surface.ui-selected-surface {
     border-color: Highlight;
     background-color: Highlight;
+  }
+  .monos-cta.monos-cta.monos-cta {
+    border-color: Highlight;
+    background-color: Highlight;
+    color: HighlightText;
   }
 }
 
@@ -74,12 +93,25 @@
   --red-text: color-mix(in srgb, var(--ui-danger-text) 85%, black);
   --yellow-text: color-mix(in srgb, var(--ui-warning-text) 85%, black);
   --green-text: color-mix(in srgb, var(--ui-success-text) 85%, black);
+
+  /* Warm signature action colour derived from each palette's warning hue, echoing the sun in the Monos logo,
+     paired with a slightly lifted card surface so board cards separate clearly from the canvas. */
+  --monos-cta: color-mix(in srgb, var(--ui-warning) 74%, black);
+  --monos-cta-hover: color-mix(in srgb, var(--ui-warning) 66%, black);
+  --monos-cta-ink: #ffffff;
+  --monos-card-bg: color-mix(in srgb, var(--ui-bg) 52%, white);
+  --monos-card-shadow: 0 1px 2px rgba(40, 32, 24, 0.06), 0 1px 1px rgba(40, 32, 24, 0.03);
 }
 
 :root[data-mode="dark"] {
   --red-text: color-mix(in srgb, var(--ui-danger-text) 85%, white);
   --yellow-text: color-mix(in srgb, var(--ui-warning-text) 85%, white);
   --green-text: color-mix(in srgb, var(--ui-success-text) 85%, white);
+  --monos-cta: color-mix(in srgb, var(--ui-warning) 90%, white);
+  --monos-cta-hover: color-mix(in srgb, var(--ui-warning) 80%, white);
+  --monos-cta-ink: #141211;
+  --monos-card-bg: color-mix(in srgb, var(--ui-surface) 62%, var(--ui-bg));
+  --monos-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
 /* The kit themes set color-scheme at the root; Monos keeps that on form

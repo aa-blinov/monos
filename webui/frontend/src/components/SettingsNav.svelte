@@ -44,8 +44,8 @@
       aria-current={active === item.id ? 'true' : undefined}
       data-nav-id={item.id}
       on:click={() => dispatch('go', item.id)}
-      class="shrink-0 justify-start rounded-ui border-l-2 px-3 py-1.5 text-left text-xs uppercase transition {active === item.id
-        ? 'ui-selected font-bold'
+      class="shrink-0 justify-start rounded-ui border-l-[3px] px-3 py-1.5 text-left text-xs uppercase transition {active === item.id
+        ? 'ui-selected !border-l-[var(--monos-cta)] font-bold'
         : 'border-transparent text-[var(--text-secondary)] hover:bg-transparent hover:text-[var(--text-primary)]'}"
     >{item.label}</Button>
   {/each}

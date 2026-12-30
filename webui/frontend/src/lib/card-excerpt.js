@@ -9,7 +9,7 @@
 const CLOSED = /[.!?…:;]$/;
 const WRAPPED = /[»"”)]$/;
 
-export function cardExcerpt(markdown, maxLength = 240) {
+export function cardExcerpt(markdown, maxLength = 240, title = '') {
   const text = String(markdown || '')
     .replace(/\r\n?/g, '\n')
     .replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '')
@@ -51,6 +51,11 @@ export function cardExcerpt(markdown, maxLength = 240) {
       .replace(/\s+/g, ' ')
       .trim();
     if (line && !/^last opened:/i.test(line)) lines.push({ line, isBlock, isHeading });
+  }
+
+  const normalizedTitle = String(title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (normalizedTitle && lines[0]?.isHeading && lines[0].line.toLowerCase() === normalizedTitle) {
+    lines.shift();
   }
 
   let out = '';

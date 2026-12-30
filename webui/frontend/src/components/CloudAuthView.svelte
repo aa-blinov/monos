@@ -187,7 +187,7 @@
   <div class="safe-auth-shell mx-auto flex w-full max-w-md flex-1 flex-col px-6 sm:justify-center sm:px-4" data-testid="cloud-auth-column">
     <div class="mb-6 flex items-center justify-between gap-3 sm:mb-4" data-testid="cloud-auth-header">
       <div class="flex items-center gap-2">
-        <img src="/icon.svg" alt="" class="h-6 w-6 shrink-0 rounded-ui" aria-hidden="true" />
+        <img src="/icon.svg?v=2" alt="" class="h-6 w-6 shrink-0 rounded-ui" aria-hidden="true" />
         <span class="font-serif text-base font-medium tracking-tight text-ink">Monos</span>
       </div>
       <div class="inline-flex items-center rounded-ui border border-line bg-surface p-0.5" data-testid="cloud-auth-controls">
@@ -271,7 +271,7 @@
               </nav>
             </div>
             <Separator />
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
           </div>
         </form>
       {/if}
@@ -315,7 +315,7 @@
               <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.inviteView.toLogin}</Link>
             </nav>
             <Separator />
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.inviteView.submit}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.inviteView.submit}</Button>
           </div>
         </form>
       {/if}
@@ -334,7 +334,7 @@
                 disabled={busy}
                 autocomplete="off"
               />
-              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
+              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
             </form>
             <Separator />
             <form class="space-y-4" on:submit|preventDefault={submitRequestVerification}>
@@ -410,7 +410,7 @@
                 disabled={busy}
                 autocomplete="new-password"
               />
-              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.recoveryView.confirmSubmit}</Button>
+              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.recoveryView.confirmSubmit}</Button>
             </form>
             {#if error}
               <Notice tone="danger">{error}</Notice>
@@ -474,7 +474,7 @@
               <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.bootstrapView.toLogin}</Link>
             </nav>
             <Separator />
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.bootstrapView.submit}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.bootstrapView.submit}</Button>
           </div>
         </form>
       {/if}
@@ -494,7 +494,7 @@
                 disabled={busy}
                 autocomplete="off"
               />
-              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
+              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
             </form>
             {#if error}
               <Notice tone="danger">{error}</Notice>

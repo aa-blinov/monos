@@ -217,7 +217,7 @@
                 : $localizedText.editorHeader.taskProgress.percent(taskProgress.percent)}
             >
               <span
-                class="h-1 w-14 overflow-hidden rounded-ui bg-[var(--bg-secondary)]"
+                class="h-1.5 w-16 overflow-hidden rounded-ui bg-[var(--bg-secondary)]"
                 role="progressbar"
                 aria-valuemin="0"
                 aria-valuemax="100"
@@ -226,7 +226,7 @@
                 <span
                   class="block h-full rounded-ui transition-[width] duration-300"
                   class:bg-[var(--green)]={taskProgress.isComplete}
-                  class:bg-[var(--text-tertiary)]={!taskProgress.isComplete}
+                  class:bg-[var(--monos-cta)]={!taskProgress.isComplete}
                   style={`width: ${taskProgress.percent}%`}
                 ></span>
               </span>

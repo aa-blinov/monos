@@ -21,6 +21,8 @@ test('манифест описывает Monos для установки: им�
 
 test('страница ссылается на манифест и иконку для iOS, а воркер лежит в корне и не кэширует заметки', () => {
   assert.match(indexHtml, /<link rel="manifest" href="\/manifest\.webmanifest" \/>/);
+  assert.match(indexHtml, /<link rel="icon" href="\/favicon\.ico" sizes="any" \/>/);
+  assert.ok(fs.existsSync(new URL('favicon.ico', publicDir)));
   assert.match(indexHtml, /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png" \/>/);
   assert.ok(fs.existsSync(new URL('apple-touch-icon.png', publicDir)));
   const worker = fs.readFileSync(new URL('sw.js', publicDir), 'utf-8');
