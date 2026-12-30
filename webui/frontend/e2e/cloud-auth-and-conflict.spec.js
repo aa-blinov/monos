@@ -68,9 +68,10 @@ async function waitForDashboard(page) {
 }
 
 async function logoutViaUi(page) {
+  await page.getByTestId('cloud-account-menu-trigger').click();
   await Promise.all([
     page.waitForEvent('load', { timeout: 30000 }),
-    page.getByTestId('cloud-session-bar').getByRole('button', { name: 'Log out' }).click(),
+    page.getByTestId('cloud-account-menu').getByRole('menuitem', { name: 'Log out' }).click(),
   ]);
   await expect(page.getByTestId('cloud-login-form')).toBeVisible({ timeout: 30000 });
 }
@@ -160,11 +161,13 @@ test('invite → unverified denial → verification, with codes read only from t
   await page.locator('[data-testid="cloud-bootstrap-form"] button[type="submit"]').click();
   await waitForDashboard(page);
 
-  // The owner invites the member from the session bar.
-  await page.getByTestId('cloud-session-bar').getByRole('button', { name: 'Invite' }).click();
+  // The owner invites the member from the account menu modal.
+  await page.getByTestId('cloud-account-menu-trigger').click();
+  await page.getByTestId('cloud-account-menu').getByRole('menuitem', { name: 'Invite' }).click();
   await page.locator('#cloud-invite-email').fill(MEMBER.email);
-  await page.getByTestId('cloud-session-bar').getByRole('button', { name: 'Send invite' }).click();
-  await expect(page.getByTestId('cloud-session-bar').getByRole('status')).toBeVisible();
+  await page.getByTestId('cloud-invite-form').getByRole('button', { name: 'Send invite' }).click();
+  await expect(page.getByTestId('cloud-invite-form').getByRole('status')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // The invite code exists only in the explicit development outbox.
   const invites = await readOutbox(page, { purpose: 'invite', email: MEMBER.email });
@@ -203,7 +206,9 @@ test('invite → unverified denial → verification, with codes read only from t
   await page.locator('#cloud-verify-code').fill(verifications[0].code);
   await page.locator('[data-testid="cloud-verify-form"] button[type="submit"]').click();
   await waitForDashboard(page);
+  await page.getByTestId('cloud-account-menu-trigger').click();
   await expect(page.getByTestId('cloud-account-email')).toHaveText(MEMBER.email);
+  await page.keyboard.press('Escape');
 
   // The verified member gets their own empty vault and creates a note there.
   const memberNoteId = await createNoteViaBoard(page, shared.memberNoteTitle);
@@ -345,7 +350,9 @@ test('account switching never shows the previous account’s notes', async ({ pa
   // The owner sees their own notes and none of the member's.
   await loginViaUi(page, OWNER);
   await waitForDashboard(page);
+  await page.getByTestId('cloud-account-menu-trigger').click();
   await expect(page.getByTestId('cloud-account-email')).toHaveText(OWNER.email);
+  await page.keyboard.press('Escape');
   await expect(boardCard(page, shared.ownerNoteTitle)).toBeVisible();
   await expect(page.locator('main').getByRole('button', { name: new RegExp(`^${shared.memberNoteTitle}`) })).toHaveCount(0);
 
@@ -355,7 +362,9 @@ test('account switching never shows the previous account’s notes', async ({ pa
   await page.locator('#cloud-login-password').fill(MEMBER.password);
   await page.locator('[data-testid="cloud-login-form"] button[type="submit"]').click();
   await waitForDashboard(page);
+  await page.getByTestId('cloud-account-menu-trigger').click();
   await expect(page.getByTestId('cloud-account-email')).toHaveText(MEMBER.email);
+  await page.keyboard.press('Escape');
 
   // The member sees their own note and none of the owner's.
   await expect(boardCard(page, shared.memberNoteTitle)).toBeVisible();

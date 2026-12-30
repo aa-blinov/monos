@@ -1873,6 +1873,7 @@
     {focusMode}
     onExitFocus={() => setFocusMode(false)}
     onEnterFocus={() => setFocusMode(true)}
+    onOpenSettings={() => dispatch('openSettings')}
     onBack={() => dispatch('goHome')}
     onTitleInput={() => { titleTouched = true; }}
     onCommitTitle={commitTitle}

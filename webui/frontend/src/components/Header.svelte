@@ -6,6 +6,8 @@
   import { loadTagsRequest } from '../lib/sidebar-api.js';
   import { localizedText } from '../lib/strings.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { cloudSession } from '../lib/cloud/session.js';
+  import CloudSessionBar from './CloudSessionBar.svelte';
   import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, Plus } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
@@ -13,6 +15,7 @@
   // The runtime is installed before the app mounts and changes only across a
   // full document reload, so one capability snapshot per mount is the truth.
   const vault = getVaultRuntime();
+  const isCloud = vault.mode === 'cloud';
   const can = (name) => vault.capabilities.includes(name);
   const caps = { search: can('search'), tags: can('tags.list'), tree: can('tree.read'), create: can('notes.create') };
 
@@ -249,5 +252,12 @@
   >
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
   </IconButton>
+  {/if}
+  {#if isCloud && $cloudSession.user}
+    <CloudSessionBar
+      user={$cloudSession.user}
+      verified={$cloudSession.status === 'verified'}
+      on:openSettings={() => dispatch('openSettings')}
+    />
   {/if}
 </header>

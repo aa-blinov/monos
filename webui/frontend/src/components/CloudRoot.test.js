@@ -104,14 +104,13 @@ test('an anonymous boot shows the login view, imports no App, and requests nothi
   expect(get(cloudSession).status).toBe('anonymous');
 });
 
-test('a verified boot mounts App once, behind the session bar, with the Cloud runtime installed', async () => {
+test('a verified boot mounts App once directly without a top session bar or Cloud badge', async () => {
   verifiedRoutes();
   mount();
   await waitFor(() => expect(loadAppSpy).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
-  expect(screen.getByTestId('cloud-session-bar')).toBeTruthy();
-  expect(screen.getByTestId('cloud-mode').textContent.trim()).toBe(uiText.cloud.mode);
-  expect(screen.getByTestId('cloud-account-email').textContent).toBe(verifiedUser.email);
+  expect(screen.queryByTestId('cloud-mode')).toBeNull();
+  expect(screen.queryByTestId('cloud-session-bar')).toBeNull();
   const runtime = getVaultRuntime();
   expect(runtime.mode).toBe('cloud');
   expect(runtime.vaultId).toBe('vault-1');
@@ -160,21 +159,22 @@ test('a 401 from the Cloud runtime clears the session and reloads once, never mo
   expect(screen.queryByTestId('not-found')).toBeNull(); // the mounted App is gone
 });
 
-test('logout from the session bar revokes, then reloads', async () => {
+test('logout from the unverified account menu revokes, then reloads', async () => {
   const events = [];
   reloadSpy = vi.fn(() => events.push('reload'));
   configureCloudSessionReload(reloadSpy);
   installFetch(
     {
-      [ME]: jsonResponse(200, { user: verifiedUser }),
-      [VAULT]: jsonResponse(200, vaultAnswer),
+      [ME]: jsonResponse(200, { user: unverifiedUser }),
       '/api/cloud/auth/logout': emptyResponse(204),
     },
     events,
   );
   mount();
-  await waitFor(() => expect(screen.getByTestId('cloud-session-bar')).toBeTruthy());
-  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.logout }));
+  await waitFor(() => expect(screen.getByTestId('cloud-account-menu-trigger')).toBeTruthy());
+  await fireEvent.click(screen.getByTestId('cloud-account-menu-trigger'));
+  await waitFor(() => expect(screen.getByTestId('cloud-account-menu')).toBeTruthy());
+  await fireEvent.click(screen.getByRole('menuitem', { name: uiText.cloud.logout }));
   await waitFor(() => expect(reloadSpy).toHaveBeenCalledTimes(1));
   const revokeAt = events.indexOf('fetch:/api/cloud/auth/logout');
   const reloadAt = events.indexOf('reload');
@@ -205,9 +205,13 @@ test('an unverified session reaches only the auth surfaces: no vault request, no
   await waitFor(() => expect(screen.getByTestId('cloud-unverified')).toBeTruthy());
   expect(calls.map((c) => c.url)).toEqual([ME]);
   expect(loadAppSpy).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('cloud-mode')).toBeNull();
+  await fireEvent.click(screen.getByTestId('cloud-account-menu-trigger'));
+  await waitFor(() => expect(screen.getByTestId('cloud-account-menu')).toBeTruthy());
   expect(screen.getByTestId('cloud-account-email').textContent).toBe(unverifiedUser.email);
-  expect(screen.queryByRole('button', { name: uiText.cloud.invite })).toBeNull();
-  expect(screen.getByRole('button', { name: uiText.cloud.logout })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: uiText.cloud.invite })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: uiText.sidebar.settings })).toBeNull();
+  expect(screen.getByRole('menuitem', { name: uiText.cloud.logout })).toBeTruthy();
 });
 
 test('the development entry renders the bootstrap form at /bootstrap', async () => {
@@ -385,8 +389,11 @@ test('a rejected App import renders the localized network error with retry, pres
   expect(alert).toBeTruthy();
   expect(alert.textContent.trim()).toBe(uiText.cloud.errors.network);
 
-  // The session bar and the verified session are preserved.
+  // The fallback account menu and the verified session are preserved.
   expect(screen.getByTestId('cloud-session-bar')).toBeTruthy();
+  expect(screen.queryByTestId('cloud-mode')).toBeNull();
+  await fireEvent.click(screen.getByTestId('cloud-account-menu-trigger'));
+  await waitFor(() => expect(screen.getByTestId('cloud-account-menu')).toBeTruthy());
   expect(screen.getByTestId('cloud-account-email').textContent).toBe(verifiedUser.email);
   expect(get(cloudSession).status).toBe('verified');
   expect(getVaultRuntime().mode).toBe('cloud');

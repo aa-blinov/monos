@@ -1024,13 +1024,14 @@ test('real CloudRoot монтирует real App embedded после verified-с
 
   render(CloudRoot, { reload: reloadSpy, loadApp: () => import('./App.svelte') });
 
-  await waitFor(() => expect(screen.getByTestId('cloud-session-bar')).toBeTruthy());
+  await waitFor(() => expect(screen.getByTestId('cloud-app-host')).toBeTruthy());
   await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy(), { timeout: 10000 });
 
-  // The real embedded path: session bar above, real App board below, Cloud runtime installed.
+  // The real embedded path: real App board mounted directly (Header is stubbed here; Header.test.js covers the account menu).
   expect(getVaultRuntime().mode).toBe('cloud');
-  expect(screen.getByTestId('cloud-account-email').textContent).toBe(cloudUser.email);
+  expect(screen.queryByTestId('cloud-mode')).toBeNull();
   expect(screen.getByTestId('cloud-app-host')).toBeTruthy();
+  expect(screen.getByTestId('header-stub')).toBeTruthy();
   expect(screen.queryByTestId('title-bar'), 'embedded: no desktop title bar').toBeNull();
   expect(screen.queryByTestId('sidebar-stub')).toBeNull();
   expect(screen.queryByText('search visible')).toBeNull();

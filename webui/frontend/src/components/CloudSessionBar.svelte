@@ -1,15 +1,28 @@
 <script>
-  import { Avatar, Badge, Button, Notice, TextField } from '@monos/ui';
+  import { createEventDispatcher, tick } from 'svelte';
+  import { Avatar, Button, Modal, Notice, Portal, TextField } from '@monos/ui';
+  import { LogOut, Settings, UserPlus } from 'lucide-svelte';
+  import { menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { localizedText } from '../lib/strings.js';
   import { cloudErrorText, invite, logout } from '../lib/cloud/session.js';
 
-  // The Cloud account bar above the app: the visible mode, the account email,
-  // the owner-only Invite action, and Logout. It deliberately carries no Local
-  // path, Git, or terminal action — those capabilities do not exist here.
-  // Logout revokes and then reloads the whole document (see lib/cloud/session.js).
+  // Compact Cloud account menu mounted on the right side of the app header:
+  // avatar trigger opening a portaled dropdown with the account email,
+  // owner-only Invite (opens a modal), Settings, and Logout. It deliberately
+  // carries no Local path, Git, or terminal action — those capabilities do not
+  // exist here. Logout revokes and then reloads the whole document.
 
   export let user = null;
   export let verified = false;
+  export let showSettings = true;
+
+  const dispatch = createEventDispatcher();
+
+  let rootEl = null;
+  let triggerEl = null;
+  let menuEl = null;
+  let menuOpen = false;
+  let menuPos = { top: 0, right: 8 };
 
   let inviteOpen = false;
   let inviteEmail = '';
@@ -18,11 +31,86 @@
   let notice = '';
 
   $: canInvite = verified && user?.role === 'owner';
+  $: canShowSettings = verified && showSettings;
+  $: triggerLabel = user?.email || $localizedText.cloud.accountMenu;
 
-  function toggleInvite() {
-    inviteOpen = !inviteOpen;
+  function updateMenuPosition() {
+    if (!triggerEl || typeof window === 'undefined') return;
+    const rect = triggerEl.getBoundingClientRect();
+    menuPos = {
+      top: Math.max(8, Math.round(rect.bottom + 6)),
+      right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+    };
+  }
+
+  async function toggleMenu() {
+    if (menuOpen) {
+      closeMenu();
+      return;
+    }
     error = '';
     notice = '';
+    updateMenuPosition();
+    menuOpen = true;
+    await tick();
+    updateMenuPosition();
+    menuEl?.focus({ preventScroll: true });
+  }
+
+  function closeMenu({ restoreFocus = false } = {}) {
+    if (!menuOpen) return;
+    menuOpen = false;
+    if (restoreFocus) triggerEl?.focus();
+  }
+
+  function handleWindowClick(event) {
+    if (!menuOpen) return;
+    const target = event.target;
+    if (rootEl?.contains(target) || menuEl?.contains(target)) return;
+    closeMenu();
+  }
+
+  function handleWindowKeydown(event) {
+    if (!menuOpen) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu({ restoreFocus: true });
+    }
+  }
+
+  function handleMenuKeydown(event) {
+    const items = [...(menuEl?.querySelectorAll('[role="menuitem"]') ?? [])];
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(index + 1) % items.length].focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length].focus();
+    }
+  }
+
+  function handleWindowResizeOrScroll() {
+    if (menuOpen) updateMenuPosition();
+  }
+
+  function openInvite() {
+    menuOpen = false;
+    error = '';
+    notice = '';
+    inviteOpen = true;
+  }
+
+  function closeInvite() {
+    inviteOpen = false;
+    error = '';
+    notice = '';
+  }
+
+  function handleOpenSettings() {
+    menuOpen = false;
+    dispatch('openSettings');
   }
 
   async function sendInvite() {
@@ -54,47 +142,109 @@
   }
 </script>
 
-<div class="border-b border-line bg-canvas text-ink" data-testid="cloud-session-bar">
-  <div class="flex items-center gap-3 px-4 py-2">
-    <span data-testid="cloud-mode" class="inline-flex shrink-0 items-center">
-      <Badge tone="accent" dot>{$localizedText.cloud.mode}</Badge>
-    </span>
-    <div class="flex min-w-0 flex-1 items-center gap-2">
-      <Avatar name={user?.email ?? ''} size="xs" />
-      <span class="min-w-0 truncate text-sm text-ink-soft" data-testid="cloud-account-email">{user?.email ?? ''}</span>
-    </div>
-    {#if canInvite}
-      <Button variant="secondary" size="sm" disabled={busy} on:click={toggleInvite}>{$localizedText.cloud.invite}</Button>
-    {/if}
-    <Button variant="quiet" size="sm" disabled={busy} on:click={signOut}>{$localizedText.cloud.logout}</Button>
-  </div>
+<svelte:window
+  on:click={handleWindowClick}
+  on:keydown={handleWindowKeydown}
+  on:resize={handleWindowResizeOrScroll}
+  on:scroll|capture={handleWindowResizeOrScroll}
+/>
 
-  {#if inviteOpen && canInvite}
-    <form class="flex flex-wrap items-end gap-3 border-t border-line bg-surface px-4 py-3" data-testid="cloud-invite-form" on:submit|preventDefault={sendInvite}>
-      <div class="min-w-56 flex-1">
-        <TextField
-          id="cloud-invite-email"
-          type="email"
-          variant="boxed"
-          size="sm"
-          label={$localizedText.cloud.inviteEmailLabel}
-          bind:value={inviteEmail}
-          disabled={busy}
-          autocomplete="off"
-        />
-      </div>
-      <Button variant="primary" size="sm" type="submit" disabled={busy} loading={busy}>{$localizedText.cloud.inviteSend}</Button>
-      {#if notice}
-        <div class="w-full">
-          <Notice tone="success">{notice}</Notice>
+<div bind:this={rootEl} class="relative shrink-0" data-testid="cloud-session-bar">
+  <button
+    bind:this={triggerEl}
+    type="button"
+    data-testid="cloud-account-menu-trigger"
+    aria-label={triggerLabel}
+    title={triggerLabel}
+    aria-haspopup="menu"
+    aria-expanded={menuOpen}
+    on:click={toggleMenu}
+    class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] lg:h-10 lg:w-10"
+  >
+    <Avatar name={user?.email ?? ''} size="sm" />
+  </button>
+
+  {#if menuOpen}
+    <Portal>
+      <div
+        bind:this={menuEl}
+        role="menu"
+        tabindex="-1"
+        aria-label={$localizedText.cloud.accountMenu}
+        data-testid="cloud-account-menu"
+        on:keydown={handleMenuKeydown}
+        class="fixed z-[120] w-60 {menuPanelClass}"
+        style="top: {menuPos.top}px; right: {menuPos.right}px;"
+      >
+        <div class="flex items-center gap-2 px-3 py-2">
+          <Avatar name={user?.email ?? ''} size="xs" />
+          <span class="min-w-0 flex-1 truncate text-xs font-medium text-ink" data-testid="cloud-account-email">{user?.email ?? ''}</span>
         </div>
-      {/if}
-    </form>
+        <div class={menuSeparatorClass} role="separator"></div>
+        {#if canInvite}
+          <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={openInvite}>
+            <UserPlus size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.cloud.invite}</span>
+          </Button>
+        {/if}
+        {#if canShowSettings}
+          <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={handleOpenSettings}>
+            <Settings size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.sidebar.settings}</span>
+          </Button>
+        {/if}
+        {#if canInvite || canShowSettings}
+          <div class={menuSeparatorClass} role="separator"></div>
+        {/if}
+        <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={signOut}>
+          <LogOut size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span>{$localizedText.cloud.logout}</span>
+        </Button>
+        {#if error && !inviteOpen}
+          <div class="px-2 pt-2">
+            <Notice tone="danger">{error}</Notice>
+          </div>
+        {/if}
+      </div>
+    </Portal>
   {/if}
 
-  {#if error}
-    <div class="px-4 pb-3">
-      <Notice tone="danger">{error}</Notice>
-    </div>
+  {#if inviteOpen && canInvite}
+    <Portal>
+      <Modal
+        open={true}
+        title={$localizedText.cloud.invite}
+        closeLabel={$localizedText.modal.close}
+        on:close={closeInvite}
+      >
+        <form class="space-y-4" data-testid="cloud-invite-form" on:submit|preventDefault={sendInvite}>
+          <p class="text-xs leading-relaxed text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
+          <TextField
+            id="cloud-invite-email"
+            type="email"
+            variant="boxed"
+            size="sm"
+            label={$localizedText.cloud.inviteEmailLabel}
+            bind:value={inviteEmail}
+            disabled={busy}
+            autocomplete="off"
+          />
+          {#if notice}
+            <Notice tone="success">{notice}</Notice>
+          {/if}
+          {#if error}
+            <Notice tone="danger">{error}</Notice>
+          {/if}
+          <div class="flex justify-end gap-2 pt-1">
+            <Button variant="quiet" size="sm" type="button" disabled={busy} on:click={closeInvite}>
+              {$localizedText.modal.close}
+            </Button>
+            <Button variant="primary" size="sm" type="submit" disabled={busy} loading={busy}>
+              {$localizedText.cloud.inviteSend}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </Portal>
   {/if}
 </div>

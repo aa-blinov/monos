@@ -1268,4 +1268,41 @@ test('Sidebar не держит справку внизу: она живёт п�
 
   expect(screen.queryByTestId('open-help')).toBeNull();
   expect(screen.getByRole('button', { name: uiText.sidebar.settings })).toBeTruthy();
+  expect(screen.queryByTestId('sidebar-empty-hint')).toBeNull();
+});
+
+test('Sidebar показывает подсказку и кнопку создания первой заметки при пустом дереве', async () => {
+  const emptyTree = {
+    path: 'notes',
+    name: 'notes',
+    is_dir: true,
+    children: [],
+    children_loaded: true,
+    children_loading: false,
+    children_has_more: false,
+    children_total: 0,
+    total_notes: 0,
+    pinned: [],
+  };
+  const fetchMock = vi.fn(async (input) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('/api/tree')) return jsonResponse(emptyTree);
+    if (url === '/api/directories') return jsonResponse([]);
+    if (url === '/api/tags') return jsonResponse([]);
+    if (url === '/api/saved-searches') return jsonResponse([]);
+    if (url.startsWith('/api/notes/table')) return jsonResponse({ keys: [] });
+    return jsonResponse({});
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  const onCreateNote = vi.fn();
+  render(Sidebar, { events: { openCreateNote: onCreateNote } });
+
+  await waitFor(() => expect(screen.getByTestId('sidebar-empty-hint')).toBeTruthy());
+  expect(screen.getByText(uiText.sidebar.emptyTitle)).toBeTruthy();
+  expect(screen.getByText(uiText.sidebar.emptyHint)).toBeTruthy();
+
+  await fireEvent.click(screen.getByTestId('sidebar-empty-create'));
+  expect(onCreateNote).toHaveBeenCalledTimes(1);
 });

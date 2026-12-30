@@ -93,6 +93,7 @@ const enText = {
     passwordStrengthLevels: ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'],
     themeLight: 'Light',
     themeDark: 'Dark',
+    accountMenu: 'Account menu',
     settings: {
       title: 'Cloud settings',
       hint: 'Appearance, archive transfer and account settings for this Cloud vault',
@@ -673,6 +674,9 @@ const enText = {
       return `Show more (${shown} of ${total})`;
     },
     empty: 'Empty',
+    emptyTitle: 'No notes yet',
+    emptyHint: 'Your notes and folders will appear here once you create your first note',
+    emptyAction: 'Create your first note',
     notes(count) {
       return `${count} ${count === 1 ? 'Note' : 'Notes'}`;
     },
@@ -1697,6 +1701,7 @@ const ruText = {
     passwordStrengthLevels: ['Очень слабый', 'Слабый', 'Средний', 'Хороший', 'Надёжный'],
     themeLight: 'Светлая',
     themeDark: 'Тёмная',
+    accountMenu: 'Меню аккаунта',
     settings: {
       title: 'Настройки облака',
       hint: 'Внешний вид, перенос архивов и настройки аккаунта для этого облачного хранилища',
@@ -2275,6 +2280,9 @@ const ruText = {
       return `Показать ещё (${shown} из ${total})`;
     },
     empty: 'Пусто',
+    emptyTitle: 'Пока нет заметок',
+    emptyHint: 'Здесь появятся ваши заметки и папки, когда вы создадите первую',
+    emptyAction: 'Создать первую заметку',
     notes(count) {
       const mod10 = count % 10;
       const mod100 = count % 100;

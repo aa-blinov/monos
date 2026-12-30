@@ -6,6 +6,7 @@ import { locale, uiText } from '../lib/strings.js';
 import { HOVER_DELAY } from '../lib/tooltip.js';
 import { isSearching, searchQuery, searchResults, searchHasMore, searchTotal } from '../stores.js';
 import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
+import { cloudSession } from '../lib/cloud/session.js';
 
 function jsonResponse(data, ok = true) {
   return {
@@ -37,6 +38,7 @@ beforeEach(() => {
   searchHasMore.set(false);
   searchTotal.set(0);
   isSearching.set(false);
+  cloudSession.set({ status: 'anonymous', user: null });
 });
 
 afterEach(() => {
@@ -308,4 +310,27 @@ test('Cloud: showSearch false mit newNoteInHeader zeigt Notizerstellung, keine S
   await fireEvent.click(noteButton);
   expect(newNoteHandler).toHaveBeenCalledTimes(1);
   expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([]);
+});
+
+test('Cloud: Header показывает меню аккаунта справа и диспатчит openSettings', async () => {
+  const user = { id: 'user-1', email: 'owner@example.com', role: 'owner', verifiedAt: 1737000000000 };
+  cloudSession.set({ status: 'verified', user });
+  configureVaultRuntime(createCloudRuntime({
+    user,
+    vaultId: 'vault-1',
+    capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+  }));
+  const onOpenSettings = vi.fn();
+  render(Header, {
+    props: { showBack: false, showSearch: false },
+    events: { openSettings: onOpenSettings },
+  });
+
+  expect(screen.queryByTestId('cloud-mode')).toBeNull();
+  const trigger = screen.getByTestId('cloud-account-menu-trigger');
+  await fireEvent.click(trigger);
+  await waitFor(() => expect(screen.getByTestId('cloud-account-menu')).toBeTruthy());
+  expect(screen.getByTestId('cloud-account-email').textContent).toBe(user.email);
+  await fireEvent.click(screen.getByRole('menuitem', { name: uiText.sidebar.settings }));
+  expect(onOpenSettings).toHaveBeenCalledTimes(1);
 });

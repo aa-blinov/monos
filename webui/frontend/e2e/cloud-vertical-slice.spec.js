@@ -126,7 +126,9 @@ test('bootstraps the owner and runs create → board → editor → save → rel
   await page.locator('#cloud-bootstrap-password').fill(OWNER.password);
   await page.locator('[data-testid="cloud-bootstrap-form"] button[type="submit"]').click();
   await waitForDashboard(page);
+  await page.getByTestId('cloud-account-menu-trigger').click();
   await expect(page.getByTestId('cloud-account-email')).toHaveText(OWNER.email);
+  await page.keyboard.press('Escape');
 
   // Create a note from the existing UI.
   await createNoteViaBoard(page, shared.noteTitle);
@@ -191,7 +193,8 @@ test('logout returns to auth, login works again, and a 401 returns to auth with 
   await waitForDashboard(page);
 
   // Logout revokes and reloads the whole document back to the auth view.
-  await page.getByTestId('cloud-session-bar').getByRole('button', { name: 'Log out' }).click();
+  await page.getByTestId('cloud-account-menu-trigger').click();
+  await page.getByTestId('cloud-account-menu').getByRole('menuitem', { name: 'Log out' }).click();
   await expect(page.getByTestId('cloud-login-form')).toBeVisible({ timeout: 30000 });
   await expect(page.getByTestId('cloud-app-host')).toHaveCount(0);
 

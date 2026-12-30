@@ -1376,6 +1376,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:newFolder={() => sidebarComponent?.openNewFolder?.()}
           on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
+          on:openSettings={openSettings}
         />
         {/if}
       <main id="main-content" tabindex="-1" class="flex-1 overflow-hidden relative outline-none">

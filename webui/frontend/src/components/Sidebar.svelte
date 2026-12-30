@@ -1490,33 +1490,50 @@
             <span class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.dropToRoot}</span>
           </div>
         {/if}
-        <!-- Render children directly to hide 'notes' root node -->
-        {#each filteredTree.children || [] as node (node.path)}
-          <FileTree
-            {node}
-            {selectedPath}
-            {selectedPaths}
-            {expandedPaths}
-            searchMode={false}
-            expanded={expandedPaths.has(node.path)}
-            on:navigate={handleSelectFile}
-            on:toggleSelect={handleToggleSelectFile}
-            on:toggleExpand={handleToggleExpand}
-            on:rightClick={handleRightClick}
-            on:moveFile={handleMoveFile}
-            on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
-          />
-        {/each}
-        {#if tree.children_has_more}
-          <Button
-            variant="text"
-            size="sm"
-            type="button"
-            disabled={tree.children_loading}
-            data-testid="tree-root-more"
-            class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            on:click={() => loadChildren('notes', { append: true })}
-          >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
+        {#if (filteredTree.children || []).length === 0 && !tree.children_has_more && !isDragOverRoot}
+          <div class="flex flex-col items-start gap-2 px-3 py-6" data-testid="sidebar-empty-hint">
+            <p class="text-sm font-medium text-[var(--text-primary)]">{$localizedText.sidebar.emptyTitle}</p>
+            <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.emptyHint}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              type="button"
+              data-testid="sidebar-empty-create"
+              class="mt-1"
+              on:click={() => dispatch('openCreateNote')}
+            >
+              {$localizedText.sidebar.emptyAction}
+            </Button>
+          </div>
+        {:else}
+          <!-- Render children directly to hide 'notes' root node -->
+          {#each filteredTree.children || [] as node (node.path)}
+            <FileTree
+              {node}
+              {selectedPath}
+              {selectedPaths}
+              {expandedPaths}
+              searchMode={false}
+              expanded={expandedPaths.has(node.path)}
+              on:navigate={handleSelectFile}
+              on:toggleSelect={handleToggleSelectFile}
+              on:toggleExpand={handleToggleExpand}
+              on:rightClick={handleRightClick}
+              on:moveFile={handleMoveFile}
+              on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
+            />
+          {/each}
+          {#if tree.children_has_more}
+            <Button
+              variant="text"
+              size="sm"
+              type="button"
+              disabled={tree.children_loading}
+              data-testid="tree-root-more"
+              class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              on:click={() => loadChildren('notes', { append: true })}
+            >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
+          {/if}
         {/if}
       </div>
     {:else}

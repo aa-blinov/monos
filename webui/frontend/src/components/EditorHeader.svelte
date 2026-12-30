@@ -5,6 +5,16 @@
   import { ArrowLeft, Maximize2, Menu, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
+  import { cloudSession } from '../lib/cloud/session.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import CloudSessionBar from './CloudSessionBar.svelte';
+
+  let isCloud = false;
+  try {
+    isCloud = getVaultRuntime().mode === 'cloud';
+  } catch {
+    isCloud = false;
+  }
 
   export let editedTitle = '';
   export let currentFile = null;
@@ -31,6 +41,7 @@
   export let onExitFocus = () => {};
   /** The way into text mode, beside it: the mode is worth nothing when only the menu knows it exists. */
   export let onEnterFocus = () => {};
+  export let onOpenSettings = () => {};
   let titleFocused = false;
   let titleInput = null;
   $: if (titleInput) {
@@ -146,6 +157,13 @@
           <PanelRightOpen class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
         {/if}
       </IconButton>
+    {/if}
+    {#if isCloud && !focusMode && $cloudSession.user}
+      <CloudSessionBar
+        user={$cloudSession.user}
+        verified={$cloudSession.status === 'verified'}
+        on:openSettings={onOpenSettings}
+      />
     {/if}
   </div>
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->

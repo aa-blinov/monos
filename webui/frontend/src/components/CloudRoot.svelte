@@ -99,9 +99,11 @@
 
 {#if $cloudSession.status === 'verified' && appReady}
   <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
-    <CloudSessionBar user={$cloudSession.user} verified={true} />
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
+        <div class="flex items-center justify-end px-4 py-2">
+          <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} />
+        </div>
         <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8" data-testid="cloud-app-loading">
           <Spinner size="md" />
           <p class="text-sm text-ink-soft">{$localizedText.cloud.loading}</p>
@@ -109,6 +111,9 @@
       {:then appModule}
         <svelte:component this={appModule.default} embedded={true} />
       {:catch}
+        <div class="flex items-center justify-end px-4 py-2">
+          <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} />
+        </div>
         <div class="flex flex-1 items-center justify-center px-4 py-8" data-testid="cloud-app-load-error">
           <Card padding="lg" class="w-full max-w-sm space-y-4">
             <Notice tone="danger">{$localizedText.cloud.errors.network}</Notice>
@@ -120,7 +125,9 @@
   </div>
 {:else if $cloudSession.status === 'unverified'}
   <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
-    <CloudSessionBar user={$cloudSession.user} verified={false} />
+    <div class="flex items-center justify-end px-4 py-2">
+      <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} />
+    </div>
     <CloudAuthView {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />
   </div>
 {:else if $cloudSession.status === 'anonymous' || bootFailed}
