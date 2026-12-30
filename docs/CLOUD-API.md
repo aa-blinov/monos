@@ -138,9 +138,33 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET | `/api/cloud/print/note` | query `id` or `path` (HTML-escaped) | `200 text/html` |
 | GET | `/api/cloud/print/tree` | query `path` (HTML-escaped) | `200 text/html` |
 | POST | `/api/cloud/print/bundle` | `{ ids, path }` + Origin (HTML-escaped) | `200 text/html` |
-| GET | `/api/cloud/backup/export` | session + verified | `200 application/zip` (includes `monos-transfer.json`) |
-| POST | `/api/cloud/backup/import/preview` | ZIP (`monos-transfer.json` v1 required) + Origin | `200 { formatVersion, direction, notesCount, attachmentsCount, collisions, skipped, totalBytes }` |
-| POST | `/api/cloud/backup/import` | ZIP (`monos-transfer.json` v1 required) + Origin | `200 { imported, ... }` (independent UUIDs) |
+| GET | `/api/cloud/backup/export` | session + verified; optional `folder` | `200 application/zip` (includes `monos-transfer.json`) |
+| POST | `/api/cloud/backup/import/preview` | ZIP (`monos-transfer.json` or Markdown ZIP), Joplin `.jex`, or Evernote `.enex` + Origin | `200 { format, formatVersion, direction, notesCount, attachmentsCount, relinkedCount, unresolved, collisions, skipped, totalBytes }` |
+| POST | `/api/cloud/backup/import` | ZIP, Joplin `.jex`, or Evernote `.enex` + Origin | `200 { format, imported, attachmentsImported, relinkedCount, unresolved, ... }` |
+| PUT | `/api/cloud/notes/:id/e2ee-content` | `{ content, baseVersion }` + session + verified + Origin | `200 { note }` (client-side E2EE decrypt replacement) |
+| GET | `/api/cloud/clip/folders` | Bearer/Clip token OR session + verified | `200 { folders, tags }` |
+| POST | `/api/cloud/clip` | Bearer/Clip token OR session + verified + Origin | `201 { id, path, title, attachmentsSaved }` |
+| GET | `/api/cloud/tasks` | session + verified | `200 { items, counts }` |
+| POST | `/api/cloud/notes/:id/toggle-task` | `{ lineIndex, checked }` or `{ todoCompleted }` + Origin | `200 { id, version }` |
+| GET | `/api/cloud/push/vapid-public-key` | session + verified | `200 { publicKey }` |
+| POST | `/api/cloud/push/subscribe` | `{ endpoint, keys: { p256dh, auth } }` + Origin | `201 { id, endpoint }` |
+| DELETE | `/api/cloud/push/subscribe` | `{ endpoint }` + Origin | `200 { removed }` |
+| POST | `/api/cloud/push/test` | session + verified + Origin | `200 { sent, failed }` |
+| GET | `/api/cloud/notes/:id/share` | session + verified | `200 { shared, token?, url?, hasPassword?, expiresAt? }` |
+| POST | `/api/cloud/notes/:id/share` | `{ expiresInDays?, password? }` + Origin | `201 { shared, token, url, hasPassword, expiresAt }` |
+| DELETE | `/api/cloud/notes/:id/share` | session + verified + Origin | `200 { shared: false }` |
+| GET / POST | `/s/:token` | public (optional password cookie) | `200 text/html` / `401` / `404` |
+| GET | `/s/:token/asset/:name` | public (only referenced attachments in shared note) | `200` binary / `404` |
+| GET | `/api/cloud/shares/folders` | session + verified | `200 { outgoing, incoming }` |
+| POST | `/api/cloud/shares/folders` | `{ folderPath, email, permission }` + Origin | `201 { ... }` |
+| DELETE | `/api/cloud/shares/folders/:id` | owner or recipient + Origin | `200 { deleted }` |
+| GET | `/api/cloud/shared/:shareId/notes` | owner or recipient | `200 { share, notes }` |
+| GET / PUT | `/api/cloud/shared/:shareId/notes/:noteId` | owner or recipient (`write` + `baseVersion` on PUT) | `200 { note }` |
+| GET / PUT | `/api/cloud/inbound-email` | session + verified (+ Origin on PUT) | `200 { configured, enabled, folder, tokenPrefix, webhookBase, ... }` |
+| POST | `/api/cloud/inbound-email/rotate` | session + verified + Origin | `200 { token, webhookUrl, ... }` |
+| POST | `/api/cloud/inbound-email/receive/:token` | secret webhook token (no cookie) | `201 { id, path, title, attachmentsSaved }` |
+| GET | `/api/cloud/ocr/status` | session + verified | `200 { available: { pdf, image }, indexedCount, pendingCount }` |
+| POST | `/api/cloud/ocr/reindex` | session + verified + Origin | `200 { queued, pendingCount }` |
 
 `{ user }` is always exactly the public DTO `{ id, email, role, verifiedAt }`. Password hashes, raw
 invite/verification/recovery codes, session tokens, and token hashes never appear in any response body.

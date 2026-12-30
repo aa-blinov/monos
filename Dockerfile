@@ -16,7 +16,7 @@ FROM node:22-slim AS cloud
 WORKDIR /app
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends poppler-utils \
+  && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus \
   && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production \

@@ -186,6 +186,81 @@ CREATE TABLE IF NOT EXISTS vault_kv (
   value_json TEXT NOT NULL,
   PRIMARY KEY(vault_id, key)
 );
+
+CREATE TABLE IF NOT EXISTS app_kv (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  endpoint TEXT UNIQUE NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
+
+CREATE TABLE IF NOT EXISTS sent_reminders (
+  vault_id TEXT NOT NULL,
+  note_id TEXT NOT NULL,
+  due_value TEXT NOT NULL,
+  sent_at INTEGER NOT NULL,
+  PRIMARY KEY(vault_id, note_id, due_value)
+);
+
+CREATE TABLE IF NOT EXISTS note_shares (
+  token TEXT PRIMARY KEY,
+  vault_id TEXT NOT NULL,
+  note_id TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  password_hash TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_note_shares_vault ON note_shares(vault_id);
+
+CREATE TABLE IF NOT EXISTS folder_shares (
+  id TEXT PRIMARY KEY,
+  owner_vault_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  owner_email TEXT NOT NULL,
+  folder_path TEXT NOT NULL,
+  target_user_id TEXT NOT NULL,
+  target_email TEXT NOT NULL,
+  permission TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(owner_vault_id, folder_path, target_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_folder_shares_owner ON folder_shares(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_folder_shares_target ON folder_shares(target_user_id);
+
+CREATE TABLE IF NOT EXISTS inbound_email_tokens (
+  user_id TEXT PRIMARY KEY,
+  token_hash TEXT UNIQUE NOT NULL,
+  token_prefix TEXT NOT NULL,
+  folder TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS attachment_text (
+  vault_id TEXT NOT NULL,
+  blob_id TEXT NOT NULL,
+  extracted_text TEXT NOT NULL,
+  status TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(vault_id, blob_id)
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS attachments_fts USING fts5(
+  blob_id UNINDEXED,
+  vault_id UNINDEXED,
+  text,
+  tokenize='trigram'
+);
 `;
 
 export function plainRow(row) {
@@ -213,6 +288,12 @@ function runMigrations(db) {
   ensureColumn(db, 'sessions', 'created_at', 'INTEGER');
   ensureColumn(db, 'sessions', 'last_seen_at', 'INTEGER');
   ensureColumn(db, 'sessions', 'user_agent', 'TEXT');
+  ensureColumn(db, 'note_index', 'due', 'TEXT');
+  ensureColumn(db, 'note_index', 'todo', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'note_index', 'todo_completed', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'note_index', 'tasks_open', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'note_index', 'tasks_done', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'note_index', 'source_url', 'TEXT');
 
   db.exec(`
     UPDATE sessions SET id = lower(hex(randomblob(16))) WHERE id IS NULL OR id = '';

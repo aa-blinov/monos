@@ -2,6 +2,7 @@ import { writable } from 'svelte/store';
 import { ApiError, del, get, post } from '../api/client.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
 import { clearCloudOfflineCache, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
+import { lockE2eeSession } from './e2ee.js';
 
 // The Cloud web session over the identity routes at /api/cloud/auth and the
 // vault answer at /api/cloud/vault. Every request is same-origin JSON with
@@ -56,6 +57,7 @@ function setSession(status, user = null) {
 function clearSessionState() {
   setSession('anonymous', null);
   configureVaultRuntime(null);
+  lockE2eeSession();
   void clearCloudOfflineCache();
 }
 

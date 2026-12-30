@@ -1,4 +1,5 @@
 import { derived, writable } from 'svelte/store';
+import { NOTE_COLORS } from './note-colors.js';
 import { syncedWithStorage } from './stores/persisted.js';
 
 export const localeOptions = [
@@ -52,7 +53,20 @@ syncedWithStorage('locale', locale, () => {
   return isSupportedLocale(saved) ? saved : defaultLocale;
 });
 
-const enColorNames = {
+const EN_COLOR_SLOTS = ['Stone', 'Gray', 'Red', 'Orange', 'Yellow', 'Green', 'Aqua', 'Blue', 'Deep blue', 'Purple'];
+const RU_COLOR_SLOTS = ['Камень', 'Серый', 'Красный', 'Оранжевый', 'Жёлтый', 'Зелёный', 'Аква', 'Голубой', 'Синий', 'Фиолетовый'];
+
+function buildPaletteColorNames(slots, legacyMap) {
+  const names = { ...legacyMap };
+  for (const palette of Object.values(NOTE_COLORS)) {
+    palette.forEach((hex, index) => {
+      names[hex] = slots[index];
+    });
+  }
+  return names;
+}
+
+const enColorNames = buildPaletteColorNames(EN_COLOR_SLOTS, {
   '#a89984': 'Stone',
   '#928374': 'Gray',
   '#fb4934': 'Red',
@@ -63,9 +77,9 @@ const enColorNames = {
   '#83a598': 'Blue',
   '#458588': 'Deep blue',
   '#d3869b': 'Purple',
-};
+});
 
-const ruColorNames = {
+const ruColorNames = buildPaletteColorNames(RU_COLOR_SLOTS, {
   '#a89984': 'Камень',
   '#928374': 'Серый',
   '#fb4934': 'Красный',
@@ -76,7 +90,7 @@ const ruColorNames = {
   '#83a598': 'Голубой',
   '#458588': 'Синий',
   '#d3869b': 'Фиолетовый',
-};
+});
 
 const enText = {
   cloud: {

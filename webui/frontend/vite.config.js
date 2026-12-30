@@ -124,6 +124,7 @@ export function buildCloudServiceWorker(outDir = null) {
 // API routes (/api/*, /mcp) and Range requests are never stored in Cache API;
 // note mirrors live in user-scoped IndexedDB and are wiped on logout or 401.
 const SHELL_CACHE = 'monos-cloud-shell-${buildHash}';
+const ATTACH_CACHE = 'monos-cloud-attachments-v1';
 const SHELL_URLS = ${JSON.stringify(shellUrls)};
 
 self.addEventListener('install', (event) => {
@@ -137,7 +138,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE && k.startsWith('monos-cloud-')).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE && k !== ATTACH_CACHE && k.startsWith('monos-cloud-')).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -150,13 +151,69 @@ self.addEventListener('message', (event) => {
   }
 });
 
+self.addEventListener('push', (event) => {
+  let payload = { title: 'Monos Cloud', body: 'Reminder', url: '/tasks' };
+  try {
+    if (event.data) payload = { ...payload, ...event.data.json() };
+  } catch {
+    const text = event.data?.text?.();
+    if (text) payload.body = text;
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'Monos Cloud', {
+      body: payload.body || '',
+      tag: payload.tag || 'monos-cloud-reminder',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      data: { url: payload.url || '/tasks' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.navigate?.(targetUrl);
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(targetUrl);
+    }),
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   if (req.headers.has('range')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp') return;
+
+  if (url.pathname === '/api/cloud/attachments/thumb' || url.pathname === '/api/cloud/attachments/raw') {
+    event.respondWith(
+      caches.open(ATTACH_CACHE).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached && url.searchParams.has('v')) return cached;
+        try {
+          const res = await fetch(req);
+          const len = Number(res.headers.get('content-length') || 0);
+          if (res.ok && (!len || len <= 15 * 1024 * 1024)) {
+            cache.put(req, res.clone()).catch(() => {});
+          }
+          return res;
+        } catch {
+          return cached || Response.error();
+        }
+      }),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp' || url.pathname.startsWith('/s/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

@@ -1,0 +1,219 @@
+<script>
+  import { createEventDispatcher, onMount } from 'svelte';
+  import { Button, Spinner } from '@monos/ui';
+  import { CheckSquare, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { localizedText, locale } from '../lib/strings.js';
+  import { dueLabel } from '../lib/frontmatter.js';
+
+  const dispatch = createEventDispatcher();
+  let loading = true;
+  let error = '';
+  let items = [];
+  let counts = { overdue: 0, today: 0, upcoming: 0, openChecklists: 0, completed: 0 };
+  let filter = 'all'; // 'all' | 'overdue' | 'today' | 'upcoming' | 'completed'
+
+  $: isRu = $locale === 'ru';
+  $: labels = isRu
+    ? {
+        title: 'Задачи и сроки',
+        empty: 'Нет задач или заметок со сроком. Добавьте чекбокс «- [ ]» или дату срока в заметку.',
+        all: 'Все',
+        overdue: 'Просрочено',
+        today: 'Сегодня',
+        upcoming: 'Скоро',
+        completed: 'Готово',
+        openNote: 'Открыть',
+        todoBadge: 'Задача',
+        openChecklists: 'открытых пунктов',
+      }
+    : {
+        title: 'Tasks & Due Dates',
+        empty: 'No tasks or due notes yet. Add a "- [ ]" checklist or due date inside any note.',
+        all: 'All',
+        overdue: 'Overdue',
+        today: 'Today',
+        upcoming: 'Upcoming',
+        completed: 'Completed',
+        openNote: 'Open',
+        todoBadge: 'To-Do',
+        openChecklists: 'open items',
+      };
+
+  async function loadTasks() {
+    loading = true;
+    error = '';
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode === 'cloud') {
+        const data = await runtime.adapter.cloudGet('/api/cloud/tasks');
+        items = Array.isArray(data?.items) ? data.items : [];
+        counts = data?.counts || counts;
+      } else {
+        items = [];
+      }
+    } catch (err) {
+      error = err?.message || 'Failed to load tasks';
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function toggleChecklist(item, task) {
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(item.id)}/toggle-task`, {
+        lineIndex: task.lineIndex,
+        checked: !task.checked,
+      });
+      await loadTasks();
+    } catch (err) {
+      error = err?.message || 'Failed to update task';
+    }
+  }
+
+  async function toggleTodoDone(item) {
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(item.id)}/toggle-task`, {
+        todoCompleted: !item.todoCompleted,
+      });
+      await loadTasks();
+    } catch (err) {
+      error = err?.message || 'Failed to update task';
+    }
+  }
+
+  function formatDue(due) {
+    return dueLabel(due, new Date(), {
+      overdue: (d) => $localizedText.editor.dueOverdue(d),
+      today: $localizedText.editor.dueToday,
+      tomorrow: $localizedText.editor.dueTomorrow,
+      inDays: (d) => $localizedText.editor.dueInDays(d),
+      onDate: (date) => new Intl.DateTimeFormat($locale === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short' }).format(date),
+    });
+  }
+
+  $: filtered = items.filter((item) => {
+    if (filter === 'completed') return item.todoCompleted || (item.tasks.length > 0 && item.tasks.every((t) => t.checked));
+    if (filter === 'overdue') return !item.todoCompleted && item.dueStatus === 'overdue';
+    if (filter === 'today') return !item.todoCompleted && item.dueStatus === 'today';
+    if (filter === 'upcoming') return !item.todoCompleted && (item.dueStatus === 'soon' || item.dueStatus === 'later');
+    return true;
+  });
+
+  onMount(() => { void loadTasks(); });
+</script>
+
+<div class="mx-auto flex h-full w-full max-w-4xl flex-col gap-4 overflow-y-auto px-4 py-6 lg:px-8" data-testid="tasks-view">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">{labels.title}</h1>
+      <p class="mt-0.5 text-xs text-[var(--text-tertiary)]">
+        {counts.openChecklists} {labels.openChecklists}
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-1">
+      {#each [
+        { id: 'all', label: labels.all, count: items.length },
+        { id: 'overdue', label: labels.overdue, count: counts.overdue },
+        { id: 'today', label: labels.today, count: counts.today },
+        { id: 'upcoming', label: labels.upcoming, count: counts.upcoming },
+        { id: 'completed', label: labels.completed, count: counts.completed },
+      ] as tab (tab.id)}
+        <Button
+          variant={filter === tab.id ? 'secondary' : 'text'}
+          size="sm"
+          class="normal-case {filter === tab.id ? 'ui-selected font-semibold' : ''}"
+          on:click={() => { filter = tab.id; }}
+        >
+          {tab.label} <span class="ml-1 tabular-nums text-[var(--text-tertiary)]">{tab.count}</span>
+        </Button>
+      {/each}
+    </div>
+  </div>
+
+  {#if error}
+    <p role="alert" class="rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+  {/if}
+
+  {#if loading}
+    <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
+  {:else if filtered.length === 0}
+    <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{labels.empty}</p>
+  {:else}
+    <div class="space-y-3">
+      {#each filtered as item (item.id)}
+        <article class="rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-start gap-2.5">
+              {#if item.todo}
+                <button
+                  type="button"
+                  class="mt-0.5 shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  aria-label={item.todoCompleted ? 'Mark incomplete' : 'Mark complete'}
+                  on:click={() => toggleTodoDone(item)}
+                >
+                  {#if item.todoCompleted}
+                    <CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" />
+                  {:else}
+                    <Square size="16" strokeWidth="1.7" />
+                  {/if}
+                </button>
+              {/if}
+              <div class="min-w-0">
+                <button
+                  type="button"
+                  class="text-left font-serif text-base font-semibold text-[var(--text-primary)] hover:underline {item.todoCompleted ? 'line-through opacity-60' : ''}"
+                  on:click={() => dispatch('openNote', { id: item.id, path: item.path, name: item.title })}
+                >
+                  {item.title}
+                </button>
+                <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]">
+                  {#if item.category}<span>{item.category}</span>{/if}
+                  {#if item.due}
+                    <span class="inline-flex items-center gap-1 rounded-ui px-1.5 py-0.5 {item.dueStatus === 'overdue' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : item.dueStatus === 'today' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : ''}">
+                      {#if item.dueStatus === 'overdue' && !item.todoCompleted}<AlertCircle size="12" strokeWidth="1.7" />{:else}<CalendarDays size="12" strokeWidth="1.7" />{/if}
+                      {formatDue(item.due)}
+                    </span>
+                  {/if}
+                </div>
+              </div>
+            </div>
+            <Button
+              variant="text"
+              size="sm"
+              class="shrink-0 normal-case"
+              on:click={() => dispatch('openNote', { id: item.id, path: item.path, name: item.title })}
+            >
+              {labels.openNote}
+            </Button>
+          </div>
+          {#if item.tasks.length > 0}
+            <ul class="mt-3 space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
+              {#each item.tasks as task (`${item.id}-${task.lineIndex}`)}
+                <li class="flex items-start gap-2 text-sm">
+                  <button
+                    type="button"
+                    class="mt-0.5 shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    aria-label={task.checked ? 'Uncheck task' : 'Check task'}
+                    on:click={() => toggleChecklist(item, task)}
+                  >
+                    {#if task.checked}
+                      <CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" />
+                    {:else}
+                      <Square size="16" strokeWidth="1.7" />
+                    {/if}
+                  </button>
+                  <span class={task.checked ? 'text-[var(--text-tertiary)] line-through' : 'text-[var(--text-primary)]'}>{task.text}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </article>
+      {/each}
+    </div>
+  {/if}
+</div>

@@ -241,15 +241,25 @@ test('locked notes, attachments, print safety, versioned ZIP transfer, and two-u
   const entries = readZipEntries(exported.body);
   assert.ok(entries.some((e) => e.name === 'monos-transfer.json'));
 
-  // Reject legacy manifest-less ZIP
-  const legacyZip = buildZipBuffer([{ name: 'old.md', data: 'legacy' }]);
-  const legacyRes = await f.req('POST', '/backup/import', {
+  // Reject invalid/unrecognized archive buffers
+  const badRes = await f.req('POST', '/backup/import', {
     headers: b.headers,
-    rawBody: legacyZip,
+    rawBody: Buffer.from('not an archive at all'),
+    contentType: 'application/octet-stream',
+  });
+  assert.equal(badRes.status, 400);
+  assert.equal(badRes.body.code, 'invalid_archive');
+
+  // Accept manifest-less external Markdown ZIPs (Obsidian / Joplin / Notion)
+  const extZip = buildZipBuffer([{ name: 'Imported/External.md', data: '# External\n\nHello from zip' }]);
+  const extPreview = await f.req('POST', '/backup/import/preview', {
+    headers: b.headers,
+    rawBody: extZip,
     contentType: 'application/zip',
   });
-  assert.equal(legacyRes.status, 400);
-  assert.equal(legacyRes.body.code, 'manifest_required');
+  assert.equal(extPreview.status, 200);
+  assert.equal(extPreview.body.format, 'markdown-zip');
+  assert.equal(extPreview.body.notesCount, 1);
 
   // Preview and import Alice's versioned ZIP into Bob's vault
   const preview = await f.req('POST', '/backup/import/preview', {

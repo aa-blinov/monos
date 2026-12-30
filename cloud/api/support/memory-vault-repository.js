@@ -30,6 +30,14 @@ export function createMemoryVaultRepository() {
   const colorsByVaultId = new Map(); // vaultId -> Map<noteId, string|null>
   const lastOpenedByVaultId = new Map(); // vaultId -> Map<noteId, number|null>
   const lockSessions = new Map(); // `${sessionKey}:${vaultId}:${noteId}` -> { userId, sessionKey, vaultId, noteId, lockSession }
+  const appKv = new Map();
+  const pushSubs = new Map(); // endpoint -> sub
+  const sentReminders = new Set();
+  const noteSharesByToken = new Map();
+  const noteSharesByNoteId = new Map();
+  const folderShares = new Map();
+  const inboundEmailByUser = new Map();
+  const attachmentTextByKey = new Map();
 
   function mapOf(outer, key) {
     let inner = outer.get(key);
@@ -206,6 +214,8 @@ export function createMemoryVaultRepository() {
       if (!note) return null;
       notes.delete(noteId);
       pathIndex.delete(note.path);
+      const share = noteSharesByNoteId.get(noteId);
+      if (share) { noteSharesByNoteId.delete(noteId); noteSharesByToken.delete(share.token); }
       const trashed = { ...note, originalPath: note.path, deletedAt: now };
       mapOf(trashedNotesByVaultId, vaultId).set(noteId, trashed);
       return { ...trashed };
@@ -256,6 +266,8 @@ export function createMemoryVaultRepository() {
       if (!note) return null;
       notes.delete(noteId);
       noteIdByPathByVaultId.get(vaultId)?.delete(note.path);
+      const share = noteSharesByNoteId.get(noteId);
+      if (share) { noteSharesByNoteId.delete(noteId); noteSharesByToken.delete(share.token); }
       const versions = versionsByNoteByVaultId.get(vaultId)?.get(noteId) || [];
       versionsByNoteByVaultId.get(vaultId)?.delete(noteId);
       return { note: { ...note }, versions: versions.map((v) => v.version) };
@@ -561,6 +573,159 @@ export function createMemoryVaultRepository() {
         }
       }
       return removedBlobIds;
+    },
+
+    listAllVaults() {
+      return [...vaultsById.values()].map((v) => ({ ...v }));
+    },
+
+    getAppKv(key, fallback = null) {
+      return appKv.has(key) ? clone(appKv.get(key)) : fallback;
+    },
+
+    setAppKv(key, value) {
+      appKv.set(key, clone(value));
+      return clone(value);
+    },
+
+    upsertPushSubscription({ id, userId, endpoint, p256dh, auth, userAgent = null, now }) {
+      assertNow(now);
+      const rec = { id, userId, endpoint, p256dh, auth, userAgent, createdAt: now };
+      pushSubs.set(endpoint, rec);
+      return { ...rec };
+    },
+
+    deletePushSubscription({ userId, endpoint }) {
+      const existing = pushSubs.get(endpoint);
+      if (!existing) return;
+      if (!userId || existing.userId === userId) pushSubs.delete(endpoint);
+    },
+
+    listPushSubscriptionsForUser(userId) {
+      return [...pushSubs.values()].filter((s) => s.userId === userId).map((s) => ({ ...s }));
+    },
+
+    hasSentReminder({ vaultId, noteId, dueValue }) {
+      return sentReminders.has(`${vaultId}:${noteId}:${dueValue}`);
+    },
+
+    markReminderSent({ vaultId, noteId, dueValue }) {
+      sentReminders.add(`${vaultId}:${noteId}:${dueValue}`);
+    },
+
+    upsertNoteShare({ token, vaultId, noteId, now, expiresAt = null, passwordHash = null }) {
+      assertNow(now);
+      const existing = noteSharesByNoteId.get(noteId);
+      const finalToken = existing?.token || token;
+      const rec = { token: finalToken, vaultId, noteId, createdAt: now, expiresAt, passwordHash, hasPassword: Boolean(passwordHash) };
+      noteSharesByNoteId.set(noteId, rec);
+      noteSharesByToken.set(finalToken, rec);
+      return { ...rec };
+    },
+
+    findNoteShareByNoteId({ vaultId, noteId }) {
+      const rec = noteSharesByNoteId.get(noteId);
+      return rec && rec.vaultId === vaultId ? { ...rec } : null;
+    },
+
+    findNoteShareByToken(token) {
+      const rec = noteSharesByToken.get(token);
+      return rec ? { ...rec } : null;
+    },
+
+    deleteNoteShareByNoteId({ vaultId, noteId }) {
+      const rec = noteSharesByNoteId.get(noteId);
+      if (rec && rec.vaultId === vaultId) {
+        noteSharesByNoteId.delete(noteId);
+        noteSharesByToken.delete(rec.token);
+      }
+    },
+
+    upsertFolderShare({ id, ownerVaultId, ownerUserId, ownerEmail, folderPath, targetUserId, targetEmail, permission, now }) {
+      assertNow(now);
+      for (const existing of folderShares.values()) {
+        if (existing.ownerVaultId === ownerVaultId && existing.folderPath === folderPath && existing.targetUserId === targetUserId) {
+          existing.permission = permission;
+          existing.ownerEmail = ownerEmail;
+          existing.targetEmail = targetEmail;
+          return { ...existing };
+        }
+      }
+      const rec = { id, ownerVaultId, ownerUserId, ownerEmail, folderPath, targetUserId, targetEmail, permission, createdAt: now };
+      folderShares.set(id, rec);
+      return { ...rec };
+    },
+
+    listOutgoingFolderShares(ownerUserId) {
+      return [...folderShares.values()].filter((s) => s.ownerUserId === ownerUserId).map((s) => ({ ...s }));
+    },
+
+    listIncomingFolderShares(targetUserId) {
+      return [...folderShares.values()].filter((s) => s.targetUserId === targetUserId).map((s) => ({ ...s }));
+    },
+
+    findFolderShareById(shareId) {
+      const rec = folderShares.get(shareId);
+      return rec ? { ...rec } : null;
+    },
+
+    deleteFolderShare({ shareId, userId }) {
+      const rec = folderShares.get(shareId);
+      if (!rec || (rec.ownerUserId !== userId && rec.targetUserId !== userId)) return false;
+      folderShares.delete(shareId);
+      return true;
+    },
+
+    getInboundEmailConfig(userId) {
+      const rec = inboundEmailByUser.get(userId);
+      return rec ? { ...rec } : null;
+    },
+
+    upsertInboundEmailConfig({ userId, tokenHash, tokenPrefix, folder, enabled, now }) {
+      assertNow(now);
+      const rec = { userId, tokenHash, tokenPrefix, folder, enabled: Boolean(enabled), createdAt: now, updatedAt: now };
+      inboundEmailByUser.set(userId, rec);
+      return { ...rec };
+    },
+
+    findInboundEmailByHash(tokenHash) {
+      for (const rec of inboundEmailByUser.values()) {
+        if (rec.tokenHash === tokenHash) return { ...rec };
+      }
+      return null;
+    },
+
+    upsertAttachmentText({ vaultId, blobId, text, status, now }) {
+      assertNow(now);
+      attachmentTextByKey.set(`${vaultId}:${blobId}`, { text: String(text || ''), status: String(status || 'ok'), updatedAt: now });
+    },
+
+    getAttachmentText({ vaultId, blobId }) {
+      const rec = attachmentTextByKey.get(`${vaultId}:${blobId}`);
+      return rec ? { ...rec } : null;
+    },
+
+    searchAttachmentFts({ vaultId, terms }) {
+      if (!Array.isArray(terms) || terms.length === 0) return [];
+      const prefix = `${vaultId}:`;
+      const out = [];
+      for (const [k, v] of attachmentTextByKey.entries()) {
+        if (!k.startsWith(prefix) || !v.text) continue;
+        const lower = v.text.toLowerCase();
+        if (terms.every((t) => lower.includes(String(t).toLowerCase()))) {
+          out.push({ blobId: k.slice(prefix.length), text: v.text });
+        }
+      }
+      return out;
+    },
+
+    listAttachmentTextStats(vaultId) {
+      const prefix = `${vaultId}:`;
+      let cnt = 0;
+      for (const [k, v] of attachmentTextByKey.entries()) {
+        if (k.startsWith(prefix) && v.status === 'ok') cnt += 1;
+      }
+      return { indexedCount: cnt };
     },
   };
 }

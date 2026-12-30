@@ -129,6 +129,11 @@ export async function startServer({
   }, 5000);
   gcTimer.unref?.();
 
+  const reminderTimer = setInterval(() => {
+    Promise.resolve(app.locals?.checkDueReminders?.()).catch(() => {});
+  }, 60_000);
+  reminderTimer.unref?.();
+
   // M-3: stop() is idempotent and retryable. The latch is held only around the
   // actual close promise: concurrent or repeated calls share one in-flight
   // close, a failed close clears the latch so it can be retried, and an
@@ -139,6 +144,7 @@ export async function startServer({
     stopPromise = (async () => {
       try {
         clearTimeout(gcTimer);
+        clearInterval(reminderTimer);
         if (typeof app.locals?.closeEvents === 'function') app.locals.closeEvents();
         await new Promise((resolve, reject) => {
           server.close((err) => {

@@ -21,6 +21,8 @@
   export let showTagsLink = false;
   export let showPropertiesLink = false;
   export let showSavedSearchesLink = false;
+  export let showTasksLink = false;
+  export let showSharedLink = false;
   /** The place the open screen is, so the row and the list say where the reader stands; empty on a note. */
   export let currentPlace = '';
 
@@ -46,6 +48,12 @@
       ? { value: 'openSavedSearches', label: $localizedText.savedSearches.title, icon: Icon.Bookmark, testid: 'open-saved-searches' }
       : null,
     { value: 'openTemplatesManager', label: $localizedText.sidebar.templates, icon: Icon.LayoutTemplate, testid: 'open-templates' },
+    showTasksLink
+      ? { value: 'openTasks', label: 'Tasks', icon: Icon.CheckSquare, testid: 'open-tasks' }
+      : null,
+    showSharedLink
+      ? { value: 'openShared', label: 'Shared', icon: Icon.Users, testid: 'open-shared' }
+      : null,
     { separator: true },
     { value: 'openTrash', label: $localizedText.sidebar.trash, icon: Icon.Trash2, testid: 'open-trash', danger: true },
   ].filter(Boolean);

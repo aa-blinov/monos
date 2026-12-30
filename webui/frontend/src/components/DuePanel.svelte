@@ -1,8 +1,9 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
-  import { CalendarDays, X } from 'lucide-svelte';
+  import { CalendarDays, Clock, X } from 'lucide-svelte';
   import { localizedText } from '../lib/strings.js';
+  import { combineDueValue, splitDueValue } from '../lib/due-input.js';
 
   /** The due text as typed, two-way: the editor commits it on blur/Enter. */
   export let value = '';
@@ -40,6 +41,14 @@
       dateInputEl.focus();
       dateInputEl.click();
     }
+  }
+  $: parsedDue = splitDueValue(date);
+  function pickDate(nextDate) {
+    dispatch('pick', combineDueValue(nextDate, parsedDue.time));
+  }
+  function pickTime(nextTime) {
+    const baseDate = parsedDue.date || isoDayFromToday(0);
+    dispatch('pick', combineDueValue(baseDate, nextTime));
   }
 </script>
 
@@ -91,7 +100,7 @@
         variant={date === isoDayFromToday(days) ? 'secondary' : 'text'}
         size="sm"
         class="{date === isoDayFromToday(days) ? 'ui-selected' : ''}"
-        on:click={() => dispatch('pick', isoDayFromToday(days))}
+        on:click={() => pickDate(isoDayFromToday(days))}
       >{$localizedText.editor.dueQuick[days]}</Button>
     {/each}
     <span class="relative">
@@ -106,13 +115,24 @@
         bare
         type="date"
         bind:inputEl={dateInputEl}
-        value={date || ''}
+        value={parsedDue.date || ''}
         tabindex="-1"
         aria-label={$localizedText.editor.dueCalendar}
         class="pointer-events-none absolute inset-0 h-full w-full opacity-0"
-        on:change={(event) => dispatch('pick', (event.detail ?? event).target.value)}
+        on:change={(event) => pickDate((event.detail ?? event).target.value)}
       />
     </span>
+  </div>
+  <div class="mt-2 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2">
+    <Clock size="12" strokeWidth="1.7" aria-hidden="true" class="shrink-0 text-[var(--text-tertiary)]" />
+    <input
+      type="time"
+      data-testid="due-time"
+      value={parsedDue.time}
+      aria-label="Reminder time"
+      class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none"
+      on:change={(event) => pickTime(event.currentTarget.value)}
+    />
   </div>
   {#if invalid}
     <p role="alert" class="mt-2 text-[length:var(--text-whisper-lg)] text-[var(--red-text)]">{$localizedText.editor.dueInvalid}</p>

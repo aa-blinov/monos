@@ -25,6 +25,9 @@ test('несуществующие и бессмысленные даты отк
 
 test('29 февраля принимается в високосный год', () => {
   assert.deepEqual(parseDueInput('2028-02-29'), { ok: true, due: '2028-02-29' });
+  assert.deepEqual(parseDueInput('2026-12-31 14:30'), { ok: true, due: '2026-12-31T14:30' });
+  assert.deepEqual(parseDueInput('31.12.2026 09:05'), { ok: true, due: '2026-12-31T09:05' });
+  assert.deepEqual(parseDueInput('2026-12-31T25:00'), { ok: false });
 });
 
 test('в поле показывается точечная запись для русского и ISO для остальных языков', () => {

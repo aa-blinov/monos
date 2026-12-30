@@ -39,6 +39,7 @@ export function buildFooterMenuItems({
     SlidersHorizontal,
     Palette,
     Lock,
+    Share2,
     History,
     Download,
     FileText,
@@ -74,6 +75,9 @@ export function buildFooterMenuItems({
     // so they are named here.
     { value: 'fields', label: propertiesTitle, icon: SlidersHorizontal, testid: 'menu-fields' },
     { value: 'color', label: text.noteColor, icon: Palette, testid: 'toggle-note-color' },
+    cloudMode && !locked && hasPath && Share2
+      ? { value: 'share', label: text.shareNote || 'Share link', icon: Share2, testid: 'menu-share' }
+      : null,
     { value: 'lock', label: text.lockMenu, icon: Lock, testid: 'menu-lock' },
     { separator: true, value: 'sep-note' },
     hasPath && !inConflict
@@ -125,6 +129,7 @@ export function pickFooterMenuAction(value) {
     case 'terminal': return { type: 'terminal' };
     case 'agent': return { type: 'agent' };
     case 'lock': return { type: 'panel', panel: 'lock', anchor: 'lock' };
+    case 'share': return { type: 'panel', panel: 'share', anchor: 'share' };
     case 'fields': return { type: 'panel', panel: 'properties', anchor: 'properties' };
     case 'export': return { type: 'panel', panel: 'export', anchor: 'export' };
     case 'related': return { type: 'panel', panel: 'related' };

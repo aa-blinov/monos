@@ -38,6 +38,18 @@
   } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { exportNotesArchive, importNotesArchive, previewNotesImport } from '../lib/backup.js';
+  import { userCss } from '../lib/user-css.js';
+  import { clearCloudOfflineCache, syncVaultForOffline } from '../lib/cloud/offline.js';
+  import {
+    decryptE2eeNote,
+    e2eeSession,
+    encryptE2eeNote,
+    getActiveE2eePassphrase,
+    isClientE2eeNote,
+    lockE2eeSession,
+    setE2eeAutoEncrypt,
+    unlockE2eeSession,
+  } from '../lib/cloud/e2ee.js';
   import {
     changePassword,
     cloudErrorText,
@@ -188,8 +200,304 @@
   ];
   $: noteModeSelectOptions = [
     { value: 'rich', label: $localizedText.settings.noteModeRich },
+    { value: 'split', label: $locale === 'ru' ? 'Разделить (Markdown + превью)' : 'Split (Markdown + Preview)' },
     { value: 'source', label: $localizedText.settings.noteModeSource },
   ];
+
+  // --- Extended Cloud Integrations State ---
+  let cssOpen = false;
+  let folderList = [];
+  let selectedExportFolder = '';
+  let offlineBusy = false;
+  let offlineStatus = '';
+  let ocrStatus = null;
+  let ocrBusy = false;
+
+  let clipperToken = '';
+  let clipperBusy = false;
+  let clipperError = '';
+
+  let emailCfg = { configured: false, enabled: false, folder: 'Inbox', tokenPrefix: null, webhookBase: '', webhookUrl: '' };
+  let emailBusy = false;
+  let emailStatus = '';
+  let emailError = '';
+
+  let pushSubscribed = false;
+  let pushBusy = false;
+  let pushStatus = '';
+  let pushError = '';
+
+  let e2eePassphrase = '';
+  let e2eeBusy = false;
+  let e2eeStatus = '';
+  let e2eeError = '';
+
+  async function loadExtendedCloudState() {
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      const [dirs, ocr, em] = await Promise.allSettled([
+        runtime.adapter.cloudGet('/api/cloud/directories'),
+        runtime.adapter.cloudGet('/api/cloud/ocr/status'),
+        runtime.adapter.cloudGet('/api/cloud/inbound-email'),
+      ]);
+      if (dirs.status === 'fulfilled' && Array.isArray(dirs.value)) {
+        folderList = dirs.value.map((d) => String(d).replace(/^notes\/?/, '')).filter(Boolean);
+        if (!selectedExportFolder && folderList.length) selectedExportFolder = folderList[0];
+      }
+      if (ocr.status === 'fulfilled' && ocr.value) ocrStatus = ocr.value;
+      if (em.status === 'fulfilled' && em.value) emailCfg = { ...emailCfg, ...em.value };
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+        const reg = await navigator.serviceWorker.getRegistration('/cloud-sw.js');
+        const sub = await reg?.pushManager?.getSubscription?.();
+        pushSubscribed = Boolean(sub);
+      }
+    } catch {
+      // non-fatal settings load
+    }
+  }
+
+  async function exportSelectedFolder() {
+    if (!selectedExportFolder) return;
+    exportBusy = true;
+    dataError = '';
+    dataStatus = '';
+    try {
+      const runtime = getVaultRuntime();
+      const res = await runtime.adapter.cloudFetchRaw(`/api/cloud/backup/export?folder=${encodeURIComponent(selectedExportFolder)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `monos-folder-${selectedExportFolder.replace(/[^a-zA-Z0-9_-]+/g, '-')}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      dataStatus = a.download;
+    } catch (err) {
+      dataError = err?.message || 'Folder export failed';
+    } finally {
+      exportBusy = false;
+    }
+  }
+
+  async function runOfflineSync() {
+    if (offlineBusy || !user?.id) return;
+    offlineBusy = true;
+    offlineStatus = '';
+    try {
+      const runtime = getVaultRuntime();
+      const stats = await syncVaultForOffline(user.id, runtime.adapter, (p) => {
+        offlineStatus = `${p.phase}: ${p.done}/${p.total}`;
+      });
+      offlineStatus = $locale === 'ru'
+        ? `Сохранено: ${stats.notesCached} заметок, ${stats.attachmentsCached} вложений`
+        : `Cached ${stats.notesCached} notes, ${stats.attachmentsCached} attachments`;
+    } catch (err) {
+      offlineStatus = err?.message || 'Offline sync failed';
+    } finally {
+      offlineBusy = false;
+    }
+  }
+
+  async function clearOfflineData() {
+    await clearCloudOfflineCache();
+    offlineStatus = $locale === 'ru' ? 'Офлайн-кэш очищен' : 'Offline cache cleared';
+  }
+
+  async function runOcrReindex() {
+    if (ocrBusy) return;
+    ocrBusy = true;
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudPost('/api/cloud/ocr/reindex', {});
+      ocrStatus = await runtime.adapter.cloudGet('/api/cloud/ocr/status');
+    } catch { /* ignore */ } finally {
+      ocrBusy = false;
+    }
+  }
+
+  async function createClipperToken() {
+    if (clipperBusy) return;
+    clipperBusy = true;
+    clipperError = '';
+    try {
+      const runtime = getVaultRuntime();
+      const res = await runtime.adapter.cloudPost('/api/cloud/mcp/tokens', { name: 'Web Clipper' });
+      clipperToken = res?.token || '';
+      void loadMcpTokensAndAudit();
+    } catch (err) {
+      clipperError = err?.body?.detail || err?.message || 'Failed to create token';
+    } finally {
+      clipperBusy = false;
+    }
+  }
+
+  async function saveEmailConfig(nextEnabled = emailCfg.enabled) {
+    if (emailBusy) return;
+    emailBusy = true;
+    emailError = '';
+    emailStatus = '';
+    try {
+      const runtime = getVaultRuntime();
+      const res = await runtime.adapter.cloudPut('/api/cloud/inbound-email', {
+        enabled: Boolean(nextEnabled),
+        folder: emailCfg.folder || 'Inbox',
+      });
+      emailCfg = { ...emailCfg, ...res, webhookUrl: res.webhookUrl || emailCfg.webhookUrl };
+      emailStatus = $locale === 'ru' ? 'Сохранено' : 'Saved';
+    } catch (err) {
+      emailError = err?.body?.detail || err?.message || 'Failed';
+    } finally {
+      emailBusy = false;
+    }
+  }
+
+  async function rotateEmailToken() {
+    if (emailBusy) return;
+    emailBusy = true;
+    emailError = '';
+    try {
+      const runtime = getVaultRuntime();
+      const res = await runtime.adapter.cloudPost('/api/cloud/inbound-email/rotate', {});
+      emailCfg = { ...emailCfg, ...res };
+    } catch (err) {
+      emailError = err?.body?.detail || err?.message || 'Failed';
+    } finally {
+      emailBusy = false;
+    }
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const output = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i += 1) output[i] = rawData.charCodeAt(i);
+    return output;
+  }
+
+  async function togglePushSubscription() {
+    if (pushBusy) return;
+    pushBusy = true;
+    pushError = '';
+    pushStatus = '';
+    try {
+      const runtime = getVaultRuntime();
+      const reg = await navigator.serviceWorker?.getRegistration?.('/cloud-sw.js');
+      if (!reg) throw new Error($locale === 'ru' ? 'Service worker не активен' : 'Service worker not registered');
+      if (pushSubscribed) {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await runtime.adapter.cloudDel('/api/cloud/push/subscribe', { body: JSON.stringify({ endpoint: sub.endpoint }), headers: { 'Content-Type': 'application/json' } });
+          await sub.unsubscribe();
+        }
+        pushSubscribed = false;
+        pushStatus = $locale === 'ru' ? 'Отключено' : 'Disabled';
+      } else {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') throw new Error($locale === 'ru' ? 'Доступ к уведомлениям отклонён' : 'Notification permission denied');
+        const { publicKey } = await runtime.adapter.cloudGet('/api/cloud/push/vapid-public-key');
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+        await runtime.adapter.cloudPost('/api/cloud/push/subscribe', sub.toJSON());
+        pushSubscribed = true;
+        pushStatus = $locale === 'ru' ? 'Включено' : 'Enabled';
+      }
+    } catch (err) {
+      pushError = err?.message || 'Push setup failed';
+    } finally {
+      pushBusy = false;
+    }
+  }
+
+  async function sendPushTest() {
+    pushError = '';
+    pushStatus = '';
+    try {
+      const runtime = getVaultRuntime();
+      const res = await runtime.adapter.cloudPost('/api/cloud/push/test', {});
+      pushStatus = $locale === 'ru' ? `Отправлено: ${res.sent}` : `Sent: ${res.sent}`;
+    } catch (err) {
+      pushError = err?.message || 'Failed';
+    }
+  }
+
+  async function handleUnlockE2ee() {
+    if (!e2eePassphrase || e2eeBusy) return;
+    e2eeBusy = true;
+    e2eeError = '';
+    e2eeStatus = '';
+    try {
+      await unlockE2eeSession(e2eePassphrase, { autoEncrypt: true });
+      e2eePassphrase = '';
+      e2eeStatus = $locale === 'ru' ? 'Ключ разблокирован в памяти браузера' : 'Master key unlocked in memory';
+    } catch (err) {
+      e2eeError = err?.message || 'Unlock failed';
+    } finally {
+      e2eeBusy = false;
+    }
+  }
+
+  async function batchEncryptAllE2ee() {
+    const pass = getActiveE2eePassphrase();
+    if (!pass || e2eeBusy) return;
+    e2eeBusy = true;
+    e2eeError = '';
+    let count = 0;
+    try {
+      const runtime = getVaultRuntime();
+      const list = await runtime.adapter.listNotes({ limit: 100, offset: 0 });
+      for (const n of list.notes || []) {
+        if (n.locked) continue;
+        const snap = await runtime.adapter.readNote(n);
+        if (snap.info?.locked || isClientE2eeNote(snap.content)) continue;
+        const sealed = await encryptE2eeNote(snap.content, pass);
+        await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(n.id)}`, {
+          content: sealed,
+          baseVersion: snap.ref.version,
+        });
+        count += 1;
+      }
+      e2eeStatus = $locale === 'ru' ? `Зашифровано заметок: ${count}` : `Encrypted ${count} notes`;
+    } catch (err) {
+      e2eeError = err?.message || 'Batch encrypt failed';
+    } finally {
+      e2eeBusy = false;
+    }
+  }
+
+  async function batchDecryptAllE2ee() {
+    const pass = getActiveE2eePassphrase();
+    if (!pass || e2eeBusy) return;
+    e2eeBusy = true;
+    e2eeError = '';
+    let count = 0;
+    try {
+      const runtime = getVaultRuntime();
+      const list = await runtime.adapter.listNotes({ limit: 100, offset: 0 });
+      for (const n of list.notes || []) {
+        const res = await runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(n.id)}`);
+        const note = res?.note;
+        if (!note?.e2ee || !note?.ciphertext) continue;
+        const plain = await decryptE2eeNote(note.ciphertext, pass);
+        await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(n.id)}/e2ee-content`, {
+          content: plain,
+          baseVersion: note.version,
+        });
+        count += 1;
+      }
+      e2eeStatus = $locale === 'ru' ? `Расшифровано заметок: ${count}` : `Decrypted ${count} notes`;
+    } catch (err) {
+      e2eeError = err?.message || 'Batch decrypt failed (check passphrase)';
+    } finally {
+      e2eeBusy = false;
+    }
+  }
 
   $: user = $cloudSession.user;
   $: isOwner = user?.role === 'owner';
@@ -321,7 +629,10 @@
         return;
       }
       const importedCount = Number(result.data?.imported ?? 0);
-      dataStatus = $localizedText.cloud.settings.importDone(importedCount);
+      const relinked = Number(result.data?.relinkedCount ?? 0);
+      const formatTag = result.data?.format ? ` (${result.data.format})` : '';
+      const relinkTag = relinked > 0 ? `, ${$locale === 'ru' ? `ссылок исправлено: ${relinked}` : `relinked: ${relinked}`}` : '';
+      dataStatus = `${$localizedText.cloud.settings.importDone(importedCount)}${formatTag}${relinkTag}`;
       pendingFile = null;
       importPreview = null;
       dispatch('notesImported', result.data);
@@ -659,6 +970,7 @@
     void loadMcp();
     void loadMcpTokensAndAudit();
     void loadSessions();
+    void loadExtendedCloudState();
     if (isOwner) void loadAdmin();
     if (desktopBridge) {
       try {
@@ -805,6 +1117,40 @@
                 on:change={bindPrefSelect(lineHeight, 'lineHeight')}
               />
             </div>
+
+            <div class="border-t border-[var(--monos-hairline)] pt-2">
+              <button
+                type="button"
+                aria-expanded={cssOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                on:click={() => { cssOpen = !cssOpen; }}
+              >
+                <span>{$locale === 'ru' ? 'Пользовательский CSS (userstyle)' : 'Custom CSS (userstyle)'}</span>
+                <ChevronRight size="16" strokeWidth="1.7" class="transition-transform {cssOpen ? 'rotate-90' : ''}" />
+              </button>
+              {#if cssOpen}
+                <div class="space-y-2 pb-2 pt-2">
+                  <textarea
+                    rows="5"
+                    data-testid="cloud-user-css"
+                    value={$userCss}
+                    on:input={(e) => {
+                      const val = e.currentTarget.value;
+                      userCss.set(val);
+                      saveCloudPreference({ userCss: val });
+                    }}
+                    placeholder="/* Custom styles (recover with ?safemode=1) */"
+                    class="w-full rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2.5 font-mono text-xs text-ink outline-none"
+                  ></textarea>
+                  <div class="flex items-center justify-between gap-2 text-xs text-ink-soft">
+                    <span>{$locale === 'ru' ? 'Безопасный режим: добавьте ?safemode=1 к адресу' : 'Safe mode: append ?safemode=1 to URL'}</span>
+                    <Button variant="quiet" size="sm" on:click={() => { userCss.set(''); saveCloudPreference({ userCss: '' }); }}>
+                      {$locale === 'ru' ? 'Сбросить' : 'Reset'}
+                    </Button>
+                  </div>
+                </div>
+              {/if}
+            </div>
           </Card>
         </section>
 
@@ -824,22 +1170,65 @@
               <input
                 bind:this={importInput}
                 type="file"
-                accept=".zip,application/zip,application/x-zip-compressed"
+                accept=".zip,.jex,.enex,application/zip,application/x-zip-compressed,application/x-tar,application/xml,text/xml"
                 class="hidden"
                 data-testid="cloud-import-zip-input"
                 on:change={handleFileSelected}
               />
+            </div>
+            <p class="text-xs text-ink-soft">
+              {$locale === 'ru' ? 'Поддерживается: Monos .zip, Joplin .jex, Evernote .enex и обычные Markdown-архивы' : 'Supports: Monos .zip, Joplin .jex, Evernote .enex, and plain Markdown ZIP archives'}
+            </p>
+
+            {#if folderList.length > 0}
+              <div class="flex flex-wrap items-center gap-2 border-t border-[var(--monos-hairline)] pt-3">
+                <select
+                  class="h-8 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-2 text-xs text-ink"
+                  bind:value={selectedExportFolder}
+                  aria-label={$locale === 'ru' ? 'Папка для экспорта' : 'Folder to export'}
+                >
+                  {#each folderList as f (f)}<option value={f}>{f}</option>{/each}
+                </select>
+                <Button variant="secondary" size="sm" disabled={exportBusy} on:click={exportSelectedFolder}>
+                  {$locale === 'ru' ? 'Экспорт папки (.zip)' : 'Export folder (.zip)'}
+                </Button>
+              </div>
+            {/if}
+
+            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
+              <div class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Офлайн-хранилище и OCR' : 'Offline Vault & OCR'}</div>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" size="sm" disabled={offlineBusy} loading={offlineBusy} on:click={runOfflineSync}>
+                  {$locale === 'ru' ? 'Сохранить для офлайна' : 'Cache vault offline'}
+                </Button>
+                <Button variant="quiet" size="sm" disabled={offlineBusy} on:click={clearOfflineData}>
+                  {$locale === 'ru' ? 'Очистить кэш' : 'Clear offline cache'}
+                </Button>
+                <Button variant="secondary" size="sm" disabled={ocrBusy} loading={ocrBusy} on:click={runOcrReindex}>
+                  {$locale === 'ru' ? 'Переиндексировать OCR' : 'Reindex OCR'}
+                </Button>
+              </div>
+              {#if offlineStatus}<p class="text-xs text-ink-soft">{offlineStatus}</p>{/if}
+              {#if ocrStatus}
+                <p class="text-xs text-ink-soft">
+                  OCR: PDF {ocrStatus.available?.pdf ? '✓' : 'no'}, Images {ocrStatus.available?.image ? '✓' : 'no'} ({ocrStatus.indexedCount || 0} indexed, {ocrStatus.pendingCount || 0} pending)
+                </p>
+              {/if}
             </div>
 
             {#if importPreview}
               <div class="space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-4" data-testid="cloud-import-preview">
                 <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.importPreviewTitle}</h3>
                 <p class="text-xs text-ink-soft">
+                  {#if importPreview.format}<span class="font-mono font-semibold">{importPreview.format}</span>: {/if}
                   {$localizedText.cloud.settings.importPreviewSummary(
                     importPreview.notesCount ?? 0,
                     importPreview.attachmentsCount ?? 0,
                     Array.isArray(importPreview.collisions) ? importPreview.collisions.length : Number(importPreview.collisions ?? 0),
                   )}
+                  {#if importPreview.relinkedCount}
+                    ({$locale === 'ru' ? `ссылок исправлено: ${importPreview.relinkedCount}` : `relinked: ${importPreview.relinkedCount}`})
+                  {/if}
                 </p>
                 <div class="flex flex-wrap gap-2">
                   <Button variant="primary" size="sm" disabled={importBusy} loading={importBusy} on:click={confirmImport} data-testid="cloud-import-confirm">
@@ -1105,6 +1494,47 @@
                 on:cancel={() => { confirmingMcpRenew = false; }}
               />
             {/if}
+
+            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-clipper-section">
+              <h3 class="text-xs font-semibold text-ink">Web Clipper</h3>
+              <p class="text-xs text-ink-soft">
+                {$locale === 'ru'
+                  ? `Установите расширение из папки clipper/ и укажите адрес ${typeof window !== 'undefined' ? window.location.origin : ''} и токен ниже.`
+                  : `Load the clipper/ browser extension and paste ${typeof window !== 'undefined' ? window.location.origin : ''} plus a token below.`}
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" size="sm" disabled={clipperBusy} loading={clipperBusy} on:click={createClipperToken}>
+                  {$locale === 'ru' ? 'Создать токен Web Clipper' : 'Create Web Clipper token'}
+                </Button>
+              </div>
+              {#if clipperToken}
+                <FieldControl type="text" readonly value={clipperToken} aria-label="Web Clipper token" class="font-mono text-xs" />
+              {/if}
+              {#if clipperError}<Notice tone="danger">{clipperError}</Notice>{/if}
+            </div>
+
+            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-email-section">
+              <h3 class="text-xs font-semibold text-ink">Email-to-Note</h3>
+              <div class="flex flex-wrap items-center gap-2">
+                <Checkbox id="cloud-email-enabled" checked={emailCfg.enabled} disabled={emailBusy} on:change={(e) => saveEmailConfig(e.target.checked)}>
+                  {$locale === 'ru' ? 'Принимать входящие письма' : 'Accept inbound emails'}
+                </Checkbox>
+                <FieldControl type="text" bind:value={emailCfg.folder} placeholder="Inbox" class="h-8 w-36 text-xs" />
+                <Button variant="secondary" size="sm" disabled={emailBusy} on:click={() => saveEmailConfig(emailCfg.enabled)}>
+                  {$locale === 'ru' ? 'Сохранить' : 'Save'}
+                </Button>
+                <Button variant="quiet" size="sm" disabled={emailBusy} on:click={rotateEmailToken}>
+                  {$locale === 'ru' ? 'Новый токен' : 'Rotate webhook'}
+                </Button>
+              </div>
+              {#if emailCfg.webhookUrl}
+                <FieldControl type="text" readonly value={emailCfg.webhookUrl} aria-label="Inbound email webhook URL" class="font-mono text-xs" />
+              {:else if emailCfg.tokenPrefix}
+                <p class="font-mono text-xs text-ink-soft">Token: {emailCfg.tokenPrefix}… ({emailCfg.webhookBase}/&lt;token&gt;)</p>
+              {/if}
+              {#if emailStatus}<p class="text-xs text-ink-soft">{emailStatus}</p>{/if}
+              {#if emailError}<Notice tone="danger">{emailError}</Notice>{/if}
+            </div>
           </Card>
         </section>
 
@@ -1341,6 +1771,59 @@
                 {/if}
               </div>
             {/if}
+
+            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-push-section">
+              <h3 class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Push-уведомления о сроках' : 'Web Push Reminders'}</h3>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" size="sm" disabled={pushBusy} loading={pushBusy} on:click={togglePushSubscription}>
+                  {pushSubscribed
+                    ? ($locale === 'ru' ? 'Отключить уведомления' : 'Disable notifications')
+                    : ($locale === 'ru' ? 'Включить уведомления' : 'Enable notifications')}
+                </Button>
+                {#if pushSubscribed}
+                  <Button variant="quiet" size="sm" disabled={pushBusy} on:click={sendPushTest}>
+                    {$locale === 'ru' ? 'Тестовое уведомление' : 'Send test'}
+                  </Button>
+                {/if}
+              </div>
+              {#if pushStatus}<p class="text-xs text-ink-soft">{pushStatus}</p>{/if}
+              {#if pushError}<Notice tone="danger">{pushError}</Notice>{/if}
+            </div>
+
+            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-e2ee-section">
+              <h3 class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Сквозное шифрование (E2EE)' : 'Zero-Knowledge E2EE'}</h3>
+              <p class="text-xs text-ink-soft">
+                {$locale === 'ru'
+                  ? 'Шифрует содержимое заметок прямо в браузере (PBKDF2 + AES-256-GCM). Мастер-ключ живёт только в оперативной памяти.'
+                  : 'Encrypts note bodies in your browser (PBKDF2 + AES-256-GCM). The master key lives only in browser memory.'}
+              </p>
+              {#if $e2eeSession.unlocked}
+                <div class="flex flex-wrap items-center gap-2">
+                  <Badge tone="accent">Unlocked ({$e2eeSession.fingerprint})</Badge>
+                  <Checkbox id="cloud-e2ee-auto" checked={$e2eeSession.autoEncrypt} on:change={(e) => setE2eeAutoEncrypt(e.target.checked)}>
+                    {$locale === 'ru' ? 'Шифровать новые заметки' : 'Auto-encrypt new notes'}
+                  </Checkbox>
+                  <Button variant="secondary" size="sm" disabled={e2eeBusy} on:click={batchEncryptAllE2ee}>
+                    {$locale === 'ru' ? 'Зашифровать все' : 'Encrypt all notes'}
+                  </Button>
+                  <Button variant="quiet" size="sm" disabled={e2eeBusy} on:click={batchDecryptAllE2ee}>
+                    {$locale === 'ru' ? 'Расшифровать все' : 'Decrypt all notes'}
+                  </Button>
+                  <Button variant="quiet" size="sm" on:click={() => { lockE2eeSession(); e2eeStatus = ''; }}>
+                    {$locale === 'ru' ? 'Заблокировать' : 'Lock key'}
+                  </Button>
+                </div>
+              {:else}
+                <form class="flex flex-wrap items-center gap-2" on:submit|preventDefault={handleUnlockE2ee}>
+                  <FieldControl type="password" bind:value={e2eePassphrase} placeholder={$locale === 'ru' ? 'Мастер-пароль E2EE' : 'E2EE master passphrase'} class="h-8 w-56 text-xs" />
+                  <Button variant="primary" size="sm" type="submit" disabled={e2eeBusy || !e2eePassphrase}>
+                    {$locale === 'ru' ? 'Разблокировать ключ' : 'Unlock master key'}
+                  </Button>
+                </form>
+              {/if}
+              {#if e2eeStatus}<p class="text-xs text-ink-soft">{e2eeStatus}</p>{/if}
+              {#if e2eeError}<Notice tone="danger">{e2eeError}</Notice>{/if}
+            </div>
 
             {#if desktopBridge}
               <div class="space-y-3 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-desktop-section">

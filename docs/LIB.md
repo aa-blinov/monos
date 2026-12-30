@@ -311,6 +311,12 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `local-file-open.test.js` | The shell's answers passed through, a thrown call, the browser's download fallback, and the text of each refusal |
 | `rich-editor-file-links.js` | `collectLocalFileLinks(doc)`, `localFileLinkAt` and the `LocalFileLinks` extension: paths in the text, in inline code and in links to files of the notes are decorated, and Ctrl/⌘+click opens them; the text is never rewritten |
 | `rich-editor-file-links.test.js` | Positions in the document, a link to a file and one to a web page, inline code with spaces, a code block that is not a path |
+| `open-tabs.js` | Multi-note tab list store (`openTabs`, `openTab`, `closeTab`, `updateTabTitle`, `renameTab`, `clearTabs`) persisted in `sessionStorage` |
+| `open-tabs.test.js` | Tab cap (12), title updates, rename tracking, neighbor fallback on close |
+| `user-css.js` | Custom user stylesheet store (`userCss`), `isSafeMode` (`?safemode=1`), and `applyUserCss` (`<style id="monos-user-css">`) |
+| `user-css.test.js` | Safe-mode query detection |
+| `cloud/e2ee.js` | Client-side zero-knowledge E2EE (`PBKDF2-SHA256` 310k + `AES-256-GCM`), armored `MONOS E2EE NOTE` format, and volatile session key store |
+| `cloud/e2ee.test.js` | Round-trip encrypt/decrypt, wrong passphrase rejection, memory wipe on lock |
 
 ## Adding a New Module
 

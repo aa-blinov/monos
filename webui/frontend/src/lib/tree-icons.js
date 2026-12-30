@@ -3,14 +3,14 @@
 // выбросить неиспользуемые иконки, и в бандл уезжала вся библиотека.
 import {
   AlertTriangle, Archive, BarChart, Beaker, BookOpen, Bookmark, Briefcase, Building,
-  Calendar, ChevronRight, Clipboard, Code, FileText, Folder, FolderOpen, GraduationCap,
+  Calendar, CheckSquare, ChevronRight, Clipboard, Code, FileText, Folder, FolderOpen, GraduationCap,
   Globe, Heart, Hash, Home, Inbox, LayoutGrid, LayoutTemplate, Lightbulb, Map, MoreHorizontal, Puzzle, RefreshCw,
-  Rocket, Settings, SlidersHorizontal, Star, Tag, TerminalSquare, Trash2, Waypoints, X, Paperclip, Check,
+  Rocket, Settings, SlidersHorizontal, Star, Tag, TerminalSquare, Trash2, Users, Waypoints, X, Paperclip, Check,
 } from 'lucide-svelte';
 
 export const Icon = {
   AlertTriangle, Archive, BarChart, Beaker, BookOpen, Bookmark, Briefcase, Building,
-  Calendar, ChevronRight, Clipboard, Code, FileText, Folder, FolderOpen, GraduationCap,
+  Calendar, CheckSquare, ChevronRight, Clipboard, Code, FileText, Folder, FolderOpen, GraduationCap,
   Globe, Heart, Hash, Home, Inbox, LayoutGrid, LayoutTemplate, Lightbulb, Map, MoreHorizontal, Puzzle, RefreshCw,
-  Rocket, Settings, SlidersHorizontal, Star, Tag, TerminalSquare, Trash2, Waypoints, X, Paperclip, Check,
+  Rocket, Settings, SlidersHorizontal, Star, Tag, TerminalSquare, Trash2, Users, Waypoints, X, Paperclip, Check,
 };

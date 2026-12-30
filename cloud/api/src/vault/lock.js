@@ -9,6 +9,8 @@ const SCRYPT_MAXMEM = 64 * 1024 * 1024;
 const MAX_KDF = { r: 16, p: 4, work: 2 ** 19 };
 const BEGIN = '-----BEGIN MONOS LOCKED NOTE-----';
 const END = '-----END MONOS LOCKED NOTE-----';
+const E2EE_BEGIN = '-----BEGIN MONOS E2EE NOTE-----';
+const E2EE_END = '-----END MONOS E2EE NOTE-----';
 
 function frontmatterOf(text) {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
@@ -17,8 +19,15 @@ function frontmatterOf(text) {
   return yaml ? match[1] : null;
 }
 
+export function isClientE2eeNote(text) {
+  const raw = String(text ?? '');
+  const frontmatter = frontmatterOf(raw);
+  return Boolean(frontmatter && /^monos-e2ee:\s*v1\s*$/m.test(frontmatter) && raw.includes(E2EE_BEGIN) && raw.includes(E2EE_END));
+}
+
 export function isLockedNote(text) {
   const raw = String(text ?? '');
+  if (isClientE2eeNote(raw)) return true;
   const frontmatter = frontmatterOf(raw);
   return Boolean(frontmatter && /^monos-locked:\s*true\s*$/m.test(frontmatter) && raw.includes(BEGIN) && raw.includes(END));
 }

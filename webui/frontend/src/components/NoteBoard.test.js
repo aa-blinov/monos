@@ -98,11 +98,11 @@ test('NoteBoard context menu может перекрасить карточку'
   await fireEvent.contextMenu(screen.getByRole('button', { name: /Beta/ }), { clientX: 20, clientY: 30 });
   expect(screen.queryByRole('menuitem', { name: /Bring to top/ })).toBeNull();
   expect(screen.queryByRole('menuitem', { name: /Preview/ })).toBeNull();
-  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#8ec07c') }));
+  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#4d8f75') }));
 
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/directory/icon?path=notes%2FWork%2FBeta.md', expect.objectContaining({
     method: 'POST',
-    body: JSON.stringify({ color: '#8ec07c' }),
+    body: JSON.stringify({ color: '#4d8f75' }),
   })));
 });
 
@@ -447,11 +447,11 @@ test('Cloud full parity: доска показывает сортировку, �
 
   await fireEvent.contextMenu(card, { clientX: 20, clientY: 30 });
   expect(screen.getByTestId('card-pin-toggle')).toBeTruthy();
-  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#8ec07c') }));
+  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#4d8f75') }));
 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
     `/api/cloud/notes/${CLOUD_UUID_1}/color`,
-    expect.objectContaining({ method: 'POST', body: JSON.stringify({ color: '#8ec07c' }) }),
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ color: '#4d8f75' }) }),
   ));
   expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/api/cloud/'))).toBe(true);
 });

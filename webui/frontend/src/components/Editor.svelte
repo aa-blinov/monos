@@ -21,6 +21,9 @@
   import LockPanel from './LockPanel.svelte';
   import PropertiesPanel from './PropertiesPanel.svelte';
   import ExportPanel from './ExportPanel.svelte';
+  import SharePanel from './SharePanel.svelte';
+  import SplitMarkdownPreview from './SplitMarkdownPreview.svelte';
+  import VoiceRecorderButton from './VoiceRecorderButton.svelte';
   import { Button, FieldControl, Modal, Portal } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
@@ -38,7 +41,7 @@
   import CloudNoteConflictModal from './CloudNoteConflictModal.svelte';
   import { agentReviewOpen, agentTouched } from '../lib/agent-review.js';
   import { layoutLocalGraph } from '../lib/local-graph.js';
-  import { dueLabel, dueStatus, parseFrontmatter, replaceFrontmatterBody, setFrontmatterKey, splitFrontmatter } from '../lib/frontmatter.js';
+  import { dueLabel, dueStatus, parseFrontmatter, parseNoteExtras, replaceFrontmatterBody, setFrontmatterKey, splitFrontmatter } from '../lib/frontmatter.js';
   import { parseDueInput, formatDueInput } from '../lib/due-input.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { extractOutline } from '../lib/outline.js';
@@ -46,7 +49,7 @@
   import { relatedRows } from '../lib/related-notes.js';
   import { notifyDue } from '../lib/reminders.js';
   import { downloadFile, exportFileName, fetchExportBundle, fetchNoteHtml, markdownToPlainText } from '../lib/note-export.js';
-  import { printNoteToPdf } from '../lib/print.js';
+  import { openPrintView, printNoteToPdf } from '../lib/print.js';
   import {
     deleteFileRequest,
     linkMentionRequest,
@@ -85,7 +88,7 @@
   import ConflictNoteView from './ConflictNoteView.svelte';
   import ConflictDeletedView from './ConflictDeletedView.svelte';
   import LockedConflictView from './LockedConflictView.svelte';
-  import { Copy, Download, Folder, FolderOpen, History, Link2, Lock, Palette, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
+  import { Copy, Download, Folder, FolderOpen, History, Link2, Lock, Palette, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
   import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import LockedNote from './LockedNote.svelte';
@@ -154,15 +157,59 @@
   // Raw Markdown view: the note *is* a file in git, so seeing exactly the bytes
   // that will be committed matters — not only what the rich editor rebuilds.
   let rawMode = $noteMode === 'source';
+  let splitMode = $noteMode === 'split';
+  let splitPreviewEl = null;
   // A note with raw HTML opens as source text: the visual editor would save its tags as `&lt;div&gt;`. The mode the
   // person had chosen comes back when the next note has no HTML; choosing a mode by hand ends the automatic one.
   let rawForHtml = false;
   let rawModeBeforeHtml = false;
   function chooseRawMode(next) {
     rawMode = next;
+    if (next) splitMode = false;
     rawForHtml = false;
     // The switch is a setting, not a screen state: the next note opens the same way, and Settings shows the choice.
-    noteMode.set(next ? 'source' : 'rich');
+    noteMode.set(next ? 'source' : (splitMode ? 'split' : 'rich'));
+  }
+  function chooseSplitMode(next) {
+    splitMode = next;
+    if (next) rawMode = false;
+    rawForHtml = false;
+    noteMode.set(next ? 'split' : 'rich');
+  }
+  function handleSplitScroll(event) {
+    const src = event.currentTarget;
+    if (!src || !splitPreviewEl) return;
+    const ratio = src.scrollHeight > src.clientHeight ? src.scrollTop / (src.scrollHeight - src.clientHeight) : 0;
+    splitPreviewEl.scrollTop = ratio * Math.max(0, splitPreviewEl.scrollHeight - splitPreviewEl.clientHeight);
+  }
+  function toggleNthTaskCheckbox({ index, checked }) {
+    const lines = editedContent.split(/\r?\n/);
+    const eol = editedContent.includes('\r\n') ? '\r\n' : '\n';
+    let seen = 0;
+    let inFm = false;
+    let inFence = false;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (i === 0 && line.trim() === '---') { inFm = true; continue; }
+      if (inFm) { if (line.trim() === '---') inFm = false; continue; }
+      if (/^```|^~~~/.test(line.trim())) { inFence = !inFence; continue; }
+      if (inFence) continue;
+      const m = /^([ \t]*[-*]\s+\[)([ xX])(\]\s+.*)$/.exec(line);
+      if (m) {
+        if (seen === index) {
+          lines[i] = `${m[1]}${checked ? 'x' : ' '}${m[3]}`;
+          editedContent = lines.join(eol);
+          return;
+        }
+        seen += 1;
+      }
+    }
+  }
+  async function handleVoiceRecorded(file) {
+    const uploaded = await handleDocumentFile(file);
+    if (!uploaded?.name) return;
+    const embed = `![[${uploaded.name}]]`;
+    editedContent = `${editedContent.trimEnd()}\n\n${embed}\n`;
   }
   // «Только текст»: одна мысль на экране — узкая колонка и никакой второстепенной панели. Выбор живёт в настройке
   // (`quietMode`), а не в этой заметке: иначе каждую главу начинают с нажатия на переключатель.
@@ -259,6 +306,7 @@
     favorite: 'favorites',
     properties: 'notes.properties',
     color: 'notes.color',
+    share: 'notes.read',
     lock: 'locks',
     history: 'history',
     export: 'export',
@@ -287,7 +335,7 @@
     propertiesTitle: $localizedText.properties.title,
     terminalLabel: $localizedText.terminal.open,
     askAgentLabel: $localizedText.terminal.askAboutNote,
-    icons: { Pin, Star, SlidersHorizontal, Palette, Lock, History, Download, FileText, Copy, FolderOpen, Link2, TerminalSquare, AgentIcon, Focus, Trash2 },
+    icons: { Pin, Star, SlidersHorizontal, Palette, Lock, Share2, History, Download, FileText, Copy, FolderOpen, Link2, TerminalSquare, AgentIcon, Focus, Trash2 },
     pinned: pinnedNow,
     favorite: favoriteNow,
     locked: Boolean(fileInfo?.locked),
@@ -869,7 +917,8 @@
       } else if (format === 'html') {
         downloadFile(exportFileName(name, 'html'), await fetchNoteHtml(currentFile.path), 'text/html');
       } else {
-        await printNoteToPdf(currentFile.path);
+        if (localMode) await printNoteToPdf(currentFile.path);
+        else openPrintView({ scope: 'note', id: currentFile?.id || loadedRef?.id || '', path: currentFile.path, autoPrint: true });
       }
       if (propertyPanels.current === 'export') propertyPanels.close({ restoreFocus: true });
     } catch (error) {
@@ -1898,8 +1947,11 @@
     onToggleOutline={toggleOutline}
     outlineAvailable={!inConflict}
     sourceMode={rawMode}
+    splitMode={splitMode}
+    sourceUrl={parseNoteExtras(editedContent).sourceUrl}
     sourceAvailable={Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked}
     onToggleSource={() => { flushEditorMarkdown(); chooseRawMode(!rawMode); }}
+    onToggleSplit={() => { flushEditorMarkdown(); chooseSplitMode(!splitMode); }}
     titleLocked={inConflict}
     compact={headerCompact || focusMode}
     {focusMode}
@@ -1917,7 +1969,22 @@
        header the outline read H2 then H1. -->
   {#if lockedFilePath}
     <div class="absolute inset-0 z-40 flex items-center justify-center bg-[var(--note-page-bg)] p-6" data-testid="locked-overlay">
-      <LockedNote filePath={lockedFilePath} fileRef={loadedRef || currentFile} on:unlocked={() => loadFile()} />
+      <LockedNote
+        filePath={lockedFilePath}
+        fileRef={loadedRef || currentFile}
+        e2ee={Boolean(fileInfo?.e2ee)}
+        ciphertext={fileInfo?.ciphertext || ''}
+        on:unlocked={(e) => {
+          if (e.detail?.e2ee && typeof e.detail.content === 'string') {
+            editedContent = e.detail.content;
+            content = e.detail.content;
+            fileInfo = fileInfo ? { ...fileInfo, locked: false, unlocked: true } : fileInfo;
+            lockedFilePath = null;
+          } else {
+            loadFile();
+          }
+        }}
+      />
     </div>
   {/if}
 
@@ -1994,8 +2061,44 @@
               <ConflictNoteView content={editedContent} sides={conflictSides} on:resolve={applyConflictResolution} />
             </div>
           </div>
+        {:else if splitMode}
+          <div class="grid h-full min-h-0 grid-cols-1 md:grid-cols-2 md:divide-x md:divide-[var(--border-subtle)]">
+            <div class="flex h-full min-h-0 flex-col">
+              <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1 text-xs text-[var(--text-tertiary)]">
+                <span>Markdown</span>
+                {#if can('attachments') && !lockedFilePath}
+                  <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+                {/if}
+              </div>
+              <FieldControl
+                bare
+                as="textarea"
+                data-testid="raw-source"
+                readonly={cloudCopyHandoff ? true : null}
+                on:scroll={handleSplitScroll}
+                class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-8 lg:py-6"
+                placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
+                spellcheck="false"
+                bind:value={editedContent}
+              />
+            </div>
+            <div class="hidden h-full min-h-0 md:flex md:flex-col">
+              <SplitMarkdownPreview
+                bind:scrollEl={splitPreviewEl}
+                content={editedContent}
+                resolveImageSrc={resolveEditorImageSrc}
+                on:openNote={(e) => openLinkedNote(e.detail)}
+                on:toggleCheckbox={(e) => toggleNthTaskCheckbox(e.detail)}
+              />
+            </div>
+          </div>
         {:else if rawMode}
           <div class="flex h-full min-h-0 flex-col">
+          {#if can('attachments') && !lockedFilePath}
+            <div class="flex shrink-0 items-center justify-end border-b border-[var(--border-subtle)] px-3 py-1">
+              <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+            </div>
+          {/if}
           {#if rawForHtml}
             <p class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-2 text-[length:var(--text-whisper-lg)] leading-relaxed text-[var(--text-secondary)] lg:px-12" data-testid="raw-html-notice">{$localizedText.editor.rawHtmlNotice}</p>
           {/if}
@@ -2186,6 +2289,16 @@
           focusAction={focusFirstControl}
           on:pick={(event) => exportNote(event.detail)}
         />
+        {/if}
+      </svelte:fragment>
+      <svelte:fragment slot="share">
+        {#if !localMode && !fileInfo?.locked}
+          <SharePanel
+            noteId={currentFile?.id || loadedRef?.id || ''}
+            panelClass={panelClass}
+            labelClass={panelLabelClass}
+            focusAction={focusFirstControl}
+          />
         {/if}
       </svelte:fragment>
     </NoteFooter>

@@ -90,14 +90,15 @@ export function printTreeToPdf(folderPath = '') {
 }
 
 /** Open the rendered document in the browser's own print dialog. */
-export function openPrintView({ scope = 'note', path = '', id = '' } = {}) {
+export function openPrintView({ scope = 'note', path = '', id = '', autoPrint = false } = {}) {
   const runtime = getVaultRuntime();
   if (runtime.mode === 'cloud') {
     runtime.adapter.requireCapability('export');
     const resolvedId = id || (scope === 'note' ? runtime.adapter.resolveNoteId(path) : null);
     const hasQuery = scope === 'note' || Boolean(path);
+    const printFlag = autoPrint ? '&autoprint=1' : '';
     const query = scope === 'note'
-      ? `/api/cloud/print/note?${resolvedId ? `id=${encodeURIComponent(resolvedId)}` : `path=${encodeURIComponent(path)}`}`
+      ? `/api/cloud/print/note?${resolvedId ? `id=${encodeURIComponent(resolvedId)}` : `path=${encodeURIComponent(path)}`}${printFlag}`
       : `/api/cloud/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
     const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank', 'noopener');
     return Boolean(opened) || 'monosMenu' in window;

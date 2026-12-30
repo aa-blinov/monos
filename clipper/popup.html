@@ -14,29 +14,38 @@
       <input id="title" type="text" placeholder="Defaults to the page title">
     </label>
 
+    <div class="row">
+      <label class="field">
+        <span class="label">Folder</span>
+        <input id="folder" type="text" list="folderList" placeholder="clips">
+        <datalist id="folderList"></datalist>
+      </label>
+      <label class="field">
+        <span class="label">Tags <span class="hint">(comma)</span></span>
+        <input id="tags" type="text" placeholder="web, read">
+      </label>
+    </div>
+
     <label class="field">
-      <span class="label">Folder <span class="hint">(inside notes)</span></span>
-      <input id="folder" type="text" placeholder="clips">
+      <span class="label">Server URL <span class="hint">(Local or Cloud)</span></span>
+      <input id="endpoint" type="text" placeholder="https://monos.blinov.monster">
     </label>
 
     <label class="field">
-      <span class="label">App address</span>
-      <input id="endpoint" type="text" placeholder="http://127.0.0.1:8000">
-    </label>
-
-    <label class="field">
-      <span class="label">Token</span>
-      <input id="token" type="password" placeholder="Copy from Monos → Settings → Web clipper">
+      <span class="label">Token <span class="hint">(Settings → Integrations / MCP)</span></span>
+      <input id="token" type="password" placeholder="Paste API / Clipper token">
     </label>
 
     <label class="check">
-      <input id="includeSelection" type="checkbox" checked>
-      <span>Include the selected text as a quote</span>
+      <input id="captureImages" type="checkbox" checked>
+      <span>Save inline images to attachments (Cloud)</span>
     </label>
 
-    <div class="actions">
-      <button id="clipSelection" class="btn">Clip selection</button>
-      <button id="clipPage" class="btn btn-primary">Clip whole page</button>
+    <div class="actions grid-2">
+      <button id="clipArticle" class="btn btn-primary">Article (MD)</button>
+      <button id="clipSelection" class="btn">Selection</button>
+      <button id="clipBookmark" class="btn">Bookmark</button>
+      <button id="clipScreenshot" class="btn">Screenshot</button>
     </div>
 
     <p id="status" class="status" role="status"></p>

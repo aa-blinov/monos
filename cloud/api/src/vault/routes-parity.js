@@ -69,7 +69,14 @@ const tagDeleteBody = z.object({ tag: z.string() });
 const bulkTagBody = z.object({ ids: z.array(z.string()).optional(), paths: z.array(z.string()).optional(), tag: z.string(), remove: z.boolean().optional() });
 const passphraseBody = z.object({ passphrase: z.string() });
 const linkMentionBody = z.object({ targetId: z.string().optional(), target: z.string().optional() });
-const printBundleBody = z.object({ ids: z.array(z.string()).optional(), path: z.string().optional() });
+const printBundleBody = z.object({ ids: z.array(z.string()).optional(), path: z.string().optional(), fileName: z.string().optional(), content: z.string().optional(), source: z.string().optional() });
+const toggleTaskBody = z.object({ lineIndex: z.number().int().min(0).optional(), checked: z.boolean().optional(), todoCompleted: z.boolean().optional() });
+const pushSubBody = z.object({ endpoint: z.string().url(), keys: z.object({ p256dh: z.string().min(10), auth: z.string().min(8) }) });
+const pushDeleteBody = z.object({ endpoint: z.string().url() });
+const shareNoteBody = z.object({ expiresInDays: z.number().positive().max(3650).nullable().optional(), password: z.string().max(128).nullable().optional() });
+const folderShareBody = z.object({ folderPath: z.string().min(1).max(300), email: z.string().email(), permission: z.enum(['read', 'write']).optional() });
+const sharedNoteUpdateBody = z.object({ content: z.string(), baseVersion: z.string().min(1) });
+const e2eeReplaceBody = z.object({ content: z.string(), baseVersion: z.string().min(1) });
 
 export function registerParityVaultRoutes(router, { service, session, verified, origin, eventBus = null }) {
   // --- Server-Sent Events (live cross-device & MCP updates) ---
@@ -530,11 +537,123 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
     res.json(await service.setPreferences({ userId: req.auth.user.id, data }));
   }));
 
-  // --- Print ---
+  router.put('/notes/:id/e2ee-content', session, verified, origin, validateUuid, validateBody(e2eeReplaceBody), asyncRoute(async (req, res) => {
+    const note = await service.replaceE2eeNote({
+      userId: req.auth.user.id,
+      noteId: req.params.id,
+      content: req.body.content,
+      baseVersion: req.body.baseVersion,
+    });
+    res.json({ note });
+  }));
+
+  // --- Tasks, To-Do & Web Push ---
+  router.get('/tasks', session, verified, asyncRoute(async (req, res) => {
+    res.json(await service.getTasks({ userId: req.auth.user.id, sessionKey: sessionKeyOf(req) }));
+  }));
+
+  router.post('/notes/:id/toggle-task', session, verified, origin, validateUuid, validateBody(toggleTaskBody), asyncRoute(async (req, res) => {
+    res.json(await service.toggleTask({
+      userId: req.auth.user.id,
+      noteId: req.params.id,
+      lineIndex: req.body.lineIndex,
+      checked: req.body.checked,
+      todoCompleted: req.body.todoCompleted,
+      sessionKey: sessionKeyOf(req),
+    }));
+  }));
+
+  router.get('/push/vapid-public-key', session, verified, asyncRoute(async (_req, res) => {
+    res.json(service.getVapidPublicKey());
+  }));
+
+  router.post('/push/subscribe', session, verified, origin, validateBody(pushSubBody), asyncRoute(async (req, res) => {
+    const sub = service.subscribePush({
+      userId: req.auth.user.id,
+      subscription: req.body,
+      userAgent: String(req.get('user-agent') || '').slice(0, 200) || null,
+    });
+    res.status(201).json({ id: sub.id, endpoint: sub.endpoint });
+  }));
+
+  router.delete('/push/subscribe', session, verified, origin, validateBody(pushDeleteBody), asyncRoute(async (req, res) => {
+    res.json(service.unsubscribePush({ userId: req.auth.user.id, endpoint: req.body.endpoint }));
+  }));
+
+  router.post('/push/test', session, verified, origin, asyncRoute(async (req, res) => {
+    res.json(await service.sendTestPush({ userId: req.auth.user.id }));
+  }));
+
+  // --- Public Note Shares ---
+  router.get('/notes/:id/share', session, verified, validateUuid, asyncRoute(async (req, res) => {
+    res.json(await service.getNoteShare({ userId: req.auth.user.id, noteId: req.params.id }));
+  }));
+
+  router.post('/notes/:id/share', session, verified, origin, validateUuid, validateBody(shareNoteBody), asyncRoute(async (req, res) => {
+    res.status(201).json(await service.createNoteShare({
+      userId: req.auth.user.id,
+      noteId: req.params.id,
+      expiresInDays: req.body.expiresInDays ?? null,
+      password: req.body.password || null,
+    }));
+  }));
+
+  router.delete('/notes/:id/share', session, verified, origin, validateUuid, asyncRoute(async (req, res) => {
+    res.json(await service.deleteNoteShare({ userId: req.auth.user.id, noteId: req.params.id }));
+  }));
+
+  // --- Shared Folders Between Users ---
+  router.get('/shares/folders', session, verified, asyncRoute(async (req, res) => {
+    res.json(await service.listFolderShares({ userId: req.auth.user.id }));
+  }));
+
+  router.post('/shares/folders', session, verified, origin, validateBody(folderShareBody), asyncRoute(async (req, res) => {
+    res.status(201).json(await service.createFolderShare({
+      userId: req.auth.user.id,
+      ownerEmail: req.auth.user.email,
+      folderPath: req.body.folderPath,
+      email: req.body.email,
+      permission: req.body.permission || 'read',
+    }));
+  }));
+
+  router.delete('/shares/folders/:id', session, verified, origin, asyncRoute(async (req, res) => {
+    res.json(await service.deleteFolderShare({ userId: req.auth.user.id, shareId: req.params.id }));
+  }));
+
+  router.get('/shared/:shareId/notes', session, verified, asyncRoute(async (req, res) => {
+    res.json(await service.listSharedFolderNotes({ userId: req.auth.user.id, shareId: req.params.shareId }));
+  }));
+
+  router.get('/shared/:shareId/notes/:noteId', session, verified, asyncRoute(async (req, res) => {
+    res.json(await service.readSharedFolderNote({ userId: req.auth.user.id, shareId: req.params.shareId, noteId: req.params.noteId }));
+  }));
+
+  router.put('/shared/:shareId/notes/:noteId', session, verified, origin, validateBody(sharedNoteUpdateBody), asyncRoute(async (req, res) => {
+    res.json(await service.updateSharedFolderNote({
+      userId: req.auth.user.id,
+      shareId: req.params.shareId,
+      noteId: req.params.noteId,
+      content: req.body.content,
+      baseVersion: req.body.baseVersion,
+    }));
+  }));
+
+  // --- OCR Status & Reindex ---
+  router.get('/ocr/status', session, verified, asyncRoute(async (req, res) => {
+    res.json(await service.getOcrStatus({ userId: req.auth.user.id }));
+  }));
+
+  router.post('/ocr/reindex', session, verified, origin, asyncRoute(async (req, res) => {
+    res.json(await service.reindexOcr({ userId: req.auth.user.id }));
+  }));
+
+  // --- Print & Point Export ---
   router.get('/print/note', session, verified, asyncRoute(async (req, res) => {
     const noteId = typeof req.query.id === 'string' ? req.query.id : undefined;
     const notePath = typeof req.query.path === 'string' ? req.query.path : undefined;
-    const html = await service.printNote({ userId: req.auth.user.id, noteId, notePath, sessionKey: sessionKeyOf(req) });
+    const autoPrint = req.query.autoprint === '1' || req.query.autoprint === 'true';
+    const html = await service.printNote({ userId: req.auth.user.id, noteId, notePath, sessionKey: sessionKeyOf(req), autoPrint });
     res.set('Content-Type', 'text/html; charset=utf-8');
     res.set('X-Content-Type-Options', 'nosniff');
     res.send(html);
@@ -549,41 +668,70 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
   }));
 
   router.post('/print/bundle', session, verified, origin, validateBody(printBundleBody), asyncRoute(async (req, res) => {
+    const singleId = Array.isArray(req.body.ids) && req.body.ids.length === 1 ? req.body.ids[0] : undefined;
+    if (singleId || req.body.fileName || req.body.content !== undefined) {
+      const zip = await service.buildNoteExportBundleZip({
+        userId: req.auth.user.id,
+        noteId: singleId,
+        notePath: req.body.path || undefined,
+        fileName: req.body.fileName || '',
+        content: req.body.content ?? null,
+        sessionKey: sessionKeyOf(req),
+      });
+      if (!zip) {
+        res.status(204).end();
+        return;
+      }
+      res.set('Content-Type', 'application/zip');
+      res.set('X-Bundle-Name', encodeURIComponent(zip.zipName));
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.send(zip.buffer);
+      return;
+    }
     const html = await service.printTree({ userId: req.auth.user.id, folderPath: req.body.path || '', ids: req.body.ids || null, sessionKey: sessionKeyOf(req) });
     res.set('Content-Type', 'text/html; charset=utf-8');
     res.set('X-Content-Type-Options', 'nosniff');
     res.send(html);
   }));
 
-  // --- Transfer (Versioned ZIP Export / Previewed Import) ---
+  // --- Transfer (Versioned ZIP Export / Folder Export / Multi-format Import) ---
   router.get('/backup/export', session, verified, asyncRoute(async (req, res) => {
+    const folderPath = typeof req.query.folder === 'string' ? req.query.folder : '';
     const stamp = new Date().toISOString().slice(0, 10);
+    const slug = folderPath
+      ? folderPath.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'folder'
+      : '';
+    const fileName = slug ? `monos-folder-${slug}-${stamp}.zip` : `monos-cloud-${stamp}.zip`;
     res.set('Content-Type', 'application/zip');
-    res.set('Content-Disposition', `attachment; filename="monos-cloud-${stamp}.zip"`);
+    res.set('Content-Disposition', `attachment; filename="${fileName}"`);
     res.set('X-Content-Type-Options', 'nosniff');
-    await streamZipToWritable(service.exportArchiveEntries({ userId: req.auth.user.id }), res);
+    await streamZipToWritable(service.exportArchiveEntries({ userId: req.auth.user.id, folderPath }), res);
   }));
 
-  const extractArchiveBuffer = (req) => {
+  const extractArchiveUpload = (req) => {
     const contentType = String(req.headers['content-type'] || '');
+    const headerName = String(req.get('X-File-Name') || '');
     if (contentType.includes('multipart/form-data')) {
       const { files } = parseMultipartUpload(req, { maxBytes: MAX_ARCHIVE_BYTES });
       const archive = files.archive;
       if (!archive) throw new CloudError(400, 'invalid_request', 'Archive file is required');
-      return archive.data;
+      return { buffer: archive.data, filename: archive.filename || headerName };
     }
-    if (Buffer.isBuffer(req.body)) return req.body;
-    throw new CloudError(400, 'invalid_request', 'Expected ZIP archive upload');
+    if (Buffer.isBuffer(req.body)) return { buffer: req.body, filename: headerName };
+    throw new CloudError(400, 'invalid_request', 'Expected ZIP, JEX, or ENEX archive upload');
   };
 
   router.post('/backup/import/preview', session, verified, origin, asyncRoute(async (req, res) => {
-    const buffer = extractArchiveBuffer(req);
-    const preview = await service.inspectImportArchive({ userId: req.auth.user.id, buffer });
+    const { buffer, filename } = extractArchiveUpload(req);
+    const preview = await service.inspectImportArchive({ userId: req.auth.user.id, buffer, filename });
     res.json({
+      format: preview.format,
       formatVersion: preview.manifest.formatVersion,
       direction: preview.manifest.direction || null,
       notesCount: preview.notesCount,
       attachmentsCount: preview.attachmentsCount,
+      relinkedCount: preview.relinkedCount,
+      unresolved: preview.unresolved,
       collisions: preview.collisions,
       skipped: preview.skipped,
       totalBytes: preview.totalBytes,
@@ -591,7 +739,7 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
   }));
 
   router.post('/backup/import', session, verified, origin, asyncRoute(async (req, res) => {
-    const buffer = extractArchiveBuffer(req);
-    res.json(await service.importArchive({ userId: req.auth.user.id, buffer }));
+    const { buffer, filename } = extractArchiveUpload(req);
+    res.json(await service.importArchive({ userId: req.auth.user.id, buffer, filename }));
   }));
 }

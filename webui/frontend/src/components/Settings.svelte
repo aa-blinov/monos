@@ -96,6 +96,7 @@
   $: lineHeightSelectOptions = localizedLineHeightOptions.map((option) => ({ value: option.value, label: option.label }));
   $: noteModeSelectOptions = [
     { value: 'rich', label: $localizedText.settings.noteModeRich },
+    { value: 'split', label: $locale === 'ru' ? 'Разделить (Markdown + превью)' : 'Split (Markdown + Preview)' },
     { value: 'source', label: $localizedText.settings.noteModeSource },
   ];
   $: gitRepoSelectOptions = [

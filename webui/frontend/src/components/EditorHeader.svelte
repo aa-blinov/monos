@@ -31,6 +31,17 @@
   export let onToggleSource = () => {};
   export let sourceMode = false;
   export let sourceAvailable = false;
+  export let splitMode = false;
+  export let onToggleSplit = () => {};
+  export let sourceUrl = '';
+  $: safeSourceHost = (() => {
+    try {
+      const u = new URL(String(sourceUrl || ''));
+      return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname : '';
+    } catch {
+      return '';
+    }
+  })();
   /** False while the note is in a sync conflict: there is no outline to show then. */
   export let outlineAvailable = true;
   /** The note is in a sync conflict: renaming it would move a file git is still merging. */
@@ -163,6 +174,14 @@
       <Button
         variant="text"
         size="sm"
+        data-testid="split-toggle"
+        aria-pressed={splitMode}
+        class="shrink-0 font-normal normal-case max-md:hidden {splitMode ? 'ui-selected' : ''}"
+        on:click={onToggleSplit}
+      >{$locale === 'ru' ? 'Разделить' : 'Split'}</Button>
+      <Button
+        variant="text"
+        size="sm"
         data-testid="source-toggle"
         aria-pressed={sourceMode}
         class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'ui-selected' : ''}"
@@ -232,6 +251,15 @@
           {/if}
           {#if wordCharStats}
             <span class="meta-part inline tabular-nums text-[var(--text-tertiary)]">{wordCharStats}</span>
+          {/if}
+          {#if safeSourceHost}
+            <a
+              href={sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="note-source-url"
+              class="meta-part inline text-[var(--text-tertiary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]"
+            >{safeSourceHost}</a>
           {/if}
           {#if taskProgress && taskProgress.total > 0}
             <span

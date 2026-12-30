@@ -1,0 +1,70 @@
+<script>
+  import { createEventDispatcher } from 'svelte';
+  import { X } from 'lucide-svelte';
+  import { openTabs } from '../lib/open-tabs.js';
+
+  export let activeId = '';
+  export let activePath = '';
+
+  const dispatch = createEventDispatcher();
+
+  function isActive(tab) {
+    if (activeId && tab.id === activeId) return true;
+    return Boolean(activePath && tab.path && tab.path === activePath);
+  }
+
+  function handleKeydown(event) {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const digit = Number(event.key);
+    if (!Number.isInteger(digit) || digit < 1 || digit > 9) return;
+    const tab = $openTabs[digit - 1];
+    if (!tab) return;
+    event.preventDefault();
+    dispatch('select', tab);
+  }
+
+  function handleAuxClick(event, tab) {
+    if (event.button === 1) {
+      event.preventDefault();
+      dispatch('close', tab);
+    }
+  }
+</script>
+
+<svelte:window on:keydown={handleKeydown} />
+
+{#if $openTabs.length >= 2}
+  <div
+    role="tablist"
+    aria-label="Open notes"
+    data-testid="note-tab-bar"
+    class="flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2"
+  >
+    {#each $openTabs as tab (tab.id || tab.path)}
+      {@const active = isActive(tab)}
+      <div
+        class="group flex h-7 max-w-[13rem] shrink-0 items-center border-b-2 px-2 text-xs transition {active ? 'border-[var(--monos-cta)] bg-[var(--bg-primary)] font-medium text-[var(--text-primary)]' : 'border-transparent text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] hover:text-[var(--text-primary)]'}"
+        on:auxclick={(e) => handleAuxClick(e, tab)}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active}
+          class="min-w-0 flex-1 truncate text-left"
+          title={tab.title}
+          on:click={() => dispatch('select', tab)}
+        >
+          {tab.title}
+        </button>
+        <button
+          type="button"
+          class="ml-1.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] opacity-70 hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100"
+          aria-label={`Close ${tab.title}`}
+          on:click|stopPropagation={() => dispatch('close', tab)}
+        >
+          <X size="12" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+      </div>
+    {/each}
+  </div>
+{/if}

@@ -186,9 +186,9 @@
 <div class="flex min-h-full flex-1 flex-col bg-canvas text-ink">
   <div class="safe-auth-shell monos-calm mx-auto flex w-full max-w-md flex-1 flex-col px-6 sm:justify-center sm:px-4" data-testid="cloud-auth-column">
     <div class="mb-6 flex items-center justify-between gap-3 sm:mb-4" data-testid="cloud-auth-header">
-      <div class="flex items-center gap-2.5">
-        <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" data-testid="cloud-auth-brand-mark" class="h-10 w-10 shrink-0 object-contain" aria-hidden="true" />
-        <span class="font-serif text-lg font-semibold tracking-tight text-ink">Monos</span>
+      <div class="flex items-center gap-3">
+        <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" data-testid="cloud-auth-brand-mark" class="h-16 w-16 -my-2 shrink-0 object-contain sm:h-[4.5rem] sm:w-[4.5rem] sm:-my-2.5" aria-hidden="true" />
+        <span class="font-serif text-2xl font-semibold tracking-tight text-ink">Monos</span>
       </div>
       <div class="inline-flex items-center rounded-ui border border-line bg-surface p-0.5" data-testid="cloud-auth-controls">
         <div class="inline-flex items-center" role="group" aria-label={$localizedText.settings.interfaceLanguage}>

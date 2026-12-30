@@ -39,6 +39,14 @@
     hiddenLibraryTemplateIds,
   } from '../lib/template-library.js';
   import { locale, localizedText } from '../lib/strings.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
+
+  let isCloudSidebar = false;
+  try {
+    isCloudSidebar = getVaultRuntime().mode === 'cloud';
+  } catch {
+    isCloudSidebar = false;
+  }
 
   export let mobile = false;
   export let gitConfigured = true;
@@ -1589,6 +1597,8 @@
           {showTagsLink}
           {showPropertiesLink}
           {showSavedSearchesLink}
+          showTasksLink={isCloudSidebar}
+          showSharedLink={isCloudSidebar}
           {currentPlace}
           on:picked={() => dispatch('toggleSidebar')}
           on:openMap={() => dispatch('openMap')}
@@ -1598,6 +1608,8 @@
           on:openTags={() => dispatch('openTags')}
           on:openSavedSearches={() => dispatch('openSavedSearches')}
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
+          on:openTasks={() => dispatch('openTasks')}
+          on:openShared={() => dispatch('openShared')}
           on:openTrash={() => dispatch('openTrash')}
         />
         {#if terminalBridge}
@@ -1679,6 +1691,8 @@
           {showTagsLink}
           {showPropertiesLink}
           {showSavedSearchesLink}
+          showTasksLink={isCloudSidebar}
+          showSharedLink={isCloudSidebar}
           {currentPlace}
           on:openMap={() => dispatch('openMap')}
           on:openFavorites={() => dispatch('openFavorites')}
@@ -1687,6 +1701,8 @@
           on:openTags={() => dispatch('openTags')}
           on:openSavedSearches={() => dispatch('openSavedSearches')}
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
+          on:openTasks={() => dispatch('openTasks')}
+          on:openShared={() => dispatch('openShared')}
           on:openTrash={() => dispatch('openTrash')}
         />
         {#if terminalBridge}

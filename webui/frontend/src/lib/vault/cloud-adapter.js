@@ -1,5 +1,7 @@
 import { ApiError, del, get, post, put } from '../api/client.js';
 import { parseFrontmatter, upsertFrontmatter } from '../frontmatter.js';
+import { get as getStore } from 'svelte/store';
+import { decryptE2eeNote, e2eeSession, encryptE2eeNote, getActiveE2eePassphrase, isClientE2eeNote } from '../cloud/e2ee.js';
 import {
   cacheNote,
   cacheNoteList,
@@ -107,13 +109,17 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     return response;
   }
 
-  function snapshotOf(note) {
+  const e2eeNoteIds = new Set();
+
+  function snapshotOf(note, decryptedOverride = null) {
     const ref = cloudNoteRef(note);
     registerNoteRef(ref);
-    const locked = Boolean(note?.locked);
-    const unlocked = Boolean(note?.unlocked);
-    const readable = !locked || unlocked;
-    const rawContent = readable ? (note?.content ?? '') : '';
+    const isE2ee = Boolean(note?.e2ee || isClientE2eeNote(note?.ciphertext || note?.content));
+    if (isE2ee) e2eeNoteIds.add(ref.id);
+    const locked = decryptedOverride !== null ? false : Boolean(note?.locked);
+    const unlocked = decryptedOverride !== null ? true : Boolean(note?.unlocked);
+    const readable = decryptedOverride !== null || !locked || unlocked;
+    const rawContent = decryptedOverride !== null ? decryptedOverride : (readable ? (note?.content ?? '') : '');
     const frontmatter = readable ? parseFrontmatter(rawContent) : { title: '', category: '', tags: [], pinned: false };
     return {
       ref,
@@ -135,6 +141,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         properties: Array.isArray(note?.properties) ? note.properties : [],
         locked,
         unlocked,
+        ...(isE2ee ? { e2ee: true, ciphertext: note?.ciphertext || '' } : {}),
       },
     };
   }
@@ -142,8 +149,16 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
   async function readNoteById(id) {
     try {
       const data = await get(`/api/cloud/notes/${encodeURIComponent(id)}`, undefined, SAME_ORIGIN);
-      const snapshot = snapshotOf(data?.note);
-      if (userId) void cacheNote(userId, id, snapshot);
+      const note = data?.note;
+      let decrypted = null;
+      if (note?.e2ee && note?.ciphertext) {
+        const pass = getActiveE2eePassphrase();
+        if (pass) {
+          try { decrypted = await decryptE2eeNote(note.ciphertext, pass); } catch { /* leave locked */ }
+        }
+      }
+      const snapshot = snapshotOf(note, decrypted);
+      if (userId && !note?.e2ee && !snapshot.info.locked) void cacheNote(userId, id, snapshot);
       return snapshot;
     } catch (err) {
       if (userId && err instanceof ApiError && err.status === 0) {
@@ -226,8 +241,14 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
   async function createNoteAt({ portablePath, content } = {}) {
     requireCapability('notes.create');
     return call(async () => {
-      const data = await post('/api/cloud/notes', { path: portablePath, content }, SAME_ORIGIN);
+      const pass = getActiveE2eePassphrase();
+      const autoEnc = Boolean(getStore(e2eeSession)?.autoEncrypt && pass);
+      const wireContent = autoEnc && !isClientE2eeNote(content)
+        ? await encryptE2eeNote(content, pass)
+        : content;
+      const data = await post('/api/cloud/notes', { path: portablePath, content: wireContent }, SAME_ORIGIN);
       const ref = cloudNoteRef(data?.note);
+      if (autoEnc) e2eeNoteIds.add(ref.id);
       registerNoteRef(ref);
       return ref;
     });
@@ -240,25 +261,30 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       throw baseVersionRequired();
     }
     return call(async () => {
+      const pass = getActiveE2eePassphrase();
+      const shouldEncrypt = e2eeNoteIds.has(id) && pass && !isClientE2eeNote(content);
+      const wireContent = shouldEncrypt ? await encryptE2eeNote(content, pass) : content;
       try {
         const data = await put(
           `/api/cloud/notes/${encodeURIComponent(id)}`,
-          { content, baseVersion },
+          { content: wireContent, baseVersion },
           { ...SAME_ORIGIN, ...(keepalive ? { keepalive: true } : {}) },
         );
         const note = data?.note;
         const nextRef = cloudNoteRef(note);
         registerNoteRef(nextRef);
-        if (userId && note) void cacheNote(userId, id, snapshotOf(note));
+        if (userId && note && !note.e2ee && !shouldEncrypt) void cacheNote(userId, id, snapshotOf(note));
         return { ref: nextRef, version: note?.version ?? null, modified: note?.updatedAt ?? null };
       } catch (err) {
         if (userId && !keepalive && err instanceof ApiError && err.status === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
           setCloudOffline(true);
           const nowIso = new Date().toISOString();
-          await enqueueOfflineWrite(userId, { noteId: id, content, baseVersion });
-          const cached = await getCachedNote(userId, id);
-          if (cached) {
-            await cacheNote(userId, id, { ...cached, content, info: { ...cached.info, modified: nowIso } });
+          await enqueueOfflineWrite(userId, { noteId: id, content: wireContent, baseVersion });
+          if (!shouldEncrypt) {
+            const cached = await getCachedNote(userId, id);
+            if (cached) {
+              await cacheNote(userId, id, { ...cached, content, info: { ...cached.info, modified: nowIso } });
+            }
           }
           const nextRef = typeof ref === 'object' ? { ...ref, version: baseVersion, modified: nowIso } : { id, version: baseVersion, modified: nowIso };
           return { ref: nextRef, version: baseVersion, modified: nowIso, offlineQueued: true };

@@ -789,8 +789,8 @@ export const FileAttachment = Node.create({
   selectable: true,
 
   addOptions() {
-    // `resolve` turns the note-relative path into an app path; `open` hands it to the shell.
-    return { resolve: (src) => src, open: null };
+    // `resolve` turns the note-relative path into an app path; `resolveSrc` returns a browser-loadable URL for inline audio.
+    return { resolve: (src) => src, resolveSrc: (src) => src, open: null };
   },
 
   addAttributes() {
@@ -838,16 +838,32 @@ export const FileAttachment = Node.create({
       text.append(name, hint);
       dom.append(badge, text, open);
 
+      let audioEl = null;
       let current = node.attrs;
       const paint = (attrs) => {
         current = attrs;
+        const kind = attachmentKindFromName(attrs.name);
         const extension = attachmentExtension(attrs.name);
-        badge.textContent = extension || (attachmentKindFromName(attrs.name) === 'audio' ? 'AUDIO' : 'FILE');
+        badge.textContent = extension || (kind === 'audio' ? 'AUDIO' : 'FILE');
         name.textContent = attrs.name;
         hint.textContent = words().fileHint;
         open.textContent = words().fileOpen;
         dom.setAttribute('aria-label', `${attrs.name}. ${words().fileHint}`);
         badge.title = attrs.name;
+        if (kind === 'audio' && typeof options.resolveSrc === 'function') {
+          if (!audioEl) {
+            audioEl = document.createElement('audio');
+            audioEl.controls = true;
+            audioEl.preload = 'metadata';
+            audioEl.className = 'mt-2 w-full max-w-md';
+            audioEl.addEventListener('click', (e) => e.stopPropagation());
+            text.append(audioEl);
+          }
+          audioEl.src = options.resolveSrc(attrs.src);
+        } else if (audioEl) {
+          audioEl.remove();
+          audioEl = null;
+        }
       };
       paint(node.attrs);
 

@@ -146,7 +146,7 @@ export function createRichEditorExtensions(placeholder, {
     MermaidBlock,
     NoteEmbed,
     PdfEmbed.configure({ resolveSrc: resolveImageSrc, resolvePath: resolveLocalPath, open: onOpenLocalPath, shell: hasShell }),
-    FileAttachment.configure({ resolve: resolveLocalPath, open: onOpenLocalPath }),
+    FileAttachment.configure({ resolve: resolveLocalPath, resolveSrc: resolveImageSrc, open: onOpenLocalPath }),
     LocalFileLinks.configure({ resolve: resolveLocalPath, onOpen: onOpenLocalPath }),
     Callouts,
     WikiLinks.configure({ onActivate: onWikiLinkActivate }),

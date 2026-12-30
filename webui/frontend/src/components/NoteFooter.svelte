@@ -250,6 +250,9 @@
       {#if openPanel === 'lock'}
         <slot name="lock" />
       {/if}
+      {#if openPanel === 'share'}
+        <slot name="share" />
+      {/if}
       <!-- The note's own fields wait here with the lock and the colour: the row carries what changes the note, and a
            row of eleven icons of one weight named nothing. -->
       {#if openPanel === 'properties'}

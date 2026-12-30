@@ -111,8 +111,8 @@ export function createSqliteVaultRepository(handle) {
   const stmtDeleteVersionsForNote = db.prepare('DELETE FROM note_versions WHERE vault_id = ? AND note_id = ?');
 
   const stmtUpsertNoteIndex = db.prepare(`
-    INSERT INTO note_index (note_id, vault_id, path, title, category, tags_json, props_json, pinned, favorite, locked, date, excerpt, links_json, attachment_refs_json, indexed_version)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO note_index (note_id, vault_id, path, title, category, tags_json, props_json, pinned, favorite, locked, date, due, todo, todo_completed, tasks_open, tasks_done, source_url, excerpt, links_json, attachment_refs_json, indexed_version)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(note_id) DO UPDATE SET
       path = excluded.path,
       title = excluded.title,
@@ -123,6 +123,12 @@ export function createSqliteVaultRepository(handle) {
       favorite = excluded.favorite,
       locked = excluded.locked,
       date = excluded.date,
+      due = excluded.due,
+      todo = excluded.todo,
+      todo_completed = excluded.todo_completed,
+      tasks_open = excluded.tasks_open,
+      tasks_done = excluded.tasks_done,
+      source_url = excluded.source_url,
       excerpt = excluded.excerpt,
       links_json = excluded.links_json,
       attachment_refs_json = excluded.attachment_refs_json,
@@ -241,6 +247,7 @@ export function createSqliteVaultRepository(handle) {
     const row = stmtFindNote.get(vaultId, noteId);
     if (!row) return null;
     stmtDeleteNote.run(vaultId, noteId);
+    db.prepare('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
     deleteIndexRows(vaultId, noteId);
     stmtInsertTrashed.run(
       row.id,
@@ -439,6 +446,7 @@ export function createSqliteVaultRepository(handle) {
         if (!existing) return null;
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteNote.run(vaultId, noteId);
+        db.prepare('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
         deleteIndexRows(vaultId, noteId);
         stmtDeleteVersionsForNote.run(vaultId, noteId);
         return { note: mapNote(existing), versions: [...new Set([existing.current_version, ...versions])] };
@@ -763,6 +771,12 @@ export function createSqliteVaultRepository(handle) {
           entry.favorite ? 1 : 0,
           entry.locked ? 1 : 0,
           bindValue(entry.date ?? null),
+          bindValue(entry.due ?? null),
+          entry.todo ? 1 : 0,
+          entry.todoCompleted ? 1 : 0,
+          Number(entry.tasksOpen ?? 0),
+          Number(entry.tasksDone ?? 0),
+          bindValue(entry.sourceUrl ?? null),
           entry.excerpt || '',
           JSON.stringify(entry.links || []),
           JSON.stringify(entry.attachmentRefs || []),
@@ -880,6 +894,239 @@ export function createSqliteVaultRepository(handle) {
         }
         return removedBlobIds;
       });
+    },
+
+    listAllVaults() {
+      return db.prepare('SELECT id, user_id FROM vaults').all().map((r) => ({ id: r.id, userId: r.user_id }));
+    },
+
+    // --- App KV (VAPID keys, etc.) ---
+    getAppKv(key, fallback = null) {
+      const row = db.prepare('SELECT value_json FROM app_kv WHERE key = ?').get(key);
+      if (!row) return fallback;
+      try { return JSON.parse(row.value_json); } catch { return fallback; }
+    },
+
+    setAppKv(key, value) {
+      db.prepare('INSERT INTO app_kv (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json').run(key, JSON.stringify(value));
+      return value;
+    },
+
+    // --- Web Push Subscriptions & Sent Reminders ---
+    upsertPushSubscription({ id, userId, endpoint, p256dh, auth, userAgent = null, now }) {
+      assertNow(now);
+      db.prepare(`
+        INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(endpoint) DO UPDATE SET
+          user_id = excluded.user_id,
+          p256dh = excluded.p256dh,
+          auth = excluded.auth,
+          user_agent = excluded.user_agent
+      `).run(id, userId, endpoint, p256dh, auth, bindValue(userAgent), now);
+      return { id, userId, endpoint, p256dh, auth, userAgent, createdAt: now };
+    },
+
+    deletePushSubscription({ userId, endpoint }) {
+      if (userId) {
+        db.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?').run(userId, endpoint);
+      } else {
+        db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
+      }
+    },
+
+    listPushSubscriptionsForUser(userId) {
+      return db.prepare('SELECT id, user_id, endpoint, p256dh, auth, user_agent, created_at FROM push_subscriptions WHERE user_id = ?').all(userId).map((r) => ({
+        id: r.id, userId: r.user_id, endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth, userAgent: r.user_agent, createdAt: r.created_at,
+      }));
+    },
+
+    hasSentReminder({ vaultId, noteId, dueValue }) {
+      return Boolean(db.prepare('SELECT 1 FROM sent_reminders WHERE vault_id = ? AND note_id = ? AND due_value = ?').get(vaultId, noteId, dueValue));
+    },
+
+    markReminderSent({ vaultId, noteId, dueValue, now }) {
+      assertNow(now);
+      db.prepare('INSERT OR REPLACE INTO sent_reminders (vault_id, note_id, due_value, sent_at) VALUES (?, ?, ?, ?)').run(vaultId, noteId, dueValue, now);
+    },
+
+    // --- Public Note Shares ---
+    upsertNoteShare({ token, vaultId, noteId, now, expiresAt = null, passwordHash = null }) {
+      assertNow(now);
+      return runInTransaction(() => {
+        const existing = db.prepare('SELECT token FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
+        const finalToken = existing?.token || token;
+        db.prepare(`
+          INSERT INTO note_shares (token, vault_id, note_id, created_at, expires_at, password_hash)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(note_id) DO UPDATE SET
+            expires_at = excluded.expires_at,
+            password_hash = excluded.password_hash
+        `).run(finalToken, vaultId, noteId, now, bindValue(expiresAt), bindValue(passwordHash));
+        return {
+          token: finalToken,
+          vaultId,
+          noteId,
+          createdAt: now,
+          expiresAt,
+          passwordHash,
+          hasPassword: Boolean(passwordHash),
+        };
+      });
+    },
+
+    findNoteShareByNoteId({ vaultId, noteId }) {
+      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
+      if (!r) return null;
+      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash) };
+    },
+
+    findNoteShareByToken(token) {
+      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash FROM note_shares WHERE token = ?').get(token);
+      if (!r) return null;
+      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash) };
+    },
+
+    deleteNoteShareByNoteId({ vaultId, noteId }) {
+      db.prepare('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
+    },
+
+    // --- Shared Folders Between Users ---
+    upsertFolderShare({ id, ownerVaultId, ownerUserId, ownerEmail, folderPath, targetUserId, targetEmail, permission, now }) {
+      assertNow(now);
+      db.prepare(`
+        INSERT INTO folder_shares (id, owner_vault_id, owner_user_id, owner_email, folder_path, target_user_id, target_email, permission, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(owner_vault_id, folder_path, target_user_id) DO UPDATE SET
+          permission = excluded.permission,
+          owner_email = excluded.owner_email,
+          target_email = excluded.target_email
+      `).run(id, ownerVaultId, ownerUserId, ownerEmail, folderPath, targetUserId, targetEmail, permission, now);
+      const r = db.prepare('SELECT * FROM folder_shares WHERE owner_vault_id = ? AND folder_path = ? AND target_user_id = ?').get(ownerVaultId, folderPath, targetUserId);
+      return {
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      };
+    },
+
+    listOutgoingFolderShares(ownerUserId) {
+      return db.prepare('SELECT * FROM folder_shares WHERE owner_user_id = ? ORDER BY created_at DESC').all(ownerUserId).map((r) => ({
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      }));
+    },
+
+    listIncomingFolderShares(targetUserId) {
+      return db.prepare('SELECT * FROM folder_shares WHERE target_user_id = ? ORDER BY created_at DESC').all(targetUserId).map((r) => ({
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      }));
+    },
+
+    findFolderShareById(shareId) {
+      const r = db.prepare('SELECT * FROM folder_shares WHERE id = ?').get(shareId);
+      if (!r) return null;
+      return {
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      };
+    },
+
+    deleteFolderShare({ shareId, userId }) {
+      const info = db.prepare('DELETE FROM folder_shares WHERE id = ? AND (owner_user_id = ? OR target_user_id = ?)').run(shareId, userId, userId);
+      return Number(info.changes ?? 0) > 0;
+    },
+
+    // --- Inbound Email-to-Note Tokens ---
+    getInboundEmailConfig(userId) {
+      const r = db.prepare('SELECT * FROM inbound_email_tokens WHERE user_id = ?').get(userId);
+      if (!r) return null;
+      return {
+        userId: r.user_id, tokenHash: r.token_hash, tokenPrefix: r.token_prefix,
+        folder: r.folder, enabled: Boolean(r.enabled), createdAt: r.created_at, updatedAt: r.updated_at,
+      };
+    },
+
+    upsertInboundEmailConfig({ userId, tokenHash, tokenPrefix, folder, enabled, now }) {
+      assertNow(now);
+      db.prepare(`
+        INSERT INTO inbound_email_tokens (user_id, token_hash, token_prefix, folder, enabled, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          token_hash = excluded.token_hash,
+          token_prefix = excluded.token_prefix,
+          folder = excluded.folder,
+          enabled = excluded.enabled,
+          updated_at = excluded.updated_at
+      `).run(userId, tokenHash, tokenPrefix, folder, enabled ? 1 : 0, now, now);
+      return { userId, tokenHash, tokenPrefix, folder, enabled: Boolean(enabled), createdAt: now, updatedAt: now };
+    },
+
+    findInboundEmailByHash(tokenHash) {
+      const r = db.prepare('SELECT * FROM inbound_email_tokens WHERE token_hash = ?').get(tokenHash);
+      if (!r) return null;
+      return {
+        userId: r.user_id, tokenHash: r.token_hash, tokenPrefix: r.token_prefix,
+        folder: r.folder, enabled: Boolean(r.enabled), createdAt: r.created_at, updatedAt: r.updated_at,
+      };
+    },
+
+    // --- Attachment OCR / PDF Extraction FTS5 ---
+    upsertAttachmentText({ vaultId, blobId, text, status, now }) {
+      assertNow(now);
+      runInTransaction(() => {
+        db.prepare(`
+          INSERT INTO attachment_text (vault_id, blob_id, extracted_text, status, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(vault_id, blob_id) DO UPDATE SET
+            extracted_text = excluded.extracted_text,
+            status = excluded.status,
+            updated_at = excluded.updated_at
+        `).run(vaultId, blobId, String(text || ''), String(status || 'ok'), now);
+        db.prepare('DELETE FROM attachments_fts WHERE vault_id = ? AND blob_id = ?').run(vaultId, blobId);
+        if (text) {
+          db.prepare('INSERT INTO attachments_fts (blob_id, vault_id, text) VALUES (?, ?, ?)').run(blobId, vaultId, String(text));
+        }
+      });
+    },
+
+    getAttachmentText({ vaultId, blobId }) {
+      const r = db.prepare('SELECT extracted_text, status, updated_at FROM attachment_text WHERE vault_id = ? AND blob_id = ?').get(vaultId, blobId);
+      return r ? { text: r.extracted_text, status: r.status, updatedAt: r.updated_at } : null;
+    },
+
+    searchAttachmentFts({ vaultId, terms }) {
+      if (!Array.isArray(terms) || terms.length === 0) return [];
+      const trigramTerms = terms.filter((t) => t.length >= 3);
+      const shortTerms = terms.filter((t) => t.length > 0 && t.length < 3);
+      let matched = null;
+      if (trigramTerms.length > 0) {
+        const ftsQuery = trigramTerms.map(quoteFtsTerm).join(' AND ');
+        const rows = db.prepare('SELECT blob_id FROM attachments_fts WHERE vault_id = ? AND attachments_fts MATCH ?').all(vaultId, ftsQuery);
+        matched = new Set(rows.map((r) => r.blob_id));
+      }
+      for (const term of shortTerms) {
+        const like = `%${escapeLikePattern(term)}%`;
+        const rows = db.prepare("SELECT blob_id FROM attachments_fts WHERE vault_id = ? AND text LIKE ? ESCAPE '\\'").all(vaultId, like);
+        const ids = new Set(rows.map((r) => r.blob_id));
+        matched = matched === null ? ids : new Set([...matched].filter((id) => ids.has(id)));
+      }
+      if (!matched || matched.size === 0) return [];
+      const out = [];
+      for (const blobId of matched) {
+        const row = db.prepare('SELECT extracted_text FROM attachment_text WHERE vault_id = ? AND blob_id = ?').get(vaultId, blobId);
+        if (row) out.push({ blobId, text: row.extracted_text });
+      }
+      return out;
+    },
+
+    listAttachmentTextStats(vaultId) {
+      const row = db.prepare("SELECT COUNT(*) AS cnt FROM attachment_text WHERE vault_id = ? AND status = 'ok'").get(vaultId);
+      return { indexedCount: Number(row?.cnt ?? 0) };
     },
   };
 }

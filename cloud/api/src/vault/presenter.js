@@ -1,7 +1,7 @@
 import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
 import { cardExcerpt } from '../../../../webui/frontend/src/lib/card-excerpt.js';
 import { extractCustomProperties, extractDate, extractFavorite } from './frontmatter-ops.js';
-import { isLockedNote } from './lock.js';
+import { isClientE2eeNote, isLockedNote } from './lock.js';
 
 // The only JSON representation of a note leaving the Cloud boundary. Uses the
 // exact same pure presentation helpers as the Local frontend so both surfaces
@@ -14,6 +14,7 @@ function fileNameWithoutSuffix(path) {
 }
 
 export function presentNoteSummary(record, content, options = {}) {
+  const e2ee = Boolean(options.e2ee ?? isClientE2eeNote(content));
   const locked = Boolean(options.locked ?? isLockedNote(content));
   const unlocked = Boolean(options.unlocked ?? false);
   const readable = !locked || unlocked;
@@ -34,6 +35,7 @@ export function presentNoteSummary(record, content, options = {}) {
     properties: readable ? extractCustomProperties(displayContent) : [],
     locked,
     unlocked,
+    ...(e2ee ? { e2ee: true } : {}),
     lastOpened: record.lastOpened ?? null,
     version: record.currentVersion,
     createdAt: record.createdAt,
@@ -70,5 +72,10 @@ export function presentNoteSummaryFromIndex(note) {
 export function presentNoteDetail(record, content, options = {}) {
   const summary = presentNoteSummary(record, content, options);
   const readable = !summary.locked || summary.unlocked;
-  return { ...summary, content: readable ? String(content ?? '') : '' };
+  const out = { ...summary, content: readable ? String(content ?? '') : '' };
+  if (options.e2ee && options.ciphertext !== undefined) {
+    out.e2ee = true;
+    out.ciphertext = String(options.ciphertext);
+  }
+  return out;
 }

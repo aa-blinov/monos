@@ -5,10 +5,13 @@
   import { localizedText } from '../lib/strings.js';
   import { FieldControl } from '@monos/ui';
   import { unlockNoteRequest } from '../lib/editor-api.js';
+  import { decryptE2eeNote, isClientE2eeNote, unlockE2eeSession } from '../lib/cloud/e2ee.js';
 
   // The screen a locked note shows instead of its text. Nothing of the note is loaded until it is unlocked.
   export let filePath = '';
   export let fileRef = null;
+  export let e2ee = false;
+  export let ciphertext = '';
 
   const dispatch = createEventDispatcher();
 
@@ -21,11 +24,20 @@
     busy = true;
     error = '';
     try {
+      if (e2ee && ciphertext && isClientE2eeNote(ciphertext)) {
+        const plaintext = await decryptE2eeNote(ciphertext, passphrase);
+        await unlockE2eeSession(passphrase);
+        passphrase = '';
+        dispatch('unlocked', { e2ee: true, content: plaintext });
+        return;
+      }
       await unlockNoteRequest(fileRef || filePath, passphrase);
       passphrase = '';
       dispatch('unlocked');
     } catch (failure) {
-      error = failure?.status === 403 ? $localizedText.lock.wrongPassphrase : $localizedText.lock.unlockFailed;
+      error = (failure?.status === 403 || failure?.code === 'wrong_passphrase')
+        ? $localizedText.lock.wrongPassphrase
+        : $localizedText.lock.unlockFailed;
     } finally {
       busy = false;
     }

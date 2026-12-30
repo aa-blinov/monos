@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Monos Clipper",
-  "version": "0.1.0",
-  "description": "Send the page or your selection to your Monos notes.",
+  "version": "0.2.0",
+  "description": "Clip web articles as Markdown, selections, bookmarks, or screenshots to Monos Local or Monos Cloud.",
   "permissions": ["activeTab", "storage", "scripting"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

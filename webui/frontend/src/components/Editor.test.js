@@ -189,16 +189,16 @@ test('Editor позволяет перекрасить открытую заме
   expect(screen.getByTestId('editor-shell').getAttribute('style')).toContain('--note-accent: #fabd2f');
   await fireEvent.click(screen.getByRole('button', { name: uiText.editor.moreActions }));
   await fireEvent.click(screen.getByRole('menuitem', { name: uiText.editor.noteColor }));
-  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#8ec07c') }));
+  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#4d8f75') }));
 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/directory/icon?path=notes%2FInbox.md', expect.objectContaining({
     method: 'POST',
-    body: JSON.stringify({ color: '#8ec07c' }),
+    body: JSON.stringify({ color: '#4d8f75' }),
   })));
   expect(colorChangedHandler).toHaveBeenCalledWith(expect.objectContaining({
-    detail: { path: 'notes/Inbox.md', color: '#8ec07c' },
+    detail: { path: 'notes/Inbox.md', color: '#4d8f75' },
   }));
-  await waitFor(() => expect(screen.getByTestId('editor-shell').getAttribute('style')).toContain('--note-accent: #8ec07c'));
+  await waitFor(() => expect(screen.getByTestId('editor-shell').getAttribute('style')).toContain('--note-accent: #4d8f75'));
 });
 
 test('Editor сохраняет текущую поверхность при переходе на другую заметку', async () => {
@@ -840,12 +840,12 @@ test('Editor не применяет результат смены цвета к
 
   await fireEvent.click(screen.getByRole('button', { name: uiText.editor.moreActions }));
   await fireEvent.click(screen.getByRole('menuitem', { name: uiText.editor.noteColor }));
-  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#83a598') }));
+  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#3d7d82') }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
     `/api/directory/icon?path=${encodeURIComponent(alphaPath)}`,
     expect.objectContaining({
       method: 'POST',
-      body: JSON.stringify({ color: '#83a598' }),
+      body: JSON.stringify({ color: '#3d7d82' }),
     })
   ));
 

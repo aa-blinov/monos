@@ -21,7 +21,7 @@
 const MANAGED_KEYS = ['title', 'category', 'tags', 'pinned'];
 // Срок не входит в MANAGED_KEYS: он переписывается, только когда его явно передали
 // (кнопка срока идёт через setFrontmatterKey). Сохранение без срока оставляет строку как есть.
-const SETTABLE_KEYS = [...MANAGED_KEYS, 'due'];
+const SETTABLE_KEYS = [...MANAGED_KEYS, 'due', 'todo', 'todo_completed'];
 const BOM = '\uFEFF';
 
 function quoteYamlString(value) {
@@ -150,6 +150,32 @@ export function parseFrontmatter(content) {
 }
 
 /**
+ * Read optional extended metadata (`source_url`, `todo`, `todo_completed`)
+ * without altering the canonical 5-key shape returned by `parseFrontmatter`.
+ * @param {string} content
+ * @returns {{ sourceUrl: string, todo: boolean, todoCompleted: boolean }}
+ */
+export function parseNoteExtras(content) {
+  const { frontmatter } = splitFrontmatter(content);
+  const result = { sourceUrl: '', todo: false, todoCompleted: false };
+  if (!frontmatter) return result;
+  for (const line of frontmatter.split(/\r?\n/)) {
+    const separator = line.indexOf(':');
+    if (separator === -1) continue;
+    const key = line.slice(0, separator).trim().toLowerCase();
+    const value = line.slice(separator + 1).trim();
+    if ((key === 'source_url' || key === 'source') && !result.sourceUrl) {
+      result.sourceUrl = unquoteYamlString(value);
+    } else if (key === 'todo' || key === 'is_todo') {
+      result.todo = /^(true|yes|1)$/i.test(unquoteYamlString(value));
+    } else if (key === 'todo_completed') {
+      result.todoCompleted = /^(true|yes|1)$/i.test(unquoteYamlString(value));
+    }
+  }
+  return result;
+}
+
+/**
  * Keep only the lines the UI does not manage.
  *
  * A key may be written as a block — `tags:` on one line and the list under it.
@@ -202,8 +228,11 @@ function preservedLines(frontmatter, rewrittenKeys) {
 export function upsertFrontmatter(content, metadata = {}) {
   const { frontmatter, body } = splitFrontmatter(content);
   const { bom, eol } = fileConventions(content);
-  // `due` is rewritten only when the caller names it; a save that leaves it out keeps its line.
-  const rewrittenKeys = metadata.due === undefined ? MANAGED_KEYS : SETTABLE_KEYS;
+  // `due`, `todo`, and `todo_completed` are rewritten only when the caller explicitly passes them.
+  const rewrittenKeys = [...MANAGED_KEYS];
+  if (metadata.due !== undefined) rewrittenKeys.push('due');
+  if (metadata.todo !== undefined) rewrittenKeys.push('todo');
+  if (metadata.todo_completed !== undefined) rewrittenKeys.push('todo_completed');
 
   const lines = [];
   if (metadata.title) lines.push(`title: ${quoteYamlString(metadata.title)}`);
@@ -212,6 +241,8 @@ export function upsertFrontmatter(content, metadata = {}) {
   lines.push(`tags: [${tags.map((tag) => quoteYamlString(tag)).join(', ')}]`);
   // An empty value removes the key instead of writing `due: ""`.
   if (metadata.due) lines.push(`due: ${metadata.due}`);
+  if (metadata.todo) lines.push('todo: true');
+  if (metadata.todo_completed) lines.push('todo_completed: true');
   if (metadata.pinned) lines.push('pinned: true');
   lines.push(...preservedLines(frontmatter, rewrittenKeys));
 
@@ -222,24 +253,34 @@ export function upsertFrontmatter(content, metadata = {}) {
  * Set or clear a single frontmatter key without touching the others.
  * @param {string} content
  * @param {string} key
- * @param {string} value empty string removes the key
+ * @param {string|boolean} value empty string or false removes the key
  * @returns {string}
  */
 export function setFrontmatterKey(content, key, value) {
   const name = String(key || '').toLowerCase();
   if (!SETTABLE_KEYS.includes(name)) return String(content || '');
-  // Any other key leaves the due date alone: `undefined` tells upsertFrontmatter to keep its line.
-  const next = { ...parseFrontmatter(content), due: undefined };
+  // Any other key leaves optional keys alone: `undefined` tells upsertFrontmatter to keep their lines.
+  const parsed = parseFrontmatter(content);
+  const next = {
+    title: parsed.title,
+    category: parsed.category,
+    tags: parsed.tags,
+    pinned: parsed.pinned,
+    due: undefined,
+    todo: undefined,
+    todo_completed: undefined,
+  };
   next[name] = value || '';
   return upsertFrontmatter(content, next);
 }
 
 /**
- * How a due date relates to now: `overdue`, `today`, `soon` or `later`.
- * Comparisons happen on the calendar day, so a note due today never looks
- * overdue just because it is 23:30.
+ * How a due date (or datetime `YYYY-MM-DDTHH:MM`) relates to now:
+ * `overdue`, `today`, `soon` or `later`. Date-only comparisons happen on the
+ * calendar day, so a note due today never looks overdue at 23:30; when a time
+ * of day is present and already passed, status becomes `overdue`.
  *
- * @param {string} due ISO `YYYY-MM-DD`
+ * @param {string} due ISO `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`
  * @param {Date} [now]
  * @returns {'none' | 'overdue' | 'today' | 'soon' | 'later'}
  */
@@ -247,8 +288,11 @@ export function dueStatus(due, now = new Date()) {
   const iso = String(due || '').trim();
   if (!iso) return 'none';
 
-  const dueDate = new Date(`${iso}T00:00:00`);
+  const hasTime = /[T ]\d{2}:\d{2}/.test(iso);
+  const dueDate = new Date(hasTime ? iso.replace(' ', 'T') : `${iso}T00:00:00`);
   if (Number.isNaN(dueDate.getTime())) return 'none';
+
+  if (hasTime && dueDate.getTime() < now.getTime()) return 'overdue';
 
   const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const days = Math.round((startOfDay(dueDate) - startOfDay(now)) / 86400000);
@@ -259,19 +303,21 @@ export function dueStatus(due, now = new Date()) {
   return 'later';
 }
 
-/** Human label for a due date, e.g. «просрочено на 3 дн.» or «через 5 дн.». */
+/** Human label for a due date (or datetime), e.g. «просрочено на 3 дн.» or «сегодня 14:30». */
 export function dueLabel(due, now = new Date(), strings = {}) {
   const iso = String(due || '').trim();
   if (!iso) return '';
 
-  const dueDate = new Date(`${iso}T00:00:00`);
+  const timeMatch = /[T ](\d{2}:\d{2})/.exec(iso);
+  const dueDate = new Date(timeMatch ? iso.replace(' ', 'T') : `${iso}T00:00:00`);
   if (Number.isNaN(dueDate.getTime())) return '';
+  const suffix = timeMatch ? ` ${timeMatch[1]}` : '';
   const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const days = Math.round((startOfDay(dueDate) - startOfDay(now)) / 86400000);
 
-  if (days < 0) return strings.overdue(Math.abs(days));
-  if (days === 0) return strings.today;
-  if (days === 1) return strings.tomorrow;
-  if (days <= 3) return strings.inDays(days);
-  return strings.onDate(dueDate);
+  if (days < 0) return `${strings.overdue(Math.abs(days))}${suffix}`;
+  if (days === 0) return `${strings.today}${suffix}`;
+  if (days === 1) return `${strings.tomorrow}${suffix}`;
+  if (days <= 3) return `${strings.inDays(days)}${suffix}`;
+  return `${strings.onDate(dueDate)}${suffix}`;
 }

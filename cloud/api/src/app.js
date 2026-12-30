@@ -11,13 +11,16 @@ import { createVaultService } from './vault/service.js';
 import { createVaultEventBus } from './vault/events.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
+import { createCloudClipRouter } from './vault/clip.js';
+import { createPublicShareRouter } from './vault/share.js';
+import { createInboundEmailRouter } from './vault/inbound-email.js';
 import {
   createDynamicCompressionMiddleware,
   createPrecompressedStaticMiddleware,
   sendPrecompressedFile,
 } from './http-compression.js';
 
-const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
 // Auth request bodies are small (emails, passwords, one-time codes); note
 // bodies carry whole Markdown documents and arrive with their own larger limit.
@@ -80,7 +83,7 @@ export function createApp(args) {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('X-Frame-Options', 'DENY');
     res.set('Referrer-Policy', 'no-referrer');
-    res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.set('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     if (config.isProduction) {
       res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
@@ -94,10 +97,24 @@ export function createApp(args) {
   // - parity JSON surfaces accept up to 2mb
   // - auth and unknown API routes retain the strict 10kb limit
   app.use('/mcp', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
+  app.use('/api/cloud/clip', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
+  app.use('/api/cloud/inbound-email', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
   app.use('/api/cloud/attachments', express.json({ limit: PARITY_JSON_BODY_LIMIT }));
-  app.use('/api/cloud/backup', express.raw({ type: ['multipart/form-data', 'application/zip', 'application/x-zip-compressed', 'application/octet-stream'], limit: BINARY_UPLOAD_LIMIT }));
+  app.use('/api/cloud/backup', express.raw({
+    type: [
+      'multipart/form-data',
+      'application/zip',
+      'application/x-zip-compressed',
+      'application/x-tar',
+      'application/tar',
+      'application/xml',
+      'text/xml',
+      'application/octet-stream',
+    ],
+    limit: BINARY_UPLOAD_LIMIT,
+  }));
   app.use('/api/cloud/notes', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
-  for (const prefix of ['/api/cloud/templates', '/api/cloud/saved-searches', '/api/cloud/preferences', '/api/cloud/search', '/api/cloud/folders', '/api/cloud/tags', '/api/cloud/print']) {
+  for (const prefix of ['/api/cloud/templates', '/api/cloud/saved-searches', '/api/cloud/preferences', '/api/cloud/search', '/api/cloud/folders', '/api/cloud/tags', '/api/cloud/print', '/api/cloud/push', '/api/cloud/shares', '/api/cloud/shared', '/api/cloud/ocr']) {
     app.use(prefix, express.json({ limit: PARITY_JSON_BODY_LIMIT }));
   }
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
@@ -135,6 +152,7 @@ export function createApp(args) {
   const uploadTempDir = config.dataDir ? path.join(config.dataDir, 'uploads') : '';
   const vaultService = createVaultService({
     repo: vaultRepo,
+    authRepo: repo,
     objects: noteObjects,
     clock,
     generateId: randomUUID,
@@ -143,10 +161,20 @@ export function createApp(args) {
     uploadTempDir,
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
   });
+  const clipRouter = createCloudClipRouter({ repo, vaultService, config, clock });
+  app.use('/api/cloud/clip', clipRouter);
+  const inboundEmailRouter = createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock });
+  app.use('/api/cloud/inbound-email', inboundEmailRouter);
   const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock, eventBus });
   app.use('/api/cloud', vaultRouter);
-  app.locals.closeEvents = () => eventBus.close();
+  const publicShareRouter = createPublicShareRouter({ vaultRepo, objects: noteObjects, config, clock });
+  app.use('/s', publicShareRouter);
+  app.locals.closeEvents = () => {
+    vaultService.stopBackgroundJobs?.();
+    eventBus.close();
+  };
   app.locals.runGarbageCollection = () => vaultService.runGarbageCollection();
+  app.locals.checkDueReminders = () => vaultService.checkDueReminders();
 
   const mcpManagementRouter = createMcpManagementRouter({ repo, config, clock });
   app.use('/api/cloud/mcp', mcpManagementRouter);
@@ -191,7 +219,7 @@ export function createApp(args) {
           }
         },
       }));
-      app.get(/^\/(?!(?:api|mcp)(?:\/|$)).*/, (req, res) => {
+      app.get(/^\/(?!(?:api|mcp|s)(?:\/|$)).*/, (req, res) => {
         sendPrecompressedFile(req, res, cloudHtmlPath, {
           contentType: 'text/html; charset=utf-8',
           cacheControl: 'no-cache',

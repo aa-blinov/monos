@@ -56,6 +56,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { listenForCloudEvents, listenForNoteChanges } from './lib/notes-events.js';
   import { agentReviewOpen, refreshAgentReview, syncBlockedByReview } from './lib/agent-review.js';
   import AgentReviewModal from './components/AgentReviewModal.svelte';
+  import NoteTabBar from './components/NoteTabBar.svelte';
+  import { applyUserCss, userCss } from './lib/user-css.js';
+  import { closeTab, openTab, openTabs, renameTab, updateTabTitle } from './lib/open-tabs.js';
   import { attachEdgeSwipeOpen, attachSwipeDismiss } from './lib/mobile-gestures.js';
 
   // Task 4: the Cloud entry mounts App under its own account bar. The embedded
@@ -149,6 +152,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/attachments': 'openAttachments',
     '/properties': 'openProperties',
     '/templates': 'openTemplatesManager',
+    '/tasks': 'openTasks',
+    '/shared': 'openShared',
     '/trash': 'openTrash',
   };
   // Cleared on the settings route: the foot marks one place at a time, and a tags/saved-searches panel
@@ -170,6 +175,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/favorites': 'favorites',
     '/attachments': 'attachments',
     '/map': 'map',
+    '/tasks': 'search',
+    '/shared': 'notes.read',
   };
   $: unavailableRoute = routeCapabilities[routePath] && !caps[routeCapabilities[routePath]] ? routePath : null;
 
@@ -255,6 +262,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       || pathname === '/map'
       || pathname === '/attachments'
       || pathname === '/favorites'
+      || pathname === '/tasks'
+      || pathname === '/shared'
       || pathname === '/help'
       || pathname.startsWith('/notes/');
   }
@@ -513,12 +522,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
    * user already goes to resolve them, not as a modal out of nowhere.
    */
   let stopNoteChanges = () => {};
+  let stopUserCss = () => {};
   let stopNoteLinks = () => {};
   let stopMenuCommands = () => {};
   let stopDesktopMenuCommands = () => {};
   onDestroy(() => {
     stopAutoSync();
     stopNoteChanges();
+    stopUserCss();
     stopNoteLinks();
     stopMenuCommands();
     stopDesktopMenuCommands();
@@ -615,12 +626,21 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       });
     } else {
       stopNoteChanges = listenForCloudEvents({
-        onChanged: () => {
+        onChanged: (event) => {
+          if (event?.kind === 'due_reminder') {
+            showNotice(`${event.title || 'Reminder'} (${String(event.due || '').replace('T', ' ')})`);
+            if (typeof Notification === 'function' && Notification.permission === 'granted') {
+              try { new Notification(event.title || 'Monos Reminder', { body: `Due: ${String(event.due || '').replace('T', ' ')}` }); } catch { /* ignore */ }
+            }
+          }
           void loadHomeRecentNotes();
           void sidebarComponent?.loadTree?.();
         },
       });
     }
+    stopUserCss = userCss.subscribe((css) => {
+      applyUserCss(css);
+    });
     stopMenuCommands = menuEnabled ? (menuBridge?.onCommand?.(runMenuCommand) || (() => {})) : (() => {});
     stopDesktopMenuCommands = desktopCloudBridge ? (desktopCloudBridge.onMenuCommand?.(runMenuCommand) || (() => {})) : (() => {});
     if (caps.settings) void applyShellSettings();
@@ -953,6 +973,36 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     clearSearch();
     navigate('/trash');
   }
+  async function openTasks() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
+    setRoutePath('/tasks');
+    clearSearch();
+    navigate('/tasks');
+  }
+  async function openShared() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
+    setRoutePath('/shared');
+    clearSearch();
+    navigate('/shared');
+  }
+  function handleTabSelect(event) {
+    const tab = event.detail;
+    if (!tab) return;
+    handleNavigate({ detail: localMode ? { path: tab.path, name: tab.title, isDir: false } : { id: tab.id, path: tab.path, name: tab.title, isDir: false } });
+  }
+  function handleTabClose(event) {
+    const tab = event.detail;
+    if (!tab) return;
+    const activeKey = noteRouteParam(routePath);
+    const closingActive = activeKey && (tab.id === activeKey || tab.path === activeKey || tab.path?.endsWith(`/${activeKey}`));
+    const neighbor = closeTab(tab.id || tab.path);
+    if (closingActive) {
+      if (neighbor) handleTabSelect({ detail: neighbor });
+      else goHome();
+    }
+  }
   async function openTemplatesManager() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
@@ -1176,6 +1226,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function handleNoteRenamed(event) {
     const note = event.detail;
     if (!note?.path) return;
+    renameTab(note.oldPath || note.path, note);
     const nextPath = noteRoute(note.path);
     setRoutePath(nextPath);
     navigate(nextPath, { replace: true });
@@ -1190,6 +1241,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     const detail = eventOrDetail?.detail || eventOrDetail || {};
     if (detail.savedAt && detail.savedAt === lastSeenNoteSaveAt) return;
     if (detail.savedAt) lastSeenNoteSaveAt = detail.savedAt;
+    if ((detail.id || detail.path) && detail.title) updateTabTitle(detail.id || detail.path, detail.title);
     dashboardNeedsRefresh = true;
     if (caps.git) {
       // The note's own sync line: unsent at once, confirmed by the status a moment later.
@@ -1373,6 +1425,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:openFavorites={openFavorites}
           on:openSavedSearches={openSavedSearchPanel}
           on:openTemplatesManager={openTemplatesManager}
+          on:openTasks={openTasks}
+          on:openShared={openShared}
           on:openQuickSwitcher={() => openCommandPalette('notes')}
           on:toggleSidebar={toggleSidebar}
           on:openCreateNote={openNewNoteFlow}
@@ -1424,7 +1478,15 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:openSettings={openSettings}
         />
         {/if}
-      <main id="main-content" tabindex="-1" class="flex-1 overflow-hidden relative outline-none">
+      <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none">
+        {#if !activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2}
+          <NoteTabBar
+            activeId={noteRouteParam(routePath) || ''}
+            activePath={noteRouteParam(routePath) || ''}
+            on:select={handleTabSelect}
+            on:close={handleTabClose}
+          />
+        {/if}
         {#if activeSearchQuery}
           {#await import('./components/SearchResults.svelte') then searchResultsModule}
             <svelte:component
@@ -1467,7 +1529,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:renamed={handleNoteRenamed}
               on:openSettings={openSettings}
               on:fileDeleted={() => showDashboard({ refreshTree: true, replace: true, closeSidebar: false, skipFlush: true })}
-              on:fileOpened={(e) => { if (sidebarComponent) sidebarComponent.setSelected(e.detail); }}
+              on:fileOpened={(e) => {
+                if (sidebarComponent) sidebarComponent.setSelected(e.detail);
+                if (e.detail) openTab(typeof e.detail === 'string' ? { id: e.detail, path: e.detail } : e.detail);
+              }}
               on:fileSaved={handleNoteSaved}
               on:noteColorChanged={handleNoteColorChanged}
               on:revealInTree={revealInTree}
@@ -1492,6 +1557,17 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               <svelte:component this={helpModule.default} />
             {/await}
           {/key}
+        {:else if routePath === '/tasks'}
+          {#await import('./components/TasksView.svelte') then tasksModule}
+            <svelte:component
+              this={tasksModule.default}
+              on:openNote={(event) => handleNavigate({ detail: localMode ? { path: event.detail.path, name: event.detail.name, isDir: false } : { id: event.detail.id, path: event.detail.path, name: event.detail.name, isDir: false } })}
+            />
+          {/await}
+        {:else if routePath === '/shared'}
+          {#await import('./components/SharedFoldersView.svelte') then sharedModule}
+            <svelte:component this={sharedModule.default} />
+          {/await}
         {:else if routePath === '/trash'}
           {#await import('./components/TrashView.svelte') then trashModule}
             <svelte:component this={trashModule.default} on:restored={handleTrashRestored} on:deleted={refreshAfterTrashChange} />

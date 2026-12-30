@@ -245,41 +245,116 @@ export async function enqueueOfflineWrite(userId, { noteId, content, baseVersion
   return entry;
 }
 
+let flushInFlight = null;
+
 export async function flushOfflineWrites(userId, writeFn) {
   if (!userId || typeof writeFn !== 'function') return { synced: 0, conflicts: 0, failed: 0 };
-  const entries = (await queueAll()).filter(([, item]) => item?.userId === userId);
-  if (entries.length === 0) {
-    cloudOfflineState.update((state) => ({ ...state, pendingCount: 0, syncing: false }));
-    return { synced: 0, conflicts: 0, failed: 0 };
-  }
-  cloudOfflineState.update((state) => ({ ...state, syncing: true }));
-  let synced = 0;
-  let conflicts = 0;
-  let failed = 0;
-  for (const [key, item] of entries) {
-    try {
-      await writeFn(item);
-      await queueDelete(key);
-      synced += 1;
-    } catch (err) {
-      if (err?.status === 409 || err?.body?.code === 'note_changed') {
-        conflicts += 1;
+  if (flushInFlight) return flushInFlight;
+  const run = async () => {
+    const entries = (await queueAll()).filter(([, item]) => item?.userId === userId);
+    if (entries.length === 0) {
+      cloudOfflineState.update((state) => ({ ...state, pendingCount: 0, syncing: false }));
+      return { synced: 0, conflicts: 0, failed: 0 };
+    }
+    cloudOfflineState.update((state) => ({ ...state, syncing: true }));
+    let synced = 0;
+    let conflicts = 0;
+    let failed = 0;
+    for (const [key, item] of entries) {
+      try {
+        await writeFn(item);
         await queueDelete(key);
-      } else if (err?.status === 404 || err?.status === 410 || err?.status === 423) {
-        await queueDelete(key);
-      } else {
-        failed += 1;
+        synced += 1;
+      } catch (err) {
+        if (err?.status === 409 || err?.body?.code === 'note_changed') {
+          conflicts += 1;
+          await queueDelete(key);
+        } else if (err?.status === 404 || err?.status === 410 || err?.status === 423) {
+          await queueDelete(key);
+        } else {
+          failed += 1;
+        }
       }
     }
+    const remaining = await refreshPendingCount(userId);
+    cloudOfflineState.update((state) => ({
+      ...state,
+      pendingCount: remaining,
+      syncing: false,
+      conflictCount: state.conflictCount + conflicts,
+    }));
+    return { synced, conflicts, failed };
+  };
+  flushInFlight = run().finally(() => { flushInFlight = null; });
+  return flushInFlight;
+}
+
+export async function syncVaultForOffline(userId, adapter, onProgress = null) {
+  if (!userId || !adapter) return { notesCached: 0, attachmentsCached: 0, skippedLocked: 0 };
+  const list = await adapter.listNotes({ limit: 100, offset: 0 });
+  const notes = [...(list?.notes || [])];
+  let offset = notes.length;
+  while (list?.total && offset < list.total && offset < 2000) {
+    const page = await adapter.listNotes({ limit: 100, offset });
+    const items = page?.notes || [];
+    if (items.length === 0) break;
+    notes.push(...items);
+    offset += items.length;
   }
-  const remaining = await refreshPendingCount(userId);
-  cloudOfflineState.update((state) => ({
-    ...state,
-    pendingCount: remaining,
-    syncing: false,
-    conflictCount: state.conflictCount + conflicts,
-  }));
-  return { synced, conflicts, failed };
+
+  let notesCached = 0;
+  let skippedLocked = 0;
+  let attachmentsCached = 0;
+  const attachUrls = new Set();
+
+  for (let i = 0; i < notes.length; i += 1) {
+    const ref = notes[i];
+    if (ref?.locked) {
+      skippedLocked += 1;
+      continue;
+    }
+    try {
+      const snap = await adapter.readNote(ref);
+      if (snap?.locked || snap?.info?.metadata?.locked) {
+        skippedLocked += 1;
+      } else {
+        await cacheNote(userId, ref.id, snap);
+        notesCached += 1;
+        const raw = String(snap?.content || '');
+        const dir = String(ref.path || '').replace(/^notes\//, '').split('/').slice(0, -1).join('/');
+        for (const m of raw.matchAll(/_attachments\/([^)\s"'#?]+)/g)) {
+          const attPath = `notes/${dir ? `${dir}/` : ''}_attachments/${decodeURIComponent(m[1])}`;
+          attachUrls.add(`/api/cloud/attachments/raw?path=${encodeURIComponent(attPath)}`);
+          if (/\.(png|jpe?g|webp|avif|bmp)$/i.test(m[1])) {
+            attachUrls.add(`/api/cloud/attachments/thumb?path=${encodeURIComponent(attPath)}&w=1600`);
+          }
+        }
+      }
+    } catch {
+      // skip individual failures
+    }
+    onProgress?.({ phase: 'notes', done: i + 1, total: notes.length });
+  }
+
+  if (typeof globalThis.caches !== 'undefined' && attachUrls.size > 0) {
+    const cache = await globalThis.caches.open('monos-cloud-attachments-v1');
+    let idx = 0;
+    for (const url of attachUrls) {
+      idx += 1;
+      try {
+        const res = await fetch(url, { credentials: 'same-origin' });
+        const len = Number(res.headers.get('content-length') || 0);
+        if (res.ok && (!len || len <= 15 * 1024 * 1024)) {
+          await cache.put(url, res);
+          attachmentsCached += 1;
+        }
+      } catch {
+        // skip individual attachment failures
+      }
+      onProgress?.({ phase: 'attachments', done: idx, total: attachUrls.size });
+    }
+  }
+  return { notesCached, attachmentsCached, skippedLocked };
 }
 
 export async function clearCloudOfflineCache() {

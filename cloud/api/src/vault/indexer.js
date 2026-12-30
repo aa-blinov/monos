@@ -1,4 +1,4 @@
-import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
+import { parseFrontmatter, parseNoteExtras } from '../../../../webui/frontend/src/lib/frontmatter.js';
 import { cardExcerpt } from '../../../../webui/frontend/src/lib/card-excerpt.js';
 import { extractCustomProperties, extractDate, extractFavorite } from './frontmatter-ops.js';
 import { extractAttachmentRefs, extractWikiLinks } from './links.js';
@@ -9,10 +9,25 @@ function stemOf(portablePath) {
   return seg.replace(/\.md$/i, '');
 }
 
+const FENCED_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
+const TASK_LINE_RE = /^[ \t]*[-*]\s+\[([ xX])\]\s+/gm;
+
+function countTasks(body) {
+  const stripped = String(body ?? '').replace(FENCED_RE, '');
+  let open = 0;
+  let done = 0;
+  for (const m of stripped.matchAll(TASK_LINE_RE)) {
+    if (m[1].toLowerCase() === 'x') done += 1;
+    else open += 1;
+  }
+  return { open, done };
+}
+
 /**
  * Extracts a safe index entry for SQLite (`note_index` + `notes_fts`).
  * Security invariant: locked notes never write plaintext, excerpts, tags,
- * custom properties, wiki links, or attachment refs into SQLite.
+ * custom properties, due dates, tasks, source URLs, wiki links, or attachment
+ * refs into SQLite.
  */
 export function extractNoteIndexEntry(record, rawContent) {
   const stem = stemOf(record.path);
@@ -32,6 +47,12 @@ export function extractNoteIndexEntry(record, rawContent) {
       favorite: false,
       locked: true,
       date: null,
+      due: null,
+      todo: false,
+      todoCompleted: false,
+      tasksOpen: 0,
+      tasksDone: 0,
+      sourceUrl: null,
       excerpt: '',
       links: [],
       attachmentRefs: [],
@@ -43,6 +64,7 @@ export function extractNoteIndexEntry(record, rawContent) {
   }
 
   const fm = parseFrontmatter(raw);
+  const extras = parseNoteExtras(raw);
   const title = fm.title || stem;
   const tags = Array.isArray(fm.tags) ? fm.tags : [];
   const props = extractCustomProperties(raw);
@@ -55,6 +77,7 @@ export function extractNoteIndexEntry(record, rawContent) {
   }));
   const attachmentRefs = [...extractAttachmentRefs(raw)];
   const bodyWithoutFrontmatter = raw.replace(/^---[\s\S]*?---(\r?\n|$)/, '');
+  const taskCounts = countTasks(bodyWithoutFrontmatter);
 
   return {
     noteId: record.id,
@@ -68,6 +91,12 @@ export function extractNoteIndexEntry(record, rawContent) {
     favorite,
     locked: false,
     date: extractDate(raw),
+    due: fm.due || null,
+    todo: Boolean(extras.todo),
+    todoCompleted: Boolean(extras.todoCompleted),
+    tasksOpen: taskCounts.open,
+    tasksDone: taskCounts.done,
+    sourceUrl: extras.sourceUrl || null,
     excerpt,
     links,
     attachmentRefs,
@@ -98,6 +127,12 @@ export function hydrateNoteFromIndexRow(row, noteRecord) {
     lastOpened: noteRecord.lastOpened ?? null,
     locked: Boolean(row.locked),
     date: row.date ?? null,
+    due: row.due ?? null,
+    todo: Boolean(row.todo),
+    todoCompleted: Boolean(row.todo_completed),
+    tasksOpen: Number(row.tasks_open ?? 0),
+    tasksDone: Number(row.tasks_done ?? 0),
+    sourceUrl: row.source_url ?? null,
     unlocked: false,
     indexed: true,
     title: row.title || stemOf(noteRecord.path),

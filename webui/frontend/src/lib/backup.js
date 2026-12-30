@@ -74,14 +74,18 @@ export async function previewNotesImport(file) {
   runtime.adapter.requireCapability('export');
   const body = new FormData();
   body.append('archive', file);
-  const response = await runtime.adapter.cloudFetchRaw('/api/cloud/backup/import/preview', { method: 'POST', body });
+  const response = await runtime.adapter.cloudFetchRaw('/api/cloud/backup/import/preview', {
+    method: 'POST',
+    headers: { 'X-File-Name': encodeURIComponent(file.name || 'archive.zip') },
+    body,
+  });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) return { ok: false, detail: data.detail || `HTTP ${response.status}`, code: data.code };
   return { ok: true, data };
 }
 
 /**
- * Unpack a ZIP of Markdown notes and attachments into the vault.
+ * Unpack a ZIP, Joplin .jex, or Evernote .enex archive into the vault.
  * @param {File} file
  * @returns {Promise<{ ok: boolean, data?: object, detail?: string }>}
  */
@@ -91,18 +95,22 @@ export async function importNotesArchive(file) {
   body.append('archive', file);
   const cloud = cloudRuntimeForBackup();
   const response = cloud
-    ? await cloud.adapter.cloudFetchRaw('/api/cloud/backup/import', { method: 'POST', body })
+    ? await cloud.adapter.cloudFetchRaw('/api/cloud/backup/import', {
+        method: 'POST',
+        headers: { 'X-File-Name': encodeURIComponent(file.name || 'archive.zip') },
+        body,
+      })
     : await fetch('/api/backup/import', { method: 'POST', body });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) return { ok: false, detail: data.detail, code: data.code };
   return { ok: true, data };
 }
 
-/** Open a file picker and run the chosen ZIP through importNotesArchive. */
+/** Open a file picker and run the chosen archive through importNotesArchive. */
 export function pickAndImport({ onDone, onError } = {}) {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.zip,application/zip,application/x-zip-compressed';
+  input.accept = '.zip,.jex,.enex,application/zip,application/x-zip-compressed,application/x-tar,application/xml,text/xml';
   input.style.display = 'none';
   document.body.appendChild(input);
   input.addEventListener('change', async () => {
