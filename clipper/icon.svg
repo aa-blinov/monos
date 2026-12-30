@@ -1,26 +1,33 @@
 <svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="184" y1="96" x2="840" y2="928" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#302b24"/>
-      <stop offset="1" stop-color="#1d1d1b"/>
+    <linearGradient id="sky" x1="512" y1="96" x2="512" y2="928" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fae8b8"/>
+      <stop offset="1" stop-color="#f2cf94"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(314 238) rotate(45) scale(640)">
-      <stop stop-color="#d8a657" stop-opacity=".24"/>
-      <stop offset="1" stop-color="#d8a657" stop-opacity="0"/>
+    <radialGradient id="sunGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 348) scale(360)">
+      <stop stop-color="#fabd2f" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#fabd2f" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="sun" x1="512" y1="236" x2="512" y2="460" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fe8019"/>
+      <stop offset="1" stop-color="#d65d0e"/>
+    </linearGradient>
+    <linearGradient id="peaks" x1="512" y1="408" x2="512" y2="765" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#46403d"/>
+      <stop offset="1" stop-color="#2e2b29"/>
+    </linearGradient>
     <filter id="shadow" x="64" y="72" width="896" height="896" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
-      <feDropShadow dx="0" dy="38" stdDeviation="42" flood-color="#000" flood-opacity=".28"/>
+      <feDropShadow dx="0" dy="38" stdDeviation="42" flood-color="#000" flood-opacity=".22"/>
     </filter>
   </defs>
   <g filter="url(#shadow)">
-    <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#bg)"/>
-    <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#glow)"/>
-    <rect x="118" y="118" width="788" height="788" rx="196" stroke="#d8a657" stroke-opacity=".62" stroke-width="28"/>
-    <path d="M344 302H262V722H344" stroke="#ebdbb2" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M680 302H762V722H680" stroke="#ebdbb2" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M390 400H626" stroke="#d8a657" stroke-width="46" stroke-linecap="round"/>
-    <path d="M390 512H634" stroke="#ebdbb2" stroke-opacity=".92" stroke-width="46" stroke-linecap="round"/>
-    <path d="M390 624H558" stroke="#a89984" stroke-opacity=".88" stroke-width="46" stroke-linecap="round"/>
-    <circle cx="646" cy="624" r="28" fill="#8ec07c"/>
+    <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#sky)"/>
+    <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#sunGlow)"/>
+    <rect x="108" y="108" width="808" height="808" rx="206" stroke="#c9b082" stroke-width="24"/>
+    <circle cx="512" cy="348" r="112" fill="url(#sun)"/>
+    <polygon points="185,765 378,423 512,616 646,408 839,765" fill="url(#peaks)"/>
+    <polygon points="378,423 437,508 397,534 363,496 326,515" fill="#fbf1c7" fill-opacity=".9"/>
+    <polygon points="646,408 702,512 655,534 622,496 587,500" fill="#fbf1c7" fill-opacity=".9"/>
+    <path d="M185 765H839" stroke="#d65d0e" stroke-width="38" stroke-linecap="round"/>
   </g>
 </svg>
