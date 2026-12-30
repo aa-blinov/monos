@@ -1929,8 +1929,7 @@
       user: $cloudSession.user,
       onSeed: (initialBody) => {
         if (richEditor?.seedMarkdown) {
-          richEditor.seedMarkdown(initialBody);
-          collabSession?.markSeeded();
+          richEditor.seedMarkdown(initialBody, () => collabSession?.markSeeded());
         } else {
           pendingCollabSeed = initialBody;
         }
@@ -1958,8 +1957,7 @@
     const body = pendingCollabSeed;
     pendingCollabSeed = null;
     void tick().then(() => {
-      richEditor?.seedMarkdown?.(body);
-      collabSession?.markSeeded();
+      richEditor?.seedMarkdown?.(body, () => collabSession?.markSeeded());
     });
   }
   $: if (!showCommentsButton && commentsOpen) {
@@ -2036,7 +2034,7 @@
   let ignoreRichUpdate = false;
   $: richContentForEditor = richEditorBody(editedContent);
 
-  $: if (richEditor && !ignoreRichUpdate) {
+  $: if (richEditor && !ignoreRichUpdate && !collabSession) {
     const md = richEditor.getMarkdown();
     if (md !== richContentForEditor) {
       richEditor.setMarkdown(richContentForEditor);
@@ -2311,7 +2309,7 @@
           onClose={() => { commentsOpen = false; }}
         />
       {/if}
-      {#if !focusMode && !inConflict}
+      {#if !focusMode && !inConflict && !commentsOpen}
         <OutlinePanel
           content={editedContent}
           open={outlineOpen}

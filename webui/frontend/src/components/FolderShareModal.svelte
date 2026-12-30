@@ -1,9 +1,10 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button, FieldControl, Modal, Portal, Spinner } from '@monos/ui';
+  import { Button, FieldControl, IconButton, Modal, Portal, SelectField, Spinner } from '@monos/ui';
   import { Copy, ExternalLink, Globe, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
   import { locale } from '../lib/strings.js';
 
   export let folderPath = '';
@@ -48,7 +49,7 @@
         invited: (e) => `Приглашение отправлено на ${e}`,
         currentAccess: 'У кого есть доступ',
         emptyAccess: 'Пока никому не открыт',
-        revoke: 'Отозвать',
+        revoke: 'Отозвать доступ',
         publishTitle: 'Заголовок раздела (необязательно)',
         publishPassword: 'Пароль (необязательно)',
         publishDays: 'Дней до истечения',
@@ -68,12 +69,12 @@
         emailPlaceholder: 'User email',
         readOnly: 'Read only',
         readWrite: 'Read and write',
-        shareBtn: 'Share',
+        shareBtn: 'Add',
         inviteFallback: (e) => `Invite ${e}`,
         invited: (e) => `Invitation sent to ${e}`,
         currentAccess: 'People with access',
         emptyAccess: 'Not shared with anyone yet',
-        revoke: 'Revoke',
+        revoke: 'Revoke access',
         publishTitle: 'Section title (optional)',
         publishPassword: 'Password (optional)',
         publishDays: 'Expires in days',
@@ -221,23 +222,40 @@
 </script>
 
 <Portal>
-  <Modal open={true} title={labels.title} closeLabel={labels.close} widthClass="w-[min(94vw,32rem)]" closeOnEscape={true} on:close={onClose}>
+  <Modal open={true} title={labels.title} closeLabel={labels.close} widthClass="w-[min(94vw,28rem)]" closeOnEscape={true} on:close={onClose}>
     <div class="space-y-4" data-testid="folder-share-modal">
-      <div class="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-2" role="tablist">
-        <Button variant={tab === 'collab' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={tab === 'collab'} data-testid="folder-share-tab-collab" on:click={() => { tab = 'collab'; }}>
-          <Users size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.tabCollab}
-        </Button>
-        <Button variant={tab === 'publish' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={tab === 'publish'} data-testid="folder-share-tab-publish" on:click={() => { tab = 'publish'; }}>
-          <Globe size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.tabPublish}
-        </Button>
+      <div class="grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'collab'}
+          data-testid="folder-share-tab-collab"
+          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          on:click={() => { tab = 'collab'; }}
+        >
+          <Users size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span class="truncate">{labels.tabCollab}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'publish'}
+          data-testid="folder-share-tab-publish"
+          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          on:click={() => { tab = 'publish'; }}
+        >
+          <Globe size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span class="truncate">{labels.tabPublish}</span>
+        </button>
       </div>
 
       {#if error}
         <div role="alert" class="space-y-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
           <p>{error}</p>
           {#if inviteCandidateEmail}
-            <Button variant="secondary" size="sm" disabled={inviting} data-testid="share-invite-fallback" on:click={sendInviteFallback}>
-              <UserPlus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.inviteFallback(inviteCandidateEmail)}
+            <Button variant="secondary" size="sm" disabled={inviting} data-testid="share-invite-fallback" class="normal-case tracking-normal font-medium" on:click={sendInviteFallback}>
+              <UserPlus size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{labels.inviteFallback(inviteCandidateEmail)}</span>
             </Button>
           {/if}
         </div>
@@ -250,65 +268,102 @@
       {#if loading}
         <div class="flex justify-center py-6"><Spinner size="sm" /></div>
       {:else if tab === 'collab'}
-        <form class="flex flex-col gap-2 sm:flex-row" on:submit|preventDefault={createShare}>
-          <FieldControl type="email" bind:value={shareEmail} placeholder={labels.emailPlaceholder} aria-label={labels.emailPlaceholder} class="h-9 flex-1 text-xs" />
-          <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={sharePermission}>
-            <option value="read">{labels.readOnly}</option>
-            <option value="write">{labels.readWrite}</option>
-          </select>
-          <Button variant="primary" size="sm" type="submit" disabled={busy || !shareEmail.trim()}>{labels.shareBtn}</Button>
+        <form class="space-y-2" on:submit|preventDefault={createShare}>
+          <FieldControl
+            variant="boxed"
+            size="md"
+            type="email"
+            bind:value={shareEmail}
+            placeholder="name@example.com"
+            aria-label={labels.emailPlaceholder}
+            class="w-full"
+          />
+          <div class="flex items-center gap-2">
+            <SelectField
+              variant="boxed"
+              size="md"
+              bind:value={sharePermission}
+              options={[
+                { value: 'write', label: labels.readWrite },
+                { value: 'read', label: labels.readOnly },
+              ]}
+              class="flex-1"
+            />
+            <Button
+              variant="primary"
+              size="md"
+              type="submit"
+              disabled={busy || !shareEmail.trim()}
+              class="shrink-0 font-medium normal-case tracking-normal"
+            >{labels.shareBtn}</Button>
+          </div>
         </form>
 
-        <div class="space-y-2">
-          <h3 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.currentAccess}</h3>
+        <div class="space-y-2 pt-1">
+          <h3 class="text-xs font-medium text-[var(--text-secondary)]">{labels.currentAccess}</h3>
           {#if outgoing.length === 0}
-            <p class="text-xs text-[var(--text-tertiary)]">{labels.emptyAccess}</p>
+            <p class="rounded-ui border border-dashed border-[var(--border-subtle)] px-3 py-4 text-center text-xs text-[var(--text-tertiary)]">{labels.emptyAccess}</p>
           {:else}
-            {#each outgoing as s (s.id)}
-              <div class="flex items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-3 py-2">
-                <div class="min-w-0">
-                  <p class="truncate text-xs font-medium text-[var(--text-primary)]">{s.targetEmail}</p>
-                  <p class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{s.permission === 'write' ? labels.readWrite : labels.readOnly}</p>
+            <div class="divide-y divide-[var(--border-subtle)] rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)]">
+              {#each outgoing as s (s.id)}
+                <div class="flex items-center gap-3 px-3 py-2.5">
+                  <span
+                    class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                    style="background: {collabColorFor(s.targetEmail)};"
+                    aria-hidden="true"
+                  >{collabDisplayName(s.targetEmail).slice(0, 1).toUpperCase()}</span>
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium text-[var(--text-primary)]">{s.targetEmail}</p>
+                    <p class="text-xs text-[var(--text-tertiary)]">{s.permission === 'write' ? labels.readWrite : labels.readOnly}</p>
+                  </div>
+                  <IconButton
+                    bare
+                    class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)] hover:text-[var(--red-text)]"
+                    label={labels.revoke}
+                    on:click={() => removeShare(s.id)}
+                  >
+                    <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
+                  </IconButton>
                 </div>
-                <Button variant="text" size="sm" class="text-[var(--red-text)]" on:click={() => removeShare(s.id)}>
-                  <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
-                </Button>
-              </div>
-            {/each}
+              {/each}
+            </div>
           {/if}
         </div>
       {:else if publicShare}
         <div class="space-y-3 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] p-3" data-testid="folder-share-published-card">
-          <div class="truncate rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 py-1.5 font-mono text-xs text-[var(--text-primary)]">
+          <div class="truncate rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
             {typeof window !== 'undefined' ? `${window.location.origin}${publicShare.url}` : publicShare.url}
           </div>
           {#if publicShare.hasPassword}
             <p class="text-xs text-[var(--text-tertiary)]">{labels.protected}</p>
           {/if}
           <div class="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" on:click={copyUrl}>
-              <Copy size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{copied ? labels.copied : labels.copy}
+            <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal" on:click={copyUrl}>
+              <Copy size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{copied ? labels.copied : labels.copy}</span>
             </Button>
-            <a href={publicShare.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-              <ExternalLink size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.open}
+            <a href={publicShare.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center gap-1.5 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]">
+              <ExternalLink size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{labels.open}</span>
             </a>
-            <Button variant="text" size="sm" disabled={busy} class="ml-auto text-[var(--red-text)]" on:click={unpublishSection}>
-              <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.unpublishBtn}
+            <Button variant="text" size="sm" disabled={busy} class="ml-auto font-medium normal-case tracking-normal text-[var(--red-text)]" on:click={unpublishSection}>
+              <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{labels.unpublishBtn}</span>
             </Button>
           </div>
         </div>
       {:else}
         <form class="space-y-3" on:submit|preventDefault={publishSection}>
-          <FieldControl type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="h-9 w-full text-xs" />
+          <FieldControl variant="boxed" size="md" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <FieldControl type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="h-9 text-xs" />
-            <FieldControl type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="h-9 text-xs" />
+            <FieldControl variant="boxed" size="md" type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="w-full" />
+            <FieldControl variant="boxed" size="md" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="w-full" />
           </div>
           <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
             <input type="checkbox" bind:checked={pubAllowCopy} />
             <span>{labels.publishAllowCopy}</span>
           </label>
-          <Button variant="primary" size="sm" type="submit" disabled={busy} class="w-full">{labels.publishBtn}</Button>
+          <Button variant="primary" size="md" type="submit" disabled={busy} class="w-full font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
         </form>
       {/if}
     </div>

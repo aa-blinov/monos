@@ -11,6 +11,7 @@
   import WikiLinkBar from './WikiLinkBar.svelte';
   import { createRichEditor } from './createRichEditor.js';
   import { createEditorContentSync, shouldApplyExternal } from '../lib/rich-editor-content.js';
+  import { markdownToEditorContent } from '../lib/markdown-editor-content.js';
   import { applyUrlPrompt as applyUrlPromptTo, urlPromptCopy, createUrlPromptController } from '../lib/rich-editor-input.js';
   import { matchesSlashQuery, wikiLinkContextAt, refreshSlashQuery, createLatestSuggestionFetcher, shouldRefreshWikiSuggestions, createSlashMenuController, createWikiSuggestionController } from '../lib/rich-editor-suggestions.js';
   import { findHeadingPos } from '../lib/outline.js';
@@ -287,6 +288,11 @@
     });
     editor.mount(editorEl);
     contentSync.bind(editor, content || '');
+    if (pendingSeed && collab && pendingSeed.roomKey === collab.roomKey) {
+      const queued = pendingSeed;
+      pendingSeed = null;
+      applySeedNow(queued.md, queued.onDone);
+    }
   }
 
   $: if (editor && editor.isEditable !== editable) editor.setEditable(editable);
@@ -723,10 +729,12 @@
     updateActive(editor);
   }
 
-  export function seedMarkdown(md) {
+  let pendingSeed = null;
+
+  function applySeedNow(md, onDone) {
     const nextContent = md || '';
-    if (!editor || !collab?.doc) return;
-    if (editor.state.doc.textContent.length === 0 && editor.state.doc.childCount <= 1) {
+    if (!editor || !collab?.doc) return false;
+    if (editor.state.doc.textContent.length === 0 && editor.state.doc.childCount <= 1 && nextContent.trim().length > 0) {
       const parsed = markdownToEditorContent(nextContent);
       collab.doc.transact(() => {
         editor.commands.setContent(parsed, { emitUpdate: false });
@@ -734,6 +742,17 @@
     }
     contentSync.markApplied(nextContent);
     updateActive(editor);
+    onDone?.();
+    return true;
+  }
+
+  export function seedMarkdown(md, onDone = null) {
+    if (!editor || !collab?.doc || mountedCollabKey !== collab.roomKey) {
+      pendingSeed = { roomKey: collab?.roomKey || null, md: md || '', onDone };
+      return false;
+    }
+    pendingSeed = null;
+    return applySeedNow(md, onDone);
   }
 
   export function getSelectedText() {

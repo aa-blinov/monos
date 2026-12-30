@@ -235,7 +235,7 @@
   aria-label={labels.title}
 >
   <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3">
-    <h2 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+    <h2 class="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
       <MessageSquare size="14" strokeWidth="1.7" aria-hidden="true" />
       <span>{labels.title}</span>
     </h2>
@@ -244,13 +244,27 @@
     </IconButton>
   </div>
 
-  <div class="flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-3 py-2" role="tablist">
-    <Button variant={filter === 'open' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={filter === 'open'} class="h-7 px-2 text-xs normal-case" on:click={() => { filter = 'open'; }}>
-      {labels.openTab} ({openRoots.length})
-    </Button>
-    <Button variant={filter === 'resolved' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={filter === 'resolved'} class="h-7 px-2 text-xs normal-case" on:click={() => { filter = 'resolved'; }}>
-      {labels.resolvedTab} ({resolvedRoots.length})
-    </Button>
+  <div class="shrink-0 border-b border-[var(--border-subtle)] px-3 py-2">
+    <div class="grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={filter === 'open'}
+        class="inline-flex h-7 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {filter === 'open' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        on:click={() => { filter = 'open'; }}
+      >
+        {labels.openTab} ({openRoots.length})
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={filter === 'resolved'}
+        class="inline-flex h-7 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {filter === 'resolved' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        on:click={() => { filter = 'resolved'; }}
+      >
+        {labels.resolvedTab} ({resolvedRoots.length})
+      </button>
+    </div>
   </div>
 
   {#if error}
@@ -350,13 +364,14 @@
       {/if}
       <FieldControl
         as="textarea"
+        variant="boxed"
         rows="2"
         bind:value={draftBody}
         placeholder={labels.placeholder}
         class="w-full resize-none text-xs"
       />
-      <Button variant="primary" size="sm" type="submit" disabled={busy || !draftBody.trim()} class="w-full">
-        <Send size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />
+      <Button variant="primary" size="md" type="submit" disabled={busy || !draftBody.trim()} class="w-full font-medium normal-case tracking-normal">
+        <Send size="14" strokeWidth="1.7" aria-hidden="true" />
         <span>{labels.send}</span>
       </Button>
     </form>

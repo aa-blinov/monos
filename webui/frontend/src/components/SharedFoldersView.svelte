@@ -193,8 +193,7 @@
       user: $cloudSession.user,
       onSeed: (initialBody) => {
         if (richEditor?.seedMarkdown) {
-          richEditor.seedMarkdown(initialBody);
-          collabSession?.markSeeded();
+          richEditor.seedMarkdown(initialBody, () => collabSession?.markSeeded());
         } else {
           pendingSeedBody = initialBody;
         }
@@ -217,8 +216,7 @@
     const body = pendingSeedBody;
     pendingSeedBody = null;
     void tick().then(() => {
-      richEditor?.seedMarkdown?.(body);
-      collabSession?.markSeeded();
+      richEditor?.seedMarkdown?.(body, () => collabSession?.markSeeded());
     });
   }
 
@@ -583,10 +581,11 @@
             {/each}
           </div>
           {#if activeShare.permission === 'write'}
-            <form class="shrink-0 space-y-1.5 border-t border-[var(--border-subtle)] p-2" on:submit|preventDefault={createNoteInSharedFolder}>
-              <FieldControl type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="h-8 w-full text-xs" />
-              <Button variant="secondary" size="sm" type="submit" disabled={creatingNote || !newNoteTitle.trim()} class="w-full">
-                <Plus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.newNoteBtn}
+            <form class="shrink-0 space-y-2 border-t border-[var(--border-subtle)] p-2" on:submit|preventDefault={createNoteInSharedFolder}>
+              <FieldControl variant="boxed" size="sm" type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="w-full" />
+              <Button variant="secondary" size="sm" type="submit" disabled={creatingNote || !newNoteTitle.trim()} class="w-full font-medium normal-case tracking-normal">
+                <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
+                <span>{labels.newNoteBtn}</span>
               </Button>
             </form>
           {/if}
@@ -594,43 +593,46 @@
       {/if}
 
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
-          <div class="flex min-w-0 flex-1 items-center gap-2">
+        <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4">
+          <div class="flex min-w-0 items-center gap-1.5">
             <IconButton bare class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] max-lg:hidden" label={labels.notesList} data-testid="shared-sidebar-toggle" on:click={() => { sharedListOpen = !sharedListOpen; }}>
               <PanelLeft size="16" strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
-            <div class="min-w-0 flex-1">
-              {#if activeShare.permission === 'write'}
-                <input
-                  type="text"
-                  data-testid="shared-note-title"
-                  bind:value={sharedTitle}
-                  on:blur={commitSharedTitle}
-                  on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
-                  class="h-8 w-full bg-transparent font-serif text-lg font-semibold text-[var(--text-primary)] outline-none focus:underline"
-                />
-              {:else}
-                <h2 class="truncate font-serif text-lg font-semibold text-[var(--text-primary)]" data-testid="shared-note-title">{sharedTitle}</h2>
-              {/if}
-              <p class="truncate text-xs text-[var(--text-tertiary)]">{activeShare.ownerEmail} / {activeShare.folderPath}</p>
-            </div>
+            <Button variant="text" size="sm" class="shrink-0 font-medium normal-case tracking-normal" on:click={closeActiveNote}>
+              <ArrowLeft size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{labels.back}</span>
+            </Button>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex shrink-0 items-center gap-1.5">
             <CollabPresenceBar peers={collabPeers} status={collabStatus} />
-            {#if status}<span class="text-xs text-[var(--text-tertiary)]">{status}</span>{/if}
-            <IconButton bare class="inline-flex h-8 w-8 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={copiedNoteLink ? labels.linkCopied : labels.copyLink} data-testid="shared-copy-link" on:click={copyActiveNoteLink}>
+            {#if status}<span class="text-xs text-[var(--text-tertiary)] max-sm:hidden">{status}</span>{/if}
+            <IconButton bare class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={copiedNoteLink ? labels.linkCopied : labels.copyLink} data-testid="shared-copy-link" on:click={copyActiveNoteLink}>
               <Link2 size="16" strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
-            <Button variant={commentsOpen ? 'secondary' : 'text'} size="sm" data-testid="shared-comments-toggle" on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}>
-              <MessageSquare size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />
-              <span>{labels.comments}{commentsCount > 0 ? ` (${commentsCount})` : ''}</span>
+            <Button variant={commentsOpen ? 'secondary' : 'text'} size="sm" data-testid="shared-comments-toggle" class="shrink-0 font-medium normal-case tracking-normal" on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}>
+              <MessageSquare size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span class="max-sm:hidden">{labels.comments}{commentsCount > 0 ? ` (${commentsCount})` : ''}</span>
             </Button>
             {#if activeShare.permission === 'write'}
-              <Button variant="secondary" size="sm" disabled={savingNote} on:click={saveSharedNoteFallback}>{labels.save}</Button>
+              <Button variant="secondary" size="sm" disabled={savingNote} class="shrink-0 font-medium normal-case tracking-normal" on:click={saveSharedNoteFallback}>{labels.save}</Button>
             {/if}
-            <Button variant="text" size="sm" on:click={closeActiveNote}>
-              <ArrowLeft size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.back}
-            </Button>
+          </div>
+        </div>
+        <div class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-3 lg:px-8">
+          <div class="mx-auto max-w-[48rem] space-y-1">
+            {#if activeShare.permission === 'write'}
+              <input
+                type="text"
+                data-testid="shared-note-title"
+                bind:value={sharedTitle}
+                on:blur={commitSharedTitle}
+                on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+                class="h-10 w-full bg-transparent font-serif text-2xl font-semibold text-[var(--text-primary)] outline-none focus:underline"
+              />
+            {:else}
+              <h2 class="font-serif text-2xl font-semibold text-[var(--text-primary)]" data-testid="shared-note-title">{sharedTitle}</h2>
+            {/if}
+            <p class="text-xs text-[var(--text-tertiary)]">{activeShare.ownerEmail} / {activeShare.folderPath}</p>
           </div>
         </div>
         {#if error}
@@ -734,13 +736,28 @@
           {/if}
         </div>
       {:else}
-        <div class="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-2" role="tablist">
-          <Button variant={tab === 'collab' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={tab === 'collab'} on:click={() => { tab = 'collab'; }}>
-            <Users size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.tabCollab}
-          </Button>
-          <Button variant={tab === 'publish' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={tab === 'publish'} data-testid="tab-publish-sections" on:click={() => { tab = 'publish'; }}>
-            <Globe size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.tabPublish}
-          </Button>
+        <div class="grid max-w-md grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'collab'}
+            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            on:click={() => { tab = 'collab'; }}
+          >
+            <Users size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{labels.tabCollab}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'publish'}
+            data-testid="tab-publish-sections"
+            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            on:click={() => { tab = 'publish'; }}
+          >
+            <Globe size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{labels.tabPublish}</span>
+          </button>
         </div>
 
         {#if tab === 'collab'}
@@ -748,12 +765,12 @@
             <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={shareFolder} aria-label={labels.folder}>
               {#each folders as f (f)}<option value={f}>{f}</option>{/each}
             </select>
-            <FieldControl type="email" bind:value={shareEmail} placeholder={labels.email} aria-label={labels.email} class="h-9 text-xs" />
+            <FieldControl variant="boxed" size="md" type="email" bind:value={shareEmail} placeholder={labels.email} aria-label={labels.email} class="w-full" />
             <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={sharePermission} aria-label={labels.permission}>
               <option value="read">{labels.readOnly}</option>
               <option value="write">{labels.readWrite}</option>
             </select>
-            <Button variant="primary" size="sm" type="submit" disabled={busy || !shareFolder || !shareEmail}>{labels.shareBtn}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy || !shareFolder || !shareEmail} class="font-medium normal-case tracking-normal">{labels.shareBtn}</Button>
           </form>
 
           <section class="space-y-2">
@@ -799,15 +816,15 @@
               <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={pubFolder} aria-label={labels.folder}>
                 {#each folders as f (f)}<option value={f}>{f}</option>{/each}
               </select>
-              <FieldControl type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="h-9 text-xs" />
-              <FieldControl type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="h-9 text-xs" />
-              <FieldControl type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="h-9 text-xs" />
+              <FieldControl variant="boxed" size="md" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
+              <FieldControl variant="boxed" size="md" type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="w-full" />
+              <FieldControl variant="boxed" size="md" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="w-full" />
             </div>
             <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
               <input type="checkbox" bind:checked={pubAllowCopy} />
               <span>{labels.publishAllowCopy}</span>
             </label>
-            <Button variant="primary" size="sm" type="submit" disabled={busy || !pubFolder}>{labels.publishBtn}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy || !pubFolder} class="font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
           </form>
 
           <section class="space-y-2">
