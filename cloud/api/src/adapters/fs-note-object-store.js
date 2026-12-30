@@ -95,7 +95,28 @@ export function createFsNoteObjectStore({ rootDir }) {
     },
 
     putBlob({ vaultId, blobId, data }) {
-      writeFileAtomic(blobPath(vaultId, blobId), Buffer.from(data));
+      const target = blobPath(vaultId, blobId);
+      if (fs.existsSync(target)) return;
+      writeFileAtomic(target, Buffer.from(data));
+    },
+
+    putBlobFromFile({ vaultId, blobId, tempPath }) {
+      const target = blobPath(vaultId, blobId);
+      if (fs.existsSync(target)) {
+        unlinkIfExists(tempPath);
+        return;
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      try {
+        fs.renameSync(tempPath, target);
+      } catch (err) {
+        if (err?.code === 'EXDEV') {
+          fs.copyFileSync(tempPath, target);
+          unlinkIfExists(tempPath);
+          return;
+        }
+        throw err;
+      }
     },
 
     getBlob({ vaultId, blobId }) {

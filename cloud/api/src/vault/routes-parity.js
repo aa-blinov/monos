@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { CloudError } from '../errors.js';
 import { parseMultipartUpload, MAX_ARCHIVE_BYTES, streamZipToWritable } from './archive.js';
+import { streamAttachmentUpload } from './upload-stream.js';
+import { clampThumbWidth } from './thumbnails.js';
 import { attachmentMimeForPath, isRenderableAttachment, MAX_ATTACHMENT_BYTES } from './service.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -346,25 +348,26 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
 
   // --- Attachments ---
   router.post('/attachments', session, verified, origin, asyncRoute(async (req, res) => {
-    const contentType = String(req.headers['content-type'] || '');
-    let fileName;
-    let fileData;
-    if (contentType.includes('multipart/form-data')) {
-      const { fields, files } = parseMultipartUpload(req, { maxBytes: MAX_ATTACHMENT_BYTES });
-      const file = files.file;
-      if (!file) throw new CloudError(400, 'invalid_request', 'File is required');
-      fileName = fields.name || file.filename;
-      fileData = file.data;
-    } else if (Buffer.isBuffer(req.body)) {
-      fileName = typeof req.query.name === 'string' ? req.query.name : 'attachment.bin';
-      fileData = req.body;
-    } else {
-      throw new CloudError(400, 'invalid_request', 'Expected multipart/form-data or binary upload');
+    const upload = await streamAttachmentUpload(req, {
+      maxBytes: MAX_ATTACHMENT_BYTES,
+      tmpDir: service.uploadTempDir || '',
+    });
+    try {
+      const noteId = typeof req.query.noteId === 'string' ? req.query.noteId : undefined;
+      const notePath = typeof req.query.notePath === 'string' ? req.query.notePath : undefined;
+      const result = await service.uploadAttachment({
+        userId: req.auth.user.id,
+        noteId,
+        notePath,
+        name: upload.name,
+        tempPath: upload.tempPath,
+        size: upload.size,
+        sha256: upload.sha256,
+      });
+      res.status(201).json(result);
+    } finally {
+      await upload.cleanup();
     }
-    const noteId = typeof req.query.noteId === 'string' ? req.query.noteId : undefined;
-    const notePath = typeof req.query.notePath === 'string' ? req.query.notePath : undefined;
-    const result = await service.uploadAttachment({ userId: req.auth.user.id, noteId, notePath, name: fileName, data: fileData });
-    res.status(201).json(result);
   }));
 
   router.get('/attachments/all', session, verified, asyncRoute(async (req, res) => {
@@ -399,7 +402,7 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
     const mime = attachmentMimeForPath(item.name);
     const etag = `"${item.blobId}-${size}"`;
     res.set('ETag', etag);
-    res.set('Cache-Control', 'private, max-age=3600');
+    res.set('Cache-Control', req.query.v ? 'private, max-age=31536000, immutable' : 'private, max-age=3600');
     res.set('Accept-Ranges', 'bytes');
     res.set('Content-Type', mime);
     res.set('X-Content-Type-Options', 'nosniff');
@@ -444,12 +447,21 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
 
   const serveAttachmentThumb = asyncRoute(async (req, res, next) => {
     const attachmentPath = typeof req.query.path === 'string' ? req.query.path : '';
+    const width = clampThumbWidth(req.query.w);
+    const cacheHeader = req.query.v ? 'private, max-age=31536000, immutable' : 'private, max-age=3600';
+    const preInfo = await service.getAttachmentStreamInfo({ userId: req.auth.user.id, attachmentPath });
+    const thumbEtag = `"thumb-${preInfo.item.blobId}-${width}"`;
+    res.set('ETag', thumbEtag);
+    res.set('Cache-Control', cacheHeader);
+    if (req.headers['if-none-match'] === thumbEtag) {
+      res.status(304).end();
+      return;
+    }
     const { item, thumb } = await service.getAttachmentThumb({
       userId: req.auth.user.id,
       attachmentPath,
-      width: req.query.w,
+      width,
     });
-    const cacheHeader = req.query.v ? 'private, max-age=31536000, immutable' : 'private, max-age=3600';
     if (thumb.kind === 'none') {
       throw new CloudError(404, 'no_preview', 'No preview available for this file');
     }
@@ -459,7 +471,7 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
       res.set('Cache-Control', cacheHeader);
       res.set('X-Content-Type-Options', 'nosniff');
       res.set('X-Thumbnail', 'resized');
-      res.set('ETag', `"thumb-${item.blobId}-${req.query.w || 480}"`);
+      res.set('ETag', `"thumb-${item.blobId}-${width}"`);
       res.send(thumb.data);
       return;
     }

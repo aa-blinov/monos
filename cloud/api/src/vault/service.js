@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { CloudError } from '../errors.js';
 import { readValidClock } from '../auth/time.js';
 import { parseFrontmatter, upsertFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
@@ -220,6 +222,7 @@ export function createVaultService({
   onDiagnostic,
   eventBus = null,
   thumbCacheDir = '',
+  uploadTempDir = '',
 } = {}) {
   if (typeof generateId !== 'function') {
     throw new CloudError(500, 'invalid_service_config', 'createVaultService requires an explicit generateId function');
@@ -227,6 +230,8 @@ export function createVaultService({
   const diagnostic = typeof onDiagnostic === 'function' ? onDiagnostic : () => {};
   const hasIndex = Boolean(repo?.supportsIndex);
   const indexedVaults = new Set();
+  const resolvedUploadTempDir = uploadTempDir || (thumbCacheDir ? path.join(path.dirname(thumbCacheDir), 'uploads') : '');
+  const contentBlobId = (hashHex) => `sha256-${hashHex}`;
 
   function publishChange(userId, event) {
     if (!eventBus || !userId) return;
@@ -406,6 +411,8 @@ export function createVaultService({
   }
 
   return {
+    uploadTempDir: resolvedUploadTempDir,
+
     async getVault({ userId }) {
       const vaultId = await ensureVaultId(userId);
       return { id: vaultId };
@@ -1237,11 +1244,13 @@ export function createVaultService({
     },
 
     // --- Attachments ---
-    async uploadAttachment({ userId, noteId, notePath, name, data }) {
-      if (!Buffer.isBuffer(data) || data.length === 0) {
+    async uploadAttachment({ userId, noteId, notePath, name, data, tempPath, size, sha256 }) {
+      const hasTempFile = typeof tempPath === 'string' && tempPath.length > 0;
+      const finalSize = hasTempFile ? Number(size ?? 0) : (Buffer.isBuffer(data) ? data.length : 0);
+      if ((!hasTempFile && !Buffer.isBuffer(data)) || finalSize <= 0) {
         throw new CloudError(400, 'invalid_request', 'Attachment file is required');
       }
-      if (data.length > MAX_ATTACHMENT_BYTES) {
+      if (finalSize > MAX_ATTACHMENT_BYTES) {
         throw new CloudError(413, 'payload_too_large', 'Attachment exceeds maximum allowed size');
       }
       const now = readNow();
@@ -1253,15 +1262,26 @@ export function createVaultService({
       const dir = noteFolderOf(note.path);
       const { path: portablePath, name: finalName } = uniqueAttachmentPath(repo, vaultId, dir, name);
       const attachmentId = generateId();
-      const blobId = generateId();
-      await objects.putBlob({ vaultId, blobId, data });
+      let blobId;
+      if (hasTempFile) {
+        const digest = sha256 || createHash('sha256').update(fs.readFileSync(tempPath)).digest('hex');
+        blobId = contentBlobId(digest);
+        if (typeof objects.putBlobFromFile === 'function') {
+          await objects.putBlobFromFile({ vaultId, blobId, tempPath });
+        } else {
+          await objects.putBlob({ vaultId, blobId, data: fs.readFileSync(tempPath) });
+        }
+      } else {
+        blobId = contentBlobId(createHash('sha256').update(data).digest('hex'));
+        await objects.putBlob({ vaultId, blobId, data });
+      }
       const attachment = {
         id: attachmentId,
         vaultId,
         blobId,
         path: portablePath,
         name: finalName,
-        size: data.length,
+        size: finalSize,
         mime: attachmentMimeForPath(finalName),
         created: now,
         modified: now,
@@ -1779,7 +1799,7 @@ export function createVaultService({
             const dir = idx === -1 ? '' : clean.slice(0, idx);
             const rawName = clean.split('/').pop();
             const { path: finalPath, name: finalName } = uniqueAttachmentPath(repo, vaultId, dir, rawName);
-            const blobId = generateId();
+            const blobId = contentBlobId(createHash('sha256').update(entry.data).digest('hex'));
             await objects.putBlob({ vaultId, blobId, data: entry.data });
             await repo.insertAttachment({
               vaultId,
@@ -1850,16 +1870,27 @@ export function createVaultService({
 
     async runGarbageCollection({ maxTrashAgeMs = 30 * 24 * 60 * 60 * 1000, orphanMinAgeMs = 5 * 60 * 1000 } = {}) {
       const now = readNow();
+      const expired = typeof repo.purgeExpiredAttachmentTrash === 'function'
+        ? (await repo.purgeExpiredAttachmentTrash({ cutoffMs: now - maxTrashAgeMs })) || []
+        : [];
+      const refs = typeof repo.listReferencedVersionsAndBlobs === 'function'
+        ? repo.listReferencedVersionsAndBlobs()
+        : null;
       let removedExpiredBlobs = 0;
-      if (typeof repo.purgeExpiredAttachmentTrash === 'function') {
-        const expired = await repo.purgeExpiredAttachmentTrash({ cutoffMs: now - maxTrashAgeMs });
-        for (const item of expired || []) {
-          try { await objects.deleteBlob({ vaultId: item.vaultId, blobId: item.blobId }); removedExpiredBlobs += 1; } catch { /* ignore */ }
-        }
+      const seenExpired = new Set();
+      for (const item of expired) {
+        if (!item?.vaultId || !item?.blobId) continue;
+        const key = `${item.vaultId}/${item.blobId}`;
+        if (seenExpired.has(key)) continue;
+        seenExpired.add(key);
+        if (refs && refs.isBlobReferenced({ vaultId: item.vaultId, blobId: item.blobId })) continue;
+        try {
+          await objects.deleteBlob({ vaultId: item.vaultId, blobId: item.blobId });
+          removedExpiredBlobs += 1;
+        } catch { /* ignore */ }
       }
       let swept = { removedVersions: 0, removedBlobs: 0 };
-      if (typeof objects.sweepOrphans === 'function' && typeof repo.listReferencedVersionsAndBlobs === 'function') {
-        const refs = repo.listReferencedVersionsAndBlobs();
+      if (typeof objects.sweepOrphans === 'function' && refs) {
         swept = objects.sweepOrphans({
           isVersionReferenced: refs.isVersionReferenced,
           isBlobReferenced: refs.isBlobReferenced,

@@ -11,6 +11,11 @@ import { createVaultService } from './vault/service.js';
 import { createVaultEventBus } from './vault/events.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
+import {
+  createDynamicCompressionMiddleware,
+  createPrecompressedStaticMiddleware,
+  sendPrecompressedFile,
+} from './http-compression.js';
 
 const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
@@ -81,13 +86,14 @@ export function createApp(args) {
     }
     next();
   });
+  app.use(createDynamicCompressionMiddleware());
   // Mount dedicated body parsers before the global 10kb JSON parser:
-  // - attachments and backup accept raw/multipart binary uploads up to 50mb
+  // - attachments POST streams multipart/binary bodies straight to disk (JSON routes still parse up to 2mb)
+  // - backup accepts raw/multipart binary uploads up to 50mb
   // - notes JSON bodies accept up to 20mb
   // - parity JSON surfaces accept up to 2mb
   // - auth and unknown API routes retain the strict 10kb limit
   app.use('/mcp', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
-  app.use('/api/cloud/attachments', express.raw({ type: ['multipart/form-data', 'application/octet-stream'], limit: BINARY_UPLOAD_LIMIT }));
   app.use('/api/cloud/attachments', express.json({ limit: PARITY_JSON_BODY_LIMIT }));
   app.use('/api/cloud/backup', express.raw({ type: ['multipart/form-data', 'application/zip', 'application/x-zip-compressed', 'application/octet-stream'], limit: BINARY_UPLOAD_LIMIT }));
   app.use('/api/cloud/notes', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
@@ -126,6 +132,7 @@ export function createApp(args) {
   // diagnostic for best-effort orphan cleanup failures.
   const eventBus = createVaultEventBus();
   const thumbCacheDir = config.dataDir ? path.join(config.dataDir, 'thumbs') : '';
+  const uploadTempDir = config.dataDir ? path.join(config.dataDir, 'uploads') : '';
   const vaultService = createVaultService({
     repo: vaultRepo,
     objects: noteObjects,
@@ -133,6 +140,7 @@ export function createApp(args) {
     generateId: randomUUID,
     eventBus,
     thumbCacheDir,
+    uploadTempDir,
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
   });
   const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock, eventBus });
@@ -161,6 +169,7 @@ export function createApp(args) {
     const resolvedStatic = path.resolve(staticDir);
     const cloudHtmlPath = path.join(resolvedStatic, 'cloud.html');
     if (fs.existsSync(cloudHtmlPath)) {
+      app.use(createPrecompressedStaticMiddleware(resolvedStatic, { csp: SPA_CSP }));
       app.use('/assets', express.static(path.join(resolvedStatic, 'assets'), {
         fallthrough: true,
         immutable: true,
@@ -183,9 +192,11 @@ export function createApp(args) {
         },
       }));
       app.get(/^\/(?!(?:api|mcp)(?:\/|$)).*/, (req, res) => {
-        res.set('Content-Security-Policy', SPA_CSP);
-        res.set('Cache-Control', 'no-cache');
-        res.sendFile(cloudHtmlPath);
+        sendPrecompressedFile(req, res, cloudHtmlPath, {
+          contentType: 'text/html; charset=utf-8',
+          cacheControl: 'no-cache',
+          csp: SPA_CSP,
+        });
       });
     }
   }

@@ -289,10 +289,18 @@ export function resolveMarkdownImagePath(notePath, src) {
   return nextPath.startsWith('notes/') ? nextPath : cleanSrc;
 }
 
+export function isResizableRasterImagePath(path) {
+  const clean = String(path || '').split('?')[0].toLowerCase();
+  return /\.(?:png|jpe?g|webp|avif|bmp|tiff?)$/.test(clean);
+}
+
 export function displayImageSrc(notePath, src) {
   if (/^(data:|javascript:|#)/i.test(String(src || '').trim())) return '';
   const resolved = resolveMarkdownImagePath(notePath, src);
   if (!resolved || isExternalImageSrc(resolved)) return resolved;
+  if (isCloudModeSafe() && isResizableRasterImagePath(resolved)) {
+    return attachmentThumbUrl(resolved, 1600);
+  }
   return rawAttachmentUrl(resolved);
 }
 

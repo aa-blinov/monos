@@ -60,7 +60,7 @@ async function setup(t) {
     return { status: res.status, headers: res.headers, body: data };
   }
 
-  return { req, sessionFor, vaultRepo, advance: (ms = 1000) => { time += ms; } };
+  return { req, sessionFor, vaultRepo, server, advance: (ms = 1000) => { time += ms; } };
 }
 
 test('full parity lifecycle: folders, tree cursor, rename+relink, metadata, properties, tags, search, graph, history, duplicate, trash/restore', async (t) => {
@@ -378,4 +378,72 @@ test('UX review regressions: attachment kind/folder, trash excerpt/trashedAt, se
   assert.ok(trashedLaunch?.trashedAt);
   const trashedLocked = trash.body.find((item) => item.id === lockedRes.body.note.id);
   assert.equal(trashedLocked?.excerpt, '');
+});
+
+test('attachment dedup, multipart streaming upload, /thumb 304 ETag, and ref-safe GC', async (t) => {
+  const f = await setup(t);
+  const a = await f.sessionFor('dedup@example.test');
+  const noteRes = await f.req('POST', '/notes', { headers: a.headers, body: { path: 'Media/Doc.md', content: '# Doc\n' } });
+  const noteId = noteRes.body.note.id;
+
+  // Create a valid raster PNG via sharp so /thumb resizes cleanly.
+  const sharp = (await import('sharp')).default;
+  const pngBytes = await sharp({
+    create: { width: 800, height: 600, channels: 4, background: { r: 46, g: 111, b: 115, alpha: 1 } },
+  }).png().toBuffer();
+
+  // First upload (raw stream)
+  const up1 = await f.req('POST', `/attachments?noteId=${noteId}&name=first.png`, {
+    headers: a.headers,
+    rawBody: pngBytes,
+    contentType: 'application/octet-stream',
+  });
+  assert.equal(up1.status, 201);
+
+  // Second upload (identical bytes via multipart)
+  const boundary = '----MonosDedupBoundary';
+  const mpBody = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="name"\r\n\r\nsecond.png\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="orig.png"\r\nContent-Type: image/png\r\n\r\n`),
+    pngBytes,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const up2 = await f.req('POST', `/attachments?noteId=${noteId}`, {
+    headers: a.headers,
+    rawBody: mpBody,
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  });
+  assert.equal(up2.status, 201);
+
+  const vault = f.vaultRepo.ensureVault({ userId: a.user.id, vaultId: 'unused', now: NOW });
+  const att1 = f.vaultRepo.findAttachmentByPath({ vaultId: vault.id, path: 'Media/_attachments/first.png' });
+  const att2 = f.vaultRepo.findAttachmentByPath({ vaultId: vault.id, path: 'Media/_attachments/second.png' });
+  assert.match(att1.blobId, /^sha256-[0-9a-f]{64}$/);
+  assert.equal(att1.blobId, att2.blobId, 'duplicate uploads must share one content-addressed blobId');
+
+  // /attachments/thumb returns WebP + ETag and 304 on If-None-Match
+  const thumb1 = await fetch(`${f.server.base}${CLOUD_PREFIX}/attachments/thumb?path=${encodeURIComponent(up1.body.path)}&w=400`, {
+    headers: a.headers,
+  });
+  assert.equal(thumb1.status, 200);
+  assert.equal(thumb1.headers.get('content-type'), 'image/webp');
+  const etag = thumb1.headers.get('etag');
+  assert.ok(etag);
+  const thumb304 = await fetch(`${f.server.base}${CLOUD_PREFIX}/attachments/thumb?path=${encodeURIComponent(up1.body.path)}&w=400`, {
+    headers: { ...a.headers, 'if-none-match': etag },
+  });
+  assert.equal(thumb304.status, 304);
+
+  // Deleting + expiring the first copy MUST preserve the shared blob for the second copy.
+  const del1 = await f.req('POST', '/attachments/delete', { headers: a.headers, body: { paths: [up1.body.path] } });
+  assert.equal(del1.status, 200);
+  const purged = f.vaultRepo.purgeExpiredAttachmentTrash({ cutoffMs: NOW + 1000 });
+  assert.equal(purged.length, 1);
+  const stillThere = f.vaultRepo.findAttachmentByPath({ vaultId: vault.id, path: 'Media/_attachments/second.png' });
+  assert.equal(stillThere?.blobId, att2.blobId);
+  const raw2 = await fetch(`${f.server.base}${CLOUD_PREFIX}/attachments/raw?path=${encodeURIComponent(up2.body.path)}`, {
+    headers: a.headers,
+  });
+  assert.equal(raw2.status, 200);
+  assert.deepEqual(Buffer.from(await raw2.arrayBuffer()), pngBytes);
 });

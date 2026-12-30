@@ -4,6 +4,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -254,6 +255,33 @@ export function removeCloudPwaArtifacts(outDir) {
   }
 }
 
+export function pruneCloudDesktopAssets(outDir) {
+  rmSync(path.join(outDir, "fonts", "symbols-nerd-font-mono.ttf"), { force: true });
+}
+
+const PRECOMPRESS_EXT_RE = /\.(?:js|css|html|svg|webmanifest|json)$/i;
+const PRECOMPRESS_MIN_BYTES = 1024;
+
+export function precompressCloudStaticAssets(outDir) {
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!entry.isFile() || !PRECOMPRESS_EXT_RE.test(entry.name)) continue;
+      const raw = readFileSync(full);
+      if (raw.length < PRECOMPRESS_MIN_BYTES) continue;
+      const br = brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 9 } });
+      if (br.length < raw.length) writeFileSync(`${full}.br`, br);
+      const gz = gzipSync(raw, { level: 9 });
+      if (gz.length < raw.length) writeFileSync(`${full}.gz`, gz);
+    }
+  };
+  walk(outDir);
+}
+
 // The Cloud-build-only boundary plugin. Wired into the Cloud mode alone, so the
 // Local build and dev server never run this cleanup.
 function cloudArtifactBoundary() {
@@ -267,8 +295,10 @@ function cloudArtifactBoundary() {
     closeBundle() {
       if (outDir) {
         removeCloudPwaArtifacts(outDir);
+        pruneCloudDesktopAssets(outDir);
         writeCloudWebManifest(outDir);
         writeCloudServiceWorker(outDir);
+        precompressCloudStaticAssets(outDir);
       }
     },
   };

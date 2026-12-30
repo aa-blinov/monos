@@ -35,12 +35,23 @@ test('вставка рендерит полный GFM: таблицы, спис
   assert.match(html, /<pre class="embed-code"><code class="language-js">const x = &quot;&lt;tag&gt;&quot;;<\/code><\/pre>/);
 });
 
-test('картинка во вставке разрешается от папки встроенной заметки', () => {
+test('картинка во вставке разрешается от папки встроенной заметки (в Local и Cloud)', async () => {
   const html = embedHtml('![alt](_attachments/pic.png "Title")', 'notes/Folder/Note.md');
   assert.equal(
     html,
     '<p><img src="/api/attachments/raw?path=notes%2FFolder%2F_attachments%2Fpic.png" alt="alt" title="Title" loading="lazy"></p>',
   );
+  const { configureVaultRuntime, createCloudRuntime } = await import('./vault/runtime.js');
+  try {
+    configureVaultRuntime(createCloudRuntime({ vaultId: 'v1', capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'attachments'] }));
+    const cloudHtml = embedHtml('![alt](_attachments/pic.png "Title")', 'notes/Folder/Note.md');
+    assert.equal(
+      cloudHtml,
+      '<p><img src="/api/cloud/attachments/thumb?path=notes%2FFolder%2F_attachments%2Fpic.png&amp;w=1600" alt="alt" title="Title" loading="lazy"></p>',
+    );
+  } finally {
+    configureVaultRuntime(null);
+  }
 });
 
 test('внешняя картинка допустима, а javascript: и data:text/html удаляются', () => {

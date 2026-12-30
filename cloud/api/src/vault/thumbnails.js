@@ -9,7 +9,7 @@ import sharp from 'sharp';
 const execFileAsync = promisify(execFile);
 
 export const THUMB_MIN = 64;
-export const THUMB_MAX = 1200;
+export const THUMB_MAX = 1600;
 const PDF_TIMEOUT_MS = 10_000;
 const THUMB_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -105,7 +105,7 @@ export async function getAttachmentThumbnail({
 
   if (targetPath && fs.existsSync(targetPath)) {
     try {
-      return { kind: 'resized', data: fs.readFileSync(targetPath), mime: 'image/webp' };
+      return { kind: 'resized', data: fs.readFileSync(targetPath), mime: 'image/webp', width };
     } catch {
       // fall through and regenerate
     }
@@ -134,7 +134,7 @@ export async function getAttachmentThumbnail({
       if (!meta?.width) return { kind: 'original' };
       outBuffer = await image
         .resize({ width, withoutEnlargement: true })
-        .webp({ quality: 80 })
+        .webp({ quality: width > 800 ? 82 : 80 })
         .toBuffer();
     }
 
@@ -145,7 +145,7 @@ export async function getAttachmentThumbnail({
         // non-fatal cache write failure
       }
     }
-    return { kind: 'resized', data: outBuffer, mime: 'image/webp' };
+    return { kind: 'resized', data: outBuffer, mime: 'image/webp', width };
   })()
     .catch(() => (isPdf ? { kind: 'none' } : { kind: 'original' }))
     .finally(() => { thumbsInFlight.delete(flightKey); });

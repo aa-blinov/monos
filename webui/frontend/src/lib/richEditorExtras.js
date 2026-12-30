@@ -349,7 +349,7 @@ function safeEmbedImageSrc(notePath, value) {
   if (/^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(raw)) return raw;
   try {
     const resolved = displayImageSrc(notePath, raw);
-    if (/^(https?:\/\/|\/api\/attachments\/raw\?)/i.test(resolved)) return resolved;
+    if (/^(https?:\/\/|\/api\/(?:cloud\/)?attachments\/(?:raw|thumb)\?)/i.test(resolved)) return resolved;
   } catch {
     // Невалидный percent-encoding не должен ронять весь embed.
   }
