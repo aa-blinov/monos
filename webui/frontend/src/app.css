@@ -568,8 +568,17 @@ textarea::placeholder,
   padding-top: var(--safe-top);
 }
 
+.safe-top-4 {
+  padding-top: calc(1rem + var(--safe-top));
+}
+
 .safe-bottom {
   padding-bottom: var(--safe-bottom);
+}
+
+.safe-drawer-y {
+  padding-top: calc(1.5rem + var(--safe-top));
+  padding-bottom: calc(1.5rem + var(--safe-bottom));
 }
 
 .safe-bottom-scroll {
@@ -582,6 +591,19 @@ textarea::placeholder,
   padding-bottom: var(--safe-bottom);
   padding-left: max(0.5rem, var(--safe-left));
   padding-right: max(0.5rem, var(--safe-right));
+}
+
+@media (min-width: 640px) {
+  .safe-footer-bar {
+    padding-left: max(1rem, var(--safe-left));
+    padding-right: max(1rem, var(--safe-right));
+  }
+}
+
+@media (min-width: 1024px) {
+  .safe-bottom-scroll {
+    padding-bottom: calc(2rem + var(--safe-bottom));
+  }
 }
 
 .safe-sidebar-footer {
