@@ -10,6 +10,7 @@
   import { agentTouched } from '../lib/agent-review.js';
   import { noteKey } from '../lib/dashboard.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
+  import { longPress } from '../lib/mobile-gestures.js';
 
   export let note;
   export let query = '';
@@ -69,6 +70,10 @@
     });
   }
 
+  function handleLongPress({ x, y, target }) {
+    dispatch('context', { note, x, y, byKeyboard: false, opener: target });
+  }
+
   // The list says it (`conflict`), the sync's own list says it, and an excerpt that still carries the markers says it:
   // raw `<<<<<<<` lines are never shown as the note's text. The stores key by the
   // note identity (the ref id; in Local that is the path itself).
@@ -100,6 +105,11 @@
     : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-4 text-left shadow-sm shadow-black/[0.03] transition hover:border-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)] sm:px-4 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10';
 </script>
 
+<div
+  class="touch-card h-full w-full"
+  role="presentation"
+  use:longPress={{ enabled: compact, onLongPress: handleLongPress }}
+>
 <KitCard
   as="button"
   type="button"
@@ -228,6 +238,7 @@
     </span>
   {/if}
 </KitCard>
+</div>
 
 <style>
   .break-anywhere {

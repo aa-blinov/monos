@@ -4,13 +4,13 @@
 import {
   AlertTriangle, Archive, BarChart, Beaker, BookOpen, Bookmark, Briefcase, Building,
   Calendar, ChevronRight, Clipboard, Code, FileText, Folder, FolderOpen, GraduationCap,
-  Globe, Heart, Hash, Home, Inbox, LayoutGrid, LayoutTemplate, Lightbulb, Map, Puzzle, RefreshCw,
+  Globe, Heart, Hash, Home, Inbox, LayoutGrid, LayoutTemplate, Lightbulb, Map, MoreHorizontal, Puzzle, RefreshCw,
   Rocket, Settings, SlidersHorizontal, Star, Tag, TerminalSquare, Trash2, Waypoints, X, Paperclip, Check,
 } from 'lucide-svelte';
 
 export const Icon = {
   AlertTriangle, Archive, BarChart, Beaker, BookOpen, Bookmark, Briefcase, Building,
   Calendar, ChevronRight, Clipboard, Code, FileText, Folder, FolderOpen, GraduationCap,
-  Globe, Heart, Hash, Home, Inbox, LayoutGrid, LayoutTemplate, Lightbulb, Map, Puzzle, RefreshCw,
+  Globe, Heart, Hash, Home, Inbox, LayoutGrid, LayoutTemplate, Lightbulb, Map, MoreHorizontal, Puzzle, RefreshCw,
   Rocket, Settings, SlidersHorizontal, Star, Tag, TerminalSquare, Trash2, Waypoints, X, Paperclip, Check,
 };

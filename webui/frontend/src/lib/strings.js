@@ -489,7 +489,7 @@ const enText = {
       newNoteAria: 'New note',
       groupByColorShort: 'By color',
       groupLabel: 'Group the board',
-      groupNone: 'No grouping',
+      groupNone: 'No groups',
       groupByFolder: 'Group by folder',
       groupByFolderShort: 'By folder',
       ungroupByFolder: 'Ungroup folders',
@@ -744,6 +744,7 @@ const enText = {
       // The word added to the name of the copy: "Welcome copy".
       duplicateSuffix: 'copy',
       showInFinder: 'Show in Finder',
+      actionsFor: (name) => `Actions for ${name}`,
     },
     modals: {
       renameTitle(kind) {
@@ -2132,7 +2133,7 @@ const ruText = {
       newNoteAria: 'Новая заметка',
       groupByColorShort: 'По цветам',
       groupLabel: 'Группировка доски',
-      groupNone: 'Без группировки',
+      groupNone: 'Без групп',
       groupByFolder: 'Группировать по папкам',
       groupByFolderShort: 'По папкам',
       ungroupByFolder: 'Без группировки по папкам',
@@ -2404,6 +2405,7 @@ const ruText = {
       duplicate: 'Дублировать',
       duplicateSuffix: 'копия',
       showInFinder: 'Показать в Finder',
+      actionsFor: (name) => `Действия для ${name}`,
     },
     modals: {
       renameTitle(kind) {

@@ -12,19 +12,34 @@ test('the root is marked while the keyboard is up and cleared when it goes', () 
   const listeners = {};
   const viewport = { height: 844, addEventListener: (name, fn) => { listeners[name] = fn; }, removeEventListener() {} };
   const attributes = new Set();
+  const styles = new Map();
   const doc = {
     activeElement: { matches: () => true },
-    documentElement: { setAttribute: (name) => attributes.add(name), removeAttribute: (name) => attributes.delete(name) },
+    documentElement: {
+      setAttribute: (name) => attributes.add(name),
+      removeAttribute: (name) => attributes.delete(name),
+      style: {
+        setProperty: (name, value) => styles.set(name, value),
+        removeProperty: (name) => styles.delete(name),
+      },
+    },
     addEventListener() {},
     removeEventListener() {},
   };
-  watchKeyboard({ innerHeight: 844, visualViewport: viewport }, doc);
-  viewport.height = 480;
+  const stop = watchKeyboard({ innerHeight: 844, visualViewport: viewport }, doc);
+  viewport.height = 480.4;
   listeners.resize();
   assert.equal(attributes.has('data-keyboard'), true);
+  assert.equal(styles.get('--visual-viewport-height'), '480px');
   viewport.height = 844;
   listeners.resize();
   assert.equal(attributes.has('data-keyboard'), false);
+  assert.equal(styles.has('--visual-viewport-height'), false);
+  viewport.height = 500;
+  listeners.resize();
+  stop();
+  assert.equal(attributes.has('data-keyboard'), false);
+  assert.equal(styles.has('--visual-viewport-height'), false);
 });
 
 test('a browser without a visual viewport is left alone', () => {

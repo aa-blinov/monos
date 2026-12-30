@@ -20,8 +20,13 @@ export function watchKeyboard(win, doc) {
       visibleHeight: viewport.height,
       editableFocused: Boolean(active?.matches?.(EDITABLE)),
     });
-    if (up) doc.documentElement.setAttribute('data-keyboard', '');
-    else doc.documentElement.removeAttribute('data-keyboard');
+    if (up) {
+      doc.documentElement.setAttribute('data-keyboard', '');
+      doc.documentElement.style?.setProperty?.('--visual-viewport-height', `${Math.round(viewport.height)}px`);
+    } else {
+      doc.documentElement.removeAttribute('data-keyboard');
+      doc.documentElement.style?.removeProperty?.('--visual-viewport-height');
+    }
   };
   viewport.addEventListener('resize', update);
   doc.addEventListener('focusin', update);
@@ -31,5 +36,6 @@ export function watchKeyboard(win, doc) {
     doc.removeEventListener('focusin', update);
     doc.removeEventListener('focusout', update);
     doc.documentElement.removeAttribute('data-keyboard');
+    doc.documentElement.style?.removeProperty?.('--visual-viewport-height');
   };
 }

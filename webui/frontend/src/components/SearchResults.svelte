@@ -15,7 +15,7 @@
   const dispatch = createEventDispatcher();
 </script>
 
-<div class="h-full overflow-y-auto px-4 lg:px-12 py-6 lg:py-8" data-board-scroll>
+<div class="safe-bottom-scroll h-full overflow-y-auto px-4 lg:px-12 py-6 lg:py-8" data-board-scroll>
   {#if results.length > 0}
     <div class="mx-auto max-w-6xl">
       <div class="mb-6 flex items-baseline justify-between gap-4">

@@ -56,6 +56,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { listenForNoteChanges } from './lib/notes-events.js';
   import { agentReviewOpen, refreshAgentReview, syncBlockedByReview } from './lib/agent-review.js';
   import AgentReviewModal from './components/AgentReviewModal.svelte';
+  import { attachEdgeSwipeOpen, attachSwipeDismiss } from './lib/mobile-gestures.js';
 
   // Task 4: the Cloud entry mounts App under its own account bar. The embedded
   // layout drops the desktop title bar and fills the host's remaining height
@@ -1239,6 +1240,29 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     setRoutePath('/settings');
   }
 
+  let sidebarDragX = 0;
+
+  function edgeSwipeOpenAction(node) {
+    const detach = attachEdgeSwipeOpen(node, {
+      enabled: () => isMobile && caps.tree && !$sidebarOpen,
+      onOpen: () => setSidebarOpen(true),
+    });
+    return { destroy: detach };
+  }
+
+  function sidebarSwipeDismissAction(node) {
+    const detach = attachSwipeDismiss(node, {
+      direction: 'close-left',
+      enabled: () => isMobile && $sidebarOpen,
+      onOffset: (px) => { sidebarDragX = px; },
+      onDismiss: () => {
+        sidebarDragX = 0;
+        setSidebarOpen(false);
+      },
+    });
+    return { destroy: detach };
+  }
+
   async function handleTrashRestored(event) {
     const note = event.detail;
     if (!note?.path) {
@@ -1264,8 +1288,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
 <svelte:window on:resize={updateMobileState} on:keydown={handleKeydown} />
 
-  <div class="{embedded ? 'flex min-h-0 flex-1 flex-col' : 'h-screen flex flex-col'} bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans antialiased overflow-hidden"
+  <div class="{embedded ? 'flex min-h-0 flex-1 flex-col' : 'app-viewport flex flex-col'} bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans antialiased overflow-hidden"
     role="presentation"
+    use:edgeSwipeOpenAction
     on:dragover={localMode ? handleDragOver : noop}
     on:drop={localMode ? handleDrop : noop}
   >
@@ -1320,7 +1345,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                overflow-hidden"
         data-testid="sidebar-shell"
         inert={!$sidebarOpen}
-        style={!isMobile && $sidebarOpen ? `width: ${$sidebarWidth}px;` : ''}
+        use:sidebarSwipeDismissAction
+        style={!isMobile && $sidebarOpen ? `width: ${$sidebarWidth}px;` : (isMobile && $sidebarOpen && sidebarDragX !== 0 ? `transform: translateX(${sidebarDragX}px);` : '')}
       >
         <Sidebar
           bind:this={sidebarComponent}
@@ -1487,7 +1513,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             />
           {/await}
         {:else if routePath === '/'}
-          <div bind:this={boardScrollContainer} class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
+          <div bind:this={boardScrollContainer} class="safe-bottom-scroll h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
             <div class="mx-auto max-w-6xl">
               {#if $homeRecentNotes.length === 0}
                 {#if $homeRecentError}
@@ -1633,7 +1659,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   <!-- The notices stand at the bottom centre, a little above the foot of the page: in the corner they covered the
        sidebar's foot ("Other", "Settings") and, on a phone, the note's own foot. -->
   {#if $trashedNotice || undoTrashError || notice}
-    <div class="pointer-events-none fixed inset-x-4 bottom-16 z-[200] flex flex-col items-center gap-2" data-testid="notices">
+    <div class="safe-toast-bottom pointer-events-none fixed inset-x-4 sm:bottom-16 z-[200] flex flex-col items-center gap-2" data-testid="notices">
       {#if $trashedNotice || undoTrashError}
         <div
           class="pointer-events-auto w-full max-w-sm animate-toast-in"

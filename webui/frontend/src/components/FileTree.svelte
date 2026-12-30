@@ -1,7 +1,8 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button, SidebarItem } from '@monos/ui';
+  import { Button, IconButton, SidebarItem } from '@monos/ui';
   import { displayFolderName, localizedText } from '../lib/strings.js';
+  import { longPress } from '../lib/mobile-gestures.js';
   import { Icon } from '../lib/tree-icons.js';
   import { conflictedNotes } from '../lib/git-conflicts.js';
   import { agentTouched } from '../lib/agent-review.js';
@@ -79,6 +80,28 @@
     });
   }
 
+  function openRowActions(event) {
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    dispatch('rightClick', {
+      x: rect.right,
+      y: rect.bottom,
+      path: node.path,
+      name: node.name,
+      isDir: node.is_dir,
+    });
+  }
+
+  function handleLongPress({ x, y }) {
+    dispatch('rightClick', {
+      x,
+      y,
+      path: node.path,
+      name: node.name,
+      isDir: node.is_dir,
+    });
+  }
+
   // A button already turns Enter and Space into a click, so the row needs no keydown of
   // its own for them (a second handler toggled a folder twice and looked dead). The
   // context menu had only a mouse route; the Menu key and Shift+F10 open it here.
@@ -138,9 +161,14 @@
 </script>
 
 <div class="group text-sm lg:text-xs">
+  <div
+    class="touch-row flex min-w-0 items-center gap-0.5"
+    role="presentation"
+    use:longPress={{ enabled: true, onLongPress: handleLongPress }}
+  >
   <SidebarItem
     active={active}
-    class="lg:text-xs {isDragging ? 'opacity-40' : ''} {isDragOver && node.is_dir ? 'bg-surface' : ''}"
+    class="min-w-0 flex-1 lg:text-xs {isDragging ? 'opacity-40' : ''} {isDragOver && node.is_dir ? 'bg-surface' : ''}"
     style={activeBgStyle}
     aria-expanded={node.is_dir ? String(isExpanded) : undefined}
     data-tooltip={fileName}
@@ -190,6 +218,18 @@
       {/if}
     </span>
   </SidebarItem>
+  <IconButton
+    bare
+    type="button"
+    data-testid="tree-row-actions"
+    label={$localizedText.sidebar.context.actionsFor(fileName)}
+    tooltipText=""
+    class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] lg:hidden"
+    on:click={openRowActions}
+  >
+    <Icon.MoreHorizontal size="16" strokeWidth="1.7" aria-hidden="true" />
+  </IconButton>
+  </div>
 
   {#if node.is_dir && isExpanded && node.children}
     <div class="ml-2.5 border-l border-[var(--border-subtle)] pl-1.5 lg:ml-3 lg:pl-2">

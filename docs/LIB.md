@@ -41,6 +41,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `app-shell.js` | Side-effect wrapper that wires the persisted stores to the document on load (theme application, font size, etc.) |
 | `drag-data.js` | Serialize/deserialize drag payloads for the editor's attachment drag-and-drop |
 | `drag-payload.js` | The payload a dragged note carries, so the file tree can move it wherever the drag started from |
+| `mobile-gestures.js` | Pure touch gesture helpers for mobile drawers (edge-swipe open, swipe-to-dismiss) and long-press with synthetic click/contextmenu suppression |
+| `mobile-gestures.test.js` | Tests for swipe classification, horizontal scroll ancestor opt-out, drawer drag offsets, and long-press timer/cancel/suppression |
 
 ## Theming and styling
 

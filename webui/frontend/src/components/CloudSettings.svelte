@@ -1,5 +1,6 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
+  import { scrollBehavior } from '../lib/motion.js';
   import {
     Avatar,
     Badge,
@@ -55,6 +56,9 @@
   const dispatch = createEventDispatcher();
 
   let activeSection = 'cloud-settings-appearance';
+  let scroller;
+  let navLockUntil = 0;
+  let activeRaf = 0;
   let exportBusy = false;
   let dataStatus = '';
   let dataError = '';
@@ -148,11 +152,36 @@
   $: isOwner = user?.role === 'owner';
   $: roleLabel = isOwner ? $localizedText.cloud.settings.roleOwner : $localizedText.cloud.settings.roleMember;
 
+  function scheduleUpdateActive() {
+    if (activeRaf) return;
+    activeRaf = requestAnimationFrame(() => { activeRaf = 0; updateActive(); });
+  }
+
+  function updateActive() {
+    if (!scroller || Date.now() < navLockUntil) return;
+    const box = scroller.getBoundingClientRect();
+    let current = navItems[0]?.id || '';
+    let bestArea = 0;
+    for (const item of navItems) {
+      const element = document.getElementById(item.id);
+      if (!element) continue;
+      const rect = element.getBoundingClientRect();
+      const visible = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
+      if (visible > bestArea) {
+        bestArea = visible;
+        current = item.id;
+      }
+    }
+    activeSection = current;
+  }
+
   function goToSection(event) {
     const id = event.detail;
-    activeSection = id;
     const node = document.getElementById(id);
-    node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!node) return;
+    activeSection = id;
+    navLockUntil = Date.now() + 1000;
+    node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   }
 
   function selectTheme(next) {
@@ -410,11 +439,12 @@
   });
 
   onDestroy(() => {
+    if (activeRaf) cancelAnimationFrame(activeRaf);
     clearTimeout(mcpCopyTimer);
   });
 </script>
 
-<div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="cloud-settings">
+<div class="safe-bottom-scroll h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" bind:this={scroller} on:scroll={scheduleUpdateActive} data-testid="cloud-settings">
   <div class="mx-auto w-full max-w-6xl">
     <div class="mb-6">
       <h1 class="truncate font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.settings.title}</h1>
@@ -427,7 +457,7 @@
       <div class="min-w-0 space-y-8">
         <section
           id="cloud-settings-appearance"
-          class="space-y-6 scroll-mt-8"
+          class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6"
           data-testid="cloud-settings-appearance"
           aria-label={$localizedText.cloud.settings.sections.appearance}
         >
@@ -541,7 +571,7 @@
           </div>
         </section>
 
-        <section id="cloud-settings-data" class="scroll-mt-8" data-testid="cloud-settings-data">
+        <section id="cloud-settings-data" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-data">
           <Card padding="lg" class="space-y-4">
             <div class="space-y-1">
               <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.settings.sections.data}</h2>
@@ -598,7 +628,7 @@
           </Card>
         </section>
 
-        <section id="cloud-settings-mcp" class="scroll-mt-8" data-testid="cloud-settings-mcp">
+        <section id="cloud-settings-mcp" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-mcp">
           <Card padding="lg" class="space-y-4">
             <div class="space-y-1">
               <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.mcp.title}</h2>
@@ -705,7 +735,7 @@
           </Card>
         </section>
 
-        <section id="cloud-settings-account" class="scroll-mt-8" data-testid="cloud-settings-account">
+        <section id="cloud-settings-account" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-account">
           <Card padding="lg" class="space-y-4">
             <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.settings.sections.account}</h2>
             {#if user}

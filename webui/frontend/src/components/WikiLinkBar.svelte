@@ -18,7 +18,7 @@
 
 <div
   bind:this={el}
-  class="absolute z-20 w-max min-w-72 max-w-[min(28rem,calc(100%-1rem))] rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 text-left shadow-xl shadow-black/15"
+  class="absolute z-20 w-max min-w-60 sm:min-w-72 max-w-[min(28rem,calc(100%-1rem))] rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 text-left shadow-xl shadow-black/15"
   style="left: {position.left}px; top: {position.top}px"
   role="group"
   aria-label={$localizedText.richEditor.wikiLink.label}
@@ -26,7 +26,7 @@
 >
   {#if link.status.kind === 'external'}
     <span role="presentation" on:mousedown|preventDefault>
-    <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => dispatch('external', link.status.href)}>
+    <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case max-sm:min-h-11" on:click={() => dispatch('external', link.status.href)}>
       <ArrowUpRight size="16" strokeWidth="1.7" aria-hidden="true" />
       <span class="min-w-0 flex-1 truncate text-left">{$localizedText.richEditor.wikiLink.openExternal}<span class="ml-2 text-[var(--text-tertiary)]">{link.status.href.replace(/^https?:\/\//, '')}</span></span>
       <kbd class="hidden shrink-0 font-sans text-[length:var(--text-whisper)] text-[var(--text-tertiary)] sm:inline">{shortcutLabel($localizedText.richEditor.wikiLink.shortcut)}</kbd>
@@ -34,7 +34,7 @@
     </span>
   {:else if link.status.kind === 'found'}
     <span role="presentation" on:mousedown|preventDefault>
-    <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => dispatch('open', link.status)}>
+    <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case max-sm:min-h-11" on:click={() => dispatch('open', link.status)}>
       <ArrowUpRight size="16" strokeWidth="1.7" aria-hidden="true" />
       <span class="min-w-0 flex-1 truncate text-left">{$localizedText.richEditor.wikiLink.open(link.status.name)}</span>
       <kbd class="hidden shrink-0 font-sans sm:inline text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortcutLabel($localizedText.richEditor.wikiLink.shortcut)}</kbd>
@@ -42,7 +42,7 @@
     </span>
   {:else if link.status.kind === 'missing'}
     <span role="presentation" on:mousedown|preventDefault>
-    <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case" on:click={() => dispatch('create', link.target)}>
+    <Button variant="text" size="sm" class="w-full justify-start gap-2 normal-case max-sm:min-h-11" on:click={() => dispatch('create', link.target)}>
       <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
       <span class="min-w-0 flex-1 truncate text-left">{$localizedText.richEditor.wikiLink.create(newNoteForWikiLink(link.target).title)}</span>
       <kbd class="hidden shrink-0 font-sans sm:inline text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortcutLabel($localizedText.richEditor.wikiLink.shortcut)}</kbd>
@@ -52,7 +52,7 @@
     <p class="px-2.5 py-1.5 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.richEditor.wikiLink.ambiguous}</p>
     {#each link.status.matches as match}
       <span role="presentation" on:mousedown|preventDefault>
-      <Button variant="text" size="sm" class="w-full flex-col items-start justify-start gap-0 normal-case" on:click={() => dispatch('open', match)}>
+      <Button variant="text" size="sm" class="w-full flex-col items-start justify-start gap-0 normal-case max-sm:min-h-11" on:click={() => dispatch('open', match)}>
         <span class="flex min-w-0 max-w-full flex-col items-start">
           <span class="max-w-full truncate text-sm">{match.name}</span>
           <span class="max-w-full truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{match.path.startsWith('notes/') ? match.path.slice(6) : match.path}</span>

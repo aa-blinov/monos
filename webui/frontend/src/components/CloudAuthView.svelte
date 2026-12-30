@@ -185,8 +185,8 @@
   }
 </script>
 
-<div class="flex min-h-full flex-1 flex-col bg-canvas text-ink">
-  <div class="flex items-center justify-end gap-2 px-4 pt-4 sm:px-6">
+<div class="safe-bottom flex min-h-full flex-1 flex-col bg-canvas text-ink">
+  <div class="safe-top flex items-center justify-end gap-2 px-4 pt-4 sm:px-6">
     <SegmentedControl
       options={localeChoices}
       value={$locale}

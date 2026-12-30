@@ -37,7 +37,7 @@
         tabindex="-1"
         role="option"
         aria-selected={activeIndex === index}
-        class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm border-0 hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected' : ''}"
+        class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm border-0 max-sm:min-h-11 hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected' : ''}"
         on:click={() => dispatch('pick', slashCommand)}
       >
         <span>{$localizedText.richEditor.slashCommands[slashCommand.id]}</span>

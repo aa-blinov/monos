@@ -220,3 +220,35 @@ test('renders Desktop switcher card when running in desktop Cloud mode', async (
   await fireEvent.click(screen.getByTestId('cloud-desktop-switch-local'));
   expect(switchToLocal).toHaveBeenCalledTimes(1);
 });
+
+test('scroll-spy marks the section filling the viewport as active on scroll', async () => {
+  globalThis.fetch = vi.fn(async (url) => {
+    if (String(url) === '/api/cloud/mcp') {
+      return mcpJson({ enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    }
+    return new Response(null, { status: 204 });
+  });
+  const originalRaf = window.requestAnimationFrame;
+  window.requestAnimationFrame = (cb) => { cb(); return 1; };
+  try {
+    render(CloudSettings);
+    const scroller = screen.getByTestId('cloud-settings');
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 600, height: 600, left: 0, right: 390, width: 390 });
+    const rects = {
+      'cloud-settings-appearance': { top: -800, bottom: -100 },
+      'cloud-settings-data': { top: -100, bottom: 100 },
+      'cloud-settings-mcp': { top: 100, bottom: 580 },
+      'cloud-settings-account': { top: 580, bottom: 900 },
+    };
+    for (const [id, r] of Object.entries(rects)) {
+      document.getElementById(id).getBoundingClientRect = () => ({ ...r, height: r.bottom - r.top, left: 0, right: 390, width: 390 });
+    }
+    await fireEvent.scroll(scroller);
+    await waitFor(() => {
+      const active = screen.getByTestId('settings-nav').querySelector('[aria-current="true"]');
+      expect(active?.getAttribute('data-nav-id')).toBe('cloud-settings-mcp');
+    });
+  } finally {
+    window.requestAnimationFrame = originalRaf;
+  }
+});

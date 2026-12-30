@@ -6,6 +6,7 @@
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { X } from 'lucide-svelte';
   import { Button, IconButton } from '@monos/ui';
+  import { attachSwipeDismiss } from '../lib/mobile-gestures.js';
 
   /** The markdown source to extract the outline from. */
   export let content = '';
@@ -41,6 +42,20 @@
       openerEl?.focus?.();
       openerEl = null;
     }
+  }
+
+  let outlineDragX = 0;
+  function swipeDismissOutline(node) {
+    const detach = attachSwipeDismiss(node, {
+      direction: 'close-right',
+      enabled: () => open && typeof window !== 'undefined' && window.innerWidth < 1024,
+      onOffset: (px) => { outlineDragX = px; },
+      onDismiss: () => {
+        outlineDragX = 0;
+        close();
+      },
+    });
+    return { destroy: detach };
   }
 
   function close() {
@@ -114,8 +129,9 @@
 {/if}
 
 <aside
-  class="{open ? 'fixed inset-y-0 right-0 top-[var(--window-overlay-top,0px)] z-40 block w-64 max-w-[85vw] overflow-y-auto shadow-2xl' : 'hidden w-56'} {collapsed ? 'lg:hidden' : 'lg:block'} shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-6 text-xs lg:relative lg:z-auto lg:w-[var(--outline-width)] lg:max-w-none lg:overflow-visible lg:shadow-none"
-  style="--outline-width: min({$outlineWidth}px, 45vw)"
+  class="{open ? 'safe-top safe-bottom fixed inset-y-0 right-0 top-[var(--window-overlay-top,0px)] z-40 block w-64 max-w-[85vw] overflow-y-auto shadow-2xl' : 'hidden w-56'} {collapsed ? 'lg:hidden' : 'lg:block'} shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-6 text-xs lg:relative lg:z-auto lg:w-[var(--outline-width)] lg:max-w-none lg:overflow-visible lg:shadow-none"
+  style="--outline-width: min({$outlineWidth}px, 45vw){open && outlineDragX !== 0 ? `; transform: translateX(${outlineDragX}px)` : ''}"
+  use:swipeDismissOutline
   data-testid="outline-panel"
 >
   <button

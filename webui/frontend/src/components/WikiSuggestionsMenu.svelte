@@ -38,7 +38,7 @@
         type="button"
         role="option"
         aria-selected={activeIndex === index}
-        class="flex !min-h-0 w-full flex-col !items-start !justify-start gap-0.5 rounded-ui px-2.5 py-1.5 text-left transition hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected' : ''}"
+        class="flex sm:!min-h-0 max-sm:min-h-11 w-full flex-col !items-start !justify-start gap-0.5 rounded-ui px-2.5 py-1.5 text-left transition hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected' : ''}"
         on:click={() => dispatch('pick', suggestion)}
       >
         <span class="flex w-full items-center gap-1.5">

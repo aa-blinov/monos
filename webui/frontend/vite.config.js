@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import { coverageConfigDefaults } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,14 +65,41 @@ function contentSecurityPolicy() {
 // with cloud.html, the way the Local dev server answers them with index.html.
 // Files, /api and the entry itself pass through untouched. The production build
 // needs no rewrite: the host serves dist-cloud/cloud.html for those routes.
+export const CLOUD_WEB_MANIFEST = {
+  name: "Monos Cloud",
+  short_name: "Monos",
+  description: "Your notes in the browser",
+  start_url: "/",
+  scope: "/",
+  display: "standalone",
+  background_color: "#282828",
+  theme_color: "#282828",
+  icons: [
+    { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+  ],
+};
+
+export function writeCloudWebManifest(outDir) {
+  writeFileSync(path.join(outDir, "cloud.webmanifest"), `${JSON.stringify(CLOUD_WEB_MANIFEST, null, 2)}\n`, "utf8");
+}
+
 function cloudHistoryFallback() {
   return {
     name: "monos-cloud-history-fallback",
     apply: "serve",
     configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
+      server.middlewares.use((req, res, next) => {
         if (req.method !== "GET" && req.method !== "HEAD") return next();
         const url = (req.url || "").split("?")[0];
+        if (url === "/cloud.webmanifest") {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+          res.end(`${JSON.stringify(CLOUD_WEB_MANIFEST, null, 2)}\n`);
+          return;
+        }
         if (
           url === "/cloud.html" ||
           url.startsWith("/api/") ||
@@ -117,7 +144,10 @@ function cloudArtifactBoundary() {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     closeBundle() {
-      if (outDir) removeCloudPwaArtifacts(outDir);
+      if (outDir) {
+        removeCloudPwaArtifacts(outDir);
+        writeCloudWebManifest(outDir);
+      }
     },
   };
 }

@@ -99,7 +99,7 @@
 </script>
 
 {#if $cloudSession.status === 'verified' && appReady}
-  <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
+  <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar title="Monos" />
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
@@ -126,7 +126,7 @@
     </div>
   </div>
 {:else if $cloudSession.status === 'unverified'}
-  <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
+  <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar />
     <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
       <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} />
@@ -134,7 +134,7 @@
     <CloudAuthView {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />
   </div>
 {:else if $cloudSession.status === 'anonymous' || bootFailed}
-  <div class="flex min-h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
+  <div class="flex app-viewport-min flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar standalone />
     <CloudAuthView
       {path}
@@ -145,7 +145,7 @@
     />
   </div>
 {:else}
-  <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-loading">
+  <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-loading">
     <TitleBar standalone />
     <div class="flex flex-1 flex-col items-center justify-center gap-3">
       <Spinner size="md" />

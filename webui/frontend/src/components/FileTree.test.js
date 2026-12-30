@@ -306,3 +306,31 @@ test('FileTree не использует вертикальную полоску
   // Никакой border-l: полоска не рисуется вовсе.
   expect(button.className).not.toContain('border-l');
 });
+
+test('FileTree: мобильная кнопка действий открывает контекстное меню без перехода в заметку', async () => {
+  const navigateHandler = vi.fn();
+  const rightClickHandler = vi.fn();
+  render(FileTree, {
+    props: {
+      node: {
+        path: 'notes/Work',
+        name: 'Work',
+        is_dir: true,
+        children: [],
+      },
+    },
+    events: { navigate: navigateHandler, rightClick: rightClickHandler },
+  });
+
+  await fireEvent.click(screen.getByTestId('tree-row-actions'));
+  expect(navigateHandler).not.toHaveBeenCalled();
+  expect(rightClickHandler).toHaveBeenCalledWith(
+    expect.objectContaining({
+      detail: expect.objectContaining({
+        path: 'notes/Work',
+        name: 'Work',
+        isDir: true,
+      }),
+    }),
+  );
+});

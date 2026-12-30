@@ -831,7 +831,7 @@
     on:dragleave={() => isImageDragging = false}
     on:drop|capture={handleDrop}
     on:click={(event) => { handleClick(event); if (wikiSuggestionsOpen) refreshWikiSuggestionsAfterDomUpdate(); }}
-    class="min-h-0 h-full flex-1 overflow-y-auto overscroll-contain px-4 lg:px-12 pt-4 pb-4 lg:py-8 cursor-text touch-pan-y [&_.ProseMirror>:first-child]:mt-0
+    class="min-h-0 h-full flex-1 overflow-y-auto overscroll-contain px-4 lg:px-12 pt-4 pb-4 max-sm:pb-16 lg:py-8 cursor-text touch-pan-y [&_.ProseMirror>:first-child]:mt-0
       {isImageDragging ? 'ring-1 ring-inset ring-[color-mix(in_srgb,var(--text-secondary)_35%,transparent)]' : ''}
       [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-full [&_.ProseMirror]:max-w-[var(--content-width,56rem)] [&_.ProseMirror]:mx-auto [&_.ProseMirror_p]:my-2
       [&_.ProseMirror]:[line-height:var(--line-height,1.625)] [&_.ProseMirror]:[font-size:var(--editor-font-size,16px)] [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-[var(--text-secondary)] [&_.ProseMirror_p.is-editor-empty:first-child::before]:opacity-30
@@ -990,4 +990,11 @@
   :global(.ProseMirror .editor-image-frame) { display: inline-flex; max-width: 100%; flex-direction: column; align-items: center; gap: 0.4rem; margin: 1.25rem 0; vertical-align: top; }
   :global(.ProseMirror img.editor-image) { max-width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--border-subtle); }
   :global(.ProseMirror .editor-image-caption) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 0.72em; line-height: 1.35; }
+  :global(.ProseMirror .tableWrapper) { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; margin: 1rem 0; }
+  @media (max-width: 639px) {
+    :global(.ProseMirror table) { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; width: max-content; min-width: 100%; }
+    :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']) { width: 1.25rem; height: 1.25rem; margin: 0.1rem 0 0; }
+    :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']::before) { content: ''; position: absolute; inset: -0.625rem; }
+    :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']:checked::after) { left: 0.4rem; top: 0.15rem; width: 0.34rem; height: 0.68rem; }
+  }
 </style>

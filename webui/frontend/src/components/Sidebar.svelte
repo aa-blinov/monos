@@ -1554,7 +1554,7 @@
   {/if}
 
   <!-- Stats Footer -->
-  <div class="{mobile ? 'flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-4 pb-6 pt-3' : 'flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-whisper-lg)] uppercase'} tracking-[0.12em]">
+  <div class="{mobile ? 'safe-sidebar-footer flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-4 pb-6 pt-3' : 'flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-whisper-lg)] uppercase'} tracking-[0.12em]">
     {#if mobile}
       <!-- Three rows, as on a desktop: Other, Terminal, Settings. The tools and the trash live in Other. -->
       <div class="flex flex-col gap-0.5" data-testid="phone-tools">
@@ -1709,7 +1709,7 @@
       role="menu"
       tabindex="-1"
       on:keydown={handleContextMenuKeys}
-      class="fixed z-[100] w-56 {menuPanelClass}"
+      class="fixed z-[100] w-56 max-sm:w-72 max-h-[70dvh] overflow-y-auto {menuPanelClass}"
       style="left: {contextMenuPos.x}px; top: {contextMenuPos.y}px;"
     >
       {#if contextMenu.isDir}

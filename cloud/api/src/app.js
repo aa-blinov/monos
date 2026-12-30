@@ -11,7 +11,7 @@ import { createVaultService } from './vault/service.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
 
-const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
 // Auth request bodies are small (emails, passwords, one-time codes); note
 // bodies carry whole Markdown documents and arrive with their own larger limit.
@@ -163,6 +163,11 @@ export function createApp(args) {
         index: false,
         fallthrough: true,
         maxAge: '1h',
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          }
+        },
       }));
       app.get(/^\/(?!(?:api|mcp)(?:\/|$)).*/, (req, res) => {
         res.set('Content-Security-Policy', SPA_CSP);

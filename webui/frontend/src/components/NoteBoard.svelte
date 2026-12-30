@@ -431,7 +431,7 @@
         }}
         options={groupOptions}
         aria-label={$localizedText.app.board.groupLabel}
-        class="w-20 appearance-none cursor-pointer select-chevron !border-b-0"
+        class="min-w-20 w-auto max-w-36 appearance-none cursor-pointer select-chevron !border-b-0"
       />
     </div>
     {/if}
@@ -549,7 +549,7 @@
 {#if contextMenu.show}
   <div
     bind:this={contextMenuEl}
-    class="fixed z-[130] w-56 max-sm:w-72 overflow-hidden {menuPanelClass}"
+    class="fixed z-[130] w-56 max-sm:w-72 max-h-[70dvh] overflow-y-auto {menuPanelClass}"
     style="left: {contextMenuPos.x}px; top: {contextMenuPos.y}px;"
     role="menu"
     tabindex="-1"

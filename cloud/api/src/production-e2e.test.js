@@ -62,6 +62,7 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
   const staticDir = path.join(dir, 'static');
   fs.mkdirSync(staticDir, { recursive: true });
   fs.writeFileSync(path.join(staticDir, 'cloud.html'), '<!doctype html><title>Monos Cloud Prod</title>');
+  fs.writeFileSync(path.join(staticDir, 'cloud.webmanifest'), JSON.stringify({ name: 'Monos Cloud', display: 'standalone' }));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const smtp = await startMockSmtp(t);
@@ -91,6 +92,11 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
     assert.equal(spaRes.headers.get('referrer-policy'), 'no-referrer');
     assert.match(spaRes.headers.get('strict-transport-security'), /max-age=31536000/);
     assert.match(spaRes.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.match(spaRes.headers.get('content-security-policy'), /font-src 'self' data:/);
+    const manifestRes = await fetch(`${s1.base}/cloud.webmanifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.match(manifestRes.headers.get('content-type') || '', /application\/manifest\+json/);
+    assert.equal((await manifestRes.json()).display, 'standalone');
 
     // Bootstrap owner -> Secure cookie
     const boot = await fetch(`${s1.base}/api/cloud/auth/bootstrap`, {

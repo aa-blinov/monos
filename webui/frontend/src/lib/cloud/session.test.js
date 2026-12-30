@@ -450,7 +450,12 @@ test('build: cloud.html mounts the Cloud entry and carries no bootstrap referenc
   const html = readFileSync(new URL('cloud.html', frontendRoot), 'utf8');
   assert.match(html, /\/src\/cloud-main\.js/, 'the Cloud HTML loads the Cloud entry');
   assert.doesNotMatch(html, /bootstrap/i, 'the production Cloud HTML never references /bootstrap');
-  assert.doesNotMatch(html, /manifest\.webmanifest|serviceWorker|sw\.js/, 'no PWA claim in the Cloud HTML');
+  assert.doesNotMatch(html, /\/manifest\.webmanifest|serviceWorker|sw\.js/, 'no Local PWA claim in the Cloud HTML');
+  assert.match(html, /viewport-fit=cover/, 'iPhone safe-area viewport enabled');
+  assert.match(html, /interactive-widget=resizes-content/, 'Android keyboard resize enabled');
+  assert.match(html, /rel="apple-touch-icon" href="\/apple-touch-icon\.png"/);
+  assert.match(html, /name="apple-mobile-web-app-capable" content="yes"/);
+  assert.match(html, /rel="manifest" href="\/cloud\.webmanifest"/);
 });
 
 test('build: the Vite config resolves cloud mode to cloud.html -> dist-cloud and keeps Local unchanged', async () => {
@@ -771,8 +776,15 @@ test('build: the Cloud artifact cleanup removes only sw.js and manifest.webmanif
     // Simulate Vite's verbatim public/ copy into the Cloud output directory.
     cpSync(publicDir, outDir, { recursive: true });
     module.removeCloudPwaArtifacts(outDir);
+    module.writeCloudWebManifest(outDir);
     assert.equal(existsSync(join(outDir, 'sw.js')), false, 'sw.js is removed from the Cloud output');
     assert.equal(existsSync(join(outDir, 'manifest.webmanifest')), false, 'manifest.webmanifest is removed');
+    const cloudManifest = JSON.parse(readFileSync(join(outDir, 'cloud.webmanifest'), 'utf8'));
+    assert.equal(cloudManifest.display, 'standalone');
+    assert.equal(cloudManifest.start_url, '/');
+    for (const icon of cloudManifest.icons) {
+      assert.equal(existsSync(join(publicDir, icon.src.slice(1))), true, `${icon.src} exists in public`);
+    }
     // Every other public root file survives byte-for-byte.
     for (const name of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon.svg']) {
       assert.deepEqual(readFileSync(join(outDir, name)), readFileSync(join(publicDir, name)), `${name} survives byte-for-byte`);

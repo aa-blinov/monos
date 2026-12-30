@@ -861,7 +861,7 @@
   }
 
   // Окошко над нижней панелью. На телефоне это широкая шторка над той же панелью.
-  const panelClass = 'absolute bottom-full left-0 z-30 mb-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:bottom-14 max-sm:w-auto';
+  const panelClass = 'mobile-property-panel absolute bottom-full left-0 z-30 mb-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:w-auto';
   const panelLabelClass = 'mb-2 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]';
   function richEditorBody(noteContent) {
     return splitFrontmatter(noteContent).body;
@@ -1975,7 +1975,7 @@
             as="textarea"
             data-testid="raw-source"
             readonly={cloudCopyHandoff ? true : null}
-            class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-12 lg:py-8"
+            class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 max-sm:pb-16 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-12 lg:py-8"
             placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
             spellcheck="false"
             bind:value={editedContent}
@@ -2203,7 +2203,7 @@
 
 {#if formatToast}
   <!-- Above the note's bottom bar, not over its Export button. -->
-  <div class="fixed bottom-16 right-6 z-[200] animate-toast-in max-sm:bottom-20 max-sm:left-4 max-sm:right-4" role="status" data-testid="editor-toast">
+  <div class="safe-toast-bottom fixed bottom-16 right-6 z-[200] animate-toast-in max-sm:left-4 max-sm:right-4" role="status" data-testid="editor-toast">
     <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 max-w-xs text-sm shadow-2xl max-sm:max-w-none">
       {formatToast}
     </div>

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectDarkMode, normalizeNotePath } from './app-shell.js';
+import { applyTheme, detectDarkMode, normalizeNotePath, themeColorFor } from './app-shell.js';
+import { themes } from './themes.js';
 
 test('normalizeNotePath убирает лидирующий notes/ и ведущий слэш', () => {
   assert.equal(normalizeNotePath('notes/Foo/Bar.md'), 'Foo/Bar.md');
@@ -14,4 +15,22 @@ test('detectDarkMode возвращает true для dark и false для light
   // node:test без window/matchMedia, проверяем только явные режимы
   assert.equal(detectDarkMode('light'), false);
   assert.equal(detectDarkMode('dark'), true);
+});
+
+test('themeColorFor и applyTheme синхронизируют meta[name="theme-color"] с палитрой', () => {
+  assert.equal(themeColorFor('gruvbox', true), themes.gruvbox.dark['--bg-primary']);
+  assert.equal(themeColorFor('nord', false), themes.nord.light['--bg-primary']);
+  assert.equal(themeColorFor('unknown', true), '#282828');
+
+  let content = '';
+  const doc = {
+    documentElement: { dataset: {} },
+    querySelector: (selector) => (selector === 'meta[name="theme-color"]'
+      ? { setAttribute: (_name, value) => { content = value; } }
+      : null),
+  };
+  applyTheme('nord', false, doc);
+  assert.equal(doc.documentElement.dataset.theme, 'nord');
+  assert.equal(doc.documentElement.dataset.mode, 'light');
+  assert.equal(content, themes.nord.light['--bg-primary']);
 });

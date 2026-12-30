@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/svelte';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import NoteCard from './NoteCard.svelte';
 import { agentReview } from '../lib/agent-review.js';
 import { conflictedNotes } from '../lib/git-conflicts.js';
@@ -156,4 +156,23 @@ test('Local adapter ref: явные false/null из списка не включ
   expect(screen.queryByTestId('card-locked-excerpt'), 'explicit false locked shows no locked state').toBeNull();
   expect(screen.queryByTestId('card-conflict'), 'explicit false conflict shows no conflict mark').toBeNull();
   expect(screen.getByRole('button', { name: /Alpha/ }).textContent).toContain('Some text');
+});
+
+test('компактная карточка: долгое нажатие открывает меню без открытия заметки', async () => {
+  vi.useFakeTimers();
+  const openHandler = vi.fn();
+  const contextHandler = vi.fn();
+  render(NoteCard, {
+    props: { note, compact: true },
+    events: { open: openHandler, context: contextHandler },
+  });
+  const card = screen.getByRole('button', { name: /Alpha/ });
+  const wrapper = card.parentElement;
+  await fireEvent.touchStart(wrapper, { touches: [{ clientX: 80, clientY: 90 }] });
+  await vi.advanceTimersByTimeAsync(550);
+  expect(contextHandler).toHaveBeenCalledTimes(1);
+  expect(contextHandler.mock.calls[0][0].detail).toEqual(expect.objectContaining({ note, x: 80, y: 90 }));
+  await fireEvent.click(card);
+  expect(openHandler).not.toHaveBeenCalled();
+  vi.useRealTimers();
 });

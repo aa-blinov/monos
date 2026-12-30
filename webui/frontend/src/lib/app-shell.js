@@ -1,8 +1,17 @@
-export function applyTheme(activeTheme, isDarkMode) {
+import { themes } from './themes.js';
+
+export function themeColorFor(activeTheme, isDarkMode) {
+  return themes[activeTheme]?.[isDarkMode ? 'dark' : 'light']?.['--bg-primary'] || (isDarkMode ? '#282828' : '#f9f7f2');
+}
+
+export function applyTheme(activeTheme, isDarkMode, doc = typeof document !== 'undefined' ? document : null) {
   // The kit owns the palette: its themes.css selects on these two attributes.
-  const root = document.documentElement;
+  if (!doc?.documentElement) return;
+  const root = doc.documentElement;
   root.dataset.theme = activeTheme;
   root.dataset.mode = isDarkMode ? 'dark' : 'light';
+  const meta = doc.querySelector?.('meta[name="theme-color"]');
+  meta?.setAttribute?.('content', themeColorFor(activeTheme, isDarkMode));
 }
 
 export function applyTypographyVars({
