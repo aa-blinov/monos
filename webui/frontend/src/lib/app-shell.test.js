@@ -17,10 +17,11 @@ test('detectDarkMode возвращает true для dark и false для light
   assert.equal(detectDarkMode('dark'), true);
 });
 
-test('themeColorFor и applyTheme синхронизируют meta[name="theme-color"] с палитрой', () => {
-  assert.equal(themeColorFor('gruvbox', true), themes.gruvbox.dark['--bg-primary']);
-  assert.equal(themeColorFor('nord', false), themes.nord.light['--bg-primary']);
-  assert.equal(themeColorFor('unknown', true), '#282828');
+test('themeColorFor и applyTheme синхронизируют meta[name="theme-color"] с палитрой и переводят старые имена', () => {
+  assert.equal(themeColorFor('washi', true), themes.washi.dark['--bg-primary']);
+  assert.equal(themeColorFor('fjord', false), themes.fjord.light['--bg-primary']);
+  assert.equal(themeColorFor('nord', false), themes.fjord.light['--bg-primary']);
+  assert.equal(themeColorFor('unknown', true), themes.washi.dark['--bg-primary']);
 
   let content = '';
   const doc = {
@@ -30,7 +31,7 @@ test('themeColorFor и applyTheme синхронизируют meta[name="theme-
       : null),
   };
   applyTheme('nord', false, doc);
-  assert.equal(doc.documentElement.dataset.theme, 'nord');
+  assert.equal(doc.documentElement.dataset.theme, 'fjord');
   assert.equal(doc.documentElement.dataset.mode, 'light');
-  assert.equal(content, themes.nord.light['--bg-primary']);
+  assert.equal(content, themes.fjord.light['--bg-primary']);
 });

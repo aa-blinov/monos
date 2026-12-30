@@ -44,7 +44,7 @@ export async function prepareMonos(page, {
   await page.request.post('/api/settings', {
     data: {
       locale: 'en',
-      theme: 'gruvbox',
+      theme: 'washi',
       fontFamily: 'JetBrains Mono',
       fontSize: 'medium',
       editorFontSize: 'md',

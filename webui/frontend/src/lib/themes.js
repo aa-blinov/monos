@@ -1,19 +1,122 @@
 /**
- * Monos's names over the kit's palette.
+ * Monos's own editorial colour palettes (light and dark).
  *
- * The drawn palette is the kit's (`data-theme`/`data-mode` + themes.css). This
- * module is not a second copy of it: it projects `@monos/ui/themes` onto the
- * variable names the app still reads (`--bg-primary`, `--text-secondary`, …),
- * the same mapping `app.css` declares for the drawn aliases, so the two can
- * never drift. What it feeds beyond the drawing: the derived `--code-*` ramp
- * below and the print sheet's fallback colours.
- *
- * The accent names collapse onto the kit's five signals exactly as the drawn
- * aliases do (`--yellow` and `--orange` are both `--ui-warning`, `--aqua` is
- * `--ui-success`, `--purple` is `--ui-accent`): the kit palette is the only
- * source of colours, so a Monos-only accent hue no longer exists here.
+ * `MONOS_PALETTES` is the single source of truth for the six named palettes
+ * (`washi`, `canvas`, `fjord`, `grove`, `indigo`, `clay`) drawn by
+ * `src/themes.css`. This module projects them onto the variable names the app
+ * reads (`--bg-primary`, `--text-secondary`, …), derives the AA-checked
+ * `--code-*` syntax ramp, and maps legacy theme keys from older saves.
  */
-import { themes as kitThemes } from '@monos/ui/themes';
+
+export const DEFAULT_THEME = 'washi';
+
+export const LEGACY_THEME_MAP = {
+  gruvbox: 'washi',
+  github: 'canvas',
+  nord: 'fjord',
+  solarized: 'grove',
+  dracula: 'indigo',
+  catppuccin: 'clay',
+};
+
+export const MONOS_PALETTES = {
+  washi: {
+    name: 'Washi',
+    names: { en: 'Washi', ru: 'Бумага' },
+    light: {
+      bg: '#fbf8f1', surface: '#f4efe3', surface2: '#ebe4d4',
+      ink: '#2e2925', inkSoft: '#544b43', inkFaint: '#6b6057', inkMuted: '#968a7e', line: '#d6ccbc',
+      accent: '#2e6f73', danger: '#c2362a', warning: '#c85a17', success: '#627a24', info: '#477b59',
+      accentText: '#235a5e', dangerText: '#9e251b', warningText: '#8c3c0c', successText: '#495c19', infoText: '#315d41',
+    },
+    dark: {
+      bg: '#1e1c1a', surface: '#282522', surface2: '#34302c',
+      ink: '#ebe4d6', inkSoft: '#c5bcac', inkFaint: '#aba191', inkMuted: '#7f7568', line: '#453f39',
+      accent: '#7fb3ad', danger: '#eb6c60', warning: '#f09448', success: '#a6ba58', info: '#83be8d',
+      accentText: '#98c7c1', dangerText: '#f7958b', warningText: '#f7ad6e', successText: '#b8cb6d', infoText: '#9ad0a3',
+    },
+  },
+  canvas: {
+    name: 'Canvas',
+    names: { en: 'Canvas', ru: 'Холст' },
+    light: {
+      bg: '#fafbfc', surface: '#f1f3f6', surface2: '#e4e8ee',
+      ink: '#1a1e24', inkSoft: '#49515d', inkFaint: '#5e6775', inkMuted: '#8992a0', line: '#d2d8e1',
+      accent: '#2364d2', danger: '#c92a38', warning: '#be540d', success: '#1f7a45', info: '#6847c2',
+      accentText: '#1a53b4', dangerText: '#a81f2c', warningText: '#8f3d08', successText: '#176236', infoText: '#5538a6',
+    },
+    dark: {
+      bg: '#13161b', surface: '#1c2028', surface2: '#272d38',
+      ink: '#e5e9f0', inkSoft: '#b6c0ce', inkFaint: '#9aa5b5', inkMuted: '#6d7787', line: '#343c4a',
+      accent: '#6da8ff', danger: '#f36a6a', warning: '#ec8c46', success: '#4ec47d', info: '#a887fb',
+      accentText: '#8ab9ff', dangerText: '#f99595', warningText: '#f4a76e', successText: '#6ed596', infoText: '#bfa5fd',
+    },
+  },
+  fjord: {
+    name: 'Fjord',
+    names: { en: 'Fjord', ru: 'Фьорд' },
+    light: {
+      bg: '#f4f6f9', surface: '#e8edf4', surface2: '#dbe2ec',
+      ink: '#222b38', inkSoft: '#434f63', inkFaint: '#57647a', inkMuted: '#808da3', line: '#c4cede',
+      accent: '#3b6a99', danger: '#b84752', warning: '#b55c3c', success: '#497859', info: '#6f5c96',
+      accentText: '#2c547d', dangerText: '#96343e', warningText: '#8c4228', successText: '#386046', infoText: '#59477d',
+    },
+    dark: {
+      bg: '#1b222c', surface: '#242d3a', surface2: '#303b4c',
+      ink: '#e2e9f2', inkSoft: '#b9c4d4', inkFaint: '#9da9bc', inkMuted: '#6f7c91', line: '#3c485c',
+      accent: '#83add6', danger: '#df747f', warning: '#e2926e', success: '#8bc097', info: '#b59fd9',
+      accentText: '#9ec1e3', dangerText: '#ec9ba3', warningText: '#edad90', successText: '#a3d1ad', infoText: '#c8b6e6',
+    },
+  },
+  grove: {
+    name: 'Grove',
+    names: { en: 'Grove', ru: 'Лес' },
+    light: {
+      bg: '#f6f8f2', surface: '#ebf0e3', surface2: '#dde5d2',
+      ink: '#212d26', inkSoft: '#435449', inkFaint: '#576a5e', inkMuted: '#809386', line: '#c6d1be',
+      accent: '#2a7554', danger: '#bf3b2e', warning: '#b86214', success: '#3b7a38', info: '#3b6a94',
+      accentText: '#1f5c41', dangerText: '#9c2b20', warningText: '#8c470b', successText: '#2c602a', infoText: '#2b5378',
+    },
+    dark: {
+      bg: '#16201c', surface: '#1f2d27', surface2: '#2a3c34',
+      ink: '#dfeae2', inkSoft: '#b4c6ba', inkFaint: '#98ae9f', inkMuted: '#6b8173', line: '#384c43',
+      accent: '#6ec49c', danger: '#e87266', warning: '#e89b4a', success: '#82c578', info: '#86b5e0',
+      accentText: '#8ed4b3', dangerText: '#f49a90', warningText: '#f1b26f', successText: '#9cd593', infoText: '#a5caeb',
+    },
+  },
+  indigo: {
+    name: 'Indigo',
+    names: { en: 'Indigo', ru: 'Индиго' },
+    light: {
+      bg: '#f8f7fc', surface: '#efedf7', surface2: '#e2dff0',
+      ink: '#252236', inkSoft: '#4b4663', inkFaint: '#5f5a7a', inkMuted: '#8882a3', line: '#ccc7df',
+      accent: '#5448b8', danger: '#c23256', warning: '#b95c1c', success: '#2d7c66', info: '#326eb3',
+      accentText: '#42369e', dangerText: '#9e2343', warningText: '#8f430f', successText: '#21614f', infoText: '#255794',
+    },
+    dark: {
+      bg: '#191826', surface: '#232234', surface2: '#302e46',
+      ink: '#e7e5f3', inkSoft: '#bebad4', inkFaint: '#a29dbc', inkMuted: '#736f8f', line: '#3e3c59',
+      accent: '#a296f7', danger: '#f07493', warning: '#ef9c60', success: '#68cba8', info: '#7db4f5',
+      accentText: '#b9affb', dangerText: '#f89bb2', warningText: '#f5b484', successText: '#87dbbd', infoText: '#9bc7f9',
+    },
+  },
+  clay: {
+    name: 'Clay',
+    names: { en: 'Clay', ru: 'Глина' },
+    light: {
+      bg: '#fbf6f3', surface: '#f3e9e3', surface2: '#e8dad1',
+      ink: '#312523', inkSoft: '#594743', inkFaint: '#6e5955', inkMuted: '#99847f', line: '#dacac1',
+      accent: '#8c4658', danger: '#be3444', warning: '#bc4d24', success: '#4e7844', info: '#3b6782',
+      accentText: '#6f3444', dangerText: '#9c2534', warningText: '#913817', successText: '#3b5e33', infoText: '#2c5169',
+    },
+    dark: {
+      bg: '#211a1b', surface: '#2c2325', surface2: '#3a2f32',
+      ink: '#f0e4e0', inkSoft: '#cabab5', inkFaint: '#b09d97', inkMuted: '#82706b', line: '#4b3d40',
+      accent: '#df97a8', danger: '#ee7583', warning: '#ef8f64', success: '#92c488', info: '#8cb6d4',
+      accentText: '#ebb1bf', dangerText: '#f69ba6', warningText: '#f6aa87', successText: '#aad4a1', infoText: '#a7cae2',
+    },
+  },
+};
 
 function monoPalette(p) {
   return {
@@ -36,9 +139,9 @@ function monoPalette(p) {
 }
 
 export const themes = Object.fromEntries(
-  Object.entries(kitThemes).map(([name, theme]) => [
-    name,
-    { name: theme.name, light: monoPalette(theme.light), dark: monoPalette(theme.dark) },
+  Object.entries(MONOS_PALETTES).map(([id, palette]) => [
+    id,
+    { name: palette.name, names: palette.names, light: monoPalette(palette.light), dark: monoPalette(palette.dark) },
   ]),
 );
 
@@ -123,14 +226,36 @@ export const codeColorRoles = Object.keys(CODE_ROLE_SOURCES);
 export const themeNames = Object.keys(themes);
 
 /**
+ * Resolve a current or legacy theme id against a theme map.
+ * Returns null for unknown names.
+ */
+export function resolveThemeName(name, map = themes) {
+  if (typeof name !== 'string' || !name) return null;
+  if (Object.hasOwn(map, name)) return name;
+  const legacy = Object.hasOwn(LEGACY_THEME_MAP, name) ? LEGACY_THEME_MAP[name] : null;
+  if (legacy && Object.hasOwn(map, legacy)) return legacy;
+  return null;
+}
+
+/**
+ * Normalise a current or legacy theme id, falling back to `DEFAULT_THEME`.
+ */
+export function normalizeThemeName(name) {
+  return resolveThemeName(name, themes) || DEFAULT_THEME;
+}
+
+/**
  * Следующая цветовая тема по кругу — для команды «Сменить цветовую тему»: одна клавиша
  * и одно действие листают шесть палитр, а не открывают настройки.
  *
- * Неизвестное имя (в настройке осталось старое) начинает круг сначала: так переключение
- * не застревает на значении, которого больше нет.
+ * Старые имена (`gruvbox`, `nord`…) переводятся в новые перед шагом; неизвестное имя
+ * начинает круг сначала.
  */
 export function nextThemeName(current, names = themeNames) {
-  const index = names.indexOf(current);
+  let index = names.indexOf(current);
+  if (index === -1 && typeof current === 'string' && Object.hasOwn(LEGACY_THEME_MAP, current)) {
+    index = names.indexOf(LEGACY_THEME_MAP[current]);
+  }
   if (index === -1) return names[0];
   return names[(index + 1) % names.length];
 }

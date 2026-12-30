@@ -325,7 +325,7 @@ See `docs/STATE.md` for the full state model and `docs/LIB.md` for the lib/* map
 
 ## Theme system
 
-Six palettes are supported (gruvbox, github, dracula, nord, solarized, catppuccin). The palette is selected through two orthogonal stores:
+Six custom Monos palettes are supported (washi, canvas, fjord, grove, indigo, clay — localized as Бумага, Холст, Фьорд, Лес, Индиго, Глина in Russian, with legacy ID migration from older saves). The palette is selected through two orthogonal stores:
 
 - `activeTheme`: the palette name, persisted in `localStorage`
 - `themeMode`: `light` | `dark` | `system`, also persisted

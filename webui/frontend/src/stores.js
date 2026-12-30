@@ -2,6 +2,7 @@ import { writable } from 'svelte/store';
 import { persisted, syncedWithStorage } from './lib/stores/persisted.js';
 import { clampOutlineWidth } from './lib/outline.js';
 import { DEFAULT_FONT, currentFontName } from './lib/fonts.js';
+import { DEFAULT_THEME, normalizeThemeName } from './lib/themes.js';
 export { tabsToSpaces } from './lib/tabs.js';
 
 const THEME_MODES = ['system', 'light', 'dark'];
@@ -19,7 +20,7 @@ function initialThemeMode() {
   return 'system';
 }
 
-export const activeTheme = persisted('theme', 'gruvbox');
+export const activeTheme = persisted('theme', DEFAULT_THEME, { deserialize: normalizeThemeName });
 export const themeMode = writable(initialThemeMode());
 export const fontFamily = persisted('fontFamily', DEFAULT_FONT, { server: true, deserialize: currentFontName });
 export const fontSize = persisted('fontSize', 'medium', { server: true });

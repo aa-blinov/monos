@@ -52,11 +52,11 @@ test('print tree принимает тот же Appearance, что и одна �
   assert.match(response.text, /2 notes/);
 });
 
-test('старый клиент без Appearance получает светлый gruvbox', async () => {
+test('старый клиент без Appearance получает светлую тему Бумага (washi)', async () => {
   const response = await vault.get('/api/print/note', { query: { path: 'notes/Doc.md' } });
   assert.equal(response.status, 200);
   assert.match(response.text, /color-scheme: light/);
-  assert.match(response.text, /--print-bg: #fbf1c7/);
+  assert.match(response.text, /--print-bg: #fbf8f1/);
   assert.match(response.text, /--print-radius: 6px/);
   assert.match(response.text, /--print-leading: 1\.625/);
 });

@@ -121,7 +121,7 @@ beforeEach(async () => {
   (await import('../lib/router.js')).syncLocation();
 
   const stores = await import('../stores.js');
-  stores.activeTheme.set('gruvbox');
+  stores.activeTheme.set('washi');
   stores.fontFamily.set('IBM Plex Sans');
   stores.fontSize.set('medium');
   stores.lineHeight.set('normal');

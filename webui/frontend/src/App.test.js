@@ -97,7 +97,7 @@ beforeEach(() => {
   searchLoadingMore.set(false);
   isSearching.set(false);
   noteSaveSignal.set(null);
-  activeTheme.set('gruvbox');
+  activeTheme.set('washi');
   themeMode.set('system');
   noteView.set('list');
 
@@ -109,7 +109,7 @@ beforeEach(() => {
       ]);
     }
     if (url.endsWith('/api/settings')) {
-      return jsonResponse({ theme: 'gruvbox' });
+      return jsonResponse({ theme: 'washi' });
     }
     if (url.endsWith('/api/tree')) {
       return jsonResponse({

@@ -1,7 +1,7 @@
 @import './fonts.css';
 @import 'katex/dist/katex.min.css';
 @import '@monos/ui/tokens.css';
-@import '@monos/ui/themes.css';
+@import './themes.css';
 
 @tailwind base;
 @tailwind components;
@@ -115,7 +115,7 @@
   --monos-hairline: color-mix(in srgb, var(--border-subtle) 55%, transparent);
   --monos-sidebar-bg: color-mix(in srgb, var(--bg-secondary) 44%, var(--bg-primary));
   --monos-card-border: color-mix(in srgb, var(--border-subtle) 65%, transparent);
-  --monos-card-bg: color-mix(in srgb, var(--ui-bg) 52%, white);
+  --monos-card-bg: #ffffff;
   --monos-card-shadow: 0 1px 2px rgba(40, 32, 24, 0.04), 0 4px 12px rgba(40, 32, 24, 0.03);
 }
 
@@ -131,15 +131,6 @@
   --monos-card-border: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --monos-card-bg: color-mix(in srgb, var(--ui-surface) 62%, var(--ui-bg));
   --monos-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
-}
-
-/* Soften light Gruvbox from saturated yellow (#fbf1c7) to airy warm-cream notebook paper
-   while leaving dark mode and all other palettes untouched. */
-:root[data-theme="gruvbox"][data-mode="light"] {
-  --ui-bg: #fbf8f1;
-  --ui-surface: #f4efe3;
-  --ui-surface-2: #ebe4d4;
-  --monos-card-bg: #ffffff;
 }
 
 /* The kit themes set color-scheme at the root; Monos keeps that on form

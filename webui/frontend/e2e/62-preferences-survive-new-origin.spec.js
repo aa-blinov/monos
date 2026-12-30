@@ -36,7 +36,7 @@ test('выбор из localStorage, которого нет на сервере,
       posted.push(request.postDataJSON());
       await route.fulfill({ json: { ok: true } });
     } else {
-      await route.fulfill({ json: { theme: 'gruvbox', themeMode: 'dark' } });
+      await route.fulfill({ json: { theme: 'washi', themeMode: 'dark' } });
     }
   });
   await page.addInitScript(() => localStorage.setItem('boardSort', 'title'));

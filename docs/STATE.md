@@ -28,7 +28,7 @@ Current persisted stores:
 
 | Store | Default | Notes |
 |-------|---------|-------|
-| `activeTheme` | `'gruvbox'` | palette name |
+| `activeTheme` | `'washi'` | palette name (legacy ids mapped via `LEGACY_THEME_MAP`) |
 | `themeMode` | `'system'` (in `localStorage`) | `light` / `dark` / `system`; legacy `darkMode` boolean is migrated on first read |
 | `fontFamily` | `'JetBrains Mono'` | |
 | `fontSize` | `'medium'` | UI font scale |

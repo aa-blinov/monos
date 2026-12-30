@@ -11,20 +11,22 @@ test('каждая тема имеет палитру из 10 hex-цветов',
   }
 });
 
-test('getNoteColorOptions возвращает палитру для известной темы', () => {
-  assert.equal(getNoteColorOptions('gruvbox'), NOTE_COLORS.gruvbox);
-  assert.equal(getNoteColorOptions('github'), NOTE_COLORS.github);
-  assert.equal(getNoteColorOptions('dracula'), NOTE_COLORS.dracula);
-  assert.equal(getNoteColorOptions('nord'), NOTE_COLORS.nord);
-  assert.equal(getNoteColorOptions('solarized'), NOTE_COLORS.solarized);
-  assert.equal(getNoteColorOptions('catppuccin'), NOTE_COLORS.catppuccin);
+test('getNoteColorOptions возвращает палитру для известной темы и старых псевдонимов', () => {
+  assert.equal(getNoteColorOptions('washi'), NOTE_COLORS.washi);
+  assert.equal(getNoteColorOptions('canvas'), NOTE_COLORS.canvas);
+  assert.equal(getNoteColorOptions('fjord'), NOTE_COLORS.fjord);
+  assert.equal(getNoteColorOptions('grove'), NOTE_COLORS.grove);
+  assert.equal(getNoteColorOptions('indigo'), NOTE_COLORS.indigo);
+  assert.equal(getNoteColorOptions('clay'), NOTE_COLORS.clay);
+  assert.equal(getNoteColorOptions('nord'), NOTE_COLORS.fjord);
+  assert.equal(getNoteColorOptions('gruvbox'), NOTE_COLORS.washi);
 });
 
-test('getNoteColorOptions возвращает gruvbox для неизвестной темы', () => {
-  assert.equal(getNoteColorOptions('unknown-theme'), NOTE_COLORS.gruvbox);
-  assert.equal(getNoteColorOptions(''), NOTE_COLORS.gruvbox);
-  assert.equal(getNoteColorOptions(null), NOTE_COLORS.gruvbox);
-  assert.equal(getNoteColorOptions(undefined), NOTE_COLORS.gruvbox);
+test('getNoteColorOptions возвращает washi для неизвестной темы', () => {
+  assert.equal(getNoteColorOptions('unknown-theme'), NOTE_COLORS.washi);
+  assert.equal(getNoteColorOptions(''), NOTE_COLORS.washi);
+  assert.equal(getNoteColorOptions(null), NOTE_COLORS.washi);
+  assert.equal(getNoteColorOptions(undefined), NOTE_COLORS.washi);
 });
 
 test('все темы содержат разные цвета (нет дублей в одной палитре)', () => {
@@ -34,11 +36,9 @@ test('все темы содержат разные цвета (нет дубл�
   }
 });
 
-test('gruvbox палитра: первые 2 — серые, остальные — акценты', () => {
-  const [g1, g2, ...accents] = NOTE_COLORS.gruvbox;
-  // Первые два должны быть нейтрально-серыми (low saturation)
+test('washi палитра: первые 2 — серые, остальные — акценты', () => {
+  const [g1, g2, ...accents] = NOTE_COLORS.washi;
   assert.match(g1.toLowerCase(), /^#(8|9|a|b)/i, 'g1 должен быть сероватый');
   assert.match(g2.toLowerCase(), /^#(8|9|a|b)/i, 'g2 должен быть сероватый');
-  // Акценты покрывают 7 разных hue
   assert.equal(accents.length, 8);
 });

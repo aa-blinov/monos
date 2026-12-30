@@ -49,10 +49,10 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 
 | Module | Purpose |
 |--------|---------|
-| `themes.js` | Source of truth for six palettes (gruvbox, github, dracula, nord, solarized, catppuccin) — both light and dark variants. Exports `applyTheme(name, mode)` which sets CSS variables on `document.documentElement` |
-| `themes.test.js` | Locks the official palette values for all 6 themes; prevents accidental drift |
+| `themes.js` | Source of truth for six Monos editorial palettes (washi, canvas, fjord, grove, indigo, clay) in light and dark variants, legacy key aliases, and AA-checked `--code-*` roles; paired with `src/themes.css` |
+| `themes.test.js` | Locks 1:1 parity between `themes.js` and `src/themes.css`, WCAG AA contrast across all 12 pairs, and legacy theme aliasing |
 | `note-colors.js` | Ten-color palette per theme for tagging notes; `getNoteColorOptions(themeName)` |
-| `note-colors.test.js` | Per-theme color list length, hex validity, unknown theme falls back to gruvbox |
+| `note-colors.test.js` | Per-theme color list length, hex validity, legacy alias mapping, unknown theme falls back to washi |
 | `form-field-alignment.test.js` | Reads `app.css` and asserts the global input rule carries no vertical geometry, so the cascade doesn't silently win over the field component's own height and shift the underline |
 | `favorites.js` | Favourite notes: the `favorite` property, `loadFavoriteNotes`, `setFavoriteRequest`; used by `Editor.svelte` and `FavoritesView.svelte` |
 | `favorites.test.js` | Which property lists mark a favourite |

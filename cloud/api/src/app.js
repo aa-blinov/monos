@@ -174,8 +174,10 @@ export function createApp(args) {
           if (filePath.endsWith('.webmanifest')) {
             res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
           }
-          if (path.basename(filePath) === 'cloud-sw.js') {
-            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          if (path.basename(filePath) === 'cloud-sw.js' || path.basename(filePath) === 'cloud.html') {
+            if (path.basename(filePath) === 'cloud-sw.js') {
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            }
             res.setHeader('Cache-Control', 'no-cache');
           }
         },

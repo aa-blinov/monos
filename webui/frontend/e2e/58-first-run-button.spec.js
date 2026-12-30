@@ -14,9 +14,12 @@ function contrast(a, b) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
-const rgb = (css) => css.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+const rgb = (css) => {
+  const channels = css.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+  return css.startsWith('color(srgb') ? channels.map((n) => n * 255) : channels;
+};
 
-for (const [theme, mode] of [['gruvbox', 'dark'], ['github', 'light'], ['nord', 'light'], ['catppuccin', 'dark']]) {
+for (const [theme, mode] of [['washi', 'dark'], ['canvas', 'light'], ['fjord', 'light'], ['clay', 'dark']]) {
   test(`«Начать писать» читается и в рост 44px: ${theme}, ${mode}`, async ({ page }) => {
     await prepareMonos(page);
     // The server's choice wins over the browser's on load, so the palette is set there.
@@ -35,7 +38,7 @@ for (const [theme, mode] of [['gruvbox', 'dark'], ['github', 'light'], ['nord', 
       const cs = getComputedStyle(el);
       return { color: cs.color, background: cs.backgroundColor, height: el.getBoundingClientRect().height };
     });
-    await page.request.post('/api/settings', { data: { theme: before.theme || 'gruvbox', themeMode: before.themeMode || 'system' } });
+    await page.request.post('/api/settings', { data: { theme: before.theme || 'washi', themeMode: before.themeMode || 'system' } });
     expect(contrast(rgb(style.color), rgb(style.background))).toBeGreaterThanOrEqual(4.5);
     expect(style.height).toBeGreaterThanOrEqual(44);
   });

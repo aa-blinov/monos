@@ -6,95 +6,95 @@
  * they switch modes). 2 grays + 8 accent colors covering red, orange, yellow,
  * green, aqua/teal, blue, darker blue, and purple.
  */
+import { normalizeThemeName } from './themes.js';
 
 export const NOTE_COLORS = {
-  gruvbox: [
-    '#a89984', // gruvbox fg4 (gray)
-    '#928374', // gruvbox gray
-    '#fb4934', // red_bright
-    '#fe8019', // orange_bright
-    '#fabd2f', // yellow_bright
-    '#b8bb26', // green_bright
-    '#8ec07c', // aqua_bright
-    '#83a598', // blue_bright
-    '#458588', // blue_neutral
-    '#d3869b', // purple_bright
+  washi: [
+    '#a89d8e',
+    '#8c8071',
+    '#d14b3e',
+    '#d9722c',
+    '#d4a332',
+    '#7d9434',
+    '#4d8f75',
+    '#3d7d82',
+    '#355f7d',
+    '#9e6282',
   ],
-  github: [
-    '#656d76', // fg-muted
-    '#8b949e', // fg-color-muted
-    '#cf222e', // danger
-    '#bc4c00', // severe
-    '#9a6700', // attention
-    '#1a7f37', // success
-    '#1b7c83', // Primer data-cyan-emphasis
-    '#0969da', // accent
-    '#0a3069', // blue-8
-    '#8250df', // done
+  canvas: [
+    '#8e97a4',
+    '#6d7684',
+    '#d63a47',
+    '#d4681c',
+    '#c99316',
+    '#2b8a52',
+    '#1d8a8a',
+    '#2c6fe0',
+    '#3a52a8',
+    '#7e5ad6',
   ],
-  dracula: [
-    '#6272a4', // Comment (gray)
-    '#44475a', // Current Line (darker gray)
-    '#ff5555', // Red
-    '#ffb86c', // Orange
-    '#f1fa8c', // Yellow
-    '#50fa7b', // Green
-    '#8be9fd', // Cyan
-    '#bd93f9', // Purple
-    '#ff79c6', // Pink
-    '#f8f8f2', // Foreground (near-white)
+  fjord: [
+    '#8b96a8',
+    '#68758a',
+    '#c95863',
+    '#cc7452',
+    '#cfa85f',
+    '#608f6e',
+    '#4b8f8e',
+    '#4d7ca8',
+    '#3c5a8a',
+    '#866fb0',
   ],
-  nord: [
-    '#4c566a', // nord3
-    '#7b88a1', // muted gray
-    '#bf616a', // Aurora red
-    '#d08770', // Aurora orange
-    '#ebcb8b', // Aurora yellow
-    '#a3be8c', // Aurora green
-    '#8fbcbb', // Frost teal
-    '#5e81ac', // Frost blue (light)
-    '#81a1c1', // Frost blue (dark)
-    '#b48ead', // Aurora purple
+  grove: [
+    '#8c9c90',
+    '#697c6f',
+    '#cf4e40',
+    '#cf7824',
+    '#c9a028',
+    '#4f8f4b',
+    '#368a7c',
+    '#3d739e',
+    '#4d5f99',
+    '#8f628a',
   ],
-  solarized: [
-    '#93a1a1', // base1
-    '#657b83', // base00
-    '#dc322f', // red
-    '#cb4b16', // orange
-    '#b58900', // yellow
-    '#859900', // green
-    '#2aa198', // cyan
-    '#268bd2', // blue
-    '#6c71c4', // violet
-    '#d33682', // magenta
+  indigo: [
+    '#948fab',
+    '#726d8a',
+    '#d64568',
+    '#d47431',
+    '#cfa03c',
+    '#3f947c',
+    '#3d8ea6',
+    '#5e56cc',
+    '#464199',
+    '#a65ea8',
   ],
-  catppuccin: [
-    '#9399b2', // Subtext1
-    '#6c7086', // Subtext0
-    '#f38ba8', // Red
-    '#fab387', // Peach
-    '#f9e2af', // Yellow
-    '#a6e3a1', // Green
-    '#94e2d5', // Teal
-    '#89b4fa', // Blue
-    '#74c7ec', // Sapphire
-    '#cba6f7', // Mauve
+  clay: [
+    '#a3908a',
+    '#826e68',
+    '#cf4656',
+    '#d16436',
+    '#cfa042',
+    '#648f5a',
+    '#4b8a82',
+    '#4c7996',
+    '#5b568a',
+    '#9c566c',
   ],
 };
 
-const DEFAULT_COLORS = NOTE_COLORS.gruvbox;
+const DEFAULT_COLORS = NOTE_COLORS.washi;
 
 /** Color a folder icon starts with, until the user picks another one. */
-export const DEFAULT_ICON_COLOR = NOTE_COLORS.gruvbox[0];
+export const DEFAULT_ICON_COLOR = NOTE_COLORS.washi[0];
 
 /**
- * Return the 10-color note palette for the given theme. Falls back to gruvbox
- * if the theme is unknown.
+ * Return the 10-color note palette for the given theme (legacy ids mapped).
+ * Falls back to `washi` if the theme is unknown.
  *
  * @param {string} themeName
  * @returns {string[]} array of hex color codes
  */
 export function getNoteColorOptions(themeName) {
-  if (themeName && NOTE_COLORS[themeName]) return NOTE_COLORS[themeName];
-  return DEFAULT_COLORS;
+  return NOTE_COLORS[normalizeThemeName(themeName)] || DEFAULT_COLORS;
 }

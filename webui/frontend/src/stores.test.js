@@ -41,7 +41,7 @@ function storesTest(name, fn) {
 }
 
 storesTest('stores читают стартовые значения из localStorage', () => {
-  assert.equal(get(stores.activeTheme), 'nord');
+  assert.equal(get(stores.activeTheme), 'fjord');
   assert.equal(get(stores.themeMode), 'dark');
   assert.equal(get(stores.fontFamily), 'Fira Code');
   assert.equal(get(stores.fontSize), 'large');
@@ -58,7 +58,7 @@ storesTest('stores читают стартовые значения из localSt
 });
 
 storesTest('stores сохраняют изменения обратно в localStorage', () => {
-  stores.activeTheme.set('gruvbox');
+  stores.activeTheme.set('washi');
   stores.themeMode.set('light');
   stores.fontFamily.set('JetBrains Mono');
   stores.fontSize.set('medium');
@@ -69,7 +69,7 @@ storesTest('stores сохраняют изменения обратно в local
   stores.boardColumns.set('2');
   stores.boardGroupByColor.set(false);
 
-  assert.equal(global.localStorage.getItem('theme'), 'gruvbox');
+  assert.equal(global.localStorage.getItem('theme'), 'washi');
   assert.equal(global.localStorage.getItem('themeMode'), 'light');
   assert.equal(global.localStorage.getItem('darkMode'), 'false');
   assert.equal(global.localStorage.getItem('fontFamily'), 'JetBrains Mono');

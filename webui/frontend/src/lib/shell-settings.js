@@ -1,6 +1,7 @@
 import { get } from './api/client.js';
 import { isSupportedLocale } from './strings.js';
 import { getVaultRuntime } from './vault/runtime.js';
+import { resolveThemeName } from './themes.js';
 
 const THEME_MODES = ['system', 'light', 'dark'];
 
@@ -30,8 +31,9 @@ export async function loadShellSettings(themes) {
     if (!settings || typeof settings !== 'object') return null;
 
     const result = { all: settings };
-    if (themes && settings.theme && themes[settings.theme]) {
-      result.theme = settings.theme;
+    if (themes && settings.theme) {
+      const resolvedTheme = resolveThemeName(settings.theme, themes);
+      if (resolvedTheme) result.theme = resolvedTheme;
     }
     if (THEME_MODES.includes(settings.themeMode)) {
       result.themeMode = settings.themeMode;

@@ -66,14 +66,15 @@ function contentSecurityPolicy() {
 // Files, /api and the entry itself pass through untouched. The production build
 // needs no rewrite: the host serves dist-cloud/cloud.html for those routes.
 export const CLOUD_WEB_MANIFEST = {
+  id: "/",
   name: "Monos Cloud",
   short_name: "Monos",
   description: "Your notes in the browser",
   start_url: "/",
   scope: "/",
   display: "standalone",
-  background_color: "#282828",
-  theme_color: "#282828",
+  background_color: "#fbf8f1",
+  theme_color: "#fbf8f1",
   icons: [
     { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
     { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
@@ -82,15 +83,53 @@ export const CLOUD_WEB_MANIFEST = {
   ],
 };
 
-export const CLOUD_SERVICE_WORKER = `// Monos Cloud service worker: caches only the static app shell and assets.
-// API routes (/api/*, /mcp) are never stored in Cache API; note mirrors live
-// in user-scoped IndexedDB and are wiped on logout or 401.
-const SHELL_CACHE = 'monos-cloud-shell-v1';
-const SHELL_URLS = ['/', '/cloud.html', '/cloud.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+const BASE_CLOUD_SHELL_URLS = [
+  "/",
+  "/cloud.html",
+  "/cloud.webmanifest",
+  "/favicon.ico",
+  "/apple-touch-icon.png",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+  "/fonts/ibm-plex-sans-latin.woff2",
+  "/fonts/ibm-plex-sans-cyrillic.woff2",
+];
+
+const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|CloudSettings|CreateNoteModal|CommandPalette|SearchResults|EmptyState|Checkbox|motion|note-mode|note-format|search|properties|chevron-left|minus|local-file-open|preview-html)-.+\.(js|css)$/;
+
+export function buildCloudServiceWorker(outDir = null) {
+  const urls = new Set(BASE_CLOUD_SHELL_URLS);
+  let htmlContent = "";
+  if (outDir) {
+    const htmlPath = path.join(outDir, "cloud.html");
+    if (existsSync(htmlPath)) {
+      htmlContent = readFileSync(htmlPath, "utf8");
+      for (const match of htmlContent.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+        urls.add(match[1]);
+      }
+    }
+    const assetsDir = path.join(outDir, "assets");
+    if (existsSync(assetsDir)) {
+      for (const name of readdirSync(assetsDir)) {
+        if (CORE_CLOUD_ASSET_RE.test(name)) urls.add(`/assets/${name}`);
+      }
+    }
+  }
+  const shellUrls = [...urls].sort();
+  const buildHash = createHash("sha256").update(`${shellUrls.join("\n")}\n${htmlContent}`).digest("hex").slice(0, 8);
+  return `// Monos Cloud service worker: caches only the static app shell and assets.
+// API routes (/api/*, /mcp) and Range requests are never stored in Cache API;
+// note mirrors live in user-scoped IndexedDB and are wiped on logout or 401.
+const SHELL_CACHE = 'monos-cloud-shell-${buildHash}';
+const SHELL_URLS = ${JSON.stringify(shellUrls)};
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_URLS)).catch(() => {}).then(() => self.skipWaiting()),
+    caches.open(SHELL_CACHE)
+      .then((cache) => Promise.allSettled(SHELL_URLS.map((u) => cache.add(u))))
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -113,6 +152,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  if (req.headers.has('range')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/mcp') return;
@@ -148,13 +188,16 @@ self.addEventListener('fetch', (event) => {
   );
 });
 `;
+}
+
+export const CLOUD_SERVICE_WORKER = buildCloudServiceWorker();
 
 export function writeCloudWebManifest(outDir) {
   writeFileSync(path.join(outDir, "cloud.webmanifest"), `${JSON.stringify(CLOUD_WEB_MANIFEST, null, 2)}\n`, "utf8");
 }
 
 export function writeCloudServiceWorker(outDir) {
-  writeFileSync(path.join(outDir, "cloud-sw.js"), CLOUD_SERVICE_WORKER, "utf8");
+  writeFileSync(path.join(outDir, "cloud-sw.js"), buildCloudServiceWorker(outDir), "utf8");
 }
 
 function cloudHistoryFallback() {

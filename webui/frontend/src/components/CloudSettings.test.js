@@ -59,7 +59,7 @@ test('renders Appearance, Data, MCP, and Account with zero Local /api/* requests
   await fireEvent.click(screen.getByTestId('cloud-disclosure-users'));
   expect(screen.getByTestId('cloud-invite-form')).toBeTruthy();
 
-  await fireEvent.click(screen.getByTestId('cloud-pref-theme-nord'));
+  await fireEvent.click(screen.getByTestId('cloud-pref-theme-fjord'));
   await waitFor(() => expect(calls.some((c) => c.url === '/api/cloud/preferences' && c.method === 'PUT')).toBe(true));
 
   await fireEvent.input(screen.getByTestId('cloud-invite-email'), { target: { value: 'member@example.com' } });

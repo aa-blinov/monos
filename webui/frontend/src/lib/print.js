@@ -7,7 +7,7 @@
  * failing obscurely, and that message is surfaced to the user.
  */
 
-import { themes } from './themes.js';
+import { themes, normalizeThemeName } from './themes.js';
 import { lineHeightOptions } from './fonts.js';
 import { getVaultRuntime } from './vault/runtime.js';
 import { capabilityRequired } from './vault/contract.js';
@@ -34,9 +34,9 @@ export function capturePrintAppearance(overrides = {}) {
   if (typeof document === 'undefined') return null;
   const root = document.documentElement;
   const style = getComputedStyle(root);
-  const theme = overrides.theme || root.dataset.theme || 'gruvbox';
+  const theme = normalizeThemeName(overrides.theme || root.dataset.theme);
   const mode = overrides.mode || root.dataset.mode || 'light';
-  const palette = themes[theme]?.[mode] || themes.gruvbox.light;
+  const palette = themes[theme]?.[mode] || themes.washi.light;
   const explicitPalette = Boolean(overrides.theme || overrides.mode);
   const colors = {};
   for (const key of PRINT_COLOR_KEYS) {

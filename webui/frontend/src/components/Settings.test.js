@@ -40,7 +40,7 @@ function createFetchMock(overrides = {}) {
 
     if (url === '/api/settings') {
       return jsonResponse(overrides.settings ?? {
-        theme: 'nord',
+        theme: 'fjord',
         // The contract: the settings say a token is stored, the secret route hands it over on demand.
         git_token_set: true,
         git_owner: 'alice',

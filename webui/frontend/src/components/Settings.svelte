@@ -13,7 +13,7 @@
   import { terminalBridge } from '../lib/terminal.js';
   import ConfirmModal from './ConfirmModal.svelte';
   import { DEFAULT_SYNC_MINUTES, gitFailureText, normalizeSyncMinutes, setAutoSyncPolicy, uploadsChanges } from '../lib/git-sync.js';
-  import { themes } from '../lib/themes.js';
+  import { themes, resolveThemeName } from '../lib/themes.js';
   import { fontOptions, fontSizeOptions, editorFontSizeOptions, lineHeightOptions, contentWidthOptions, currentFontName } from '../lib/fonts.js';
   import { isSupportedLocale, locale, localeOptions, localizedText, uiText } from '../lib/strings.js';
   import { activeTheme, themeMode, fontFamily, fontSize, editorFontSize, editorState, settingsSection, tabsToSpaces, lineHeight, contentWidth } from '../stores.js';
@@ -585,7 +585,8 @@
         settings = { ...settings, ...saved };
         gitTokenStored = saved.git_token_set === true;
         delete settings.git_token_set;
-        if (saved.theme && themes[saved.theme]) $activeTheme = saved.theme;
+        const resolvedTheme = resolveThemeName(saved.theme);
+        if (resolvedTheme) $activeTheme = resolvedTheme;
         if (['system', 'light', 'dark'].includes(saved.themeMode)) $themeMode = saved.themeMode;
         if (saved.fontFamily) $fontFamily = currentFontName(saved.fontFamily);
         if (saved.fontSize) $fontSize = saved.fontSize;
@@ -1279,15 +1280,15 @@
             class="p-1.5 text-left"
             on:click={() => { $activeTheme = key; saveSettings(); }}
           >
-            <span class="flex h-12 overflow-hidden rounded-ui" aria-hidden="true">
+            <span class="flex h-12 overflow-hidden rounded-ui border border-[var(--monos-hairline)]" aria-hidden="true">
               {#each [t.light, t.dark] as palette}
                 <span class="flex flex-1 items-end justify-between gap-1 px-2 pb-1.5" style="background: {palette['--bg-primary']}; color: {palette['--text-primary']};">
                   <span class="text-sm font-bold leading-none">Aa</span>
-                  <span class="mb-0.5 h-1 w-3 rounded-ui" style="background: {palette['--yellow'] || palette['--orange'] || palette['--text-secondary']};"></span>
+                  <span class="mb-0.5 h-1 w-3 rounded-ui" style="background: {palette['--blue'] || palette['--yellow'] || palette['--text-secondary']};"></span>
                 </span>
               {/each}
             </span>
-            <span class="mt-1.5 block truncate px-0.5 text-xs {$activeTheme === key ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}">{t.name}</span>
+            <span class="mt-1.5 block truncate px-0.5 text-xs {$activeTheme === key ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}">{$localizedText.settings.themeNames?.[key] || t.name}</span>
           </Card>
         {/each}
       </div>

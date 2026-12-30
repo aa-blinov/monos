@@ -729,15 +729,15 @@
                   class="p-1.5 text-left"
                   on:click={() => selectTheme(key)}
                 >
-                  <span class="flex h-12 overflow-hidden rounded-ui" aria-hidden="true">
+                  <span class="flex h-12 overflow-hidden rounded-ui border border-[var(--monos-hairline)]" aria-hidden="true">
                     {#each [t.light, t.dark] as palette}
                       <span class="flex flex-1 items-end justify-between gap-1 px-2 pb-1.5" style="background: {palette['--bg-primary']}; color: {palette['--text-primary']};">
                         <span class="text-sm font-bold leading-none">Aa</span>
-                        <span class="mb-0.5 h-1 w-3 rounded-ui" style="background: {palette['--yellow'] || palette['--orange'] || palette['--text-secondary']};"></span>
+                        <span class="mb-0.5 h-1 w-3 rounded-ui" style="background: {palette['--blue'] || palette['--yellow'] || palette['--text-secondary']};"></span>
                       </span>
                     {/each}
                   </span>
-                  <span class="mt-1.5 block truncate px-0.5 text-xs {$activeTheme === key ? 'font-bold text-ink' : 'text-ink-soft'}">{t.name}</span>
+                  <span class="mt-1.5 block truncate px-0.5 text-xs {$activeTheme === key ? 'font-bold text-ink' : 'text-ink-soft'}">{$localizedText.settings.themeNames?.[key] || t.name}</span>
                 </Card>
               {/each}
             </div>

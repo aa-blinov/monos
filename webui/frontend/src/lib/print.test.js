@@ -51,7 +51,7 @@ test('capturePrintAppearance берёт цветовые токены, ради�
   globalThis.document = {
     documentElement: {
       lang: 'ru',
-      dataset: { theme: 'nord', mode: 'dark' },
+      dataset: { theme: 'fjord', mode: 'dark' },
       style: { getPropertyValue: (key) => key === '--line-height' ? '1.8' : '' },
     },
   };
@@ -68,7 +68,7 @@ test('capturePrintAppearance берёт цветовые токены, ради�
     assert.equal(appearance.colors['--bg-primary'], '#2e3440');
     assert.equal(appearance.colors['--bg-secondary'], '#3b4252');
     const { themes } = await import('./themes.js');
-    assert.equal(appearance.colors['--code-keyword'], themes.nord.dark['--code-keyword']);
+    assert.equal(appearance.colors['--code-keyword'], themes.fjord.dark['--code-keyword']);
     assert.equal(appearance.radius, 8);
     assert.equal(appearance.lineHeight, 1.8);
     // The sheet declares the language the interface is drawn in, not a fixed English.
@@ -85,7 +85,7 @@ test('явная тема не читает CSS текущего светлог�
   const originalGetComputedStyle = globalThis.getComputedStyle;
   globalThis.document = {
     documentElement: {
-      dataset: { theme: 'gruvbox', mode: 'light' },
+      dataset: { theme: 'washi', mode: 'light' },
       style: { getPropertyValue: () => '' },
     },
   };
@@ -95,8 +95,8 @@ test('явная тема не читает CSS текущего светлог�
   try {
     const { themes } = await import('./themes.js');
     const appearance = capturePrintAppearance({ theme: 'nord', mode: 'dark', lineHeight: 'normal' });
-    assert.equal(appearance.colors['--bg-primary'], themes.nord.dark['--bg-primary']);
-    assert.equal(appearance.colors['--code-keyword'], themes.nord.dark['--code-keyword']);
+    assert.equal(appearance.colors['--bg-primary'], themes.fjord.dark['--bg-primary']);
+    assert.equal(appearance.colors['--code-keyword'], themes.fjord.dark['--code-keyword']);
   } finally {
     globalThis.document = originalDocument;
     globalThis.getComputedStyle = originalGetComputedStyle;
@@ -110,7 +110,7 @@ test('PDF и print-view передают Appearance интерфейса', async
   const originalWindow = globalThis.window;
   globalThis.document = {
     documentElement: {
-      dataset: { theme: 'gruvbox', mode: 'dark' },
+      dataset: { theme: 'washi', mode: 'dark' },
       style: { getPropertyValue: () => '' },
     },
   };
