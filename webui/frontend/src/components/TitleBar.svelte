@@ -1,102 +1,85 @@
 <script>
   /**
-   * The top bar of the desktop window on macOS and Windows, where the system's own bar is hidden: one strip, the
-   * same on both, that the window is moved by. The traffic lights (macOS) and the minimise, maximise and close
-   * buttons (Windows, tinted to the theme) stay the system's. In a browser and on Linux there is no strip.
+   * Window chrome controller on macOS and Windows, where the system's own bar is hidden.
+   *
+   * Integrated into the app's single 56px top bar by default (zero extra height above the header).
+   * Screens without an app top bar (auth/loading) pass `standalone` to render a borderless drag strip.
+   * In a browser and on Linux nothing is activated or rendered.
    */
   import { onDestroy, onMount } from 'svelte';
 
-  /** The name of what the window shows: "CV — Monos". */
+  /** Kept for backwards compatibility; unused in integrated mode. */
   export let title = '';
+  /** When true, render a borderless 56px drag strip for screens without an app top bar. */
+  export let standalone = false;
 
   const bridge = typeof window !== 'undefined' ? window.monosWindow : null;
   const active = Boolean(bridge?.customTitleBar);
   const platform = bridge?.platform || '';
 
-  let strip;
+  let probe;
   let fullScreen = false;
   let observer;
   let stopFullScreen = () => {};
 
-  // The Windows buttons are drawn by the system; they take the strip's own colours, so a theme change repaints them.
+  // The Windows buttons are drawn by the system; they take the page's top-bar colours, so a theme change repaints them.
   function sendColors() {
-    if (!strip || platform !== 'win32') return;
-    const style = getComputedStyle(strip);
+    if (!probe || platform !== 'win32') return;
+    const style = getComputedStyle(probe);
     bridge.setTitleBarColors({ color: style.backgroundColor, symbolColor: style.color });
   }
 
   onMount(() => {
     if (!active) return;
+    void title;
+    document.documentElement.dataset.customTitlebar = platform;
     sendColors();
-    // Panels that cover the whole window on a phone-sized one start under the strip, or their buttons (a close
-    // cross at the top left) would sit on the traffic lights.
-    document.documentElement.style.setProperty('--titlebar-offset', 'var(--titlebar-height, 40px)');
     observer = new MutationObserver(sendColors);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-mode'] });
-    stopFullScreen = bridge.onFullScreen?.((on) => { fullScreen = on; }) || (() => {});
+    stopFullScreen = bridge.onFullScreen?.((on) => {
+      fullScreen = Boolean(on);
+      if (fullScreen) document.documentElement.dataset.windowFullscreen = 'true';
+      else delete document.documentElement.dataset.windowFullscreen;
+    }) || (() => {});
   });
 
   onDestroy(() => {
     observer?.disconnect();
     stopFullScreen();
+    delete document.documentElement.dataset.customTitlebar;
+    delete document.documentElement.dataset.windowFullscreen;
     document.documentElement.style.removeProperty('--titlebar-offset');
   });
 </script>
 
 {#if active}
-  <!-- The whole strip is the handle; it holds nothing to click, so nothing needs to opt out of the drag. -->
-  <div
-    bind:this={strip}
-    class="title-bar"
-    data-testid="title-bar"
-    data-platform={platform}
-    data-fullscreen={fullScreen ? 'true' : undefined}
-  >
-    <div class="title-bar-inner">
-      <span class="title-bar-title">{title}</span>
-    </div>
-  </div>
+  <span bind:this={probe} class="title-bar-probe" aria-hidden="true"></span>
+  {#if standalone}
+    <div
+      class="title-bar-standalone"
+      data-testid="title-bar"
+      data-platform={platform}
+      data-fullscreen={fullScreen ? 'true' : undefined}
+    ></div>
+  {/if}
 {/if}
 
 <style>
-  .title-bar {
-    flex: none;
-    height: var(--titlebar-height, 40px);
-    display: flex;
-    align-items: center;
+  .title-bar-probe {
+    position: fixed;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+    visibility: hidden;
     background: var(--bg-primary);
     color: var(--text-secondary);
-    border-bottom: 1px solid var(--border-subtle);
+  }
+  .title-bar-standalone {
+    flex: none;
+    height: 3.5rem;
     -webkit-app-region: drag;
     user-select: none;
     -webkit-user-select: none;
-  }
-  .title-bar-inner {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    justify-content: center;
-    padding: 0 0.75rem;
-  }
-  /* Room for the traffic lights on the left, mirrored on the right so the title stays in the middle. */
-  .title-bar[data-platform='darwin'] .title-bar-inner {
-    padding: 0 5.5rem;
-  }
-  .title-bar[data-platform='darwin'][data-fullscreen='true'] .title-bar-inner {
-    padding: 0 0.75rem;
-  }
-  /* Windows: the buttons sit at the right; the overlay tells the page how much room is left. */
-  .title-bar[data-platform='win32'] .title-bar-inner {
-    flex: none;
-    width: env(titlebar-area-width, calc(100% - 9rem));
-    padding: 0 0.75rem;
-  }
-  .title-bar-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-whisper, 0.75rem);
-    letter-spacing: 0.02em;
   }
 </style>

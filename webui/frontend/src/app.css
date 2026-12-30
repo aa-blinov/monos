@@ -528,3 +528,86 @@ textarea::placeholder,
     min-height: 2.75rem;
   }
 }
+
+/* Integrated desktop window chrome (macOS traffic lights / Windows titleBarOverlay).
+   TitleBar.svelte sets data-custom-titlebar on :root only inside Electron on macOS/Windows.
+   In browsers and on Linux these variables remain 0px and nothing is draggable. */
+:root {
+  --window-inset-left: 0px;
+  --window-inset-right: 0px;
+  --window-overlay-top: 0px;
+}
+
+:root[data-custom-titlebar='darwin']:not([data-window-fullscreen='true']) {
+  /* Traffic lights sit at x: 16..68px; 72px + 16px bar padding places the first control at x: 88px. */
+  --window-inset-left: 4.5rem;
+}
+
+:root[data-custom-titlebar='win32'] {
+  /* Windows min/max/close overlay sits at top-right (typically 138px wide, 56px tall). */
+  --window-inset-right: calc(100vw - env(titlebar-area-width, calc(100vw - 8.75rem)));
+  --window-overlay-top: 3.5rem;
+}
+
+:root[data-custom-titlebar] .window-drag-bar {
+  -webkit-app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+:root[data-custom-titlebar] .window-drag-bar :is(button, a, input, select, textarea, summary, [role='button'], [role='menuitem'], [tabindex]:not([tabindex='-1']), .monos-search-field, [data-no-drag]) {
+  -webkit-app-region: no-drag;
+}
+
+:root[data-custom-titlebar] .window-top-row {
+  min-height: 3.5rem;
+}
+
+.window-content-bar {
+  padding-left: calc(1rem + var(--window-inset-left, 0px));
+  padding-right: calc(1rem + var(--window-inset-right, 0px));
+}
+
+.window-editor-bar {
+  margin-left: -1rem;
+  margin-right: -1rem;
+  padding-left: calc(1rem + var(--window-inset-left, 0px));
+  padding-right: calc(1rem + var(--window-inset-right, 0px));
+}
+
+.window-mobile-bar {
+  padding-left: calc(1rem + var(--window-inset-left, 0px));
+  padding-right: calc(1rem + var(--window-inset-right, 0px));
+}
+
+.window-sidebar-top {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .window-sidebar-mobile-create {
+    right: calc(1rem + var(--window-inset-right, 0px));
+  }
+}
+
+@media (min-width: 1024px) {
+  .window-content-bar[data-sidebar-open='true'] {
+    padding-left: 1rem;
+  }
+  .window-editor-bar {
+    margin-left: -3rem;
+    margin-right: -3rem;
+  }
+  .window-editor-bar[data-sidebar-open='true'] {
+    padding-left: 1rem;
+  }
+  :root[data-custom-titlebar='darwin']:not([data-window-fullscreen='true']) .window-sidebar-top {
+    display: flex;
+  }
+  :root[data-custom-titlebar='darwin']:not([data-window-fullscreen='true']) .window-sidebar-tree-heading {
+    min-height: 2rem;
+  }
+  :root[data-custom-titlebar] .window-search-wrap {
+    max-width: 32rem;
+  }
+}

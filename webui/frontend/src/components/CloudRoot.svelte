@@ -103,7 +103,7 @@
     <TitleBar title="Monos" />
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
-        <div class="flex items-center justify-end px-4 py-2">
+        <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
           <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} />
         </div>
         <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8" data-testid="cloud-app-loading">
@@ -113,7 +113,7 @@
       {:then appModule}
         <svelte:component this={appModule.default} embedded={true} />
       {:catch}
-        <div class="flex items-center justify-end px-4 py-2">
+        <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
           <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} />
         </div>
         <div class="flex flex-1 items-center justify-center px-4 py-8" data-testid="cloud-app-load-error">
@@ -127,15 +127,15 @@
   </div>
 {:else if $cloudSession.status === 'unverified'}
   <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
-    <TitleBar title="Monos" />
-    <div class="flex items-center justify-end px-4 py-2">
+    <TitleBar />
+    <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
       <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} />
     </div>
     <CloudAuthView {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />
   </div>
 {:else if $cloudSession.status === 'anonymous' || bootFailed}
   <div class="flex min-h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
-    <TitleBar title="Monos" />
+    <TitleBar standalone />
     <CloudAuthView
       {path}
       initialError={bootFailed ? bootError : null}
@@ -146,7 +146,7 @@
   </div>
 {:else}
   <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-loading">
-    <TitleBar title="Monos" />
+    <TitleBar standalone />
     <div class="flex flex-1 flex-col items-center justify-center gap-3">
       <Spinner size="md" />
       <p class="text-sm text-ink-soft">{$localizedText.cloud.loading}</p>

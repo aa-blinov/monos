@@ -116,7 +116,10 @@
 <!-- The top row is one height with the note's own top row and the sidebar's heading: 56px, a 40px control
      with 8px above and below. The back arrow and the sidebar toggle are the same button in the same place, so
      they must not step down by four pixels when the screen changes. -->
-<header class="relative flex min-h-14 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4">
+<header
+  class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]"
+  data-sidebar-open={sidebarOpen ? 'true' : 'false'}
+>
   {#if showBack}
     <IconButton
       bare
@@ -153,7 +156,8 @@
 
   {#if showSearch}
   {#if caps.search}
-  <div class="relative min-w-0 flex-1">
+  <div class="flex min-w-0 flex-1 items-center">
+  <div class="window-search-wrap relative min-w-0 flex-1">
     <SearchField
       bind:value={$searchQuery}
       bind:inputEl={searchInputEl}
@@ -202,6 +206,7 @@
         {/each}
       </div>
     {/if}
+  </div>
   </div>
   {:else}
   <div class="flex-1"></div>

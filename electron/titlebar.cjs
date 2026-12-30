@@ -1,12 +1,13 @@
-// The top bar of the window, drawn by the page.
+// The top bar of the window, integrated into the app's single 56px header row.
 //
-// On macOS and Windows the system's own title bar is hidden and the page draws one strip across the
-// top, the same height and colour on both: the person moves the window by that strip, and the app looks
-// alike on either system. What stays native is the part the system does best: the traffic lights on
-// macOS, the minimise, maximise and close buttons on Windows (the overlay, tinted to the theme).
+// On macOS and Windows the system's own title bar is hidden and its native controls sit inside the
+// app's existing 56px top bar (no separate strip stacked above it): the person moves the window by
+// the empty areas of that row, and the app looks alike on either system. What stays native is the
+// part the system does best: the traffic lights on macOS, the minimise, maximise and close buttons
+// on Windows (the overlay, tinted to the theme).
 // Linux keeps the frame its window manager draws: there is no common set of controls to match.
 
-const TITLEBAR_HEIGHT = 40;
+const TITLEBAR_HEIGHT = 56;
 const TRAFFIC_LIGHT_SIZE = 14;
 const FALLBACK_COLORS = { color: '#282828', symbolColor: '#ebdbb2' };
 

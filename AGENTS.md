@@ -330,12 +330,14 @@ ZIP), `routes/print.js` (печать и PDF), `routes/publish.js` (публик
     равен ему (`pb-4`), а фон продлён вверх на этот шаг (`before:h-4`), чтобы над ним не выглядывала карточка. Меню
     порядка висит по левому краю своей кнопки, как список тегов, и уезжает влево только если иначе не помещается
 
-33. **Верхняя полоса окна рисуется страницей на macOS и Windows.** Системный заголовок скрыт (`titleBarStyle: 'hidden'`,
-    `electron/titlebar.cjs`), по всей ширине идёт полоса 40px (`components/TitleBar.svelte`) одного цвета с темой и с
-    названием окна («CV — Monos»): за неё окно перетаскивают (`-webkit-app-region: drag`, кнопок в ней нет). Родными
-    остаются светофор macOS (`trafficLightPosition`) и кнопки Windows (`titleBarOverlay`), которые страница красит в
-    цвета темы (`monosWindow.setTitleBarColors`). На Linux остаётся рамка оконного менеджера, в браузере полосы нет:
-    страница узнаёт об этом из `window.monosWindow.customTitleBar`
+33. **Верхняя полоса окна встроена в единый топбар 56px на macOS и Windows.** Системный заголовок скрыт
+    (`titleBarStyle: 'hidden'`, `TITLEBAR_HEIGHT = 56` в `electron/titlebar.cjs`), отдельной полосы 40px над шапкой нет.
+    `components/TitleBar.svelte` ставит `data-custom-titlebar` на `:root`, отслеживает fullscreen macOS
+    (`data-window-fullscreen`) и красит родные кнопки Windows (`titleBarOverlay`, `monosWindow.setTitleBarColors`), а
+    режим `standalone` рисует пустую полосу перетаскивания только на экранах без топбара (вход и загрузка Cloud).
+    Область перетаскивания и отступы под светофор macOS / кнопки Windows живут в `Header.svelte`, `EditorHeader.svelte`
+    и `Sidebar.svelte` через классы `window-drag-bar` / `window-content-bar` / `window-editor-bar` /
+    `window-mobile-bar` из `app.css`. На Linux остаётся рамка оконного менеджера, в браузере переменные равны `0px`
 34. **Шрифт — пресет `@monos/ui`** (`public/fonts`, `src/fonts.css`): `JetBrains Mono` по умолчанию (им же набран код и
     терминал), `IBM Plex Sans` и `Source Serif 4` рядом, латиница и кириллица (`latin`, `latin-ext`, `cyrillic`,
     `cyrillic-ext`, normal и italic, веса 400-700). Прежние имена (`Medeo Mono`, `Medeo Sans`, `Medeo Pixel`, `Inter`)

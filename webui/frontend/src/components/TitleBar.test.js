@@ -16,30 +16,54 @@ function mount(bridge, props = { title: 'CV — Monos' }) {
 test('в браузере полосы нет', async () => {
   await mount(null);
   expect(screen.queryByTestId('title-bar')).toBeNull();
+  expect(document.documentElement.dataset.customTitlebar).toBeUndefined();
 });
 
 test('на Linux окно держит рамку системы, полосы нет', async () => {
   await mount({ platform: 'linux', customTitleBar: false });
   expect(screen.queryByTestId('title-bar')).toBeNull();
+  expect(document.documentElement.dataset.customTitlebar).toBeUndefined();
 });
 
-test('на macOS полоса называет окно и оставляет место светофору', async () => {
-  await mount({ platform: 'darwin', customTitleBar: true, onFullScreen: () => () => {} });
-  const bar = screen.getByTestId('title-bar');
-  expect(bar.dataset.platform).toBe('darwin');
-  expect(bar.textContent).toContain('CV — Monos');
+test('на macOS в интегрированном режиме отдельной полосы нет, флаги и fullscreen обновляются и чистятся', async () => {
+  let fireFullScreen;
+  const view = await mount({
+    platform: 'darwin',
+    customTitleBar: true,
+    onFullScreen: (cb) => {
+      fireFullScreen = cb;
+      return () => {};
+    },
+  });
+  expect(screen.queryByTestId('title-bar')).toBeNull();
+  expect(document.documentElement.dataset.customTitlebar).toBe('darwin');
+  expect(document.documentElement.dataset.windowFullscreen).toBeUndefined();
+
+  fireFullScreen(true);
+  expect(document.documentElement.dataset.windowFullscreen).toBe('true');
+
+  fireFullScreen(false);
+  expect(document.documentElement.dataset.windowFullscreen).toBeUndefined();
+
+  view.unmount();
+  expect(document.documentElement.dataset.customTitlebar).toBeUndefined();
+  expect(document.documentElement.dataset.windowFullscreen).toBeUndefined();
 });
 
-test('на Windows цвет кнопок системы берётся у самой полосы', async () => {
+test('на Windows в интегрированном режиме цвет кнопок системы берётся с палитры страницы', async () => {
   const setTitleBarColors = vi.fn();
   await mount({ platform: 'win32', customTitleBar: true, setTitleBarColors, onFullScreen: () => () => {} });
-  expect(screen.getByTestId('title-bar').dataset.platform).toBe('win32');
+  expect(screen.queryByTestId('title-bar')).toBeNull();
+  expect(document.documentElement.dataset.customTitlebar).toBe('win32');
   expect(setTitleBarColors).toHaveBeenCalledTimes(1);
   const colors = setTitleBarColors.mock.calls[0][0];
   expect(Object.keys(colors).sort()).toEqual(['color', 'symbolColor']);
 });
 
-test('полоса сама тянет окно, а мест для кликов в ней нет', async () => {
+test('standalone-полоса тянет окно без рамки и без кнопок', async () => {
+  await mount({ platform: 'darwin', customTitleBar: true, onFullScreen: () => () => {} }, { standalone: true });
+  const bar = screen.getByTestId('title-bar');
+  expect(bar.dataset.platform).toBe('darwin');
   const source = fs.readFileSync('src/components/TitleBar.svelte', 'utf8');
   expect(source).toContain('-webkit-app-region: drag');
   expect(source).not.toContain('<button');

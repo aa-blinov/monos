@@ -90,7 +90,10 @@
        edges and shows a band; the gradient fades out on its own. -->
   <span class="pointer-events-none absolute inset-0 -z-10 !mt-0" style="background: radial-gradient(ellipse 45% 160% at 100% 0%, var(--note-header-glow, transparent), transparent 70%);" aria-hidden="true"></span>
   <!-- The bar row matches the app header: 56px tall, its icons 16px from the edges, wherever the text column sits. -->
-  <div class="!mt-0 flex min-h-14 min-w-0 items-center gap-1 short:min-h-11 lg:-mx-8">
+  <div
+    class="window-drag-bar window-top-row window-editor-bar !mt-0 flex min-h-14 min-w-0 items-center gap-1 short:min-h-11"
+    data-sidebar-open={$sidebarOpen ? 'true' : 'false'}
+  >
     <IconButton bare on:click={onBack} class={navButtonClass} label={$localizedText.header.back}>
       <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>

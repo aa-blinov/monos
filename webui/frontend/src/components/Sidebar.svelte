@@ -1384,8 +1384,10 @@
     role="presentation"
     on:contextmenu={handleBackgroundRightClick}
   >
+    <!-- Integrated macOS traffic-light spacer (visible only on desktop non-fullscreen macOS). -->
+    <div class="window-sidebar-top window-drag-bar min-h-14 shrink-0 items-center px-4" aria-hidden="true"></div>
     <!-- Mobile Navigation Sheet Header -->
-    <div class="flex min-h-14 items-center px-4 lg:hidden">
+    <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center lg:hidden">
         <IconButton
           bare
           on:click={() => dispatch('toggleSidebar')}
@@ -1444,7 +1446,7 @@
     <div class="mb-2 shrink-0 px-4 {$pinnedNotes.length > 0 ? 'lg:mb-2' : 'lg:mb-4'}">
       <!-- Without pins this is the app's top row, so "Create" lines up with the sidebar toggle. Once pins push the
            tree down, a 56px row is just empty space: the heading keeps its 32px reading height instead. -->
-      <div class="flex min-h-14 items-center justify-between gap-3 {$pinnedNotes.length > 0 ? 'max-lg:min-h-8 lg:min-h-8' : ''}">
+      <div class="window-sidebar-tree-heading window-drag-bar flex min-h-14 items-center justify-between gap-3 {$pinnedNotes.length > 0 ? 'max-lg:min-h-8 lg:min-h-8' : ''}">
         <p class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] lg:text-[length:var(--text-whisper-lg)] lg: tracking-[0.2em]">{$localizedText.sidebar.knowledgeTree}</p>
         <Button
           variant="text"
@@ -1453,7 +1455,7 @@
           aria-label={$localizedText.app.board.newNoteAria}
           title={$localizedText.app.board.newNoteAria}
           on:click={() => dispatch('openCreateNote')}
-          class="absolute right-4 top-1.5 min-h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:static lg:min-h-8 lg:w-8"
+          class="window-sidebar-mobile-create absolute top-1.5 min-h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:static lg:min-h-8 lg:w-8"
         >
           <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
           <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>

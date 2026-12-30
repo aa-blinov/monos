@@ -10,6 +10,7 @@ test('macOS and Windows hide the system bar, Linux keeps its frame', () => {
 });
 
 test('macOS keeps the traffic lights, centred in the strip', () => {
+  assert.equal(TITLEBAR_HEIGHT, 56);
   const options = titleBarOptions('darwin');
   assert.equal(options.titleBarStyle, 'hidden');
   assert.equal(options.trafficLightPosition.x, 16);

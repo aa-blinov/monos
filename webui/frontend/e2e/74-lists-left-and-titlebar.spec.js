@@ -22,15 +22,22 @@ test('настройки синхронизации: флажки друг по�
   expect(second.y).toBeGreaterThan(first.y + first.height - 1);
 });
 
-test('окно с собственной полосой: боковая панель телефона начинается под ней, крестик не на кнопках окна', async ({ page }) => {
+test('окно с собственной полосой: единый топбар без лишней полосы сверху, кнопки не на светофоре', async ({ page }) => {
   await prepareMonos(page);
   await page.addInitScript(() => {
     window.monosWindow = { customTitleBar: true, platform: 'darwin', setTitleBarColors() {}, onFullScreen: () => () => {} };
   });
   await page.setViewportSize({ width: 420, height: 800 });
   await page.goto('/');
-  const strip = await page.getByTestId('title-bar').boundingBox();
-  await page.getByTestId('sidebar-shell').waitFor({ state: 'attached' });
-  await page.getByRole('button', { name: /^(Open sidebar|Открыть боковую панель)$/ }).first().click();
-  await expect.poll(async () => (await page.getByTestId('sidebar-shell').boundingBox())?.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+  await expect(page.getByTestId('title-bar')).toHaveCount(0);
+  const header = await page.locator('header').first().boundingBox();
+  expect(Math.round(header.y)).toBe(0);
+  const openSidebar = page.getByRole('button', { name: /^(Open sidebar|Открыть боковую панель)$/ }).first();
+  const toggleBox = await openSidebar.boundingBox();
+  expect(toggleBox.x).toBeGreaterThanOrEqual(80);
+  await openSidebar.click();
+  const closeBtn = page.getByTestId('sidebar-shell').getByRole('button', { name: /^(Close|Закрыть)$/ }).first();
+  await expect(closeBtn).toBeVisible();
+  const closeBox = await closeBtn.boundingBox();
+  expect(closeBox.x).toBeGreaterThanOrEqual(80);
 });

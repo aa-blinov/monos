@@ -31,6 +31,7 @@ test('вложения: пункт внизу слева, сетка файло�
 
 test('шрифт: в настройках есть системный, и он применяется', async ({ page }) => {
   await prepareMonos(page);
+  await page.request.post('/api/settings', { data: { fontFamily: 'System' } });
   await page.addInitScript(() => localStorage.setItem('fontFamily', 'System'));
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--font-family'))).toMatch(/^system-ui/);
