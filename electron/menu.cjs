@@ -18,6 +18,8 @@ const LABELS = {
   en: {
     about: 'About Monos',
     settings: 'Settings…',
+    switchToCloud: 'Switch to Monos Cloud',
+    switchToLocal: 'Switch to Local Notes',
     services: 'Services',
     hide: 'Hide Monos',
     hideOthers: 'Hide Others',
@@ -73,6 +75,8 @@ const LABELS = {
   ru: {
     about: 'О Monos',
     settings: 'Настройки…',
+    switchToCloud: 'Перейти в Monos Cloud',
+    switchToLocal: 'Локальные заметки',
     services: 'Службы',
     hide: 'Скрыть Monos',
     hideOthers: 'Скрыть остальные',
@@ -141,6 +145,7 @@ function menuLabels(locale) {
  */
 function buildMenuTemplate(locale, send, state = {}) {
   const t = menuLabels(locale);
+  const isCloud = state.mode === 'cloud';
   const hasNote = state.hasNote === true;
   // Форматировать можно только обычную заметку: в запертой или в конфликте текст не редактируется.
   const canFormat = hasNote && state.editable !== false;
@@ -152,6 +157,7 @@ function buildMenuTemplate(locale, send, state = {}) {
         { role: 'about', label: t.about },
         { type: 'separator' },
         { label: t.settings, accelerator: 'Cmd+,', click: () => send('settings') },
+        { label: isCloud ? t.switchToLocal : t.switchToCloud, click: () => send(isCloud ? 'switch-to-local' : 'switch-to-cloud') },
         { type: 'separator' },
         { role: 'services', label: t.services },
         { type: 'separator' },
@@ -181,7 +187,7 @@ function buildMenuTemplate(locale, send, state = {}) {
         { type: 'separator' },
         { label: t.save, accelerator: 'Cmd+S', enabled: hasNote, click: () => send('save') },
         { label: t.print, accelerator: 'Cmd+P', enabled: hasNote, click: () => send('print') },
-        { label: t.reveal, enabled: hasNote, click: () => send('reveal-in-finder') },
+        ...(isCloud ? [] : [{ label: t.reveal, enabled: hasNote, click: () => send('reveal-in-finder') }]),
       ],
     },
     {
@@ -229,7 +235,7 @@ function buildMenuTemplate(locale, send, state = {}) {
         { label: t.focus, type: 'checkbox', checked: state.focus === true, enabled: hasNote, click: () => send('focus') },
         { type: 'separator' },
         { label: t.palette, accelerator: 'Cmd+K', click: () => send('palette') },
-        { label: t.terminal, type: 'checkbox', checked: state.terminal === true, accelerator: 'Cmd+J', click: () => send('terminal') },
+        ...(isCloud ? [] : [{ label: t.terminal, type: 'checkbox', checked: state.terminal === true, accelerator: 'Cmd+J', click: () => send('terminal') }]),
         { type: 'separator' },
         { role: 'resetZoom', label: t.actualSize },
         { role: 'zoomIn', label: t.zoomIn },

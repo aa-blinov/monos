@@ -1,5 +1,5 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onMount } from 'svelte';
   import {
     Button,
     Card,
@@ -79,6 +79,44 @@
   let busy = false;
   let error = '';
   let notice = '';
+
+  const desktopBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
+    ? window.monosDesktop
+    : null;
+  let serverOpen = false;
+  let serverUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  let serverBusy = false;
+  let serverError = '';
+
+  onMount(async () => {
+    if (!desktopBridge) return;
+    try {
+      const cfg = await desktopBridge.getConfig();
+      if (cfg?.cloudUrl) serverUrl = cfg.cloudUrl;
+    } catch {
+      // keep window.location.origin fallback
+    }
+  });
+
+  async function submitServerSwitch() {
+    if (!desktopBridge || serverBusy) return;
+    serverBusy = true;
+    serverError = '';
+    try {
+      const res = await desktopBridge.switchToCloud(serverUrl);
+      if (res && res.ok === false) {
+        serverError = $localizedText.cloud.desktop.invalidUrl;
+      }
+    } catch {
+      serverError = $localizedText.cloud.desktop.invalidUrl;
+    } finally {
+      serverBusy = false;
+    }
+  }
+
+  function handleSwitchLocal() {
+    void desktopBridge?.switchToLocal?.();
+  }
 
   // Switching surfaces clears the previous surface's input and messages.
   $: {
@@ -441,5 +479,53 @@
         </div>
       {/if}
     </Card>
+
+    {#if desktopBridge}
+      <div class="mt-4 space-y-3 text-center text-xs text-ink-soft" data-testid="cloud-desktop-footer">
+        <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <span>{$localizedText.cloud.desktop.connectedTo(typeof window !== 'undefined' ? window.location.host : serverUrl)}</span>
+          <button
+            type="button"
+            class="underline hover:text-ink"
+            on:click={() => { serverOpen = !serverOpen; serverError = ''; }}
+          >
+            {serverOpen ? $localizedText.cloud.desktop.cancel : $localizedText.cloud.desktop.changeServer}
+          </button>
+          <button
+            type="button"
+            class="underline hover:text-ink"
+            data-testid="cloud-auth-switch-local"
+            on:click={handleSwitchLocal}
+          >
+            {$localizedText.cloud.desktop.switchToLocal}
+          </button>
+        </div>
+
+        {#if serverOpen}
+          <form class="flex flex-wrap items-end gap-2 text-left" on:submit|preventDefault={submitServerSwitch}>
+            <div class="min-w-48 flex-1">
+              <TextField
+                id="cloud-auth-server-url"
+                type="url"
+                variant="boxed"
+                size="sm"
+                label={$localizedText.cloud.desktop.serverLabel}
+                placeholder={$localizedText.cloud.desktop.serverPlaceholder}
+                bind:value={serverUrl}
+                disabled={serverBusy}
+              />
+            </div>
+            <Button variant="secondary" size="sm" type="submit" disabled={serverBusy} loading={serverBusy}>
+              {$localizedText.cloud.desktop.connect}
+            </Button>
+            {#if serverError}
+              <div class="w-full">
+                <Notice tone="danger">{serverError}</Notice>
+              </div>
+            {/if}
+          </form>
+        {/if}
+      </div>
+    {/if}
   </div>
 </div>

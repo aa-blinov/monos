@@ -358,6 +358,57 @@ export function createVaultService({
       return presentNoteDetail({ ...record, ...(meta || {}) }, r.content, { locked: r.locked, unlocked: r.unlocked });
     },
 
+    async resolveNoteId({ userId, target }) {
+      const vaultId = await ensureVaultId(userId);
+      const raw = String(target ?? '').trim();
+      if (!raw) throw noteNotFound();
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) {
+        const record = await repo.findNote({ vaultId, noteId: raw });
+        if (!record) {
+          const trashed = await repo.findTrashedNote?.({ vaultId, noteId: raw });
+          if (trashed) throw new CloudError(410, 'trashed', 'Note is in trash');
+          throw noteNotFound();
+        }
+        return {
+          id: record.id,
+          path: displayPathOf(record.path),
+          portablePath: record.path,
+          currentVersion: record.currentVersion,
+        };
+      }
+      let clean = stripNotesPrefix(raw);
+      if (!clean.toLowerCase().endsWith('.md')) clean = `${clean}.md`;
+      const validPath = validatePortableNotePath(clean);
+      const record = await repo.findNoteByPath({ vaultId, path: validPath });
+      if (!record) throw noteNotFound();
+      return {
+        id: record.id,
+        path: displayPathOf(record.path),
+        portablePath: record.path,
+        currentVersion: record.currentVersion,
+      };
+    },
+
+    async resolveTrashedNoteId({ userId, target }) {
+      const vaultId = await ensureVaultId(userId);
+      const raw = String(target ?? '').trim();
+      if (!raw) throw noteNotFound();
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) {
+        const trashed = await repo.findTrashedNote?.({ vaultId, noteId: raw });
+        if (!trashed) throw noteNotFound();
+        return trashed.id;
+      }
+      let clean = stripNotesPrefix(raw);
+      if (!clean.toLowerCase().endsWith('.md')) clean = `${clean}.md`;
+      const items = await repo.listTrashedNotes({ vaultId, limit: 1000 });
+      const exact = items.find((item) => item.originalPath === clean);
+      if (exact) return exact.id;
+      const lower = clean.toLowerCase();
+      const ci = items.find((item) => item.originalPath.toLowerCase() === lower);
+      if (ci) return ci.id;
+      throw noteNotFound();
+    },
+
     async createNote(args) {
       const { note } = await this.createNoteWithStatus(args);
       return note;

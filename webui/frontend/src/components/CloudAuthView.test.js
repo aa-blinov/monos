@@ -57,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete window.monosDesktop;
   vi.unstubAllEnvs();
 });
 
@@ -246,6 +247,34 @@ test('a boot error renders as a localized alert with a retry action', async () =
   await waitFor(() => expect(screen.getByRole('alert').textContent.trim()).toBe(uiText.cloud.errors.network));
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.retry }));
   expect(events.retry).toHaveLength(1);
+});
+
+test('desktop Cloud mode renders server footer with change-server validation and local switch', async () => {
+  const switchToCloud = vi.fn(async () => ({ ok: false }));
+  const switchToLocal = vi.fn(async () => ({ ok: true }));
+  window.monosDesktop = {
+    mode: 'cloud',
+    getConfig: vi.fn(async () => ({ cloudUrl: 'https://monos.blinov.monster' })),
+    switchToCloud,
+    switchToLocal,
+  };
+  installFetch({});
+  mount({ path: '/login' });
+
+  const footer = screen.getByTestId('cloud-desktop-footer');
+  expect(footer.textContent).toContain(uiText.cloud.desktop.connectedTo(window.location.host));
+
+  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.desktop.changeServer }));
+  const input = screen.getByLabelText(uiText.cloud.desktop.serverLabel);
+  await waitFor(() => expect(input.value).toBe('https://monos.blinov.monster'));
+
+  await fireEvent.input(input, { target: { value: 'http://bad.example' } });
+  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.desktop.connect }));
+  await waitFor(() => expect(switchToCloud).toHaveBeenCalledWith('http://bad.example'));
+  await waitFor(() => expect(footer.textContent).toContain(uiText.cloud.desktop.invalidUrl));
+
+  await fireEvent.click(screen.getByTestId('cloud-auth-switch-local'));
+  expect(switchToLocal).toHaveBeenCalledTimes(1);
 });
 
 test('the Russian locale renders the same surfaces in Russian', () => {

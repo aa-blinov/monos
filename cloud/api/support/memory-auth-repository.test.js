@@ -847,3 +847,79 @@ test('repository read methods return records whose stored expiry is a valid epoc
   assert.ok(Number.isSafeInteger(code.expiresAt) && code.expiresAt >= 0);
   assert.ok(Number.isSafeInteger(code.usedAt) && code.usedAt >= 0);
 });
+
+test('MCP token config stores hash/prefix, rotates cleanly, isolates users, and is disabled by password recovery', async () => {
+  const repo = createMemoryAuthRepository();
+  const user = await createMember(repo, 'mcp-owner@example.com');
+  const other = await createMember(repo, 'mcp-other@example.com');
+  const firstHash = hashCode('mcp_first_token');
+  const secondHash = hashCode('mcp_second_token');
+
+  assert.equal(await repo.getMcpTokenConfig(user.id), null);
+  assert.equal(await repo.findUserByMcpTokenHash(firstHash), null);
+
+  const created = await repo.upsertMcpTokenConfig({
+    userId: user.id,
+    enabled: true,
+    tokenHash: firstHash,
+    tokenPrefix: 'mcp_first_to',
+    now: NOW,
+  });
+  assert.equal(created.enabled, true);
+  assert.equal(created.createdAt, NOW);
+  assert.equal(created.updatedAt, NOW);
+
+  const lookup = await repo.findUserByMcpTokenHash(firstHash);
+  assert.equal(lookup.user.id, user.id);
+  assert.equal(lookup.mcp.enabled, true);
+  assert.equal(lookup.mcp.tokenPrefix, 'mcp_first_to');
+
+  await assert.rejects(
+    async () => repo.upsertMcpTokenConfig({
+      userId: other.id,
+      enabled: true,
+      tokenHash: firstHash,
+      tokenPrefix: 'mcp_first_to',
+      now: NOW + 1,
+    }),
+    (err) => err instanceof CloudError && err.status === 409 && err.code === 'mcp_token_conflict',
+  );
+
+  const rotated = await repo.upsertMcpTokenConfig({
+    userId: user.id,
+    enabled: true,
+    tokenHash: secondHash,
+    tokenPrefix: 'mcp_second_t',
+    now: NOW + 50,
+  });
+  assert.equal(rotated.createdAt, NOW);
+  assert.equal(rotated.updatedAt, NOW + 50);
+  assert.equal(await repo.findUserByMcpTokenHash(firstHash), null);
+  assert.equal((await repo.findUserByMcpTokenHash(secondHash)).user.id, user.id);
+
+  // Disable without removing the token hash
+  await repo.upsertMcpTokenConfig({
+    userId: user.id,
+    enabled: false,
+    tokenHash: secondHash,
+    tokenPrefix: 'mcp_second_t',
+    now: NOW + 100,
+  });
+  assert.equal((await repo.findUserByMcpTokenHash(secondHash)).mcp.enabled, false);
+
+  // Re-enable then trigger password recovery -> disables MCP token atomically
+  await repo.upsertMcpTokenConfig({
+    userId: user.id,
+    enabled: true,
+    tokenHash: secondHash,
+    tokenPrefix: 'mcp_second_t',
+    now: NOW + 150,
+  });
+  const recoveryHash = hashCode('mcp-recovery-code');
+  await repo.createCode({ purpose: 'recovery', email: user.email, userId: user.id, codeHash: recoveryHash, expiresAt: NOW + 5000 });
+  const reset = await repo.resetPasswordAndRevokeAccess({ codeHash: recoveryHash, passwordHash: 'new-hash', now: NOW + 200 });
+  assert.equal(reset.id, user.id);
+  const afterReset = await repo.getMcpTokenConfig(user.id);
+  assert.equal(afterReset.enabled, false);
+  assert.equal(afterReset.updatedAt, NOW + 200);
+});

@@ -24,20 +24,34 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  delete window.monosDesktop;
   configureVaultRuntime(null);
   cloudSession.set({ status: 'anonymous', user: null });
 });
 
-test('renders Appearance, Data, and Account with zero Local /api/* requests', async () => {
+function mcpJson(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+test('renders Appearance, Data, MCP, and Account with zero Local /api/* requests', async () => {
   const calls = [];
   globalThis.fetch = vi.fn(async (url, init = {}) => {
-    calls.push({ url: String(url), method: init.method || 'GET' });
+    const u = String(url);
+    const method = init.method || 'GET';
+    calls.push({ url: u, method });
+    if (u === '/api/cloud/mcp' && method === 'GET') {
+      return mcpJson({ enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    }
     return new Response(null, { status: 204 });
   });
 
   render(CloudSettings);
   expect(screen.getByTestId('cloud-settings-appearance')).toBeTruthy();
   expect(screen.getByTestId('cloud-settings-data')).toBeTruthy();
+  expect(screen.getByTestId('cloud-settings-mcp')).toBeTruthy();
   expect(screen.getByTestId('cloud-settings-account')).toBeTruthy();
   expect(screen.getByTestId('cloud-account-email').textContent).toBe('owner@example.com');
   expect(screen.getByTestId('cloud-invite-form')).toBeTruthy();
@@ -62,7 +76,12 @@ test('member account hides invite form and logout calls /api/cloud/auth/logout',
   });
   const calls = [];
   globalThis.fetch = vi.fn(async (url, init = {}) => {
-    calls.push({ url: String(url), method: init.method || 'GET' });
+    const u = String(url);
+    const method = init.method || 'GET';
+    calls.push({ url: u, method });
+    if (u === '/api/cloud/mcp' && method === 'GET') {
+      return mcpJson({ enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    }
     return new Response(null, { status: 204 });
   });
 
@@ -70,14 +89,18 @@ test('member account hides invite form and logout calls /api/cloud/auth/logout',
   expect(screen.queryByTestId('cloud-invite-form')).toBeNull();
   await fireEvent.click(screen.getByTestId('cloud-settings-logout'));
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-  expect(calls[0]).toEqual({ url: '/api/cloud/auth/logout', method: 'POST' });
+  expect(calls.some((c) => c.url === '/api/cloud/auth/logout' && c.method === 'POST')).toBe(true);
 });
 
 test('ZIP import previews before confirming and never calls Local /api/*', async () => {
   const calls = [];
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const u = String(url);
-    calls.push({ url: u, method: init.method || 'GET' });
+    const method = init.method || 'GET';
+    calls.push({ url: u, method });
+    if (u === '/api/cloud/mcp' && method === 'GET') {
+      return mcpJson({ enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    }
     if (u === '/api/cloud/backup/import/preview') {
       return new Response(JSON.stringify({ notesCount: 2, attachmentsCount: 1, collisions: ['A.md'] }), {
         status: 200,
@@ -104,10 +127,96 @@ test('ZIP import previews before confirming and never calls Local /api/*', async
 
   await waitFor(() => expect(screen.getByTestId('cloud-import-preview')).toBeTruthy());
   expect(screen.getByTestId('cloud-import-preview').textContent).toContain('2');
-  expect(calls.map((c) => c.url)).toEqual(['/api/cloud/backup/import/preview']);
+  expect(calls.filter((c) => c.url !== '/api/cloud/mcp').map((c) => c.url)).toEqual(['/api/cloud/backup/import/preview']);
 
   await fireEvent.click(screen.getByTestId('cloud-import-confirm'));
   await waitFor(() => expect(screen.getByTestId('cloud-data-status').textContent).toContain('2'));
-  expect(calls.map((c) => c.url)).toEqual(['/api/cloud/backup/import/preview', '/api/cloud/backup/import']);
+  expect(calls.filter((c) => c.url !== '/api/cloud/mcp').map((c) => c.url)).toEqual([
+    '/api/cloud/backup/import/preview',
+    '/api/cloud/backup/import',
+  ]);
   expect(importedEvents.length).toBe(1);
+});
+
+test('MCP settings enable shows one-time token, reload masks it, renew rotates, and disable turns it off', async () => {
+  let state = { enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null };
+  const calls = [];
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const u = String(url);
+    const method = init.method || 'GET';
+    calls.push({ url: u, method, body: init.body ? JSON.parse(init.body) : null });
+    if (u === '/api/cloud/mcp' && method === 'GET') {
+      return mcpJson(state);
+    }
+    if (u === '/api/cloud/mcp' && method === 'PUT') {
+      const parsed = JSON.parse(init.body);
+      if (parsed.enabled && !state.hasToken) {
+        state = { enabled: true, hasToken: true, tokenPrefix: 'mcp_first123', url: 'https://monos.example/mcp', updatedAt: 100 };
+        return mcpJson({ ...state, token: 'mcp_first123_secret_one' });
+      }
+      state = { ...state, enabled: Boolean(parsed.enabled), updatedAt: 200 };
+      return mcpJson(state);
+    }
+    if (u === '/api/cloud/mcp/token' && method === 'POST') {
+      state = { enabled: true, hasToken: true, tokenPrefix: 'mcp_second45', url: 'https://monos.example/mcp', updatedAt: 300 };
+      return mcpJson({ ...state, token: 'mcp_second45_secret_two' });
+    }
+    return new Response('{}', { status: 404 });
+  });
+
+  const first = render(CloudSettings);
+  const checkbox = await screen.findByLabelText(uiText.cloud.mcp.toggle);
+  await fireEvent.click(checkbox);
+
+  const tokenField = await screen.findByTestId('cloud-mcp-token-value');
+  expect(tokenField.value).toBe('mcp_first123_secret_one');
+  expect(screen.getByTestId('cloud-mcp-connection').textContent).toContain('mcp_first123_secret_one');
+
+  // Remount simulates reload: raw token is gone, only masked prefix remains.
+  first.unmount();
+  render(CloudSettings);
+  const maskedField = await screen.findByTestId('cloud-mcp-token-masked');
+  expect(maskedField.value).toContain('mcp_first123');
+  expect(screen.queryByTestId('cloud-mcp-token-value')).toBeNull();
+
+  // Rotate via ConfirmModal.
+  await fireEvent.click(screen.getByTestId('cloud-mcp-renew'));
+  const confirmBtn = await screen.findByRole('button', { name: uiText.cloud.mcp.renewAction });
+  await fireEvent.click(confirmBtn);
+  const rotatedField = await screen.findByTestId('cloud-mcp-token-value');
+  expect(rotatedField.value).toBe('mcp_second45_secret_two');
+
+  // Disable toggle.
+  await fireEvent.click(screen.getByLabelText(uiText.cloud.mcp.toggle));
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/cloud/mcp' && c.method === 'PUT' && c.body?.enabled === false)).toBe(true));
+});
+
+test('renders Desktop switcher card when running in desktop Cloud mode', async () => {
+  const switchToCloud = vi.fn(async () => ({ ok: false }));
+  const switchToLocal = vi.fn(async () => ({ ok: true }));
+  window.monosDesktop = {
+    mode: 'cloud',
+    getConfig: vi.fn(async () => ({ cloudUrl: 'https://monos.blinov.monster' })),
+    switchToCloud,
+    switchToLocal,
+  };
+  globalThis.fetch = vi.fn(async (url) => {
+    if (String(url) === '/api/cloud/mcp') {
+      return mcpJson({ enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    }
+    return new Response(null, { status: 204 });
+  });
+
+  render(CloudSettings);
+  expect(screen.getByTestId('cloud-desktop-section')).toBeTruthy();
+  const urlInput = screen.getByLabelText(uiText.cloud.desktop.serverLabel);
+  await waitFor(() => expect(urlInput.value).toBe('https://monos.blinov.monster'));
+
+  await fireEvent.input(urlInput, { target: { value: 'http://insecure.example' } });
+  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.desktop.connect }));
+  await waitFor(() => expect(switchToCloud).toHaveBeenCalledWith('http://insecure.example'));
+  await waitFor(() => expect(screen.getByTestId('cloud-desktop-section').textContent).toContain(uiText.cloud.desktop.invalidUrl));
+
+  await fireEvent.click(screen.getByTestId('cloud-desktop-switch-local'));
+  expect(switchToLocal).toHaveBeenCalledTimes(1);
 });

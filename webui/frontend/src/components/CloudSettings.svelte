@@ -1,16 +1,20 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import {
     Avatar,
     Badge,
     Button,
     Card,
+    Checkbox,
+    FieldControl,
     Notice,
     SegmentedControl,
     SelectField,
     Separator,
     TextField,
   } from '@monos/ui';
+  import { ShieldAlert } from 'lucide-svelte';
+  import ConfirmModal from './ConfirmModal.svelte';
   import SettingsNav from './SettingsNav.svelte';
   import { themes } from '../lib/themes.js';
   import {
@@ -67,11 +71,40 @@
   let logoutBusy = false;
   let logoutError = '';
 
+  let mcp = { enabled: false, hasToken: false, tokenPrefix: null, url: '', updatedAt: null };
+  let mcpIssuedToken = '';
+  let mcpStatus = 'loading';
+  let mcpBusy = false;
+  let mcpError = '';
+  let mcpCheckboxNonce = 0;
+  let mcpCopied = '';
+  let mcpCopyTimer;
+  let confirmingMcpRenew = false;
+
+  const desktopBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
+    ? window.monosDesktop
+    : null;
+  let desktopCloudUrl = '';
+  let desktopBusy = false;
+  let desktopError = '';
+
   $: navItems = [
     { id: 'cloud-settings-appearance', label: $localizedText.cloud.settings.sections.appearance },
     { id: 'cloud-settings-data', label: $localizedText.cloud.settings.sections.data },
+    { id: 'cloud-settings-mcp', label: $localizedText.cloud.settings.sections.mcp },
     { id: 'cloud-settings-account', label: $localizedText.cloud.settings.sections.account },
   ];
+
+  $: mcpSnippet = JSON.stringify({
+    mcpServers: {
+      'monos-cloud': {
+        url: mcp.url || (typeof window !== 'undefined' ? `${window.location.origin}/mcp` : ''),
+        headers: {
+          Authorization: `Bearer ${mcpIssuedToken || '<YOUR_MCP_TOKEN>'}`,
+        },
+      },
+    },
+  }, null, 2);
 
   $: themeModeChoices = [
     { value: 'system', label: $localizedText.settings.themeModeSystem },
@@ -253,6 +286,132 @@
       logoutBusy = false;
     }
   }
+
+  async function loadMcp() {
+    mcpStatus = 'loading';
+    mcpError = '';
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') {
+        mcpStatus = 'error';
+        return;
+      }
+      const data = await runtime.adapter.cloudGet('/api/cloud/mcp');
+      mcp = {
+        enabled: Boolean(data?.enabled),
+        hasToken: Boolean(data?.hasToken),
+        tokenPrefix: data?.tokenPrefix ?? null,
+        url: data?.url ?? '',
+        updatedAt: data?.updatedAt ?? null,
+      };
+      mcpStatus = 'ready';
+    } catch {
+      mcpStatus = 'error';
+    }
+  }
+
+  async function toggleMcp(nextEnabled) {
+    if (mcpBusy) return;
+    mcpBusy = true;
+    mcpError = '';
+    try {
+      const runtime = getVaultRuntime();
+      const data = await runtime.adapter.cloudPut('/api/cloud/mcp', { enabled: Boolean(nextEnabled) });
+      mcp = {
+        enabled: Boolean(data?.enabled),
+        hasToken: Boolean(data?.hasToken),
+        tokenPrefix: data?.tokenPrefix ?? null,
+        url: data?.url ?? mcp.url,
+        updatedAt: data?.updatedAt ?? mcp.updatedAt,
+      };
+      if (data?.token) mcpIssuedToken = data.token;
+    } catch (err) {
+      mcpError = cloudErrorText(err, $localizedText) || $localizedText.cloud.mcp.saveFailed;
+      mcpCheckboxNonce += 1;
+      await tick();
+      document.getElementById('cloud-mcp-enabled')?.focus();
+    } finally {
+      mcpBusy = false;
+    }
+  }
+
+  async function renewMcpToken() {
+    confirmingMcpRenew = false;
+    if (mcpBusy) return;
+    mcpBusy = true;
+    mcpError = '';
+    try {
+      const runtime = getVaultRuntime();
+      const data = await runtime.adapter.cloudPost('/api/cloud/mcp/token', {});
+      mcp = {
+        enabled: Boolean(data?.enabled),
+        hasToken: Boolean(data?.hasToken),
+        tokenPrefix: data?.tokenPrefix ?? null,
+        url: data?.url ?? mcp.url,
+        updatedAt: data?.updatedAt ?? mcp.updatedAt,
+      };
+      mcpIssuedToken = data?.token || '';
+    } catch (err) {
+      mcpError = cloudErrorText(err, $localizedText) || $localizedText.cloud.mcp.saveFailed;
+    } finally {
+      mcpBusy = false;
+    }
+  }
+
+  async function copyMcp(text, key) {
+    mcpError = '';
+    try {
+      await navigator.clipboard.writeText(String(text || ''));
+      mcpCopied = key;
+      clearTimeout(mcpCopyTimer);
+      mcpCopyTimer = setTimeout(() => { mcpCopied = ''; }, 1800);
+    } catch {
+      mcpError = $localizedText.cloud.mcp.copyFailed;
+    }
+  }
+
+  async function connectDesktopCloud() {
+    if (!desktopBridge || desktopBusy) return;
+    desktopBusy = true;
+    desktopError = '';
+    try {
+      const res = await desktopBridge.switchToCloud(desktopCloudUrl);
+      if (res && res.ok === false) {
+        desktopError = $localizedText.cloud.desktop.invalidUrl;
+      }
+    } catch {
+      desktopError = $localizedText.cloud.desktop.invalidUrl;
+    } finally {
+      desktopBusy = false;
+    }
+  }
+
+  async function switchDesktopToLocal() {
+    if (!desktopBridge || desktopBusy) return;
+    desktopBusy = true;
+    desktopError = '';
+    try {
+      await desktopBridge.switchToLocal();
+    } finally {
+      desktopBusy = false;
+    }
+  }
+
+  onMount(async () => {
+    void loadMcp();
+    if (desktopBridge) {
+      try {
+        const cfg = await desktopBridge.getConfig();
+        desktopCloudUrl = cfg?.cloudUrl || cfg?.defaultCloudUrl || window.location.origin;
+      } catch {
+        desktopCloudUrl = window.location.origin;
+      }
+    }
+  });
+
+  onDestroy(() => {
+    clearTimeout(mcpCopyTimer);
+  });
 </script>
 
 <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="cloud-settings">
@@ -439,6 +598,113 @@
           </Card>
         </section>
 
+        <section id="cloud-settings-mcp" class="scroll-mt-8" data-testid="cloud-settings-mcp">
+          <Card padding="lg" class="space-y-4">
+            <div class="space-y-1">
+              <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.mcp.title}</h2>
+              <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.hint}</p>
+            </div>
+            <div role="note" class="flex gap-3 rounded-ui border border-line bg-surface px-4 py-3">
+              <ShieldAlert size="20" strokeWidth="1.7" class="mt-0.5 shrink-0 text-ink" aria-hidden="true" />
+              <p class="text-xs leading-relaxed text-ink">{$localizedText.cloud.mcp.security}</p>
+            </div>
+
+            {#if mcpStatus === 'error'}
+              <Notice tone="danger">{$localizedText.cloud.mcp.loadFailed}</Notice>
+            {:else if mcpStatus === 'ready'}
+              {#key mcpCheckboxNonce}
+                <Checkbox
+                  id="cloud-mcp-enabled"
+                  checked={mcp.enabled}
+                  disabled={mcpBusy}
+                  on:change={(event) => toggleMcp(event.target.checked)}
+                >
+                  {$localizedText.cloud.mcp.toggle}
+                </Checkbox>
+              {/key}
+
+              {#if mcp.hasToken || mcp.enabled}
+                <div class="space-y-3" data-testid="cloud-mcp-connection">
+                  <div class="space-y-1">
+                    <div class="text-xs text-ink-soft">{$localizedText.cloud.mcp.endpoint}</div>
+                    <div class="flex gap-2">
+                      <FieldControl type="text" readonly value={mcp.url} aria-label={$localizedText.cloud.mcp.endpoint} class="font-mono text-xs" />
+                      <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.url, 'url')}>
+                        {mcpCopied === 'url' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div class="space-y-1">
+                    <div class="text-xs text-ink-soft">{$localizedText.cloud.mcp.token}</div>
+                    {#if mcpIssuedToken}
+                      <div class="flex gap-2">
+                        <FieldControl
+                          type="text"
+                          readonly
+                          value={mcpIssuedToken}
+                          aria-label={$localizedText.cloud.mcp.token}
+                          data-testid="cloud-mcp-token-value"
+                          class="font-mono text-xs"
+                        />
+                        <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcpIssuedToken, 'token')}>
+                          {mcpCopied === 'token' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                        </Button>
+                      </div>
+                      <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
+                    {:else}
+                      <FieldControl
+                        type="text"
+                        readonly
+                        value={mcp.tokenPrefix ? `${mcp.tokenPrefix}••••••••` : ''}
+                        aria-label={$localizedText.cloud.mcp.token}
+                        data-testid="cloud-mcp-token-masked"
+                        class="font-mono text-xs"
+                      />
+                      <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenMaskedHint}</p>
+                    {/if}
+                  </div>
+
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs text-ink-soft">{$localizedText.cloud.mcp.snippetLabel}</span>
+                      <Button variant="text" size="sm" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
+                        {mcpCopied === 'snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                      </Button>
+                    </div>
+                    <pre class="overflow-x-auto rounded-ui border border-line bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
+                  </div>
+
+                  <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="cloud-mcp-renew" on:click={() => { confirmingMcpRenew = true; }}>
+                    {$localizedText.cloud.mcp.renew}
+                  </Button>
+                </div>
+              {/if}
+
+              {#if mcpError}
+                <Notice tone="danger">{mcpError}</Notice>
+              {/if}
+              <a
+                href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md"
+                target="_blank"
+                rel="noreferrer"
+                class="inline-block text-xs text-ink-soft underline hover:text-ink"
+              >{$localizedText.cloud.mcp.docs}</a>
+            {/if}
+
+            {#if confirmingMcpRenew}
+              <ConfirmModal
+                danger={true}
+                title={$localizedText.cloud.mcp.renewTitle}
+                message={$localizedText.cloud.mcp.renewMessage}
+                confirmLabel={$localizedText.cloud.mcp.renewAction}
+                on:confirm={renewMcpToken}
+                on:cancel={() => { confirmingMcpRenew = false; }}
+              />
+            {/if}
+          </Card>
+        </section>
+
         <section id="cloud-settings-account" class="scroll-mt-8" data-testid="cloud-settings-account">
           <Card padding="lg" class="space-y-4">
             <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.settings.sections.account}</h2>
@@ -499,6 +765,41 @@
                 </div>
               {/if}
             </div>
+
+            {#if desktopBridge}
+              <Separator />
+              <div class="space-y-3" data-testid="cloud-desktop-section">
+                <div class="space-y-1">
+                  <h3 class="text-xs font-bold uppercase tracking-[0.2em] text-ink-soft">{$localizedText.cloud.desktop.title}</h3>
+                  <p class="text-xs text-ink-soft">{$localizedText.cloud.desktop.hint}</p>
+                </div>
+                <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={connectDesktopCloud}>
+                  <div class="min-w-56 flex-1">
+                    <TextField
+                      id="cloud-desktop-server-url"
+                      type="url"
+                      variant="boxed"
+                      size="sm"
+                      label={$localizedText.cloud.desktop.serverLabel}
+                      placeholder={$localizedText.cloud.desktop.serverPlaceholder}
+                      bind:value={desktopCloudUrl}
+                      disabled={desktopBusy}
+                    />
+                  </div>
+                  <Button variant="secondary" size="sm" type="submit" disabled={desktopBusy} loading={desktopBusy}>
+                    {$localizedText.cloud.desktop.connect}
+                  </Button>
+                </form>
+                {#if desktopError}
+                  <Notice tone="danger">{desktopError}</Notice>
+                {/if}
+                <div>
+                  <Button variant="quiet" size="sm" type="button" disabled={desktopBusy} data-testid="cloud-desktop-switch-local" on:click={switchDesktopToLocal}>
+                    {$localizedText.cloud.desktop.switchToLocal}
+                  </Button>
+                </div>
+              </div>
+            {/if}
           </Card>
         </section>
       </div>

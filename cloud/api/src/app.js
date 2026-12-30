@@ -8,6 +8,8 @@ import { createAuthRouter } from './auth/routes.js';
 import { createAuthService } from './auth/service.js';
 import { createVaultRouter } from './vault/routes.js';
 import { createVaultService } from './vault/service.js';
+import { createMcpManagementRouter } from './mcp/routes.js';
+import { createCloudMcpMiddleware } from './mcp/runtime.js';
 
 const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 
@@ -83,6 +85,7 @@ export function createApp(args) {
   // - notes JSON bodies accept up to 20mb
   // - parity JSON surfaces accept up to 2mb
   // - auth and unknown API routes retain the strict 10kb limit
+  app.use('/mcp', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
   app.use('/api/cloud/attachments', express.raw({ type: ['multipart/form-data', 'application/octet-stream'], limit: BINARY_UPLOAD_LIMIT }));
   app.use('/api/cloud/attachments', express.json({ limit: PARITY_JSON_BODY_LIMIT }));
   app.use('/api/cloud/backup', express.raw({ type: ['multipart/form-data', 'application/zip', 'application/x-zip-compressed', 'application/octet-stream'], limit: BINARY_UPLOAD_LIMIT }));
@@ -130,6 +133,13 @@ export function createApp(args) {
   const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock });
   app.use('/api/cloud', vaultRouter);
 
+  const mcpManagementRouter = createMcpManagementRouter({ repo, config, clock });
+  app.use('/api/cloud/mcp', mcpManagementRouter);
+
+  const mcpRuntime = createCloudMcpMiddleware({ repo, vaultService });
+  app.all('/mcp', mcpRuntime.middleware);
+  app.locals.closeMcp = mcpRuntime.close;
+
   app.get('/api/cloud/health', (req, res) => {
     res.json({ status: 'ok' });
   });
@@ -154,7 +164,7 @@ export function createApp(args) {
         fallthrough: true,
         maxAge: '1h',
       }));
-      app.get(/^\/(?!api(?:\/|$)).*/, (req, res) => {
+      app.get(/^\/(?!(?:api|mcp)(?:\/|$)).*/, (req, res) => {
         res.set('Content-Security-Policy', SPA_CSP);
         res.set('Cache-Control', 'no-cache');
         res.sendFile(cloudHtmlPath);

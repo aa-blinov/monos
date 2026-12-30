@@ -81,6 +81,31 @@ export function createSqliteAuthRepository(handle) {
   const stmtRevokeSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
   const stmtRevokeUserSessions = db.prepare('DELETE FROM sessions WHERE user_id = ?');
 
+  const stmtGetMcpToken = db.prepare('SELECT * FROM mcp_tokens WHERE user_id = ?');
+  const stmtFindMcpTokenByHash = db.prepare('SELECT * FROM mcp_tokens WHERE token_hash = ? LIMIT 1');
+  const stmtUpsertMcpToken = db.prepare(`
+    INSERT INTO mcp_tokens (user_id, enabled, token_hash, token_prefix, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      enabled = excluded.enabled,
+      token_hash = excluded.token_hash,
+      token_prefix = excluded.token_prefix,
+      updated_at = excluded.updated_at
+  `);
+  const stmtDisableUserMcpToken = db.prepare('UPDATE mcp_tokens SET enabled = 0, updated_at = ? WHERE user_id = ?');
+
+  function mapMcpToken(row) {
+    if (!row) return null;
+    return {
+      userId: row.user_id,
+      enabled: Boolean(row.enabled),
+      tokenHash: row.token_hash === undefined ? null : row.token_hash,
+      tokenPrefix: row.token_prefix === undefined ? null : row.token_prefix,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
   function countOwners() {
     const row = stmtCountOwners.get();
     return Number(row?.cnt ?? 0);
@@ -230,6 +255,7 @@ export function createSqliteAuthRepository(handle) {
         stmtRevokeUserSessions.run(user.id);
         stmtRevokeUserCodesByPurpose.run(now, user.id, 'recovery');
         stmtRevokeUserCodesByPurpose.run(now, user.id, 'verification');
+        stmtDisableUserMcpToken.run(now, user.id);
         return mapUser(stmtFindUserById.get(user.id));
       });
     },
@@ -257,6 +283,44 @@ export function createSqliteAuthRepository(handle) {
         stmtRevokeUserCodesByPurpose.run(now, user.id, 'verification');
         return mapUser(stmtFindUserById.get(user.id));
       });
+    },
+
+    getMcpTokenConfig(userId) {
+      return mapMcpToken(stmtGetMcpToken.get(userId));
+    },
+
+    upsertMcpTokenConfig({ userId, enabled, tokenHash = null, tokenPrefix = null, now }) {
+      assertEpoch(now, 'now');
+      return runInTransaction(() => {
+        const existing = mapMcpToken(stmtGetMcpToken.get(userId));
+        const createdAt = existing ? existing.createdAt : now;
+        stmtUpsertMcpToken.run(
+          userId,
+          bindValue(Boolean(enabled)),
+          bindValue(tokenHash),
+          bindValue(tokenPrefix),
+          createdAt,
+          now,
+        );
+        return mapMcpToken(stmtGetMcpToken.get(userId));
+      });
+    },
+
+    findUserByMcpTokenHash(tokenHash) {
+      if (typeof tokenHash !== 'string' || tokenHash.length === 0) return null;
+      const mcp = mapMcpToken(stmtFindMcpTokenByHash.get(tokenHash));
+      if (!mcp) return null;
+      const user = mapUser(stmtFindUserById.get(mcp.userId));
+      if (!user) return null;
+      return {
+        user,
+        mcp: {
+          enabled: mcp.enabled,
+          tokenPrefix: mcp.tokenPrefix,
+          createdAt: mcp.createdAt,
+          updatedAt: mcp.updatedAt,
+        },
+      };
     },
   };
 }

@@ -30,6 +30,7 @@ export function createMemoryAuthRepository() {
   const userIdsByEmail = new Map();
   const codesById = new Map();
   const sessionsByTokenHash = new Map();
+  const mcpByUserId = new Map();
 
   function countOwners() {
     let count = 0;
@@ -204,6 +205,11 @@ export function createMemoryAuthRepository() {
           record.usedAt = now;
         }
       }
+      const mcp = mcpByUserId.get(user.id);
+      if (mcp) {
+        mcp.enabled = false;
+        mcp.updatedAt = now;
+      }
       return { ...user };
     },
 
@@ -265,6 +271,52 @@ export function createMemoryAuthRepository() {
         }
       }
       return { ...user };
+    },
+
+    getMcpTokenConfig(userId) {
+      const record = mcpByUserId.get(userId);
+      return record ? { ...record } : null;
+    },
+
+    upsertMcpTokenConfig({ userId, enabled, tokenHash = null, tokenPrefix = null, now }) {
+      assertEpoch(now, 'now');
+      if (tokenHash !== null) {
+        for (const [otherUserId, existing] of mcpByUserId) {
+          if (otherUserId !== userId && existing.tokenHash === tokenHash) {
+            throw new CloudError(409, 'mcp_token_conflict', 'MCP token hash already exists');
+          }
+        }
+      }
+      const prev = mcpByUserId.get(userId);
+      const next = {
+        userId,
+        enabled: Boolean(enabled),
+        tokenHash,
+        tokenPrefix,
+        createdAt: prev ? prev.createdAt : now,
+        updatedAt: now,
+      };
+      mcpByUserId.set(userId, next);
+      return { ...next };
+    },
+
+    findUserByMcpTokenHash(tokenHash) {
+      if (typeof tokenHash !== 'string' || tokenHash.length === 0) return null;
+      for (const mcp of mcpByUserId.values()) {
+        if (mcp.tokenHash !== tokenHash) continue;
+        const user = usersById.get(mcp.userId);
+        if (!user) return null;
+        return {
+          user: { ...user },
+          mcp: {
+            enabled: mcp.enabled,
+            tokenPrefix: mcp.tokenPrefix,
+            createdAt: mcp.createdAt,
+            updatedAt: mcp.updatedAt,
+          },
+        };
+      }
+      return null;
     },
   };
 }

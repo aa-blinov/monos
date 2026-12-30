@@ -146,6 +146,16 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
       body: JSON.stringify({ theme: 'nord' }),
     })).status, 200);
 
+    // Enable MCP for owner over SQLite
+    const mcpEnable = await (await fetch(`${s1.base}/api/cloud/mcp`, {
+      method: 'PUT',
+      headers: { origin: ORIGIN, cookie: ownerCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: true }),
+    })).json();
+    assert.equal(mcpEnable.enabled, true);
+    assert.match(mcpEnable.token, /^mcp_/);
+    env._ownerMcpToken = mcpEnable.token;
+
     // Isolation: member gets 404 on owner note
     assert.equal((await fetch(`${s1.base}/api/cloud/notes/${noteId}`, { headers: { cookie: memberCookie } })).status, 404);
   } finally {
@@ -155,6 +165,26 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
   // Restart on the same CLOUD_DATA_DIR and confirm persistence + re-sealed locked note!
   const s2 = await main(env);
   try {
+    // MCP token persists across restart and refuses locked notes
+    const mcpRes = await fetch(`${s2.base}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${env._ownerMcpToken}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'monos_tree', arguments: {} } }),
+    });
+    assert.equal(mcpRes.status, 200);
+    const mcpRaw = await mcpRes.text();
+    const mcpTree = (mcpRes.headers.get('content-type') || '').includes('text/event-stream')
+      ? JSON.parse(mcpRaw.split(/\r?\n/).find((l) => l.startsWith('data:')).slice(5).trim())
+      : JSON.parse(mcpRaw);
+    assert.match(mcpTree.result.content[0].text, /Secret\.md/);
+
+    // SPA fallback excludes /mcp
+    const mcpNoToken = await fetch(`${s2.base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(mcpNoToken.status, 401);
     const login = await fetch(`${s2.base}/api/cloud/auth/login`, {
       method: 'POST',
       headers: { origin: ORIGIN, 'content-type': 'application/json' },

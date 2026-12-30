@@ -395,7 +395,7 @@
   $: outlineColumnShown = outlineRevealed || (!$outlineHidden && headingCount >= OUTLINE_MIN_HEADINGS);
   $: outlineCollapsed = !outlineColumnShown;
   // The native menu draws its checkmarks from this.
-  $: updateMenuState({ hasNote: Boolean(currentFile?.path), editable: !lockedFilePath && !inConflict, focus: focusMode, outline: outlineColumnShown || outlineOpen, notePath: currentFile?.path || '', noteTitle: title || currentFile?.name || '' });
+  $: updateMenuState({ hasNote: Boolean(currentFile?.path), editable: !lockedFilePath && !inConflict, focus: focusMode, outline: outlineColumnShown || outlineOpen, noteId: currentFile?.id || '', notePath: currentFile?.path || '', noteTitle: title || currentFile?.name || '' });
   let title = '';
   let editedTitle = '';
   let fileInfo = null;
@@ -1680,7 +1680,8 @@
     // The desktop shell asks the page to flush before it closes the window; see
     // electron/main.cjs. Components are not destroyed on window close, so this hook
     // is the only chance to save then. A Local shell bridge only.
-    if (localMode) window.monosFlushPendingEdits = flushPendingEdits;
+    const isDesktopCloud = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud';
+    if (localMode || isDesktopCloud) window.monosFlushPendingEdits = flushPendingEdits;
     // In a browser, leaving the page with unsaved text asks first. The desktop shell
     // saves before it closes, and a prompt there would keep the window from closing.
     const inDesktopShell = /Electron\//.test(navigator.userAgent);

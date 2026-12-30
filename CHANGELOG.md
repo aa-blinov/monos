@@ -13,6 +13,13 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## Unreleased
 
+## 1.30.0 — 2026-12-30
+
+### Added
+
+- **Cloud MCP server with personal Bearer tokens.** Monos Cloud now exposes a stateless Streamable HTTP MCP endpoint at `/mcp` alongside a new **MCP** section in Cloud Settings (`/api/cloud/mcp`, `/api/cloud/mcp/token`). Each account manages one personal `mcp_…` token (stored only as a SHA-256 hash and 12-character prefix, shown once on enable or rotation, and automatically disabled on password recovery). AI agents get the same 19 note, tree, backlink, trash, and attachment tools plus `monos://tree` / `monos://note/{+path}` resources and `monos_read_note` / `monos_search` prompts, while locked notes are always refused and browser `Origin` headers are rejected.
+- **Native desktop app as a Cloud client.** The Electron desktop app now defaults to Monos Cloud (`https://monos.blinov.monster`) while letting you switch between Cloud and Local notes at any time from Settings, the Cloud sign-in footer, the native menu, or the offline fallback screen. Cloud mode runs under a strictly isolated preload (`electron/cloud-preload.cjs`) with no shell, terminal, or Local filesystem IPC channels, keeps native title bar, menus, and Cloud note printing, and falls back to a self-contained offline page when the server cannot be reached.
+
 ## 1.29.0 — 2026-12-23
 
 ### Added

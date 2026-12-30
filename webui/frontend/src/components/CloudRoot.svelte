@@ -4,6 +4,7 @@
   import { Button, Card, Notice, Spinner } from '@monos/ui';
   import CloudAuthView from './CloudAuthView.svelte';
   import CloudSessionBar from './CloudSessionBar.svelte';
+  import TitleBar from './TitleBar.svelte';
   import { localizedText } from '../lib/strings.js';
   import {
     bootstrapCloudSession,
@@ -99,6 +100,7 @@
 
 {#if $cloudSession.status === 'verified' && appReady}
   <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
+    <TitleBar title="Monos" />
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
         <div class="flex items-center justify-end px-4 py-2">
@@ -125,6 +127,7 @@
   </div>
 {:else if $cloudSession.status === 'unverified'}
   <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
+    <TitleBar title="Monos" />
     <div class="flex items-center justify-end px-4 py-2">
       <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} />
     </div>
@@ -132,6 +135,7 @@
   </div>
 {:else if $cloudSession.status === 'anonymous' || bootFailed}
   <div class="flex min-h-screen flex-col bg-canvas text-ink" data-testid="cloud-root">
+    <TitleBar title="Monos" />
     <CloudAuthView
       {path}
       initialError={bootFailed ? bootError : null}
@@ -141,8 +145,11 @@
     />
   </div>
 {:else}
-  <div class="flex h-screen flex-col items-center justify-center gap-3 bg-canvas text-ink" data-testid="cloud-loading">
-    <Spinner size="md" />
-    <p class="text-sm text-ink-soft">{$localizedText.cloud.loading}</p>
+  <div class="flex h-screen flex-col bg-canvas text-ink" data-testid="cloud-loading">
+    <TitleBar title="Monos" />
+    <div class="flex flex-1 flex-col items-center justify-center gap-3">
+      <Spinner size="md" />
+      <p class="text-sm text-ink-soft">{$localizedText.cloud.loading}</p>
+    </div>
   </div>
 {/if}

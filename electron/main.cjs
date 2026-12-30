@@ -14,6 +14,7 @@ const { linkDecision } = require('./link-policy.cjs');
 const { backgroundNotice } = require('./notify.cjs');
 const { hasCustomTitleBar, overlayColors, titleBarOptions, TITLEBAR_HEIGHT } = require('./titlebar.cjs');
 const { runMcpStdio } = require('./mcp-stdio.cjs');
+const { DEFAULT_CLOUD_URL, normalizeCloudUrl, readDesktopMode, writeDesktopMode } = require('./desktop-mode.cjs');
 
 const APP_DATA_DIR = 'MonosData';
 const APP_HOST = '127.0.0.1';
@@ -43,13 +44,22 @@ let windowFlush = null;
 let windowFlushDone = false;
 let quitFlushed = false;
 let backendStopped = false;
+let activeMode = 'cloud';
+let cloudUrl = DEFAULT_CLOUD_URL;
+let switchingMode = false;
+let terminalRegistered = false;
 let appOrigin = '';
+const offlinePageUrl = pathToFileURL(path.join(__dirname, 'cloud-offline.html')).href;
 // The folder the terminal opens in: the notes folder the backend uses (it may be one chosen in Settings).
 let notesDir = '';
 let killTerminals = () => {};
 let menuLocale = 'en';
 // What each window shows, by window. The menu follows the window that is in front.
 const windowStates = new Map();
+
+function emptyMenuState() {
+  return { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, noteId: '', notePath: '', noteTitle: '', recent: [], printAppearance: null };
+}
 
 /** Show the menu of the window that is in front. */
 function applyWindowState(sender) {
@@ -73,7 +83,7 @@ function applyMenuState() {
 const pendingMenuCommands = [];
 const MAX_PENDING_MENU_COMMANDS = 16;
 // What the window shows right now: the menu draws its checkmarks from this.
-let menuState = { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [], printAppearance: null };
+let menuState = emptyMenuState();
 
 function copyDirectoryIfMissing(source, target) {
   if (!source || !fs.existsSync(source) || fs.existsSync(target)) return;
@@ -120,14 +130,14 @@ function configureApplicationMenu() {
 
 // The menu bar. Every command it carries goes to the page, which owns the actions.
 function applyApplicationMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(menuLocale, sendMenuCommand, menuState)));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(menuLocale, sendMenuCommand, { ...menuState, mode: activeMode })));
   applyDockMenu();
 }
 
 // The menu under the Dock icon: the same commands, in the place macOS puts them.
 function applyDockMenu() {
   if (!app.dock) return;
-  const template = buildDockTemplate(menuLocale, sendMenuCommand, menuState);
+  const template = buildDockTemplate(menuLocale, sendMenuCommand, { ...menuState, mode: activeMode });
   app.dock.setMenu(Menu.buildFromTemplate(template));
 }
 
@@ -148,9 +158,17 @@ function revealInFinder(relativePath) {
 }
 
 function sendMenuCommand(command, payload) {
-  // «Показать в Finder» — дело оболочки: путь к заметке она уже знает.
+  if (command === 'switch-to-local') {
+    void switchMode('local');
+    return;
+  }
+  if (command === 'switch-to-cloud') {
+    void switchMode('cloud');
+    return;
+  }
+  // «Показать в Finder» — дело оболочки: путь к заметке она уже знает (только локальный режим).
   if (command === 'reveal-in-finder') {
-    revealInFinder(menuState.notePath);
+    if (activeMode === 'local') revealInFinder(menuState.notePath);
     return;
   }
   // «Печать…» — тоже дело оболочки: путь к заметке она знает и системный диалог печати открывает она.
@@ -180,7 +198,9 @@ function sendMenuCommand(command, payload) {
     // Bounded: while there is no window (a long first indexing, a dead backend) menu clicks would
     // otherwise queue without limit and replay as a burst of stale actions on the next load.
     while (pendingMenuCommands.length > MAX_PENDING_MENU_COMMANDS) pendingMenuCommands.shift();
-    if ((!win || win.isDestroyed()) && backendServer?.address?.()) createWindow(backendServer.address().port);
+    if ((!win || win.isDestroyed()) && (activeMode === 'cloud' || backendServer?.address?.())) {
+      void openActiveWindow();
+    }
     return;
   }
   win.webContents.send('menu:command', command, payload);
@@ -254,10 +274,36 @@ function flushPendingEdits(win) {
   return Promise.race([flush, timeout]);
 }
 
+async function ensureLocalBackend() {
+  if (backendServer?.address?.()) return backendServer.address().port;
+  backendStopped = false;
+  const port = await startBackend();
+  if (!terminalRegistered) {
+    terminalRegistered = true;
+    killTerminals = registerTerminal({
+      ipcMain,
+      getWindow: () => mainWindow,
+      getOrigin: () => (activeMode === 'local' ? appOrigin : ''),
+      getCwd: () => notesDir,
+    });
+  }
+  return port;
+}
+
+async function stopLocalBackend() {
+  killTerminals();
+  if (!backendModule?.stopServer || !backendServer) return;
+  const stopped = backendModule.stopServer().catch(() => {});
+  const budget = new Promise((resolve) => setTimeout(resolve, QUIT_STOP_TIMEOUT_MS));
+  await Promise.race([stopped, budget]);
+  backendServer = null;
+  backendStopped = true;
+}
+
 function focusMainWindow() {
   // The window may be closed while the app is still running: then a new one opens.
   if (!mainWindow || mainWindow.isDestroyed()) {
-    if (backendServer?.address?.()) createWindow(backendServer.address().port);
+    if (activeMode === 'cloud' || backendServer?.address?.()) void openActiveWindow();
     return;
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -270,18 +316,27 @@ let printing = false;
 
 async function printCurrentNote() {
   if (printing) return;
-  const notePath = String(menuState.notePath || '');
-  const address = backendServer?.address?.();
-  if (!notePath || !address) return;
   const appearance = menuState.printAppearance
     ? `&appearance=${encodeURIComponent(JSON.stringify(menuState.printAppearance))}`
     : '';
-  const url = `http://${APP_HOST}:${address.port}/api/print/note?path=${encodeURIComponent(notePath)}${appearance}`;
+  let url = '';
+  let precheck = null;
+  if (activeMode === 'cloud') {
+    if (!menuState.noteId) return;
+    url = `${appOrigin}/api/cloud/print/note?id=${encodeURIComponent(menuState.noteId)}${appearance}`;
+    precheck = () => session.defaultSession.fetch(url);
+  } else {
+    const notePath = String(menuState.notePath || '');
+    const address = backendServer?.address?.();
+    if (!notePath || !address) return;
+    url = `http://${APP_HOST}:${address.port}/api/print/note?path=${encodeURIComponent(notePath)}${appearance}`;
+    precheck = () => fetch(url);
+  }
   // Single-flight from the first await, not from after the precheck: two fast ⌘P presses both passed
   // the flag check while it was only set below, and both opened a print dialog.
   printing = true;
   // A sealed note answers with an error: the print dialog must not open on that page.
-  const response = await fetch(url).catch(() => null);
+  const response = await precheck().catch(() => null);
   if (!response?.ok) {
     const detail = response ? (await response.json().catch(() => ({}))).detail : null;
     printing = false;
@@ -329,6 +384,7 @@ function reportPrintFailure(reason) {
 // open it would hand the parent's bridge to a page nobody guards.
 function guardContents(contents) {
   const navigate = (event, targetUrl) => {
+    if (String(targetUrl || '').startsWith(offlinePageUrl)) return;
     const decision = linkDecision(targetUrl, appOrigin);
     if (decision.allow) return;
     event.preventDefault();
@@ -383,12 +439,26 @@ function trustedSender(event) {
   }
 }
 
+/** Desktop switcher/config IPC may also come from the bundled cloud-offline.html fallback page. */
+function trustedDesktopSender(event) {
+  if (trustedSender(event)) return true;
+  const sender = event?.sender;
+  if (!sender || sender.isDestroyed() || !mainWindow || mainWindow.isDestroyed() || sender !== mainWindow.webContents) {
+    return false;
+  }
+  const frameUrl = event.senderFrame ? event.senderFrame.url : sender.getURL();
+  return String(frameUrl || '').startsWith(offlinePageUrl);
+}
+
 /** The page's menu state, taken only in the shapes the menu templates actually read. */
 function sanitizeMenuState(patch) {
   if (!patch || typeof patch !== 'object') return {};
   const out = {};
   for (const key of ['hasNote', 'editable', 'outline', 'focus', 'sidebar', 'terminal']) {
     if (typeof patch[key] === 'boolean') out[key] = patch[key];
+  }
+  if (typeof patch.noteId === 'string') {
+    out.noteId = /^[0-9a-f-]{36}$/i.test(patch.noteId) ? patch.noteId : '';
   }
   if (typeof patch.notePath === 'string') out.notePath = patch.notePath.slice(0, 1000);
   if (typeof patch.noteTitle === 'string') out.noteTitle = patch.noteTitle.slice(0, 200);
@@ -430,9 +500,19 @@ ipcMain.on('titlebar:colors', (event, colors) => {
   }
 });
 
-function createWindow(port) {
+function loadOfflineFallback(win, reason = '') {
+  if (!win || win.isDestroyed()) return;
+  const target = new URL(offlinePageUrl);
+  target.searchParams.set('url', cloudUrl);
+  target.searchParams.set('lang', menuLocale);
+  if (reason) target.searchParams.set('reason', String(reason).slice(0, 120));
+  void win.loadURL(target.href);
+}
+
+function createWindow({ mode, targetUrl, port } = {}) {
   const icon = runtimeIconPath();
-  appOrigin = `http://${APP_HOST}:${port}`;
+  const isCloud = mode === 'cloud';
+  appOrigin = isCloud ? targetUrl : `http://${APP_HOST}:${port}`;
   if (icon && app.dock) app.dock.setIcon(icon);
 
   // The window opens where it was left. A window saved on a monitor that is now gone would open
@@ -444,6 +524,7 @@ function createWindow(port) {
     ? clampBoundsToDisplays(saved, displays)
     : { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
 
+  const preloadFile = isCloud ? 'cloud-preload.cjs' : 'preload.cjs';
   mainWindow = new BrowserWindow({
     ...bounds,
     minWidth: MIN_WIDTH,
@@ -453,8 +534,8 @@ function createWindow(port) {
     show: false,
     backgroundColor: '#282828',
     ...titleBarOptions(process.platform),
-    // The preload gives only this window the terminal bridge; windows it opens (the print view) get none.
-    webPreferences: { ...SECURE_WEB_PREFERENCES, preload: path.join(__dirname, 'preload.cjs') },
+    // Cloud gets a strictly isolated preload (no terminal, no filesystem, no Finder reveal).
+    webPreferences: { ...SECURE_WEB_PREFERENCES, preload: path.join(__dirname, preloadFile) },
   });
 
   if (process.platform !== 'darwin') mainWindow.setMenu(null);
@@ -462,8 +543,6 @@ function createWindow(port) {
   // The window's title is set from the note that is open (menu:state below). The page names its own title for a
   // browser tab ("Trash — Monos"); here that would replace the note's.
   mainWindow.webContents.on('page-title-updated', (event) => event.preventDefault());
-  // Links (such as the GitHub token help) open in the system browser, not in a new window inside the app.
-  // The guard itself is attached to every webContents on creation (guardContents above).
   // Правый клик: в тексте — родное меню macOS, в остальном — меню приложения (оно нарисовано в странице).
   // Меню Chromium с пунктами «Reload» и «Inspect» в приложении не появляется никогда.
   mainWindow.webContents.on('context-menu', (event, params) => {
@@ -484,16 +563,11 @@ function createWindow(port) {
   };
   mainWindow.on('resize', rememberWindow);
   mainWindow.on('move', rememberWindow);
-  // Closing the window must not drop the last edits: the page saves first, then the
-  // window closes. Components are not destroyed on close, so the page cannot do this itself.
-  // During a quit the flush already happened (see before-quit), so the close is not held.
-  // While a flush is running, further closes wait for that same flush instead of slipping past it;
-  // once it has saved, the close it triggers goes straight through.
   windowFlush = null;
   windowFlushDone = false;
   mainWindow.on('close', (event) => {
     writeWindowState(app.getPath('userData'), mainWindow.getNormalBounds());
-    if (quitFlushed || windowFlushDone) return;
+    if (quitFlushed || windowFlushDone || switchingMode) return;
     event.preventDefault();
     if (windowFlush) return;
     const win = mainWindow;
@@ -503,23 +577,18 @@ function createWindow(port) {
       if (saved && win && !win.isDestroyed()) win.close();
     });
   });
-  // A closed window's shells end with it, and its menu state stops pretending a note is open:
-  // on macOS the menu bar outlives the window, and stale state would print or reveal a closed note.
   const thisWindowId = mainWindow.id;
   mainWindow.on('closed', () => {
     killTerminals();
     windowStates.delete(thisWindowId);
     if (mainWindow && mainWindow.id === thisWindowId) {
       mainWindow = null;
-      menuState = { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, notePath: '', noteTitle: '', recent: [], printAppearance: null };
+      menuState = emptyMenuState();
       if (process.platform === 'darwin') applyApplicationMenu();
     }
   });
-  // The window came to the front: the menu shows its state again.
   mainWindow.on('focus', () => applyMenuState());
   mainWindow.once('ready-to-show', () => mainWindow?.show());
-  // Commands that came while there was no window (or its page was still loading) go to the page
-  // that has just loaded, in the order they arrived.
   mainWindow.webContents.on('did-finish-load', () => {
     if (!pendingMenuCommands.length) return;
     const queued = pendingMenuCommands.splice(0);
@@ -527,29 +596,79 @@ function createWindow(port) {
       for (const { command, payload } of queued) mainWindow.webContents.send('menu:command', command, payload);
     }
   });
-  // A failed load will not finish: drop the queued commands instead of replaying them, stale and
-  // repeated, at the next successful load.
-  mainWindow.webContents.on('did-fail-load', () => {
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     pendingMenuCommands.length = 0;
+    if (isCloud && isMainFrame && errorCode !== -3 && !String(validatedURL || '').startsWith(offlinePageUrl)) {
+      loadOfflineFallback(mainWindow, errorDescription || `ERR_${errorCode}`);
+    }
   });
-  mainWindow.loadURL(`${appOrigin}/`);
+  if (isCloud) {
+    mainWindow.loadURL(`${targetUrl}/`).catch((err) => loadOfflineFallback(mainWindow, err?.message || 'load_failed'));
+  } else {
+    mainWindow.loadURL(`${appOrigin}/`);
+  }
+}
+
+async function openActiveWindow() {
+  if (activeMode === 'cloud') {
+    if (process.platform === 'darwin') applyApplicationMenu();
+    createWindow({ mode: 'cloud', targetUrl: cloudUrl });
+    return;
+  }
+  const port = await ensureLocalBackend();
+  if (process.platform === 'darwin') applyApplicationMenu();
+  createWindow({ mode: 'local', port });
+}
+
+async function switchMode(nextMode, requestedUrl) {
+  if (switchingMode) return { ok: false, code: 'busy' };
+  const targetMode = nextMode === 'local' ? 'local' : 'cloud';
+  let nextCloudUrl = cloudUrl;
+  if (targetMode === 'cloud' && requestedUrl !== undefined) {
+    const normalized = normalizeCloudUrl(requestedUrl);
+    if (!normalized) return { ok: false, code: 'invalid_url' };
+    nextCloudUrl = normalized;
+  }
+  switchingMode = true;
+  try {
+    const previous = mainWindow;
+    if (previous && !previous.isDestroyed()) {
+      await flushPendingEdits(previous);
+    }
+    const saved = writeDesktopMode(app.getPath('userData'), { mode: targetMode, cloudUrl: nextCloudUrl });
+    activeMode = saved.mode;
+    cloudUrl = saved.cloudUrl;
+    menuState = emptyMenuState();
+    pendingMenuCommands.length = 0;
+
+    if (activeMode === 'local') {
+      await ensureLocalBackend();
+    }
+    if (previous && !previous.isDestroyed()) {
+      previous.destroy();
+    }
+    await openActiveWindow();
+    if (activeMode === 'cloud') {
+      await stopLocalBackend();
+    }
+    return { ok: true, mode: activeMode, cloudUrl };
+  } catch (error) {
+    console.error(error);
+    return { ok: false, code: 'switch_failed' };
+  } finally {
+    switchingMode = false;
+  }
 }
 
 async function boot() {
   try {
+    const initial = readDesktopMode(app.getPath('userData'));
+    activeMode = initial.mode;
+    cloudUrl = initial.cloudUrl;
     configureApplicationMenu();
     configureSessionPermissions();
-    const port = await startBackend();
-    killTerminals = registerTerminal({
-      ipcMain,
-      getWindow: () => mainWindow,
-      getOrigin: () => appOrigin,
-      getCwd: () => notesDir,
-    });
-    createWindow(port);
+    await openActiveWindow();
   } catch (error) {
-    // Приложение ещё не поднялось — язык интерфейса известен только по системе. The stack goes to the
-    // console, not the dialog: paths and internals in a screenshot help nobody reading the reason.
     console.error(error);
     dialog.showErrorBox(menuLocale === 'ru' ? 'Monos не запустился' : 'Monos failed to start', error?.message || String(error));
     app.quit();
@@ -567,10 +686,35 @@ ipcMain.on('menu:locale', (event, locale) => {
   if (process.platform === 'darwin') applyApplicationMenu();
 });
 
-// The page asks to show a note or a folder in Finder (the tree's context menu).
+// The page asks to show a note or a folder in Finder (the tree's context menu, Local mode only).
 ipcMain.handle('reveal-in-finder', (event, notePath) => {
-  if (!trustedSender(event)) return;
+  if (activeMode !== 'local' || !trustedSender(event)) return;
   revealInFinder(notePath);
+});
+
+// Desktop mode switcher and config (available to both Local and Cloud preloads plus cloud-offline.html).
+ipcMain.handle('desktop:get-config', (event) => {
+  if (!trustedDesktopSender(event)) return null;
+  return { mode: activeMode, cloudUrl, defaultCloudUrl: DEFAULT_CLOUD_URL };
+});
+
+ipcMain.handle('desktop:switch-to-local', (event) => {
+  if (!trustedDesktopSender(event)) return { ok: false, code: 'forbidden' };
+  return switchMode('local');
+});
+
+ipcMain.handle('desktop:switch-to-cloud', (event, url) => {
+  if (!trustedDesktopSender(event)) return { ok: false, code: 'forbidden' };
+  return switchMode('cloud', url);
+});
+
+ipcMain.handle('desktop:retry-cloud', (event) => {
+  if (!trustedDesktopSender(event)) return { ok: false, code: 'forbidden' };
+  if (activeMode === 'cloud' && mainWindow && !mainWindow.isDestroyed()) {
+    void mainWindow.loadURL(`${cloudUrl}/`).catch((err) => loadOfflineFallback(mainWindow, err?.message || 'load_failed'));
+    return { ok: true };
+  }
+  return switchMode('cloud', cloudUrl);
 });
 
 // A background event the person cannot see from the window: the system says it, not the app.
@@ -595,14 +739,14 @@ ipcMain.handle('notify', (event, payload) => {
 // A file dropped into the window opens the note, if it is one of the notes folder.
 // The page gets the answer and shows it there: a window over the text is not this app's style.
 ipcMain.handle('open-dropped-note', (event, filePath) => (
-  trustedSender(event) ? resolveDroppedNote(notesDir, filePath) : { ok: false, code: 'invalid' }
+  activeMode === 'local' && trustedSender(event) ? resolveDroppedNote(notesDir, filePath) : { ok: false, code: 'invalid' }
 ));
 
 // A path written in a note: the system opens it. The page asks for a file, a folder, an attachment or a
 // path of the person's own, and answers with what the path turned out to be (open-target.cjs), so the
 // page can say "not found" instead of guessing why nothing happened.
 ipcMain.handle('open-path', async (event, target) => {
-  if (!trustedSender(event)) return { ok: false, code: 'invalid' };
+  if (activeMode !== 'local' || !trustedSender(event)) return { ok: false, code: 'invalid' };
   const resolved = resolveOpenTarget(notesDir, target);
   if (!resolved.ok) return resolved;
   if (resolved.kind === 'folder') {
@@ -648,12 +792,13 @@ if (process.argv.includes('--mcp-stdio')) {
 }
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0 && backendServer?.address?.()) {
-    createWindow(backendServer.address().port);
+  if (BrowserWindow.getAllWindows().length === 0 && (activeMode === 'cloud' || backendServer?.address?.())) {
+    void openActiveWindow();
   }
 });
 
 app.on('window-all-closed', () => {
+  if (switchingMode) return;
   if (process.platform !== 'darwin') app.quit();
 });
 

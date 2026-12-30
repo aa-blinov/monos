@@ -52,3 +52,11 @@ contextBridge.exposeInMainWorld('monosWindow', {
   setTitleBarColors: (colors) => ipcRenderer.send('titlebar:colors', colors),
   onFullScreen: (callback) => listen('window:fullscreen', callback),
 });
+
+// Explicit mode switcher between Local and Cloud vaults.
+contextBridge.exposeInMainWorld('monosDesktop', {
+  mode: 'local',
+  getConfig: () => ipcRenderer.invoke('desktop:get-config'),
+  switchToCloud: (url) => ipcRenderer.invoke('desktop:switch-to-cloud', url),
+  switchToLocal: () => ipcRenderer.invoke('desktop:switch-to-local'),
+});

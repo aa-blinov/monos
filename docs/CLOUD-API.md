@@ -5,8 +5,9 @@ personal-vault parity (25 capabilities: notes CRUD/metadata/properties/color/ren
 folder tree with cursor paging, search, tags/categories/bulk-tag, links/backlinks/unlinked-mentions/
 neighbors/broken-links/graph, attachments CRUD/raw/thumb/trash/restore, templates, saved searches,
 preferences, opt-in locks with logout revocation, version history with restore, HTML-safe print, and
-versioned ZIP export/preview/import via `monos-transfer.json`). Hardware/OS-local surfaces (`settings.sync`,
-`localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`, `mcp`) stay strictly Local-only.
+versioned ZIP export/preview/import via `monos-transfer.json`). Hardware/OS-local surfaces (`settings.sync`, `localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`,
+`lan`) stay strictly Local-only. Cloud exposes its own stateless Streamable HTTP MCP server at `/mcp` with
+per-account Bearer tokens managed in Cloud Settings → MCP.
 Offline replica and PWA/offline clients remain separate later work. For production self-hosting with the
 built-in zero-dependency adapters (SQLite via `node:sqlite`, atomic filesystem object store, SMTP/webhook
 mailers, static Cloud SPA serving with CSP/HSTS, Docker/Caddy), see [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md).
@@ -116,6 +117,9 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET / PUT | `/api/cloud/templates` | `{ customTemplates, hiddenLibraryTemplateIds }` + Origin on PUT | `200 { ... }` |
 | GET / PUT | `/api/cloud/saved-searches` | array body + Origin on PUT | `200 [ ... ]` |
 | GET / PUT | `/api/cloud/preferences` | object body + Origin on PUT | `200 { ... }` |
+| GET / PUT | `/api/cloud/mcp` | session + verified; `{ enabled }` + Origin on PUT | `200 { enabled, hasToken, tokenPrefix, url, updatedAt }` (one-time `token` on first enable) |
+| POST | `/api/cloud/mcp/token` | session + verified + Origin | `200 { enabled, hasToken, tokenPrefix, url, updatedAt, token }` |
+| POST | `/mcp` | `Authorization: Bearer mcp_…`; rejects `Origin` (`403 origin`); no cookie | Streamable HTTP JSON / SSE (`200` / `202`) |
 | GET | `/api/cloud/print/note` | query `id` or `path` (HTML-escaped) | `200 text/html` |
 | GET | `/api/cloud/print/tree` | query `path` (HTML-escaped) | `200 text/html` |
 | POST | `/api/cloud/print/bundle` | `{ ids, path }` + Origin (HTML-escaped) | `200 text/html` |
@@ -362,6 +366,9 @@ unrecognized body-parser errors and any future codes are answered fail-closed an
 | 400 | `invalid_pagination` | `Invalid pagination` |
 | 401 | `invalid_credentials` | `Invalid email or password` |
 | 401 | `unauthorized` | `Authentication required` |
+| 401 | `mcp_token_required` | `MCP bearer token is required` |
+| 401 | `invalid_mcp_token` | `MCP bearer token is invalid or disabled` |
+| 409 | `mcp_token_conflict` | `MCP token is already assigned` |
 | 403 | `origin` | `Origin is not allowed` |
 | 403 | `bootstrap_closed` | `Bootstrap is closed` |
 | 403 | `invalid_bootstrap_token` | `Invalid bootstrap token` |

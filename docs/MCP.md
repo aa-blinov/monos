@@ -786,6 +786,37 @@ Monos выбирает свободный порт при каждом запу�
 
 В разработении корень задаётся `NOTES_ROOT`, а команда stdio включает путь к Electron и каталогу приложения.
 
+## Monos Cloud MCP
+
+Начиная с Monos 1.30.0, **Monos Cloud** также предоставляет собственный stateless Streamable HTTP endpoint:
+
+```text
+https://monos.blinov.monster/mcp
+```
+
+Управление находится в **Настройки → MCP** (раздел Cloud Settings):
+
+- Один персональный токен `mcp_…` на аккаунт (на сервере хранятся только SHA-256 хеш и префикс из 12 символов; полный токен показывается один раз при первом включении или при выпуске нового).
+- Включение и выключение доступа (`GET` / `PUT /api/cloud/mcp`), перевыпуск токена (`POST /api/cloud/mcp/token`).
+- Сброс пароля автоматически отключает MCP-токен аккаунта (`enabled = 0`).
+- Авторизация только через заголовок `Authorization: Bearer mcp_…`. Запросы с браузерным `Origin` отклоняются с `403 origin`, без токена — `401 mcp_token_required`, с неверным или отключённым токеном — `401 invalid_mcp_token`.
+- Заметки с паролем всегда отклоняются с `423 locked` — Cloud MCP не имеет доступа к разблокированным сессиям браузера.
+- Доступны те же 19 инструментов (`monos_search`, `monos_read_note`, `monos_create_note`, `monos_update_note`, `monos_trash_note`, `monos_tree`, `monos_tree_children`, `monos_backlinks`, `monos_rename_note`, `monos_move_note`, `monos_list_trash`, `monos_restore_note`, `monos_list_attachments`, `monos_read_attachment`, `monos_upload_attachment`, `monos_rename_attachment`, `monos_trash_attachment`, `monos_list_attachment_trash`, `monos_restore_attachment`), ресурсы `monos://tree` и `monos://note/{+path}`, и промпты `monos_read_note` и `monos_search`.
+- Пример конфигурации клиента (Claude Code, Cursor, VS Code и др.):
+
+```json
+{
+  "mcpServers": {
+    "monos-cloud": {
+      "url": "https://monos.blinov.monster/mcp",
+      "headers": {
+        "Authorization": "Bearer mcp_ВАШ_ТОКЕН"
+      }
+    }
+  }
+}
+```
+
 ## Проверка вручную
 
 Перед выпуском или после изменения MCP:

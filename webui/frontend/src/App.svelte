@@ -366,6 +366,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // bridge when the window opens, which can be after the runtime was configured.
   const menuBridge = typeof window !== 'undefined' ? window.monosMenu : null;
   const menuEnabled = localMode && Boolean(menuBridge);
+  // Desktop Cloud client exposes a strictly isolated bridge (no shell, terminal, or Local menu IPC).
+  const desktopCloudBridge = !localMode && typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
+    ? window.monosDesktop
+    : null;
   // The agent terminal bridge, same threat model as the menu: a shell object may
   // exist while the runtime is Cloud, and nothing Local may run because of it.
   const terminalEnabled = localMode && Boolean(terminalBridge);
@@ -377,6 +381,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   }
   // The menu speaks the interface language.
   $: if (menuEnabled) menuBridge?.setLocale($locale);
+  else if (desktopCloudBridge) desktopCloudBridge.setMenuLocale?.($locale);
   // The document speaks it too: a screen reader reads the page with the right voice.
   $: document.documentElement.lang = $locale;
   let windowTitle = '';
@@ -386,6 +391,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // The menu also shows what the window shows: the checkmarks and the items that need a note.
   $: updateMenuState({ sidebar: $sidebarOpen, terminal: $terminalOpen, printAppearance });
   $: if (menuEnabled) menuBridge?.setState($menuState);
+  else if (desktopCloudBridge) desktopCloudBridge.setMenuState?.($menuState);
   // The Help takes its topic from the address when it opens; asking for a topic while it is open
   // remounts it, so the topic is applied.
   let helpRequest = 0;
@@ -508,11 +514,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let stopNoteChanges = () => {};
   let stopNoteLinks = () => {};
   let stopMenuCommands = () => {};
+  let stopDesktopMenuCommands = () => {};
   onDestroy(() => {
     stopAutoSync();
     stopNoteChanges();
     stopNoteLinks();
     stopMenuCommands();
+    stopDesktopMenuCommands();
   });
 
   /**
@@ -606,6 +614,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       });
     }
     stopMenuCommands = menuEnabled ? (menuBridge?.onCommand?.(runMenuCommand) || (() => {})) : (() => {});
+    stopDesktopMenuCommands = desktopCloudBridge ? (desktopCloudBridge.onMenuCommand?.(runMenuCommand) || (() => {})) : (() => {});
     if (caps.settings) void applyShellSettings();
     if (caps.templates) void loadTemplateSettings();
     // Pull on launch and every few minutes. Uploads stay manual; a stale device

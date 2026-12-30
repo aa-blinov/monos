@@ -143,6 +143,7 @@ export async function startServer({
         });
         // Cleanup policy: remove the persistent lifecycle listener once closed.
         server.removeListener('error', handleServerError);
+        if (typeof app.locals?.closeMcp === 'function') await app.locals.closeMcp();
         if (typeof onStop === 'function') await onStop();
       } catch (err) {
         // A failed close clears the latch so stop() can be retried.

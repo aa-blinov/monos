@@ -235,6 +235,27 @@
   let mcpCopied = '';
   let mcpCopyTimer;
   let confirmingMcpRenew = false;
+  const localDesktopBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'local'
+    ? window.monosDesktop
+    : null;
+  let desktopCloudUrl = 'https://monos.blinov.monster';
+  let desktopCloudUrlDirty = false;
+  let desktopCloudBusy = false;
+  let desktopCloudError = '';
+
+  async function switchLocalDesktopToCloud() {
+    if (!localDesktopBridge || desktopCloudBusy) return;
+    desktopCloudBusy = true;
+    desktopCloudError = '';
+    try {
+      const res = await localDesktopBridge.switchToCloud(desktopCloudUrl);
+      if (res && res.ok === false) desktopCloudError = $localizedText.cloud.desktop.invalidUrl;
+    } catch {
+      desktopCloudError = $localizedText.cloud.desktop.invalidUrl;
+    } finally {
+      desktopCloudBusy = false;
+    }
+  }
   // The address the QR code shows: the one picked, or the first one.
   let qrUrl = '';
   $: shownQrUrl = lan.urls.includes(qrUrl) ? qrUrl : (lan.urls[0] || '');
@@ -244,6 +265,14 @@
     loadLanAccess();
     loadMcp();
     loadStorage();
+    if (localDesktopBridge) {
+      try {
+        const cfg = await localDesktopBridge.getConfig();
+        if (!desktopCloudUrlDirty && (cfg?.cloudUrl || cfg?.defaultCloudUrl)) desktopCloudUrl = cfg.cloudUrl || cfg.defaultCloudUrl;
+      } catch {
+        // keep default URL
+      }
+    }
   });
 
   // The two reports under "Advanced" read every note on disk; they run when that section is first opened,
@@ -1890,6 +1919,34 @@
           />
         {/if}
       </div>
+
+      {#if localDesktopBridge}
+        <div class="space-y-3 border-t border-[var(--border-subtle)] pt-6" data-testid="local-desktop-cloud-section">
+          <div class="space-y-1">
+            <h3 class="text-sm font-bold text-[var(--text-primary)]">{$localizedText.cloud.desktop.switchToCloud}</h3>
+            <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.cloud.desktop.hint}</p>
+          </div>
+          <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={switchLocalDesktopToCloud}>
+            <label for="local-desktop-cloud-url" class="min-w-56 flex-1 space-y-1">
+              <span class="text-xs text-[var(--text-secondary)]">{$localizedText.cloud.desktop.serverLabel}</span>
+              <FieldControl
+                id="local-desktop-cloud-url"
+                type="url"
+                bind:value={desktopCloudUrl}
+                on:input={() => { desktopCloudUrlDirty = true; }}
+                placeholder={$localizedText.cloud.desktop.serverPlaceholder}
+                disabled={desktopCloudBusy}
+              />
+            </label>
+            <Button variant="secondary" size="sm" type="submit" disabled={desktopCloudBusy}>
+              {$localizedText.cloud.desktop.switchToCloud}
+            </Button>
+          </form>
+          {#if desktopCloudError}
+            <p role="alert" class="text-xs text-[var(--red-text)]">{desktopCloudError}</p>
+          {/if}
+        </div>
+      {/if}
     </section>
 
     <!-- Conflicts -->

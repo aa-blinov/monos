@@ -267,3 +267,23 @@ test('the right-click menu in the text is the system one, in the interface langu
     ['Cut', 'Copy', 'Paste', 'Delete', 'Select All'],
   );
 });
+
+test('cloud mode menu omits Finder reveal and Terminal and offers switching back to Local Notes', () => {
+  const sent = [];
+  const cloudTemplate = buildMenuTemplate('en', (command) => sent.push(command), { mode: 'cloud', hasNote: true });
+  const appMenu = cloudTemplate.find((menu) => menu.label === 'Monos');
+  const switchToLocal = appMenu.submenu.find((entry) => entry.label === 'Switch to Local Notes');
+  assert.ok(switchToLocal);
+  switchToLocal.click();
+  const noteMenu = cloudTemplate.find((menu) => menu.label === 'Note');
+  assert.equal(noteMenu.submenu.find((entry) => entry.label === 'Reveal in Finder'), undefined);
+  const viewMenu = cloudTemplate.find((menu) => menu.label === 'View');
+  assert.equal(viewMenu.submenu.find((entry) => entry.label === 'Terminal'), undefined);
+
+  const localTemplate = buildMenuTemplate('ru', (command) => sent.push(command), { mode: 'local', hasNote: true });
+  const localApp = localTemplate.find((menu) => menu.label === 'Monos');
+  const switchToCloud = localApp.submenu.find((entry) => entry.label === 'Перейти в Monos Cloud');
+  assert.ok(switchToCloud);
+  switchToCloud.click();
+  assert.deepEqual(sent, ['switch-to-local', 'switch-to-cloud']);
+});

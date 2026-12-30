@@ -591,3 +591,30 @@ test('Settings копирует путь к папке заметок одной
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(folder));
   await waitFor(() => expect(copy.textContent.trim()).toBe(uiText.settings.storageCopied));
 });
+
+test('Settings shows Switch to Monos Cloud section when running in desktop Local mode', async () => {
+  const switchToCloud = vi.fn(async () => ({ ok: false }));
+  window.monosDesktop = {
+    mode: 'local',
+    getConfig: vi.fn(async () => ({ cloudUrl: 'https://cloud.example.com' })),
+    switchToCloud,
+    switchToLocal: vi.fn(async () => ({ ok: true })),
+  };
+  const fetchMock = createFetchMock();
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  try {
+    render(Settings);
+    const section = screen.getByTestId('local-desktop-cloud-section');
+    const urlInput = within(section).getByLabelText(uiText.cloud.desktop.serverLabel);
+    await waitFor(() => expect(urlInput.value).toBe('https://cloud.example.com'));
+
+    await fireEvent.input(urlInput, { target: { value: 'http://bad.example' } });
+    await fireEvent.click(within(section).getByRole('button', { name: uiText.cloud.desktop.switchToCloud }));
+    await waitFor(() => expect(switchToCloud).toHaveBeenCalledWith('http://bad.example'));
+    await waitFor(() => expect(section.textContent).toContain(uiText.cloud.desktop.invalidUrl));
+  } finally {
+    delete window.monosDesktop;
+  }
+});

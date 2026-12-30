@@ -51,8 +51,15 @@ backlinks, unlinked mentions, note map, attachments (upload, preview/download, t
 restore, templates, opt-in AES-256-GCM note locking (re-sealed on logout, recovery, or restart), version
 history view and restore, HTML-safe print, Cloud Settings (`CloudSettings.svelte`), and versioned
 `monos-transfer.json` ZIP export/preview/import (also emitted by Local ZIP exports). Hardware/OS-local
-capabilities (`settings.sync`, `localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`,
-`mcp`) remain strictly Local-only.
+capabilities (`settings.sync`, `localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`, `lan`) remain strictly Local-only.
+
+Starting in `v1.30.0`, Monos Cloud also includes a stateless Streamable HTTP **MCP server** (`/mcp`) with
+per-account Bearer tokens managed in Cloud Settings → MCP (SHA-256 hash stored, shown once on enable or
+rotation, disabled automatically on password recovery, `Origin` rejected, locked notes always refused),
+and the **Electron desktop app** defaults to Monos Cloud (`https://monos.blinov.monster`) while remaining
+switchable between Cloud and Local notes at any time. Desktop Cloud mode runs with an isolated preload
+(`electron/cloud-preload.cjs` — no shell, terminal, or Local filesystem access), native title bar/menus,
+Cloud note printing, and a self-contained offline fallback page.
 
 In `NODE_ENV=production`, `cloud/api` runs on built-in Node 22 adapters (SQLite WAL for auth, vault
 metadata, and rate limits; atomic filesystem store for versioned Markdown and attachment blobs; SMTP or
@@ -62,8 +69,8 @@ multi-stage `Dockerfile`, `cloud/deploy/` Compose + Caddy TLS template, and
 [docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in
 [docs/architecture.md](docs/architecture.md).
 
-This release still explicitly does **not** ship PWA or offline clients, the offline replica, a desktop
-Cloud client, or multi-node horizontal scaling. Login equalizes the Argon2id work factor and the generic
+This release still explicitly does **not** ship PWA or offline clients, the offline replica, or multi-node
+horizontal scaling. Login equalizes the Argon2id work factor and the generic
 request routes return uniform bodies, but these do not eliminate timing side channels —
 verification/recovery mail timing can still differ between known and unknown accounts, an accepted residual
 mitigated by rate limiting rather than a claim that timing cannot reveal account existence.

@@ -115,8 +115,10 @@ The Vite dev server proxies `/api/*` requests to the backend.
 
 `cloud/api/` is an independent Node.js service (its own package, entry point, and tests) for the approved
 account-based Cloud direction. It does not import the local backend (`webui/backend/`) or the Electron
-shell, and **Cloud has no Local filesystem, Git, terminal, LAN, MCP, or Electron bridge access**. Local and
+shell, and **Cloud has no Local filesystem, Git, terminal, LAN, or Electron bridge access**. Local and
 Cloud are independent data worlds with independent identities and storage; nothing synchronizes them.
+Cloud runs its own stateless Streamable HTTP MCP endpoint (`/mcp`) with per-account Bearer tokens managed
+in Cloud Settings → MCP (`cloud/api/src/mcp/`).
 
 - **Explicit adapters and composition.** `createApp({ repo, mailer, rateLimitStore, config, clock })`
   composes only explicit adapters and only a config produced by `loadConfig`. Every repository, mailer, and
@@ -153,10 +155,10 @@ Cloud are independent data worlds with independent identities and storage; nothi
   `NoteRef`: the UUID authorizes Cloud requests while `path` is display-only, and the same portable name in
   Local and Cloud produces distinct refs with no cross-adapter call and no synchronization. The Cloud
   capability set in full parity is all 25 portable capabilities (`CLOUD_PARITY_CAPABILITIES`) plus
-  `cloud.session`; the 8 hardware/OS-local capabilities (`settings.sync`, `localGit`, `terminal`,
-  `nativeMenu`, `localFiles`, `localPublish`, `lan`, `mcp`) stay strictly Local-only. Cloud Settings renders
+  `cloud.session`; the 7 remaining hardware/OS-local capabilities (`settings.sync`, `localGit`, `terminal`,
+  `nativeMenu`, `localFiles`, `localPublish`, `lan`) stay strictly Local-only. Cloud Settings renders
   in a dedicated `CloudSettings.svelte` (Appearance via `/api/cloud/preferences`, Data ZIP export/previewed
-  import via `monos-transfer.json`, and Account/invites/logout) so Local `Settings.svelte` never mounts in
+  import via `monos-transfer.json`, MCP via `/api/cloud/mcp`, and Account/invites/logout/desktop server switcher) so Local `Settings.svelte` never mounts in
   Cloud. Local-only screens and actions are absent or truthfully unavailable, no dead control issues a request,
   and no code path falls back to Local on a 401 or network failure. The server presenter derives DTO fields
   with the only approved frontend imports (`parseFrontmatter` and `cardExcerpt` — pure presentation), and
@@ -176,12 +178,18 @@ Cloud are independent data worlds with independent identities and storage; nothi
   files byte-identical. Browser acceptance runs through `webui/frontend/playwright.cloud.config.js` (the
   two Cloud specs only, `workers: 1`, `retries: 0`, a fresh parent stand per spec file) against the real
   composition and fails on any Local API or Electron bridge attempt.
+- **Desktop Cloud client.** The Electron desktop app (`electron/main.cjs`, `electron/desktop-mode.cjs`)
+  defaults to Monos Cloud (`https://monos.blinov.monster`) and lets users switch between Cloud and Local
+  notes anytime. Cloud windows load a strictly isolated preload (`electron/cloud-preload.cjs` — only
+  `monosWindow` and `monosDesktop`, zero shell/terminal/filesystem/Local-menu IPC), fall back to
+  `electron/cloud-offline.html` on load failure, and keep native title bar, menus, and Cloud note printing.
 - **Status.** The identity foundation, full portable personal-vault parity (25 capabilities plus
-  `cloud.session`), explicit `monos-transfer.json` ZIP export/preview/import, and the single-node
-  production runtime (SQLite, filesystem objects, SMTP/webhook mail, static SPA serving with CSP/HSTS,
-  `Dockerfile`, root `compose.yaml`, and `cloud/deploy/` Compose + Caddy kit) are implemented and documented in
-  [CLOUD-API.md](CLOUD-API.md) and [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md). Offline PWA clients, the offline
-  replica, desktop Cloud, and multi-node horizontal scaling are not shipped.
+  `cloud.session`), Cloud MCP (`/mcp` with per-account Bearer tokens), explicit `monos-transfer.json` ZIP
+  export/preview/import, the single-node production runtime (SQLite, filesystem objects, SMTP/webhook mail,
+  static SPA serving with CSP/HSTS, `Dockerfile`, root `compose.yaml`, and `cloud/deploy/` Compose + Caddy
+  kit), and the switchable Electron desktop Cloud client are implemented and documented in
+  [CLOUD-API.md](CLOUD-API.md), [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md), and [MCP.md](MCP.md). Offline PWA
+  clients, the offline replica, and multi-node horizontal scaling are not shipped.
 
 ## Data model
 
