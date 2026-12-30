@@ -1,4 +1,5 @@
 import { get } from './api/client.js';
+import { isSupportedLocale } from './strings.js';
 import { getVaultRuntime } from './vault/runtime.js';
 
 const THEME_MODES = ['system', 'light', 'dark'];
@@ -12,12 +13,12 @@ function runtimeSafe() {
 }
 
 /**
- * Load shell settings (theme, themeMode) from the server.
+ * Load shell settings (theme, themeMode, locale) from the server.
  * In Cloud mode reads /api/cloud/preferences; never calls Local /api/settings.
  * Returns null on any failure, never throws.
  *
  * @param {{ [k: string]: any }} themes - the themes map for validation
- * @returns {Promise<{ theme?: string, themeMode?: string, all: object } | null>} `all` is the whole settings object:
+ * @returns {Promise<{ theme?: string, themeMode?: string, locale?: string, all: object } | null>} `all` is the whole settings object:
  *   the ordinary preferences (see startPreferenceSync) are read out of it.
  */
 export async function loadShellSettings(themes) {
@@ -34,6 +35,9 @@ export async function loadShellSettings(themes) {
     }
     if (THEME_MODES.includes(settings.themeMode)) {
       result.themeMode = settings.themeMode;
+    }
+    if (isSupportedLocale(settings.locale)) {
+      result.locale = settings.locale;
     }
     return result;
   } catch {

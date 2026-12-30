@@ -57,7 +57,12 @@ export function createMemoryVaultRepository() {
     let list = noteVersions.get(noteId);
     if (!list) { list = []; noteVersions.set(noteId, list); }
     list.unshift({ version, createdAt, summary });
-    if (list.length > 200) list.length = 200;
+    if (list.length > 200) {
+      const pruned = list.slice(200).map((item) => item.version);
+      list.length = 200;
+      return pruned;
+    }
+    return [];
   }
 
   return {
@@ -137,8 +142,8 @@ export function createMemoryVaultRepository() {
       }
       note.currentVersion = nextVersion;
       note.updatedAt = now;
-      recordVersion(vaultId, noteId, nextVersion, now, summary);
-      return { status: 'updated', note: { ...note } };
+      const prunedVersions = recordVersion(vaultId, noteId, nextVersion, now, summary);
+      return { status: 'updated', note: { ...note }, prunedVersions };
     },
 
     updateNotePath({ vaultId, noteId, newPath, now }) {
@@ -533,6 +538,29 @@ export function createMemoryVaultRepository() {
       for (const [k, v] of lockSessions.entries()) {
         if (v.userId === userId) lockSessions.delete(k);
       }
+    },
+
+    listActiveLockSessionsForVault({ sessionKey, vaultId }) {
+      const out = [];
+      for (const v of lockSessions.values()) {
+        if (v.sessionKey === sessionKey && v.vaultId === vaultId) out.push(v);
+      }
+      return out;
+    },
+
+    purgeExpiredAttachmentTrash({ cutoffMs }) {
+      const removedBlobIds = [];
+      for (const [vaultId, trashMap] of attachmentTrashByVaultId.entries()) {
+        for (const [batchId, batch] of trashMap.entries()) {
+          if (batch.deletedAt < cutoffMs) {
+            for (const item of batch.items || []) {
+              if (item.blobId) removedBlobIds.push({ vaultId, blobId: item.blobId });
+            }
+            trashMap.delete(batchId);
+          }
+        }
+      }
+      return removedBlobIds;
     },
   };
 }

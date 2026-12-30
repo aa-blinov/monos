@@ -6,9 +6,12 @@ folder tree with cursor paging, search, tags/categories/bulk-tag, links/backlink
 neighbors/broken-links/graph, attachments CRUD/raw/thumb/trash/restore, templates, saved searches,
 preferences, opt-in locks with logout revocation, version history with restore, HTML-safe print, and
 versioned ZIP export/preview/import via `monos-transfer.json`). Hardware/OS-local surfaces (`settings.sync`, `localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`,
-`lan`) stay strictly Local-only. Cloud exposes its own stateless Streamable HTTP MCP server at `/mcp` with
-per-account Bearer tokens managed in Cloud Settings → MCP.
-Offline replica and PWA/offline clients remain separate later work. For production self-hosting with the
+`lan`) stay strictly Local-only. Cloud exposes its own stateless Streamable HTTP MCP server at `/mcp` with per-account Bearer tokens
+(including named tokens and an activity audit log) managed in Cloud Settings → MCP.
+Cloud also includes live cross-device/MCP updates over SSE (`GET /api/cloud/events`), SQLite FTS5 trigram
+search indexing, disk garbage collection for pruned versions and orphans, HTTP Range streaming for
+attachments, resized WebP/PDF thumbnails, async streaming ZIP exports, and an isolated offline shell
+(`cloud-sw.js`) with a user-scoped IndexedDB mirror and offline write queue. For production self-hosting with the
 built-in zero-dependency adapters (SQLite via `node:sqlite`, atomic filesystem object store, SMTP/webhook
 mailers, static Cloud SPA serving with CSP/HSTS, Docker/Caddy), see [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md).
 Any `/api` route not listed here answers `404 not_found`. For local startup, the loopback dev stand,
@@ -55,6 +58,15 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | POST | `/api/cloud/auth/login` | `{ email, password }` + Origin + rate limit | `200 { user }` + session cookie |
 | POST | `/api/cloud/auth/logout` | session + Origin; no rate limit | `204` empty + cleared cookie |
 | GET | `/api/cloud/auth/me` | session; no Origin, no rate limit | `200 { user }` |
+| POST | `/api/cloud/auth/change-password` | `{ currentPassword, newPassword, revokeOtherSessions }` + session + verified + Origin + rate limit | `200 { changed, revokedSessions }` |
+| GET | `/api/cloud/auth/sessions` | session + verified | `200 { sessions }` (never exposes `tokenHash`) |
+| DELETE | `/api/cloud/auth/sessions/:id` | session + verified + Origin | `200 { revoked, current }` |
+| POST | `/api/cloud/auth/sessions/revoke-others` | session + verified + Origin | `200 { revoked }` |
+| GET | `/api/cloud/auth/admin/users` | owner session + verified | `200 { users, invitations }` |
+| DELETE | `/api/cloud/auth/invitations/:id` | owner session + verified + Origin | `200 { revoked }` |
+| POST | `/api/cloud/auth/admin/users/:id/disable` | owner session + verified + Origin | `200 { user }` (revokes sessions & disables MCP) |
+| POST | `/api/cloud/auth/admin/users/:id/enable` | owner session + verified + Origin | `200 { user }` |
+| GET | `/api/cloud/events` | session + verified | `200 text/event-stream` (`vault_changed` SSE) |
 | POST | `/api/cloud/auth/recovery/request` | `{ email }` + Origin + rate limit | `204` empty, always generic |
 | POST | `/api/cloud/auth/recovery/confirm` | `{ code, password }` + Origin + rate limit | `204` empty (no session) |
 | GET | `/api/cloud/vault` | session + verified | `200 { vault, capabilities }` (25 `CLOUD_PARITY_CAPABILITIES`) |
@@ -108,8 +120,8 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | POST | `/api/cloud/attachments` | multipart or raw binary (`<= 50mb`) + Origin | `201 { ... }` |
 | GET | `/api/cloud/attachments/all` | session + verified | `200 { items, lockedNotes }` |
 | GET | `/api/cloud/attachments/orphans` | session + verified | `200 { items, lockedNotes }` |
-| GET | `/api/cloud/attachments/raw` | session + verified; query `path` (`nosniff`, CSP on SVG, attachment disposition on non-renderable) | `200` binary |
-| GET | `/api/cloud/attachments/thumb` | session + verified; query `path` | `200` binary |
+| GET | `/api/cloud/attachments/raw` | session + verified; query `path` (`nosniff`, CSP on SVG, attachment disposition on non-renderable, `ETag`, `Accept-Ranges`, `Range`) | `200` / `206` / `304` stream |
+| GET | `/api/cloud/attachments/thumb` | session + verified; query `path`, optional `w` (`64..1200`), `v` (WebP resize via `sharp`, PDF page-1 via `pdftoppm`) | `200 image/webp` or `304`/`404` |
 | POST | `/api/cloud/attachments/rename` | `{ path, newName }` + Origin | `200 { ... }` |
 | POST | `/api/cloud/attachments/delete` | `{ paths }` + Origin | `200 { ... }` |
 | GET | `/api/cloud/attachments/trash` | session + verified | `200 { batches, days }` |
@@ -118,6 +130,9 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET / PUT | `/api/cloud/saved-searches` | array body + Origin on PUT | `200 [ ... ]` |
 | GET / PUT | `/api/cloud/preferences` | object body + Origin on PUT | `200 { ... }` |
 | GET / PUT | `/api/cloud/mcp` | session + verified; `{ enabled }` + Origin on PUT | `200 { enabled, hasToken, tokenPrefix, url, updatedAt }` (one-time `token` on first enable) |
+| GET / POST | `/api/cloud/mcp/tokens` | session + verified; `{ name }` + Origin on POST | `200 { tokens }` / `201 { token, record, url }` |
+| DELETE | `/api/cloud/mcp/tokens/:id` | session + verified + Origin | `200 { revoked }` |
+| GET | `/api/cloud/mcp/audit` | session + verified; optional `limit` (1–100) | `200 { items }` |
 | POST | `/api/cloud/mcp/token` | session + verified + Origin | `200 { enabled, hasToken, tokenPrefix, url, updatedAt, token }` |
 | POST | `/mcp` | `Authorization: Bearer mcp_…`; rejects `Origin` (`403 origin`); no cookie | Streamable HTTP JSON / SSE (`200` / `202`) |
 | GET | `/api/cloud/print/note` | query `id` or `path` (HTML-escaped) | `200 text/html` |

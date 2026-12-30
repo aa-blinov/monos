@@ -1,6 +1,7 @@
 import { CloudError } from '../errors.js';
 import { assertValidEpochMs } from '../auth/time.js';
 import { bindValue } from './sqlite-db.js';
+import { escapeLikePattern, hydrateNoteFromIndexRow, quoteFtsTerm } from '../vault/indexer.js';
 
 function assertNow(now) {
   return assertValidEpochMs(now, 'invalid_epoch', 'now must be a nonnegative safe-integer epoch milliseconds');
@@ -101,10 +102,52 @@ export function createSqliteVaultRepository(handle) {
   const stmtListVersions = db.prepare(
     'SELECT version, created_at, summary FROM note_versions WHERE vault_id = ? AND note_id = ? ORDER BY seq DESC LIMIT 200',
   );
+  const stmtSelectPrunedVersions = db.prepare(
+    'SELECT version FROM note_versions WHERE vault_id = ? AND note_id = ? AND seq NOT IN (SELECT seq FROM note_versions WHERE vault_id = ? AND note_id = ? ORDER BY seq DESC LIMIT 200)',
+  );
   const stmtPruneVersions = db.prepare(
     'DELETE FROM note_versions WHERE vault_id = ? AND note_id = ? AND seq NOT IN (SELECT seq FROM note_versions WHERE vault_id = ? AND note_id = ? ORDER BY seq DESC LIMIT 200)',
   );
   const stmtDeleteVersionsForNote = db.prepare('DELETE FROM note_versions WHERE vault_id = ? AND note_id = ?');
+
+  const stmtUpsertNoteIndex = db.prepare(`
+    INSERT INTO note_index (note_id, vault_id, path, title, category, tags_json, props_json, pinned, favorite, locked, date, excerpt, links_json, attachment_refs_json, indexed_version)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(note_id) DO UPDATE SET
+      path = excluded.path,
+      title = excluded.title,
+      category = excluded.category,
+      tags_json = excluded.tags_json,
+      props_json = excluded.props_json,
+      pinned = excluded.pinned,
+      favorite = excluded.favorite,
+      locked = excluded.locked,
+      date = excluded.date,
+      excerpt = excluded.excerpt,
+      links_json = excluded.links_json,
+      attachment_refs_json = excluded.attachment_refs_json,
+      indexed_version = excluded.indexed_version
+  `);
+  const stmtDeleteNoteIndex = db.prepare('DELETE FROM note_index WHERE vault_id = ? AND note_id = ?');
+  const stmtUpdateNoteIndexPath = db.prepare('UPDATE note_index SET path = ? WHERE vault_id = ? AND note_id = ?');
+  const stmtDeleteFtsByNote = db.prepare('DELETE FROM notes_fts WHERE vault_id = ? AND note_id = ?');
+  const stmtInsertFts = db.prepare('INSERT INTO notes_fts (note_id, vault_id, path, title, tags, body) VALUES (?, ?, ?, ?, ?, ?)');
+  const stmtUpdateFtsPath = db.prepare('UPDATE notes_fts SET path = ? WHERE vault_id = ? AND note_id = ?');
+  const stmtListNoteIndex = db.prepare('SELECT * FROM note_index WHERE vault_id = ?');
+  const stmtListStaleNotes = db.prepare(`
+    SELECT n.id, n.vault_id, n.path, n.current_version, n.created_at, n.updated_at, n.color, n.last_opened
+    FROM notes n
+    LEFT JOIN note_index i ON i.note_id = n.id
+    WHERE n.vault_id = ? AND (i.note_id IS NULL OR i.indexed_version != n.current_version OR i.path != n.path)
+  `);
+  const stmtListAllNotesWithExtras = db.prepare(
+    'SELECT id, vault_id, path, current_version, created_at, updated_at, color, last_opened FROM notes WHERE vault_id = ?',
+  );
+  const stmtListOrphanIndexIds = db.prepare(`
+    SELECT i.note_id FROM note_index i
+    LEFT JOIN notes n ON n.id = i.note_id AND n.vault_id = i.vault_id
+    WHERE i.vault_id = ? AND n.id IS NULL
+  `);
 
   const stmtInsertTrashed = db.prepare(
     'INSERT OR REPLACE INTO trashed_notes (id, vault_id, original_path, current_version, created_at, updated_at, deleted_at, color, last_opened) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -168,7 +211,14 @@ export function createSqliteVaultRepository(handle) {
 
   function recordVersion(vaultId, noteId, version, createdAt, summary = '') {
     stmtInsertVersion.run(vaultId, noteId, version, createdAt, summary);
-    stmtPruneVersions.run(vaultId, noteId, vaultId, noteId);
+    const pruned = stmtSelectPrunedVersions.all(vaultId, noteId, vaultId, noteId).map((r) => r.version);
+    if (pruned.length > 0) stmtPruneVersions.run(vaultId, noteId, vaultId, noteId);
+    return pruned;
+  }
+
+  function deleteIndexRows(vaultId, noteId) {
+    stmtDeleteNoteIndex.run(vaultId, noteId);
+    stmtDeleteFtsByNote.run(vaultId, noteId);
   }
 
   function readKv(vaultId, key, fallback) {
@@ -191,6 +241,7 @@ export function createSqliteVaultRepository(handle) {
     const row = stmtFindNote.get(vaultId, noteId);
     if (!row) return null;
     stmtDeleteNote.run(vaultId, noteId);
+    deleteIndexRows(vaultId, noteId);
     stmtInsertTrashed.run(
       row.id,
       vaultId,
@@ -218,6 +269,7 @@ export function createSqliteVaultRepository(handle) {
 
   return {
     isMemoryAdapter: false,
+    supportsIndex: true,
 
     ensureVault({ userId, vaultId }) {
       return runInTransaction(() => {
@@ -273,8 +325,8 @@ export function createSqliteVaultRepository(handle) {
           return { status: 'conflict', note: mapNote(existing) };
         }
         stmtUpdateNoteVersion.run(nextVersion, now, vaultId, noteId, baseVersion);
-        recordVersion(vaultId, noteId, nextVersion, now, summary);
-        return { status: 'updated', note: mapNote(stmtFindNote.get(vaultId, noteId)) };
+        const prunedVersions = recordVersion(vaultId, noteId, nextVersion, now, summary);
+        return { status: 'updated', note: mapNote(stmtFindNote.get(vaultId, noteId)), prunedVersions };
       });
     },
 
@@ -287,6 +339,8 @@ export function createSqliteVaultRepository(handle) {
         if (taken && taken.id !== noteId) return { status: 'exists' };
         const oldPath = existing.path;
         stmtUpdateNotePath.run(newPath, now, vaultId, noteId);
+        stmtUpdateNoteIndexPath.run(newPath, vaultId, noteId);
+        stmtUpdateFtsPath.run(newPath, vaultId, noteId);
         ensureParentFolders(vaultId, newPath);
         const cfg = stmtGetFolderConfig.get(vaultId, oldPath);
         if (cfg) {
@@ -385,8 +439,9 @@ export function createSqliteVaultRepository(handle) {
         if (!existing) return null;
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteNote.run(vaultId, noteId);
+        deleteIndexRows(vaultId, noteId);
         stmtDeleteVersionsForNote.run(vaultId, noteId);
-        return { note: mapNote(existing), versions };
+        return { note: mapNote(existing), versions: [...new Set([existing.current_version, ...versions])] };
       });
     },
 
@@ -396,8 +451,9 @@ export function createSqliteVaultRepository(handle) {
         if (!trashed) return null;
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteTrashed.run(vaultId, noteId);
+        deleteIndexRows(vaultId, noteId);
         stmtDeleteVersionsForNote.run(vaultId, noteId);
-        return { note: mapTrashedNote(trashed), versions };
+        return { note: mapTrashedNote(trashed), versions: [...new Set([trashed.current_version, ...versions])] };
       });
     },
 
@@ -445,6 +501,8 @@ export function createSqliteVaultRepository(handle) {
         }
         for (const r of renames) {
           stmtUpdateNotePath.run(r.newPath, now, vaultId, r.id);
+          stmtUpdateNoteIndexPath.run(r.newPath, vaultId, r.id);
+          stmtUpdateFtsPath.run(r.newPath, vaultId, r.id);
         }
 
         const existingFolders = stmtListFolders.all(vaultId).map((f) => f.path);
@@ -681,6 +739,147 @@ export function createSqliteVaultRepository(handle) {
       for (const [k, v] of lockSessions.entries()) {
         if (v.userId === userId) lockSessions.delete(k);
       }
+    },
+
+    listActiveLockSessionsForVault({ sessionKey, vaultId }) {
+      const out = [];
+      for (const v of lockSessions.values()) {
+        if (v.sessionKey === sessionKey && v.vaultId === vaultId) out.push(v);
+      }
+      return out;
+    },
+
+    upsertNoteIndex({ vaultId, entry }) {
+      runInTransaction(() => {
+        stmtUpsertNoteIndex.run(
+          entry.noteId,
+          vaultId,
+          entry.path,
+          entry.title,
+          entry.category,
+          JSON.stringify(entry.tags || []),
+          JSON.stringify(entry.props || []),
+          entry.pinned ? 1 : 0,
+          entry.favorite ? 1 : 0,
+          entry.locked ? 1 : 0,
+          bindValue(entry.date ?? null),
+          entry.excerpt || '',
+          JSON.stringify(entry.links || []),
+          JSON.stringify(entry.attachmentRefs || []),
+          entry.indexedVersion,
+        );
+        stmtDeleteFtsByNote.run(vaultId, entry.noteId);
+        stmtInsertFts.run(
+          entry.noteId,
+          vaultId,
+          entry.path,
+          entry.ftsTitle || '',
+          entry.ftsTags || '',
+          entry.ftsBody || '',
+        );
+      });
+    },
+
+    deleteNoteIndex({ vaultId, noteId }) {
+      runInTransaction(() => deleteIndexRows(vaultId, noteId));
+    },
+
+    listStaleNotes({ vaultId }) {
+      return stmtListStaleNotes.all(vaultId).map((row) => ({
+        ...mapNote(row),
+        color: row.color ?? null,
+        lastOpened: row.last_opened ?? null,
+      }));
+    },
+
+    pruneOrphanIndexEntries({ vaultId }) {
+      runInTransaction(() => {
+        for (const row of stmtListOrphanIndexIds.all(vaultId)) {
+          deleteIndexRows(vaultId, row.note_id);
+        }
+      });
+    },
+
+    listIndexedNotes({ vaultId }) {
+      const indexRows = new Map(stmtListNoteIndex.all(vaultId).map((r) => [r.note_id, r]));
+      const noteRows = stmtListAllNotesWithExtras.all(vaultId);
+      const out = [];
+      for (const n of noteRows) {
+        const idxRow = indexRows.get(n.id);
+        if (!idxRow) continue;
+        out.push(hydrateNoteFromIndexRow(idxRow, {
+          ...mapNote(n),
+          color: n.color ?? null,
+          lastOpened: n.last_opened ?? null,
+        }));
+      }
+      return out;
+    },
+
+    searchFtsNoteIds({ vaultId, terms }) {
+      if (!Array.isArray(terms) || terms.length === 0) return null;
+      const trigramTerms = terms.filter((t) => t.length >= 3);
+      const shortTerms = terms.filter((t) => t.length > 0 && t.length < 3);
+
+      let matched = null;
+      if (trigramTerms.length > 0) {
+        const ftsQuery = trigramTerms.map(quoteFtsTerm).join(' AND ');
+        const rows = db.prepare('SELECT note_id FROM notes_fts WHERE vault_id = ? AND notes_fts MATCH ?').all(vaultId, ftsQuery);
+        matched = new Set(rows.map((r) => r.note_id));
+      }
+      for (const term of shortTerms) {
+        const like = `%${escapeLikePattern(term)}%`;
+        const rows = db.prepare(
+          "SELECT note_id FROM notes_fts WHERE vault_id = ? AND (path LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')",
+        ).all(vaultId, like, like, like, like);
+        const ids = new Set(rows.map((r) => r.note_id));
+        matched = matched === null ? ids : new Set([...matched].filter((id) => ids.has(id)));
+      }
+      return matched ? [...matched] : null;
+    },
+
+    listReferencedVersionsAndBlobs() {
+      const versionSet = new Set();
+      for (const r of db.prepare('SELECT vault_id, note_id, version FROM note_versions').all()) {
+        versionSet.add(`${r.vault_id}/${r.note_id}/${r.version}`);
+      }
+      for (const r of db.prepare('SELECT vault_id, id, current_version FROM notes').all()) {
+        versionSet.add(`${r.vault_id}/${r.id}/${r.current_version}`);
+      }
+      for (const r of db.prepare('SELECT vault_id, id, current_version FROM trashed_notes').all()) {
+        versionSet.add(`${r.vault_id}/${r.id}/${r.current_version}`);
+      }
+      const blobSet = new Set();
+      for (const r of db.prepare('SELECT vault_id, blob_id FROM attachments').all()) {
+        blobSet.add(`${r.vault_id}/${r.blob_id}`);
+      }
+      for (const r of db.prepare('SELECT vault_id, items_json FROM attachment_trash').all()) {
+        try {
+          for (const item of JSON.parse(r.items_json || '[]')) {
+            if (item?.blobId) blobSet.add(`${r.vault_id}/${item.blobId}`);
+          }
+        } catch { /* ignore malformed row */ }
+      }
+      return {
+        isVersionReferenced: ({ vaultId, noteId, version }) => versionSet.has(`${vaultId}/${noteId}/${version}`),
+        isBlobReferenced: ({ vaultId, blobId }) => blobSet.has(`${vaultId}/${blobId}`),
+      };
+    },
+
+    purgeExpiredAttachmentTrash({ cutoffMs }) {
+      return runInTransaction(() => {
+        const rows = db.prepare('SELECT vault_id, batch_id, items_json FROM attachment_trash WHERE deleted_at < ?').all(cutoffMs);
+        const removedBlobIds = [];
+        for (const row of rows) {
+          try {
+            for (const item of JSON.parse(row.items_json || '[]')) {
+              if (item?.blobId) removedBlobIds.push({ vaultId: row.vault_id, blobId: item.blobId });
+            }
+          } catch { /* ignore */ }
+          stmtDeleteAttachmentTrash.run(row.vault_id, row.batch_id);
+        }
+        return removedBlobIds;
+      });
     },
   };
 }

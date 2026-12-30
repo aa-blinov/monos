@@ -128,7 +128,7 @@
   <span class="pointer-events-none absolute -right-12 -top-16 h-32 w-32 rounded-full bg-[var(--note-glow)] blur-2xl"></span>
 
   <!-- `line-clamp` sets its own display: a `block` beside it wins and the title runs to any length. -->
-  <span class="relative shrink-0 font-serif {compact ? 'line-clamp-2 text-base' : 'block truncate text-lg sm:text-xl'} font-bold leading-tight tracking-tight break-words">
+  <span class="relative shrink-0 font-serif line-clamp-2 {compact ? 'text-base' : 'text-lg sm:text-xl'} font-bold leading-tight tracking-tight break-words">
     {#if note?.pinned}
       <!-- Pinned notes lead the board; the pin says why this one is first. The word is sr-only text:
            an aria-label on a bare svg without a role is not announced. -->
@@ -259,7 +259,7 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    height: 3.25em;
+    max-height: 3.25em;
     overflow: hidden;
   }
 </style>

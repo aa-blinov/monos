@@ -11,7 +11,7 @@ import {
   validatePortableFolderPath,
   validatePortableNotePath,
 } from './path.js';
-import { presentNoteDetail, presentNoteSummary } from './presenter.js';
+import { presentNoteDetail, presentNoteSummary, presentNoteSummaryFromIndex } from './presenter.js';
 import {
   applyBulkTagInContent,
   buildPropertyTable,
@@ -33,10 +33,12 @@ import {
   resolveWikiLink,
   suggestNotes,
 } from './links.js';
-import { searchVaultNotes } from './search.js';
+import { searchIndexedVaultNotes, searchVaultNotes, tokenizeQuery } from './search.js';
 import { isLockedNote, lockContent, readWithSession, sealWithSession, unlockContent } from './lock.js';
 import { renderPrintableNote, renderPrintableTree } from './print.js';
 import { buildZipBuffer, readZipEntries, TRANSFER_MANIFEST_FILE } from './archive.js';
+import { extractNoteIndexEntry } from './indexer.js';
+import { getAttachmentThumbnail, purgeOldThumbnails } from './thumbnails.js';
 
 export const CLOUD_PARITY_CAPABILITIES = Object.freeze([
   'notes.list', 'notes.read', 'notes.create', 'notes.update', 'notes.delete', 'notes.rename', 'notes.move',
@@ -216,11 +218,94 @@ export function createVaultService({
   clock = () => Date.now(),
   generateId,
   onDiagnostic,
+  eventBus = null,
+  thumbCacheDir = '',
 } = {}) {
   if (typeof generateId !== 'function') {
     throw new CloudError(500, 'invalid_service_config', 'createVaultService requires an explicit generateId function');
   }
   const diagnostic = typeof onDiagnostic === 'function' ? onDiagnostic : () => {};
+  const hasIndex = Boolean(repo?.supportsIndex);
+  const indexedVaults = new Set();
+
+  function publishChange(userId, event) {
+    if (!eventBus || !userId) return;
+    try {
+      eventBus.publish(userId, { type: 'vault_changed', ...event });
+    } catch {
+      // event fan-out must never break vault mutations
+    }
+  }
+
+  function syncNoteIndex(vaultId, record, rawContent) {
+    if (!hasIndex || !record) return;
+    try {
+      repo.upsertNoteIndex({ vaultId, entry: extractNoteIndexEntry(record, rawContent) });
+    } catch {
+      diagnostic('note_index_update_failed');
+    }
+  }
+
+  async function ensureVaultIndexed(vaultId) {
+    if (!hasIndex) return;
+    if (indexedVaults.has(vaultId)) {
+      const stale = repo.listStaleNotes({ vaultId });
+      if (stale.length === 0) return;
+      for (const rec of stale) {
+        try {
+          const obj = await objects.getVersion({ vaultId, noteId: rec.id, version: rec.currentVersion });
+          if (obj && typeof obj.content === 'string') syncNoteIndex(vaultId, rec, obj.content);
+        } catch {
+          diagnostic('note_index_hydrate_failed');
+        }
+      }
+      return;
+    }
+    repo.pruneOrphanIndexEntries?.({ vaultId });
+    const stale = repo.listStaleNotes({ vaultId });
+    for (const rec of stale) {
+      try {
+        const obj = await objects.getVersion({ vaultId, noteId: rec.id, version: rec.currentVersion });
+        if (obj && typeof obj.content === 'string') syncNoteIndex(vaultId, rec, obj.content);
+      } catch {
+        diagnostic('note_index_hydrate_failed');
+      }
+    }
+    indexedVaults.add(vaultId);
+  }
+
+  async function loadIndexedNotesForSession(vaultId, sessionKey = '') {
+    await ensureVaultIndexed(vaultId);
+    const items = repo.listIndexedNotes({ vaultId });
+    if (!sessionKey || typeof repo.listActiveLockSessionsForVault !== 'function') return items;
+    const activeLocks = repo.listActiveLockSessionsForVault({ sessionKey, vaultId });
+    if (!activeLocks || activeLocks.length === 0) return items;
+    const lockByNote = new Map(activeLocks.map((entry) => [entry.noteId, entry.lockSession]));
+    const out = [];
+    for (const item of items) {
+      const lockSession = item.locked ? lockByNote.get(item.id) : null;
+      if (!lockSession) {
+        out.push(item);
+        continue;
+      }
+      try {
+        const raw = await readRawContent(vaultId, item);
+        const plain = readWithSession(raw, lockSession);
+        const entry = extractNoteIndexEntry(item, plain);
+        out.push({
+          ...item,
+          ...entry,
+          locked: true,
+          unlocked: true,
+          indexed: true,
+          content: plain,
+        });
+      } catch {
+        out.push(item);
+      }
+    }
+    return out;
+  }
 
   async function ensureVaultId(userId) {
     const vault = await repo.ensureVault({ userId, vaultId: generateId() });
@@ -276,6 +361,12 @@ export function createVaultService({
       await cleanupNewObject({ vaultId, noteId, version: nextVersion });
       throw new NoteChangedError(result.note.currentVersion);
     }
+    if (Array.isArray(result.prunedVersions) && result.prunedVersions.length > 0) {
+      for (const oldVer of result.prunedVersions) {
+        await cleanupNewObject({ vaultId, noteId, version: oldVer });
+      }
+    }
+    syncNoteIndex(vaultId, result.note, storedContent);
     return result.note;
   }
 
@@ -323,6 +414,21 @@ export function createVaultService({
     async listNotes({ userId, limit, offset, sort = 'recent', tag = '', favorite = false, sessionKey = '' }) {
       assertPagination(limit, offset);
       const vaultId = await ensureVaultId(userId);
+      if (hasIndex) {
+        const all = await loadIndexedNotesForSession(vaultId, sessionKey);
+        let items = all.map(presentNoteSummaryFromIndex);
+        if (tag) {
+          const needle = String(tag).toLowerCase();
+          items = items.filter((item) => item.tags.some((t) => t.toLowerCase() === needle));
+        }
+        if (favorite) items = items.filter((item) => item.favorite);
+        if (sort === 'title' || sort === 'name') items.sort((a, b) => a.name.localeCompare(b.name));
+        else if (sort === 'opened') items.sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0) || b.updatedAt - a.updatedAt);
+        else if (sort === 'created') items.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+        else items.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+        const total = items.length;
+        return { notes: items.slice(offset, offset + limit), total };
+      }
       if (!tag && !favorite && sort === 'recent') {
         const page = await repo.listNotes({ vaultId, limit, offset });
         const notes = await Promise.all(
@@ -358,6 +464,16 @@ export function createVaultService({
       if (!tag && !favorite) {
         const all = await repo.listAllNotes({ vaultId });
         return all.length;
+      }
+      if (hasIndex) {
+        const all = await loadIndexedNotesForSession(vaultId, sessionKey);
+        let items = all.map(presentNoteSummaryFromIndex);
+        if (tag) {
+          const needle = String(tag).toLowerCase();
+          items = items.filter((item) => item.tags.some((t) => t.toLowerCase() === needle));
+        }
+        if (favorite) items = items.filter((item) => item.favorite);
+        return items.length;
       }
       const all = await loadAllReadableNotes(vaultId, sessionKey);
       let items = all.map((n) => presentNoteSummary(n, n.content, { locked: n.locked, unlocked: n.unlocked }));
@@ -486,6 +602,8 @@ export function createVaultService({
         }
         throw noteExists();
       }
+      syncNoteIndex(vaultId, result.note, storedContent);
+      publishChange(userId, { kind: 'note_created', noteId: result.note.id, path: displayPathOf(result.note.path), version: result.note.currentVersion });
       return { note: presentNoteDetail(result.note, await readRawContent(vaultId, result.note)), existed: false };
     },
 
@@ -498,6 +616,7 @@ export function createVaultService({
       if (r.locked && !r.unlocked) throw lockedError();
       const storedContent = r.locked ? sealWithSession(content, r.lockSession) : content;
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion, storedContent, now, summary: 'edited' });
+      publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
       return presentNoteDetail(updated, content, { locked: r.locked, unlocked: r.unlocked });
     },
 
@@ -514,6 +633,7 @@ export function createVaultService({
       const baseVersion = patch.baseVersion || existing.currentVersion;
       const storedContent = r.locked ? sealWithSession(nextPlain, r.lockSession) : nextPlain;
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion, storedContent, now, summary: 'metadata' });
+      publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
       return presentNoteDetail(updated, nextPlain, { locked: r.locked, unlocked: r.unlocked });
     },
 
@@ -527,6 +647,7 @@ export function createVaultService({
       const nextPlain = setFrontmatterKey(r.content, key, value, { remove });
       const storedContent = r.locked ? sealWithSession(nextPlain, r.lockSession) : nextPlain;
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: existing.currentVersion, storedContent, now, summary: 'property' });
+      publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
       return presentNoteDetail(updated, nextPlain, { locked: r.locked, unlocked: r.unlocked });
     },
 
@@ -534,6 +655,7 @@ export function createVaultService({
       const vaultId = await ensureVaultId(userId);
       const updated = await repo.setNoteColor({ vaultId, noteId, color });
       if (!updated) throw noteNotFound();
+      publishChange(userId, { kind: 'note_color', noteId: updated.id, path: displayPathOf(updated.path) });
       return { id: updated.id, path: displayPathOf(updated.path), color: updated.color };
     },
 
@@ -573,6 +695,7 @@ export function createVaultService({
         }
       }
       const linkInfo = await relinkVault(vaultId, [{ oldPath: moved.oldPath, newPath }], now, sessionKey);
+      publishChange(userId, { kind: 'note_renamed', noteId: note.id, path: displayPathOf(note.path), version: note.currentVersion });
       return { note: presentNoteDetail(note, plain, { locked: r.locked, unlocked: r.unlocked }), ...linkInfo };
     },
 
@@ -601,6 +724,7 @@ export function createVaultService({
         note = await writeVersionedNote({ vaultId, noteId, baseVersion: note.currentVersion, storedContent: stored, now, summary: 'moved' });
       }
       const linkInfo = await relinkVault(vaultId, [{ oldPath: moved.oldPath, newPath }], now, sessionKey);
+      publishChange(userId, { kind: 'note_moved', noteId: note.id, path: displayPathOf(note.path), version: note.currentVersion });
       return { note: presentNoteDetail(note, plain, { locked: r.locked, unlocked: r.unlocked }), ...linkInfo };
     },
 
@@ -622,6 +746,8 @@ export function createVaultService({
       const version = generateId();
       await objects.putVersion({ vaultId, noteId: newId, version, content: nextPlain });
       const created = await repo.insertNote({ vaultId, noteId: newId, path: targetPath, currentVersion: version, now, summary: 'duplicated' });
+      syncNoteIndex(vaultId, created.note, nextPlain);
+      publishChange(userId, { kind: 'note_created', noteId: created.note.id, path: displayPathOf(created.note.path), version: created.note.currentVersion });
       return presentNoteDetail(created.note, nextPlain);
     },
 
@@ -632,14 +758,20 @@ export function createVaultService({
         const removed = await repo.deleteNotePermanently({ vaultId, noteId })
           || await repo.deleteTrashedNotePermanently({ vaultId, noteId });
         if (!removed) throw noteNotFound();
-        for (const v of removed.versions) {
-          await cleanupNewObject({ vaultId, noteId, version: v });
+        if (typeof objects.deleteAllNoteVersions === 'function') {
+          try { await objects.deleteAllNoteVersions({ vaultId, noteId }); } catch { diagnostic('note_orphan_cleanup_failed'); }
+        } else {
+          for (const v of removed.versions) {
+            await cleanupNewObject({ vaultId, noteId, version: v });
+          }
         }
         if (sessionKey) await repo.deleteLockSession?.({ sessionKey, vaultId, noteId });
+        publishChange(userId, { kind: 'note_deleted', noteId, permanent: true });
         return { deleted: true, permanent: true, id: noteId };
       }
       const trashed = await repo.trashNote({ vaultId, noteId, now });
       if (!trashed) throw noteNotFound();
+      publishChange(userId, { kind: 'note_trashed', noteId: trashed.id, path: displayPathOf(trashed.originalPath) });
       return { deleted: true, permanent: false, id: trashed.id, path: displayPathOf(trashed.originalPath) };
     },
 
@@ -679,12 +811,19 @@ export function createVaultService({
       const res = await repo.restoreTrashedNote({ vaultId, noteId, targetPath, now });
       if (res.status === 'missing') throw noteNotFound();
       if (res.status === 'exists') throw noteExists();
+      if (hasIndex) {
+        try {
+          const obj = await objects.getVersion({ vaultId, noteId: res.note.id, version: res.note.currentVersion });
+          if (obj?.content !== undefined) syncNoteIndex(vaultId, res.note, obj.content);
+        } catch { diagnostic('note_index_update_failed'); }
+      }
+      publishChange(userId, { kind: 'note_restored', noteId: res.note.id, path: displayPathOf(res.note.path) });
       return { id: res.note.id, path: displayPathOf(res.note.path), name: res.note.path.split('/').pop().replace(/\.md$/i, '') };
     },
 
     async getTree({ userId, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       const folders = await repo.listFolders({ vaultId });
       const configs = await repo.getFolderConfigs({ vaultId });
 
@@ -715,7 +854,9 @@ export function createVaultService({
       for (const note of all) {
         const parentPortable = noteFolderOf(note.path);
         const parentNode = parentPortable ? ensureFolderNode(parentPortable) : root;
-        const summary = presentNoteSummary(note, note.content, { locked: note.locked, unlocked: note.unlocked });
+        const summary = note.indexed
+          ? presentNoteSummaryFromIndex(note)
+          : presentNoteSummary(note, note.content, { locked: note.locked, unlocked: note.unlocked });
         parentNode.children.push({
           id: summary.id,
           path: displayPathOf(note.path),
@@ -757,7 +898,7 @@ export function createVaultService({
       const cursorPos = hasCursor ? decodeTreeCursor(cursor, parentPath) : null;
 
       const vaultId = await ensureVaultId(userId);
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       const folders = await repo.listFolders({ vaultId });
       const configs = await repo.getFolderConfigs({ vaultId });
 
@@ -789,7 +930,9 @@ export function createVaultService({
         .filter((n) => noteFolderOf(n.path) === cleanParent)
         .map((n) => {
           const name = n.path.split('/').pop();
-          const summary = presentNoteSummary(n, n.content, { locked: n.locked, unlocked: n.unlocked });
+          const summary = n.indexed
+            ? presentNoteSummaryFromIndex(n)
+            : presentNoteSummary(n, n.content, { locked: n.locked, unlocked: n.unlocked });
           return {
             id: summary.id,
             path: displayPathOf(n.path),
@@ -836,11 +979,11 @@ export function createVaultService({
         ? {
             total_notes: all.length,
             pinned: all
-              .filter((n) => !n.locked && parseFrontmatter(n.content).pinned)
+              .filter((n) => !n.locked && (n.indexed ? n.pinned : parseFrontmatter(n.content).pinned))
               .map((n) => ({
                 id: n.id,
                 path: displayPathOf(n.path),
-                name: parseFrontmatter(n.content).title || n.path.split('/').pop().replace(/\.md$/i, ''),
+                name: (n.indexed ? n.title : parseFrontmatter(n.content).title) || n.path.split('/').pop().replace(/\.md$/i, ''),
               })),
           }
         : {};
@@ -872,6 +1015,7 @@ export function createVaultService({
       const valid = validatePortableFolderPath(clean);
       const vaultId = await ensureVaultId(userId);
       await repo.createFolder({ vaultId, path: valid });
+      publishChange(userId, { kind: 'folder_created', path: displayPathOf(valid) });
       return { path: displayPathOf(valid), name: valid.split('/').pop() };
     },
 
@@ -886,6 +1030,7 @@ export function createVaultService({
       const vaultId = await ensureVaultId(userId);
       const renames = await repo.renameFolder({ vaultId, oldPath: oldClean, newPath: newClean, now });
       const linkInfo = await relinkVault(vaultId, renames, now, sessionKey);
+      publishChange(userId, { kind: 'folder_renamed', path: displayPathOf(newClean) });
       return { path: displayPathOf(newClean), ...linkInfo };
     },
 
@@ -903,6 +1048,7 @@ export function createVaultService({
       const vaultId = await ensureVaultId(userId);
       const renames = await repo.renameFolder({ vaultId, oldPath: srcClean, newPath: newClean, now });
       const linkInfo = await relinkVault(vaultId, renames, now, sessionKey);
+      publishChange(userId, { kind: 'folder_moved', path: displayPathOf(newClean) });
       return { path: displayPathOf(newClean), ...linkInfo };
     },
 
@@ -912,6 +1058,7 @@ export function createVaultService({
       validatePortableFolderPath(clean);
       const vaultId = await ensureVaultId(userId);
       const trashed = await repo.deleteFolder({ vaultId, path: clean, now });
+      publishChange(userId, { kind: 'folder_deleted', path: displayPathOf(clean) });
       return { deleted: true, trashedCount: trashed.length };
     },
 
@@ -922,10 +1069,12 @@ export function createVaultService({
         const note = await repo.findNoteByPath({ vaultId, path: clean });
         if (!note) throw noteNotFound();
         if (color !== undefined) await repo.setNoteColor({ vaultId, noteId: note.id, color });
+        publishChange(userId, { kind: 'note_color', noteId: note.id, path: displayPathOf(clean) });
         return { path: displayPathOf(clean), icon: icon || null, color: color || null };
       }
       if (clean) validatePortableFolderPath(clean);
       const cfg = await repo.setFolderConfig({ vaultId, path: clean, icon, color });
+      publishChange(userId, { kind: 'folder_updated', path: displayPathOf(clean) });
       return { path: displayPathOf(clean), ...cfg };
     },
 
@@ -936,7 +1085,8 @@ export function createVaultService({
 
     async getTagStats({ userId, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = (await loadAllReadableNotes(vaultId, sessionKey)).filter((n) => !n.locked || n.unlocked);
+      const all = (hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey))
+        .filter((n) => !n.locked || n.unlocked);
       return collectTags(all);
     },
 
@@ -952,6 +1102,7 @@ export function createVaultService({
         await writeVersionedNote({ vaultId, noteId: note.id, baseVersion: note.currentVersion, storedContent: stored, now, summary: 'tag_rename' });
         updated += 1;
       }
+      if (updated > 0) publishChange(userId, { kind: 'tags_changed' });
       return { updated };
     },
 
@@ -982,37 +1133,47 @@ export function createVaultService({
         await writeVersionedNote({ vaultId, noteId: rec.id, baseVersion: rec.currentVersion, storedContent: stored, now, summary: 'bulk_tag' });
         updated += 1;
       }
+      if (updated > 0) publishChange(userId, { kind: 'tags_changed' });
       return { updated };
     },
 
     async listCategories({ userId, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = (await loadAllReadableNotes(vaultId, sessionKey)).filter((n) => !n.locked || n.unlocked);
+      const all = (hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey))
+        .filter((n) => !n.locked || n.unlocked);
       return collectCategories(all);
     },
 
     async getPropertyTable({ userId, query = '', sort = 'modified', dir = 'desc', limit = 500, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = (await loadAllReadableNotes(vaultId, sessionKey)).filter((n) => !n.locked || n.unlocked);
+      const all = (hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey))
+        .filter((n) => !n.locked || n.unlocked);
       const table = buildPropertyTable(all, { query, sort, dir, displayPathOf });
       return { ...table, rows: table.rows.slice(0, Math.max(1, Math.min(2000, Number(limit) || 500))) };
     },
 
     async search({ userId, query = '', limit = 50, offset = 0, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
+      if (hasIndex) {
+        const all = await loadIndexedNotesForSession(vaultId, sessionKey);
+        const tokens = tokenizeQuery(query);
+        const positiveTerms = tokens.filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
+        const ftsHitIds = positiveTerms.length > 0 ? repo.searchFtsNoteIds({ vaultId, terms: positiveTerms }) : null;
+        return searchIndexedVaultNotes(all, { query, ftsHitIds, limit, offset });
+      }
       const all = await loadAllReadableNotes(vaultId, sessionKey);
       return searchVaultNotes(all, { query, limit, offset });
     },
 
     async suggest({ userId, query = '', limit = 15, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       return suggestNotes(all, query, limit);
     },
 
     async resolveLink({ userId, name, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       return resolveWikiLink(all, name);
     },
 
@@ -1020,7 +1181,7 @@ export function createVaultService({
       const vaultId = await ensureVaultId(userId);
       const target = await repo.findNote({ vaultId, noteId });
       if (!target) throw noteNotFound();
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       return findBacklinks(all, noteId);
     },
 
@@ -1051,6 +1212,7 @@ export function createVaultService({
       if (!res.linked) return { linked: false };
       const stored = r.locked ? sealWithSession(res.content, r.lockSession) : res.content;
       const updated = await writeVersionedNote({ vaultId, noteId: source.id, baseVersion: source.currentVersion, storedContent: stored, now, summary: 'linked' });
+      publishChange(userId, { kind: 'note_updated', noteId: source.id, path: displayPathOf(source.path), version: updated.currentVersion });
       return { linked: true, version: updated.currentVersion };
     },
 
@@ -1058,19 +1220,19 @@ export function createVaultService({
       const vaultId = await ensureVaultId(userId);
       const target = await repo.findNote({ vaultId, noteId });
       if (!target) throw noteNotFound();
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       return findNeighbors(all, noteId);
     },
 
     async getBrokenLinks({ userId, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       return findBrokenLinks(all);
     },
 
     async getGraph({ userId, includeOrphans = true, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
+      const all = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       return buildGraph(all, { includeOrphans });
     },
 
@@ -1105,6 +1267,7 @@ export function createVaultService({
         modified: now,
       };
       await repo.insertAttachment({ vaultId, attachment });
+      publishChange(userId, { kind: 'attachments_changed' });
       return {
         id: attachment.id,
         path: displayPathOf(attachment.path),
@@ -1127,17 +1290,57 @@ export function createVaultService({
       return { item, data };
     },
 
+    async getAttachmentStreamInfo({ userId, attachmentPath }) {
+      const clean = stripNotesPrefix(attachmentPath);
+      validateAttachmentPath(clean);
+      const vaultId = await ensureVaultId(userId);
+      const item = await repo.findAttachmentByPath({ vaultId, path: clean });
+      if (!item) throw new CloudError(404, 'not_found', 'Attachment not found');
+      const meta = typeof objects.getBlobMeta === 'function'
+        ? await objects.getBlobMeta({ vaultId, blobId: item.blobId })
+        : null;
+      if (typeof objects.getBlobMeta === 'function' && !meta) {
+        throw new CloudError(404, 'not_found', 'Attachment data not found');
+      }
+      return {
+        item,
+        vaultId,
+        size: meta ? meta.size : Number(item.size ?? 0),
+        mtimeMs: meta?.mtimeMs ?? Number(item.modified ?? 0),
+        blobPath: meta?.path ?? null,
+        createStream: (range) => (typeof objects.createBlobStream === 'function'
+          ? objects.createBlobStream({ vaultId, blobId: item.blobId, ...(range || {}) })
+          : null),
+        readBuffer: () => objects.getBlob({ vaultId, blobId: item.blobId }),
+      };
+    },
+
+    async getAttachmentThumb({ userId, attachmentPath, width }) {
+      const info = await this.getAttachmentStreamInfo({ userId, attachmentPath });
+      const thumb = await getAttachmentThumbnail({
+        blobPath: info.blobPath,
+        readBuffer: info.readBuffer,
+        name: info.item.name,
+        width,
+        cacheDir: thumbCacheDir,
+        cacheKey: `${info.vaultId}-${info.item.blobId}-${info.item.modified || 0}`,
+      });
+      return { ...info, thumb };
+    },
+
     async listAttachments({ userId, orphansOnly = false, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
       const items = await repo.listAttachments({ vaultId });
-      const allNotes = await loadAllReadableNotes(vaultId, sessionKey);
+      const allNotes = hasIndex ? await loadIndexedNotesForSession(vaultId, sessionKey) : await loadAllReadableNotes(vaultId, sessionKey);
       const lockedNotes = allNotes.filter((n) => n.locked && !n.unlocked).length;
       const refsByFileName = new Map();
       for (const note of allNotes) {
         if (note.locked && !note.unlocked) continue;
-        const fm = parseFrontmatter(note.content);
-        const title = fm.title || note.path.split('/').pop().replace(/\.md$/i, '');
-        for (const ref of extractAttachmentRefs(note.content)) {
+        const title = note.indexed
+          ? (note.title || note.path.split('/').pop().replace(/\.md$/i, ''))
+          : (parseFrontmatter(note.content).title || note.path.split('/').pop().replace(/\.md$/i, ''));
+        const refs = note.indexed ? (note.attachmentRefs || []) : extractAttachmentRefs(note.content);
+        for (const ref of refs) {
           let list = refsByFileName.get(ref);
           if (!list) { list = []; refsByFileName.set(ref, list); }
           list.push({ id: note.id, path: displayPathOf(note.path), name: title });
@@ -1174,6 +1377,7 @@ export function createVaultService({
       const newPath = `${dir}${validName}`;
       const res = await repo.updateAttachmentPath({ vaultId, attachmentId: existing.id, newPath, newName: validName, now });
       if (res.status === 'exists') throw new CloudError(409, 'attachment_exists', 'An attachment with that name already exists');
+      publishChange(userId, { kind: 'attachments_changed' });
       return {
         path: displayPathOf(newPath),
         oldPath: displayPathOf(cleanOld),
@@ -1188,6 +1392,7 @@ export function createVaultService({
       const cleanPaths = paths.map((p) => validateAttachmentPath(stripNotesPrefix(p)));
       const batchId = generateId();
       const moved = await repo.trashAttachments({ vaultId, paths: cleanPaths, batchId, now });
+      if (moved.length > 0) publishChange(userId, { kind: 'attachments_changed' });
       return { batchId, deleted: moved.length };
     },
 
@@ -1205,6 +1410,7 @@ export function createVaultService({
       const vaultId = await ensureVaultId(userId);
       const cleanPaths = Array.isArray(paths) ? paths.map((p) => stripNotesPrefix(p)) : null;
       const restored = await repo.restoreAttachmentBatch({ vaultId, batchId, paths: cleanPaths });
+      if (restored.length > 0) publishChange(userId, { kind: 'attachments_changed' });
       return { restored: restored.length };
     },
 
@@ -1216,7 +1422,9 @@ export function createVaultService({
 
     async setTemplates({ userId, data }) {
       const vaultId = await ensureVaultId(userId);
-      return repo.setTemplates({ vaultId, data });
+      const saved = await repo.setTemplates({ vaultId, data });
+      publishChange(userId, { kind: 'templates_changed' });
+      return saved;
     },
 
     async getSavedSearches({ userId }) {
@@ -1226,7 +1434,9 @@ export function createVaultService({
 
     async setSavedSearches({ userId, data }) {
       const vaultId = await ensureVaultId(userId);
-      return repo.setSavedSearches({ vaultId, data });
+      const saved = await repo.setSavedSearches({ vaultId, data });
+      publishChange(userId, { kind: 'saved_searches_changed' });
+      return saved;
     },
 
     async getPreferences({ userId }) {
@@ -1236,7 +1446,9 @@ export function createVaultService({
 
     async setPreferences({ userId, data }) {
       const vaultId = await ensureVaultId(userId);
-      return repo.setPreferences({ vaultId, data });
+      const saved = await repo.setPreferences({ vaultId, data });
+      publishChange(userId, { kind: 'preferences_changed' });
+      return saved;
     },
 
     // --- Locks ---
@@ -1250,6 +1462,7 @@ export function createVaultService({
       const { text: sealedText, session } = lockContent(raw, passphrase);
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: existing.currentVersion, storedContent: sealedText, now, summary: 'locked' });
       await repo.setLockSession({ userId, sessionKey, vaultId, noteId, lockSession: session });
+      publishChange(userId, { kind: 'note_locked', noteId, path: displayPathOf(updated.path) });
       return { locked: true, unlocked: true, version: updated.currentVersion };
     },
 
@@ -1280,6 +1493,7 @@ export function createVaultService({
       const { plaintext } = unlockContent(raw, passphrase);
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: existing.currentVersion, storedContent: plaintext, now, summary: 'unlocked' });
       await repo.deleteLockSession({ sessionKey, vaultId, noteId });
+      publishChange(userId, { kind: 'note_unlocked', noteId, path: displayPathOf(updated.path) });
       return { locked: false, content: plaintext, version: updated.currentVersion };
     },
 
@@ -1329,6 +1543,7 @@ export function createVaultService({
       if (!obj) throw new CloudError(404, 'not_found', 'Revision content not found');
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: existing.currentVersion, storedContent: obj.content, now, summary: 'restored' });
       const r = await readReadableContent(vaultId, updated, sessionKey);
+      publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
       return presentNoteDetail(updated, r.content, { locked: r.locked, unlocked: r.unlocked });
     },
 
@@ -1357,6 +1572,44 @@ export function createVaultService({
     },
 
     // --- Explicit Transfer (Versioned ZIP Export / Previewed Import) ---
+    async *exportArchiveEntries({ userId }) {
+      const now = readNow();
+      const vaultId = await ensureVaultId(userId);
+      const records = (await repo.listAllNotes({ vaultId })).sort((a, b) => a.path.localeCompare(b.path));
+      const attachments = (await repo.listAttachments({ vaultId })).sort((a, b) => a.path.localeCompare(b.path));
+      const configs = await repo.getFolderConfigs({ vaultId });
+      const templates = await repo.getTemplates({ vaultId });
+      const savedSearches = await repo.getSavedSearches({ vaultId });
+
+      const manifest = {
+        formatVersion: 1,
+        direction: 'cloud-export',
+        exportedAt: new Date(now).toISOString(),
+        notes: records.map((rec) => ({ path: rec.path, version: rec.currentVersion })),
+        attachments: attachments.map((att) => ({ path: att.path, size: att.size, mime: att.mime })),
+      };
+      yield { name: TRANSFER_MANIFEST_FILE, data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') };
+
+      for (const rec of records) {
+        const raw = await readRawContent(vaultId, rec);
+        yield { name: rec.path, data: Buffer.from(raw, 'utf8') };
+      }
+      for (const att of attachments) {
+        const blob = await objects.getBlob({ vaultId, blobId: att.blobId });
+        if (!blob) continue;
+        yield { name: att.path, data: blob };
+      }
+      if (configs.size > 0) {
+        yield { name: 'monos-folders.json', data: Buffer.from(JSON.stringify(Object.fromEntries(configs.entries()), null, 2), 'utf8') };
+      }
+      if (templates.customTemplates?.length || templates.hiddenLibraryTemplateIds?.length) {
+        yield { name: 'monos-templates.json', data: Buffer.from(JSON.stringify(templates, null, 2), 'utf8') };
+      }
+      if (savedSearches.length > 0) {
+        yield { name: 'monos-saved-searches.json', data: Buffer.from(JSON.stringify(savedSearches, null, 2), 'utf8') };
+      }
+    },
+
     async exportArchive({ userId }) {
       const now = readNow();
       const vaultId = await ensureVaultId(userId);
@@ -1564,7 +1817,8 @@ export function createVaultService({
           const version = generateId();
           const content = entry.data.toString('utf8');
           await objects.putVersion({ vaultId, noteId, version, content });
-          await repo.insertNote({ vaultId, noteId, path: finalPath, currentVersion: version, now, summary: 'imported' });
+          const created = await repo.insertNote({ vaultId, noteId, path: finalPath, currentVersion: version, now, summary: 'imported' });
+          syncNoteIndex(vaultId, created.note, content);
           importedNotes.push({ id: noteId, path: displayPathOf(finalPath) });
         }
       }
@@ -1583,12 +1837,37 @@ export function createVaultService({
         }
       }
 
+      if (importedNotes.length > 0 || preview.attachmentsCount > 0) {
+        publishChange(userId, { kind: 'vault_imported', imported: importedNotes.length });
+      }
       return {
         imported: importedNotes.length,
         attachmentsImported: preview.attachmentsCount,
         skipped: preview.skipped,
         renamed,
       };
+    },
+
+    async runGarbageCollection({ maxTrashAgeMs = 30 * 24 * 60 * 60 * 1000, orphanMinAgeMs = 5 * 60 * 1000 } = {}) {
+      const now = readNow();
+      let removedExpiredBlobs = 0;
+      if (typeof repo.purgeExpiredAttachmentTrash === 'function') {
+        const expired = await repo.purgeExpiredAttachmentTrash({ cutoffMs: now - maxTrashAgeMs });
+        for (const item of expired || []) {
+          try { await objects.deleteBlob({ vaultId: item.vaultId, blobId: item.blobId }); removedExpiredBlobs += 1; } catch { /* ignore */ }
+        }
+      }
+      let swept = { removedVersions: 0, removedBlobs: 0 };
+      if (typeof objects.sweepOrphans === 'function' && typeof repo.listReferencedVersionsAndBlobs === 'function') {
+        const refs = repo.listReferencedVersionsAndBlobs();
+        swept = objects.sweepOrphans({
+          isVersionReferenced: refs.isVersionReferenced,
+          isBlobReferenced: refs.isBlobReferenced,
+          minAgeMs: orphanMinAgeMs,
+        });
+      }
+      const removedThumbs = thumbCacheDir ? purgeOldThumbnails(thumbCacheDir) : 0;
+      return { removedExpiredBlobs, ...swept, removedThumbs };
     },
   };
 }

@@ -82,8 +82,79 @@ export const CLOUD_WEB_MANIFEST = {
   ],
 };
 
+export const CLOUD_SERVICE_WORKER = `// Monos Cloud service worker: caches only the static app shell and assets.
+// API routes (/api/*, /mcp) are never stored in Cache API; note mirrors live
+// in user-scoped IndexedDB and are wiped on logout or 401.
+const SHELL_CACHE = 'monos-cloud-shell-v1';
+const SHELL_URLS = ['/', '/cloud.html', '/cloud.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_URLS)).catch(() => {}).then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE && k.startsWith('monos-cloud-')).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'CLEAR_CACHE') {
+    event.waitUntil(
+      caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('monos-cloud-')).map((k) => caches.delete(k)))),
+    );
+  }
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp') return;
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put('/cloud.html', copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match('/cloud.html').then((cached) => cached || Response.error())),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      const net = fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => cached || Response.error());
+      return cached || net;
+    }),
+  );
+});
+`;
+
 export function writeCloudWebManifest(outDir) {
   writeFileSync(path.join(outDir, "cloud.webmanifest"), `${JSON.stringify(CLOUD_WEB_MANIFEST, null, 2)}\n`, "utf8");
+}
+
+export function writeCloudServiceWorker(outDir) {
+  writeFileSync(path.join(outDir, "cloud-sw.js"), CLOUD_SERVICE_WORKER, "utf8");
 }
 
 function cloudHistoryFallback() {
@@ -98,6 +169,13 @@ function cloudHistoryFallback() {
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
           res.end(`${JSON.stringify(CLOUD_WEB_MANIFEST, null, 2)}\n`);
+          return;
+        }
+        if (url === "/cloud-sw.js") {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.end(CLOUD_SERVICE_WORKER);
           return;
         }
         if (
@@ -147,6 +225,7 @@ function cloudArtifactBoundary() {
       if (outDir) {
         removeCloudPwaArtifacts(outDir);
         writeCloudWebManifest(outDir);
+        writeCloudServiceWorker(outDir);
       }
     },
   };

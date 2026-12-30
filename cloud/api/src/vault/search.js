@@ -2,7 +2,7 @@ import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter
 import { extractCustomProperties, extractFavorite } from './frontmatter-ops.js';
 import { displayPathOf } from './path.js';
 
-function tokenizeQuery(rawQuery) {
+export function tokenizeQuery(rawQuery) {
   const tokens = [];
   const re = /(-?"[^"]+"|-?\S+)/g;
   for (const match of String(rawQuery ?? '').matchAll(re)) {
@@ -127,6 +127,107 @@ export function searchVaultNotes(rawNotes, { query = '', limit = 50, offset = 0 
         locked,
         modified: new Date(note.updatedAt).toISOString(),
         excerpt: locked ? '' : buildExcerpt(note.content ?? '', positiveTerms, fm.title || stem),
+      },
+    });
+  }
+
+  matches.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt || a.item.id.localeCompare(b.item.id));
+  const safeLimit = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
+  const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
+  const page = matches.slice(safeOffset, safeOffset + safeLimit).map((m) => m.item);
+  return {
+    results: page,
+    total: matches.length,
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + page.length < matches.length,
+  };
+}
+
+/**
+ * Ranks pre-indexed notes using FTS5 body-match ids so routine searches never
+ * load Markdown files from disk. Unlocked locked-note overlays pass `content`
+ * so active session unlocks remain searchable in memory without writing plaintext
+ * to SQLite.
+ */
+export function searchIndexedVaultNotes(indexedNotes, { query = '', ftsHitIds = null, limit = 50, offset = 0 } = {}) {
+  const tokens = tokenizeQuery(query);
+  const positiveTerms = tokens.filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
+  const hitSet = ftsHitIds ? new Set(ftsHitIds) : null;
+  const matches = [];
+
+  for (const note of indexedNotes) {
+    const stem = note.path.split('/').pop().replace(/\.md$/i, '');
+    const locked = Boolean(note.locked) && !note.unlocked;
+    const title = note.title || stem;
+    const category = note.category || '';
+    const tags = Array.isArray(note.tags) ? note.tags : [];
+    const props = Array.isArray(note.props) ? note.props : [];
+    const propLower = Object.fromEntries(props.map((p) => [p.key.toLowerCase(), String(p.value).toLowerCase()]));
+    const titleLower = title.toLowerCase();
+    const pathLower = note.path.toLowerCase();
+    const tagsLower = tags.map((t) => t.toLowerCase());
+    const hasInlineContent = typeof note.content === 'string' && !locked;
+    const bodyLower = hasInlineContent ? note.content.toLowerCase() : '';
+    const excerptLower = locked ? '' : String(note.excerpt ?? '').toLowerCase();
+
+    let ok = true;
+    let score = 0;
+
+    for (const token of tokens) {
+      let hit = false;
+      if (token.kind === 'tag') {
+        hit = tagsLower.some((t) => t === token.value || t.includes(token.value));
+        if (hit) score += 20;
+      } else if (token.kind === 'path') {
+        hit = pathLower.includes(token.value);
+        if (hit) score += 10;
+      } else if (token.kind === 'prop') {
+        hit = (token.key in propLower) && (token.value === null || propLower[token.key].includes(token.value));
+        if (hit) score += 15;
+      } else if (token.kind === 'pinned') {
+        hit = Boolean(note.pinned);
+      } else if (token.kind === 'favorite') {
+        hit = Boolean(note.favorite);
+      } else {
+        const inTitle = titleLower.includes(token.value);
+        const inTags = tagsLower.some((t) => t.includes(token.value));
+        const inPath = pathLower.includes(token.value);
+        const inExcerpt = excerptLower.includes(token.value);
+        const inBody = hasInlineContent
+          ? bodyLower.includes(token.value)
+          : (hitSet ? hitSet.has(note.id) : inExcerpt);
+        hit = inTitle || inTags || inPath || inBody;
+        if (inTitle) score += titleLower === token.value ? 100 : 50;
+        if (inTags) score += 25;
+        if (inPath) score += 15;
+        if (inBody) score += 5;
+      }
+      if (token.negated ? hit : !hit) {
+        ok = false;
+        break;
+      }
+    }
+
+    if (!ok) continue;
+    const excerpt = locked
+      ? ''
+      : (hasInlineContent ? buildExcerpt(note.content, positiveTerms, title) : String(note.excerpt ?? ''));
+    matches.push({
+      score,
+      updatedAt: note.updatedAt,
+      item: {
+        id: note.id,
+        path: displayPathOf(note.path),
+        name: title,
+        title,
+        category,
+        tags,
+        pinned: Boolean(note.pinned),
+        favorite: Boolean(note.favorite),
+        locked: Boolean(note.locked),
+        modified: new Date(note.updatedAt).toISOString(),
+        excerpt,
       },
     });
   }

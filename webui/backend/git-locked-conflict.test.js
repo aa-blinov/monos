@@ -26,7 +26,7 @@ let base;
 const sealedText = (plain) => lockContent(plain, PASS).text;
 
 test.before(async () => {
-  git(['init', '-q', '--bare', remote], tempRoot);
+  git(['init', '-q', '--bare', '-b', 'master', remote], tempRoot);
   git(['init', '-q', '-b', 'master']);
   git(['config', 'user.email', 'n@x']); git(['config', 'user.name', 'Ноутбук']);
   git(['remote', 'add', 'origin', remote]);

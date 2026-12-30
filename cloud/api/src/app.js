@@ -8,6 +8,7 @@ import { createAuthRouter } from './auth/routes.js';
 import { createAuthService } from './auth/service.js';
 import { createVaultRouter } from './vault/routes.js';
 import { createVaultService } from './vault/service.js';
+import { createVaultEventBus } from './vault/events.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
 
@@ -123,15 +124,21 @@ export function createApp(args) {
   // The vault boundary composes the same way: explicit Task 1 adapters, the
   // shared clock, fresh UUIDs from crypto.randomUUID, and a fixed leak-free
   // diagnostic for best-effort orphan cleanup failures.
+  const eventBus = createVaultEventBus();
+  const thumbCacheDir = config.dataDir ? path.join(config.dataDir, 'thumbs') : '';
   const vaultService = createVaultService({
     repo: vaultRepo,
     objects: noteObjects,
     clock,
     generateId: randomUUID,
+    eventBus,
+    thumbCacheDir,
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
   });
-  const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock });
+  const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock, eventBus });
   app.use('/api/cloud', vaultRouter);
+  app.locals.closeEvents = () => eventBus.close();
+  app.locals.runGarbageCollection = () => vaultService.runGarbageCollection();
 
   const mcpManagementRouter = createMcpManagementRouter({ repo, config, clock });
   app.use('/api/cloud/mcp', mcpManagementRouter);
@@ -166,6 +173,10 @@ export function createApp(args) {
         setHeaders(res, filePath) {
           if (filePath.endsWith('.webmanifest')) {
             res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          }
+          if (path.basename(filePath) === 'cloud-sw.js') {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
           }
         },
       }));

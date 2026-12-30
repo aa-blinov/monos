@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 // Implements the NoteObjectStore contract in src/vault/contracts.js. All state
 // is closure-owned by one factory call. The store keeps no reference
 // information: deleteVersion removes exactly the addressed
@@ -38,6 +40,13 @@ export function createMemoryNoteObjectStore() {
       if (notes.size === 0) versionsByNoteByVaultId.delete(vaultId);
     },
 
+    deleteAllNoteVersions({ vaultId, noteId }) {
+      const notes = versionsByNoteByVaultId.get(vaultId);
+      if (!notes) return;
+      notes.delete(noteId);
+      if (notes.size === 0) versionsByNoteByVaultId.delete(vaultId);
+    },
+
     putBlob({ vaultId, blobId, data }) {
       let blobs = blobsByVaultId.get(vaultId);
       if (!blobs) {
@@ -50,6 +59,20 @@ export function createMemoryNoteObjectStore() {
     getBlob({ vaultId, blobId }) {
       const data = blobsByVaultId.get(vaultId)?.get(blobId);
       return data === undefined ? null : Buffer.from(data);
+    },
+
+    getBlobMeta({ vaultId, blobId }) {
+      const data = blobsByVaultId.get(vaultId)?.get(blobId);
+      return data === undefined ? null : { size: data.length, mtimeMs: 0, path: null };
+    },
+
+    createBlobStream({ vaultId, blobId, start, end } = {}) {
+      const data = blobsByVaultId.get(vaultId)?.get(blobId);
+      if (data === undefined) return null;
+      const slice = (Number.isInteger(start) || Number.isInteger(end))
+        ? data.subarray(start ?? 0, end !== undefined ? end + 1 : data.length)
+        : data;
+      return Readable.from([Buffer.from(slice)]);
     },
 
     deleteBlob({ vaultId, blobId }) {

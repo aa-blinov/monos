@@ -517,7 +517,7 @@ export function createCloudMcpMiddleware({ repo, vaultService } = {}) {
     try {
       const tokenHash = hashCode(match[1]);
       const found = await repo.findUserByMcpTokenHash(tokenHash);
-      if (!found || !found.mcp?.enabled || !found.user) {
+      if (!found || found.disabled || !found.mcp?.enabled || !found.user) {
         unauthorized(res, 'invalid_mcp_token', 'Invalid or disabled MCP token');
         return;
       }
@@ -525,6 +525,28 @@ export function createCloudMcpMiddleware({ repo, vaultService } = {}) {
       if (!Number.isInteger(found.user.verifiedAt)) {
         unauthorized(res, 'invalid_mcp_token', 'Invalid or disabled MCP token');
         return;
+      }
+      const now = Date.now();
+      if (found.mcp.tokenId && typeof repo.touchMcpToken === 'function') {
+        try { await repo.touchMcpToken({ tokenId: found.mcp.tokenId, now }); } catch { /* ignore */ }
+      }
+      const rpcMethod = typeof req.body?.method === 'string' ? req.body.method : '';
+      const auditedMethod = rpcMethod === 'tools/call' || rpcMethod === 'resources/read' || rpcMethod === 'prompts/get';
+      const toolName = rpcMethod === 'resources/read'
+        ? String(req.body?.params?.uri || '').slice(0, 160)
+        : String(req.body?.params?.name || '').slice(0, 120);
+      if (auditedMethod && typeof repo.recordMcpAudit === 'function') {
+        res.once('finish', () => {
+          Promise.resolve(repo.recordMcpAudit({
+            userId: found.user.id,
+            tokenId: found.mcp.tokenId ?? null,
+            tokenName: found.mcp.tokenName ?? 'Default',
+            method: rpcMethod,
+            toolName: toolName || null,
+            status: res.statusCode < 400 ? 'ok' : 'error',
+            now: Date.now(),
+          })).catch(() => {});
+        });
       }
       await mcpUserContext.run(found.user.id, () => Promise.resolve(nodeHandler(req, res, req.body)));
     } catch (err) {

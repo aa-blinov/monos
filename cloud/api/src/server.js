@@ -124,6 +124,11 @@ export async function startServer({
   const { port: boundPort } = server.address();
   const base = `http://${host}:${boundPort}`;
 
+  const gcTimer = setTimeout(() => {
+    Promise.resolve(app.locals?.runGarbageCollection?.()).catch(() => {});
+  }, 5000);
+  gcTimer.unref?.();
+
   // M-3: stop() is idempotent and retryable. The latch is held only around the
   // actual close promise: concurrent or repeated calls share one in-flight
   // close, a failed close clears the latch so it can be retried, and an
@@ -133,6 +138,8 @@ export async function startServer({
     if (stopPromise) return stopPromise;
     stopPromise = (async () => {
       try {
+        clearTimeout(gcTimer);
+        if (typeof app.locals?.closeEvents === 'function') app.locals.closeEvents();
         await new Promise((resolve, reject) => {
           server.close((err) => {
             // ERR_SERVER_NOT_RUNNING means the server is already closed.

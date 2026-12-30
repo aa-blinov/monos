@@ -41,6 +41,32 @@ export function presentNoteSummary(record, content, options = {}) {
   };
 }
 
+export function presentNoteSummaryFromIndex(note) {
+  const locked = Boolean(note.locked);
+  const unlocked = Boolean(note.unlocked);
+  const readable = !locked || unlocked;
+  const stem = fileNameWithoutSuffix(note.path);
+  return {
+    id: note.id,
+    path: note.path,
+    name: readable ? (note.title || stem) : stem,
+    excerpt: readable ? (note.excerpt || '') : '',
+    category: readable ? (note.category || '') : '',
+    tags: readable ? (Array.isArray(note.tags) ? note.tags : []) : [],
+    pinned: readable ? Boolean(note.pinned) : false,
+    color: note.color ?? null,
+    date: readable ? (note.date ?? null) : null,
+    favorite: readable ? Boolean(note.favorite) : false,
+    properties: readable ? (Array.isArray(note.props) ? note.props : []) : [],
+    locked,
+    unlocked,
+    lastOpened: note.lastOpened ?? null,
+    version: note.currentVersion,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+  };
+}
+
 export function presentNoteDetail(record, content, options = {}) {
   const summary = presentNoteSummary(record, content, options);
   const readable = !summary.locked || summary.unlocked;

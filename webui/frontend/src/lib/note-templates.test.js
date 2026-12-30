@@ -115,6 +115,9 @@ test('каждый шаблон переведён: название, описа
       enTemplate.suggestedTitle(getTemplateContext('', date, 'en')),
       `${ru.id}: предложенное название не переведено`,
     );
+    for (const tag of ru.tags || []) {
+      assert.doesNotMatch(tag, /[a-z]/i, `${ru.id}: тег «${tag}» не переведён на русский`);
+    }
   }
 });
 

@@ -480,6 +480,7 @@
   let linkMentionFailed = false;
   // The note that is locked and waiting for its passphrase; its text is not loaded.
   let lockedFilePath = null;
+  let isPageUnloading = false;
   let editableTags = [];
   let editableCategory = '';
   // Подсказки для поля категории: категории, уже встречающиеся в хранилище.
@@ -515,7 +516,16 @@
     flushEditor: flushEditorMarkdown,
     normalizeTabs: (text) => replaceTabs(text, get(tabsToSpaces)),
     // Transport hooks receive the whole ref; the writer's display state keeps paths.
-    write: (path, text) => saveOrCombine(refForPath(path), text),
+    write: (path, text, opts) => saveOrCombine(refForPath(path), text, opts),
+    isUnloading: () => isPageUnloading,
+    onLocked: (filePath, error) => {
+      if (error?.status !== 423) return false;
+      if (loadedFilePath === filePath) {
+        lockedFilePath = filePath;
+        loadedFilePath = '';
+      }
+      return true;
+    },
     markFileSaved: (path, saved) => markFileSaved(refForPath(path), saved),
     beginSave: () => { saveFailed = false; saveMessage = $localizedText.editor.saving; },
     showSaved: () => { saveMessage = $localizedText.editor.saved; },
@@ -678,10 +688,23 @@
   // in the same tested module as the load lifecycle.
   const reloadAfterPullCtl = createReloadAfterPull({
     getLoadedFilePath: () => loadedFilePath,
+    flushEditor: flushEditorMarkdown,
     hasUnsavedChanges,
     isSaving: () => isSaving,
     loadFileContent: (path) => loadFileContent(refForPath(path)),
     getDiskVersion: () => diskVersion,
+    onSnapshot: (data) => { if (!localMode && data?.ref) loadedRef = data.ref; },
+    onLocked: (filePath, error) => {
+      if (error?.status !== 423) return false;
+      if (loadedFilePath === filePath) {
+        lockedFilePath = filePath;
+        loadedFilePath = '';
+      }
+      return true;
+    },
+    showInEditor: (text) => {
+      if (!localMode && richEditor) richEditor.setMarkdown(richEditorBody(text));
+    },
     setContent: (t) => { content = t; },
     setEditedContent: (t) => { editedContent = t; },
     setDiskVersion: (v) => { diskVersion = v; },
@@ -1179,18 +1202,18 @@
    * lifecycle suspends and the conflict modal opens (enterCloudConflict). No automatic retry,
    * last-write-wins or silent merge exists there.
    */
-  async function saveOrCombine(ref, text) {
+  async function saveOrCombine(ref, text, options = {}) {
     const filePath = pathOfRef(ref);
     if (!localMode) {
       try {
-        return await saveFileContent(ref, text, baseFor(filePath));
+        return await saveFileContent(ref, text, baseFor(filePath), options);
       } catch (error) {
         if (isNoteChangedError(error)) void enterCloudConflict(ref);
         throw error;
       }
     }
     try {
-      return await saveFileContent(ref, text, baseFor(filePath));
+      return await saveFileContent(ref, text, baseFor(filePath), options);
     } catch (error) {
       if (error?.status !== 409 || !error.body?.changed) throw error;
       // The marker lines carry the device names too, so the file itself says whose each side is.
@@ -1687,13 +1710,16 @@
     // saves before it closes, and a prompt there would keep the window from closing.
     const inDesktopShell = /Electron\//.test(navigator.userAgent);
     const warnBeforeLeaving = (event) => {
+      isPageUnloading = true;
       if (!hasUnsavedChanges() || isSaving) return;
       event.preventDefault();
       event.returnValue = '';
     };
+    const resetUnloading = () => { isPageUnloading = false; };
     // In a browser the autosave timer dies with the page: the last second of typing is handed over as the page
     // goes (a keepalive request outlives it), and when the tab is only hidden the ordinary save runs.
     const saveOnPageHide = (event) => {
+      isPageUnloading = true;
       if (event.persisted) { void flushPendingEdits(); return; }
       const filePath = loadedFilePath;
       if (!filePath || inConflict) return;
@@ -1713,12 +1739,14 @@
     if (!inDesktopShell) {
       window.addEventListener('beforeunload', warnBeforeLeaving);
       window.addEventListener('pagehide', saveOnPageHide);
+      window.addEventListener('pageshow', resetUnloading);
       document.addEventListener('visibilitychange', saveWhenHidden);
     }
     return () => {
       if (!inDesktopShell) {
         window.removeEventListener('beforeunload', warnBeforeLeaving);
         window.removeEventListener('pagehide', saveOnPageHide);
+        window.removeEventListener('pageshow', resetUnloading);
         document.removeEventListener('visibilitychange', saveWhenHidden);
       }
       if (window.monosFlushPendingEdits === flushPendingEdits) delete window.monosFlushPendingEdits;
@@ -1726,21 +1754,23 @@
   });
 
   // Rename coordination (lib/note-refresh.js): save before the sidebar renames a file,
-  // and reload when the server rewrote links in the note that is open.
-  // These events are Local shell surfaces; Cloud never subscribes to them.
+  // and reload when the server rewrote links or another device/MCP updated the open note.
   onMount(() => {
-    if (!localMode) return undefined;
     const flushOnRequest = (event) => event.detail.pending.push(flushPendingEdits());
     const reloadIfRewritten = (event) => {
       if (loadedFilePath && event.detail.updatedPaths.includes(loadedFilePath)) loadFile();
     };
     const reloadOnPull = () => { void reloadAfterPull(); };
-    window.addEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
-    window.addEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
+    if (localMode) {
+      window.addEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
+      window.addEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
+    }
     window.addEventListener(NOTES_PULLED_EVENT, reloadOnPull);
     return () => {
-      window.removeEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
-      window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
+      if (localMode) {
+        window.removeEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
+        window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
+      }
       window.removeEventListener(NOTES_PULLED_EVENT, reloadOnPull);
     };
   });

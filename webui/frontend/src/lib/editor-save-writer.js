@@ -52,6 +52,11 @@
  * @param {() => void} deps.cancelAutosave cancels a pending autosave
  * @param {(error) => void} deps.renameFailed reports a failed rename (log + toast)
  */
+function isUnloadAbort(error, deps) {
+  if (!deps.isUnloading?.()) return false;
+  return error?.status === 0 || error?.name === 'AbortError';
+}
+
 export function createSaveWriter(deps) {
   const now = deps.now || (() => Date.now());
 
@@ -92,6 +97,8 @@ export function createSaveWriter(deps) {
         deps.noteSaved();
         return true;
       } catch (error) {
+        if (deps.onLocked?.(filePath, error)) return false;
+        if (isUnloadAbort(error, deps)) return false;
         // Stays on screen until the next save succeeds; the text is still in the editor.
         deps.showFailure(error);
         deps.logError('Save failed:', error);
@@ -116,13 +123,17 @@ export function createSaveWriter(deps) {
       const savedContent = deps.getEditedContent();
       const savedTitle = deps.getEditedTitle();
       deps.setSaving(true);
-      deps.write(filePath, savedContent)
+      deps.write(filePath, savedContent, { keepalive: true })
         .then((saved) => {
           adoptSaved(filePath, savedContent, savedTitle);
           deps.markFileSaved(filePath, saved);
           deps.stampSaved(now());
         })
-        .catch((error) => deps.logError('Save on destroy failed:', error))
+        .catch((error) => {
+          if (deps.onLocked?.(filePath, error)) return;
+          if (isUnloadAbort(error, deps)) return;
+          deps.logError('Save on destroy failed:', error);
+        })
         .finally(() => deps.setSaving(false));
       return true;
     },

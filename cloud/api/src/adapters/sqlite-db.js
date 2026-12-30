@@ -126,6 +126,60 @@ CREATE TABLE IF NOT EXISTS attachment_trash (
 );
 CREATE INDEX IF NOT EXISTS idx_attachment_trash_vault ON attachment_trash(vault_id, deleted_at DESC);
 
+CREATE TABLE IF NOT EXISTS mcp_api_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  token_hash TEXT UNIQUE NOT NULL,
+  token_prefix TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_api_tokens_user ON mcp_api_tokens(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcp_audit_log (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  token_id TEXT,
+  token_name TEXT,
+  method TEXT NOT NULL,
+  tool_name TEXT,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_audit_user_created ON mcp_audit_log(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS note_index (
+  note_id TEXT PRIMARY KEY,
+  vault_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  tags_json TEXT NOT NULL,
+  props_json TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  favorite INTEGER NOT NULL DEFAULT 0,
+  locked INTEGER NOT NULL DEFAULT 0,
+  date TEXT,
+  excerpt TEXT NOT NULL,
+  links_json TEXT NOT NULL,
+  attachment_refs_json TEXT NOT NULL,
+  indexed_version TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_index_vault ON note_index(vault_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+  note_id UNINDEXED,
+  vault_id UNINDEXED,
+  path,
+  title,
+  tags,
+  body,
+  tokenize='trigram'
+);
+
 CREATE TABLE IF NOT EXISTS vault_kv (
   vault_id TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -144,6 +198,42 @@ export function bindValue(value) {
   return value;
 }
 
+export function ensureColumn(db, table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function runMigrations(db) {
+  ensureColumn(db, 'users', 'created_at', 'INTEGER');
+  ensureColumn(db, 'users', 'disabled_at', 'INTEGER');
+  ensureColumn(db, 'codes', 'created_at', 'INTEGER');
+  ensureColumn(db, 'sessions', 'id', 'TEXT');
+  ensureColumn(db, 'sessions', 'created_at', 'INTEGER');
+  ensureColumn(db, 'sessions', 'last_seen_at', 'INTEGER');
+  ensureColumn(db, 'sessions', 'user_agent', 'TEXT');
+
+  db.exec(`
+    UPDATE sessions SET id = lower(hex(randomblob(16))) WHERE id IS NULL OR id = '';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_id ON sessions(id);
+  `);
+
+  // Seamlessly migrate any legacy single MCP token into mcp_api_tokens.
+  const legacyRows = db.prepare('SELECT user_id, enabled, token_hash, token_prefix, created_at, updated_at FROM mcp_tokens WHERE token_hash IS NOT NULL').all();
+  const stmtHasHash = db.prepare('SELECT 1 FROM mcp_api_tokens WHERE token_hash = ? LIMIT 1');
+  const stmtInsertMigrated = db.prepare(`
+    INSERT INTO mcp_api_tokens (id, user_id, name, token_hash, token_prefix, enabled, created_at, last_used_at, revoked_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+  `);
+  for (const row of legacyRows) {
+    if (!stmtHasHash.get(row.token_hash)) {
+      const id = db.prepare('SELECT lower(hex(randomblob(16))) AS id').get().id;
+      stmtInsertMigrated.run(id, row.user_id, 'Default', row.token_hash, row.token_prefix || 'mcp_', row.enabled ? 1 : 0, row.created_at || Date.now());
+    }
+  }
+}
+
 export function openCloudDatabase(dbPath) {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -154,6 +244,7 @@ export function openCloudDatabase(dbPath) {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA_SQL);
+  runMigrations(db);
 
   let closed = false;
   let txDepth = 0;

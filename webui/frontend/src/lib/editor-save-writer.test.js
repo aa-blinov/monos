@@ -185,6 +185,40 @@ test('saveOnDestroy при упавшей записи только логиру
   assert.ok(!names(state).includes('markFileSaved'));
 });
 
+test('saveContent и saveOnDestroy подавляют сетевой обрыв при выгрузке страницы и передают keepalive', async () => {
+  const netErr = Object.assign(new Error('Failed to fetch'), { status: 0 });
+  const seenOpts = [];
+  const { writer, state } = makeWriter({
+    isUnloading: () => true,
+    write: async (_filePath, _text, opts) => { seenOpts.push(opts); throw netErr; },
+  });
+  assert.equal(await writer.saveContent(), false);
+  assert.ok(!names(state).includes('logError'));
+  assert.ok(!names(state).includes('showFailure'));
+
+  assert.equal(writer.saveOnDestroy(), true);
+  await tick();
+  assert.deepEqual(seenOpts.at(-1), { keepalive: true });
+  assert.ok(!names(state).includes('logError'));
+});
+
+test('saveContent вызывает onLocked при ответе 423 и не показывает общую ошибку сохранения', async () => {
+  const lockedErr = Object.assign(new Error('Locked'), { status: 423 });
+  const lockedPaths = [];
+  const { writer, state } = makeWriter({
+    write: async () => { throw lockedErr; },
+    onLocked: (filePath, error) => {
+      if (error?.status !== 423) return false;
+      lockedPaths.push(filePath);
+      return true;
+    },
+  });
+  assert.equal(await writer.saveContent(), false);
+  assert.deepEqual(lockedPaths, ['notes/a.md']);
+  assert.ok(!names(state).includes('showFailure'));
+  assert.ok(!names(state).includes('logError'));
+});
+
 const renameArgs = { filePath: 'notes/a.md', imagePath: 'img/a.png', newName: 'b.png', hasProblem: false };
 
 test('saveImageRename при любом гарде не трогает сервер', async () => {

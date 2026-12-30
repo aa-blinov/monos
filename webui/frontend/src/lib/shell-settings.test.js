@@ -72,10 +72,22 @@ test('loadShellSettings без themes map валидирует только them
 
 test('loadShellSettings отдаёт и весь объект настроек: из него читаются обычные предпочтения', async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ theme: 'nord', contentWidth: 'wide' }) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ theme: 'nord', contentWidth: 'wide', locale: 'ru' }) });
   try {
     const result = await loadShellSettings({ nord: {} });
     assert.equal(result.all.contentWidth, 'wide');
+    assert.equal(result.locale, 'ru');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('loadShellSettings отбрасывает неподдерживаемый locale', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ locale: 'zz' }) });
+  try {
+    const result = await loadShellSettings(themes);
+    assert.equal(result.locale, undefined);
   } finally {
     globalThis.fetch = original;
   }

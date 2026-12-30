@@ -14,6 +14,14 @@
     consumeReturnTo,
     revalidateCloudSession,
   } from '../lib/cloud/session.js';
+  import {
+    cloudOfflineState,
+    flushOfflineWrites,
+    registerCloudServiceWorker,
+    setCloudOffline,
+  } from '../lib/cloud/offline.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { announceNotesPulled } from '../lib/note-refresh.js';
 
   // The Cloud root gate. It boots the session, shows the auth surfaces while
   // anonymous or unverified, and mounts App — dynamically imported, embedded
@@ -87,13 +95,43 @@
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') revalidate();
     };
+    const syncOfflineQueue = async () => {
+      const current = get(cloudSession);
+      if (current.status !== 'verified' || !current.user?.id) return;
+      try {
+        const runtime = getVaultRuntime();
+        if (runtime.mode !== 'cloud') return;
+        const result = await flushOfflineWrites(current.user.id, (item) =>
+          runtime.adapter.updateNote(item.noteId, { content: item.content, baseVersion: item.baseVersion }),
+        );
+        if (result.synced > 0 || result.conflicts > 0) announceNotesPulled();
+      } catch {
+        // retry on next online event
+      }
+    };
+    const onOnline = () => {
+      setCloudOffline(false);
+      void syncOfflineQueue();
+      revalidate();
+    };
+    const onOffline = () => {
+      setCloudOffline(true);
+    };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setCloudOffline(true);
+    }
+    void registerCloudServiceWorker();
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', revalidate);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
 
     return () => {
       window.removeEventListener('popstate', onPopState);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', revalidate);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
   });
 </script>
@@ -101,6 +139,19 @@
 {#if $cloudSession.status === 'verified' && appReady}
   <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar title="Monos" />
+    {#if $cloudOfflineState.offline || $cloudOfflineState.syncing || $cloudOfflineState.pendingCount > 0 || $cloudOfflineState.conflictCount > 0}
+      <div class="shrink-0 border-b border-line bg-surface px-3 py-1 text-center text-xs text-ink-soft" role="status" data-testid="cloud-offline-banner">
+        {#if $cloudOfflineState.syncing}
+          {$localizedText.cloud.offline.syncingNotice($cloudOfflineState.pendingCount)}
+        {:else if $cloudOfflineState.offline}
+          {$localizedText.cloud.offline.offlineNotice}
+        {:else if $cloudOfflineState.pendingCount > 0}
+          {$localizedText.cloud.offline.pendingNotice($cloudOfflineState.pendingCount)}
+        {:else if $cloudOfflineState.conflictCount > 0}
+          {$localizedText.cloud.offline.conflictNotice($cloudOfflineState.conflictCount)}
+        {/if}
+      </div>
+    {/if}
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
         <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">

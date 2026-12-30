@@ -61,16 +61,22 @@ switchable between Cloud and Local notes at any time. Desktop Cloud mode runs wi
 (`electron/cloud-preload.cjs` — no shell, terminal, or Local filesystem access), native title bar/menus,
 Cloud note printing, and a self-contained offline fallback page.
 
-In `NODE_ENV=production`, `cloud/api` runs on built-in Node 22 adapters (SQLite WAL for auth, vault
-metadata, and rate limits; atomic filesystem store for versioned Markdown and attachment blobs; SMTP or
-HTTPS webhook mailers), serves the built Cloud SPA with CSP/HSTS/security headers, and ships with a
-multi-stage `Dockerfile`, `cloud/deploy/` Compose + Caddy TLS template, and
-[docs/CLOUD-DEPLOY.md](docs/CLOUD-DEPLOY.md). The route contract is documented in
+In `NODE_ENV=production`, `cloud/api` runs on Node 22 adapters (SQLite WAL with FTS5 trigram search
+indexing for auth, vault metadata, note index, and rate limits; atomic filesystem store with startup
+garbage collection for pruned versions and orphan blobs; HTTP Range streaming for attachments; `sharp`
+WebP and `pdftoppm` PDF page-1 thumbnails; async streaming ZIP export; live SSE updates over
+`/api/cloud/events`; account password change, session management, owner user/invite controls, named
+MCP tokens and audit logging; SMTP or HTTPS webhook mailers), serves the built Cloud SPA with
+CSP/HSTS/security headers, and ships with a multi-stage `Dockerfile`, `cloud/deploy/` Compose + Caddy
+TLS template, and [docs/CLOUD-DEPLOY.md](docs/CLOUD-DEPLOY.md). The Cloud web build ships its own
+isolated `cloud-sw.js` app-shell service worker (stripping Local `sw.js` and `manifest.webmanifest`)
+plus a user-scoped IndexedDB mirror and offline write queue (locked notes are never cached in
+plaintext, and logout/401 wipes offline state). The route contract is documented in
 [docs/CLOUD-API.md](docs/CLOUD-API.md) and the architecture boundary in
 [docs/architecture.md](docs/architecture.md).
 
-This release still explicitly does **not** ship PWA or offline clients, the offline replica, or multi-node
-horizontal scaling. Login equalizes the Argon2id work factor and the generic
+Multi-node horizontal scaling is not yet included, and physical iPhone/Android hardware testing
+remains open (mobile PWA and offline behavior were verified in Chromium emulation). Login equalizes the Argon2id work factor and the generic
 request routes return uniform bodies, but these do not eliminate timing side channels —
 verification/recovery mail timing can still differ between known and unknown accounts, an accepted residual
 mitigated by rate limiting rather than a claim that timing cannot reveal account existence.

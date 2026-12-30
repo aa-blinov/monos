@@ -778,8 +778,13 @@ test('build: the Cloud artifact cleanup removes only sw.js and manifest.webmanif
     cpSync(publicDir, outDir, { recursive: true });
     module.removeCloudPwaArtifacts(outDir);
     module.writeCloudWebManifest(outDir);
+    module.writeCloudServiceWorker(outDir);
     assert.equal(existsSync(join(outDir, 'sw.js')), false, 'sw.js is removed from the Cloud output');
     assert.equal(existsSync(join(outDir, 'manifest.webmanifest')), false, 'manifest.webmanifest is removed');
+    assert.equal(existsSync(join(outDir, 'cloud-sw.js')), true, 'cloud-sw.js is emitted for Cloud offline shell caching');
+    const swText = readFileSync(join(outDir, 'cloud-sw.js'), 'utf8');
+    assert.match(swText, /CLEAR_CACHE/);
+    assert.match(swText, /\/api\//);
     const cloudManifest = JSON.parse(readFileSync(join(outDir, 'cloud.webmanifest'), 'utf8'));
     assert.equal(cloudManifest.display, 'standalone');
     assert.equal(cloudManifest.start_url, '/');

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CloudError } from '../errors.js';
-import { parseMultipartUpload, MAX_ARCHIVE_BYTES } from './archive.js';
+import { parseMultipartUpload, MAX_ARCHIVE_BYTES, streamZipToWritable } from './archive.js';
 import { attachmentMimeForPath, isRenderableAttachment, MAX_ATTACHMENT_BYTES } from './service.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,7 +69,43 @@ const passphraseBody = z.object({ passphrase: z.string() });
 const linkMentionBody = z.object({ targetId: z.string().optional(), target: z.string().optional() });
 const printBundleBody = z.object({ ids: z.array(z.string()).optional(), path: z.string().optional() });
 
-export function registerParityVaultRoutes(router, { service, session, verified, origin }) {
+export function registerParityVaultRoutes(router, { service, session, verified, origin, eventBus = null }) {
+  // --- Server-Sent Events (live cross-device & MCP updates) ---
+  router.get('/events', session, verified, (req, res) => {
+    res.set({
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders?.();
+    res.write(': connected\n\n');
+
+    const keepAlive = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 25_000);
+    keepAlive.unref?.();
+
+    const finish = () => {
+      clearInterval(keepAlive);
+      unsubscribe();
+      if (!res.writableEnded) res.end();
+    };
+    const unsubscribe = eventBus
+      ? eventBus.subscribe(
+          req.auth.user.id,
+          (event) => {
+            if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+          },
+          finish,
+        )
+      : () => {};
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      unsubscribe();
+    });
+  });
   // --- Notes count & extended note mutations ---
   router.get('/notes/count', session, verified, asyncRoute(async (req, res) => {
     const tag = typeof req.query.tag === 'string' ? req.query.tag : '';
@@ -339,10 +375,32 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
     res.json(await service.listAttachments({ userId: req.auth.user.id, orphansOnly: true, sessionKey: sessionKeyOf(req) }));
   }));
 
-  const serveAttachment = asyncRoute(async (req, res) => {
+  const parseByteRange = (rangeHeader, size) => {
+    if (!rangeHeader || !rangeHeader.startsWith('bytes=') || size <= 0) return null;
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (!match) return 'invalid';
+    const [, rawStart, rawEnd] = match;
+    if (rawStart === '' && rawEnd === '') return 'invalid';
+    if (rawStart === '') {
+      const suffix = Number.parseInt(rawEnd, 10);
+      if (!Number.isFinite(suffix) || suffix <= 0) return 'invalid';
+      return { start: Math.max(0, size - suffix), end: size - 1 };
+    }
+    const start = Number.parseInt(rawStart, 10);
+    const end = rawEnd === '' ? size - 1 : Math.min(size - 1, Number.parseInt(rawEnd, 10));
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= size || end < start) return 'invalid';
+    return { start, end };
+  };
+
+  const serveAttachmentRaw = asyncRoute(async (req, res) => {
     const attachmentPath = typeof req.query.path === 'string' ? req.query.path : '';
-    const { item, data } = await service.getAttachmentBlob({ userId: req.auth.user.id, attachmentPath });
+    const info = await service.getAttachmentStreamInfo({ userId: req.auth.user.id, attachmentPath });
+    const { item, size } = info;
     const mime = attachmentMimeForPath(item.name);
+    const etag = `"${item.blobId}-${size}"`;
+    res.set('ETag', etag);
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.set('Accept-Ranges', 'bytes');
     res.set('Content-Type', mime);
     res.set('X-Content-Type-Options', 'nosniff');
     if (item.name.toLowerCase().endsWith('.svg')) {
@@ -351,10 +409,67 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
     if (!isRenderableAttachment(item.name)) {
       res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(item.name)}`);
     }
-    res.send(data);
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+
+    const range = parseByteRange(req.headers.range, size);
+    if (range === 'invalid') {
+      res.set('Content-Range', `bytes */${size}`);
+      res.status(416).end();
+      return;
+    }
+    if (range) {
+      res.status(206);
+      res.set('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
+      res.set('Content-Length', String(range.end - range.start + 1));
+    } else {
+      res.set('Content-Length', String(size));
+    }
+
+    const stream = info.createStream(range || undefined);
+    if (stream) {
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(404).end();
+        else res.destroy();
+      });
+      stream.pipe(res);
+      return;
+    }
+    const buf = await info.readBuffer();
+    if (!buf) throw new CloudError(404, 'not_found', 'Attachment data not found');
+    res.send(range ? buf.subarray(range.start, range.end + 1) : buf);
   });
-  router.get('/attachments/raw', session, verified, serveAttachment);
-  router.get('/attachments/thumb', session, verified, serveAttachment);
+
+  const serveAttachmentThumb = asyncRoute(async (req, res, next) => {
+    const attachmentPath = typeof req.query.path === 'string' ? req.query.path : '';
+    const { item, thumb } = await service.getAttachmentThumb({
+      userId: req.auth.user.id,
+      attachmentPath,
+      width: req.query.w,
+    });
+    const cacheHeader = req.query.v ? 'private, max-age=31536000, immutable' : 'private, max-age=3600';
+    if (thumb.kind === 'none') {
+      throw new CloudError(404, 'no_preview', 'No preview available for this file');
+    }
+    if (thumb.kind === 'resized') {
+      res.set('Content-Type', thumb.mime);
+      res.set('Content-Length', String(thumb.data.length));
+      res.set('Cache-Control', cacheHeader);
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.set('X-Thumbnail', 'resized');
+      res.set('ETag', `"thumb-${item.blobId}-${req.query.w || 480}"`);
+      res.send(thumb.data);
+      return;
+    }
+    res.set('X-Thumbnail', 'original');
+    res.set('Cache-Control', cacheHeader);
+    return serveAttachmentRaw(req, res, next);
+  });
+
+  router.get('/attachments/raw', session, verified, serveAttachmentRaw);
+  router.get('/attachments/thumb', session, verified, serveAttachmentThumb);
 
   router.post('/attachments/rename', session, verified, origin, asyncRoute(async (req, res) => {
     const { path: itemPath, newName } = req.body || {};
@@ -430,12 +545,11 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
 
   // --- Transfer (Versioned ZIP Export / Previewed Import) ---
   router.get('/backup/export', session, verified, asyncRoute(async (req, res) => {
-    const zip = await service.exportArchive({ userId: req.auth.user.id });
     const stamp = new Date().toISOString().slice(0, 10);
     res.set('Content-Type', 'application/zip');
     res.set('Content-Disposition', `attachment; filename="monos-cloud-${stamp}.zip"`);
     res.set('X-Content-Type-Options', 'nosniff');
-    res.send(zip);
+    await streamZipToWritable(service.exportArchiveEntries({ userId: req.auth.user.id }), res);
   }));
 
   const extractArchiveBuffer = (req) => {

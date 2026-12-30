@@ -47,6 +47,13 @@ const recoveryConfirmBody = z
     password: z.string(),
   })
   .strict();
+const changePasswordBody = z
+  .object({
+    currentPassword: z.string(),
+    newPassword: z.string(),
+    revokeOtherSessions: z.boolean().optional(),
+  })
+  .strict();
 
 function invalidRequestError() {
   return new CloudError(400, 'invalid_request', INVALID_REQUEST_DETAIL);
@@ -171,7 +178,7 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     validateBody(bootstrapBody),
     asyncRoute(async (req, res) => {
       const user = await service.bootstrap(req.body);
-      const session = await service.createSession(user.id);
+      const session = await service.createSession(user.id, { userAgent: req.get('user-agent') || '' });
       setSessionCookie(res, config, session);
       sendUser(res, 201, user);
     }),
@@ -211,7 +218,7 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     validateBody(verifyEmailBody),
     asyncRoute(async (req, res) => {
       const user = await service.verifyEmail(req.body);
-      const session = await service.createSession(user.id);
+      const session = await service.createSession(user.id, { userAgent: req.get('user-agent') || '' });
       setSessionCookie(res, config, session);
       sendUser(res, 200, user);
     }),
@@ -234,7 +241,10 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     limiter(),
     validateBody(loginBody, invalidCredentialsError),
     asyncRoute(async (req, res) => {
-      const { user, sessionToken, expiresAt } = await service.login(req.body);
+      const { user, sessionToken, expiresAt } = await service.login({
+        ...req.body,
+        userAgent: req.get('user-agent') || '',
+      });
       // Login returns its own fresh session; never create a second one here.
       setSessionCookie(res, config, { sessionToken, expiresAt });
       sendUser(res, 200, user);
@@ -295,6 +305,125 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
       // Recovery revokes existing sessions in the domain repository operation;
       // confirmation itself never issues a replacement session.
       res.status(204).end();
+    }),
+  );
+
+  router.post(
+    '/change-password',
+    session,
+    verified,
+    origin,
+    limiter(),
+    validateBody(changePasswordBody),
+    asyncRoute(async (req, res) => {
+      const result = await service.changePassword({
+        userId: req.auth.user.id,
+        currentPassword: req.body.currentPassword,
+        newPassword: req.body.newPassword,
+        keepTokenHash: req.auth.session.tokenHash,
+        revokeOtherSessions: req.body.revokeOtherSessions !== false,
+      });
+      res.json(result);
+    }),
+  );
+
+  router.get(
+    '/sessions',
+    session,
+    verified,
+    asyncRoute(async (req, res) => {
+      const sessions = await service.listSessions({
+        userId: req.auth.user.id,
+        currentTokenHash: req.auth.session.tokenHash,
+      });
+      res.json({ sessions });
+    }),
+  );
+
+  router.delete(
+    '/sessions/:id',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      const revokedHash = await service.revokeSessionById({
+        userId: req.auth.user.id,
+        sessionId: req.params.id,
+      });
+      if (!revokedHash) throw new CloudError(404, 'not_found', 'Session not found');
+      if (typeof onSessionRevoked === 'function') {
+        await onSessionRevoked({ sessionKey: revokedHash, userId: req.auth.user.id });
+      }
+      if (revokedHash === req.auth.session.tokenHash) {
+        clearCookie(res, config);
+      }
+      res.json({ revoked: true, current: revokedHash === req.auth.session.tokenHash });
+    }),
+  );
+
+  router.post(
+    '/sessions/revoke-others',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      const result = await service.revokeOtherSessions({
+        userId: req.auth.user.id,
+        keepTokenHash: req.auth.session.tokenHash,
+      });
+      if (typeof onSessionRevoked === 'function') {
+        for (const hash of result.revokedTokenHashes || []) {
+          await onSessionRevoked({ sessionKey: hash, userId: req.auth.user.id });
+        }
+      }
+      res.json({ revoked: result.count || 0 });
+    }),
+  );
+
+  router.get(
+    '/admin/users',
+    session,
+    verified,
+    owner,
+    asyncRoute(async (req, res) => {
+      res.json(await service.listAdminUsers());
+    }),
+  );
+
+  router.delete(
+    '/invitations/:id',
+    session,
+    verified,
+    owner,
+    origin,
+    asyncRoute(async (req, res) => {
+      const ok = await service.revokeInvitation({ id: req.params.id });
+      if (!ok) throw new CloudError(404, 'not_found', 'Invitation not found');
+      res.json({ revoked: true });
+    }),
+  );
+
+  router.post(
+    '/admin/users/:id/disable',
+    session,
+    verified,
+    owner,
+    origin,
+    asyncRoute(async (req, res) => {
+      const user = await service.setUserDisabled({ actor: req.auth.user, userId: req.params.id, disabled: true });
+      res.json({ user });
+    }),
+  );
+
+  router.post(
+    '/admin/users/:id/enable',
+    session,
+    verified,
+    owner,
+    origin,
+    asyncRoute(async (req, res) => {
+      const user = await service.setUserDisabled({ actor: req.auth.user, userId: req.params.id, disabled: false });
+      res.json({ user });
     }),
   );
 

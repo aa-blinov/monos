@@ -25,3 +25,72 @@ export function listenForNoteChanges({ onFiles = () => {}, onReview = () => {}, 
   };
   return () => source.close();
 }
+
+/**
+ * Live cross-device and MCP updates for Monos Cloud via SSE (GET /api/cloud/events),
+ * paired with focus/visibility refresh so sleeping mobile tabs catch up immediately.
+ *
+ * @param {{ onChanged?: (event: object) => void, EventSourceImpl?: typeof EventSource, doc?: Document, win?: Window, debounceMs?: number, focusThrottleMs?: number, now?: () => number }} options
+ * @returns {() => void}
+ */
+export function listenForCloudEvents({
+  onChanged = () => {},
+  EventSourceImpl = globalThis.EventSource,
+  doc = globalThis.document,
+  win = globalThis.window,
+  debounceMs = 150,
+  focusThrottleMs = 2000,
+  now = () => Date.now(),
+} = {}) {
+  let timer = null;
+  let lastFocusAt = 0;
+  let closed = false;
+
+  const notify = (event) => {
+    if (closed) return;
+    announceNotesPulled();
+    onChanged(event);
+  };
+
+  const scheduleNotify = (event) => {
+    if (closed) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      notify(event);
+    }, debounceMs);
+  };
+
+  let source = null;
+  if (typeof EventSourceImpl === 'function') {
+    source = new EventSourceImpl('/api/cloud/events', { withCredentials: true });
+    source.onmessage = (message) => {
+      let event;
+      try { event = JSON.parse(message.data); } catch { return; }
+      if (event?.type !== 'vault_changed') return;
+      scheduleNotify(event);
+    };
+  }
+
+  const refreshOnFocus = () => {
+    if (closed) return;
+    const t = now();
+    if (lastFocusAt > 0 && t - lastFocusAt < focusThrottleMs) return;
+    lastFocusAt = t;
+    notify({ type: 'focus_refresh' });
+  };
+  const onVisibility = () => {
+    if (doc?.visibilityState === 'visible') refreshOnFocus();
+  };
+
+  doc?.addEventListener?.('visibilitychange', onVisibility);
+  win?.addEventListener?.('focus', refreshOnFocus);
+
+  return () => {
+    closed = true;
+    if (timer) { clearTimeout(timer); timer = null; }
+    source?.close?.();
+    doc?.removeEventListener?.('visibilitychange', onVisibility);
+    win?.removeEventListener?.('focus', refreshOnFocus);
+  };
+}

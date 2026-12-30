@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
-import { ApiError, get, post } from '../api/client.js';
+import { ApiError, del, get, post } from '../api/client.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
+import { clearCloudOfflineCache, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
 
 // The Cloud web session over the identity routes at /api/cloud/auth and the
 // vault answer at /api/cloud/vault. Every request is same-origin JSON with
@@ -55,6 +56,7 @@ function setSession(status, user = null) {
 function clearSessionState() {
   setSession('anonymous', null);
   configureVaultRuntime(null);
+  void clearCloudOfflineCache();
 }
 
 // The injected Cloud session gate, wired as the runtime's onUnauthorized and
@@ -173,6 +175,8 @@ async function establishSession(user, myEpoch = null) {
   const vaultId = vault?.vault?.id ?? null;
   const capabilities = Array.isArray(vault?.capabilities) ? vault.capabilities : [];
   configureVaultRuntime(createCloudRuntime({ user, vaultId, capabilities, onUnauthorized: cloudSessionGate }));
+  setCloudOffline(false);
+  void saveOfflineSession({ user, vaultId, capabilities });
   setSession('verified', user);
   return { status: 'verified', user, vaultId, capabilities };
 }
@@ -194,6 +198,20 @@ export async function bootstrapCloudSession() {
     if (err instanceof ApiError && err.status === 401) {
       clearSessionState();
       return { status: 'anonymous' };
+    }
+    if (err instanceof ApiError && err.status === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const cached = await loadOfflineSession();
+      if (cached?.user && myEpoch === epoch) {
+        configureVaultRuntime(createCloudRuntime({
+          user: cached.user,
+          vaultId: cached.vaultId,
+          capabilities: cached.capabilities,
+          onUnauthorized: cloudSessionGate,
+        }));
+        setCloudOffline(true);
+        setSession('verified', cached.user);
+        return { status: 'verified', user: cached.user, vaultId: cached.vaultId, capabilities: cached.capabilities, offline: true };
+      }
     }
     throw err;
   }
@@ -241,6 +259,38 @@ export async function confirmRecovery({ code, password } = {}) {
 
 export async function invite({ email } = {}) {
   await post(`${AUTH}/invitations`, { email }, SAME_ORIGIN);
+}
+
+export async function changePassword({ currentPassword, newPassword, revokeOtherSessions = true } = {}) {
+  return post(`${AUTH}/change-password`, { currentPassword, newPassword, revokeOtherSessions }, SAME_ORIGIN);
+}
+
+export async function listSessions() {
+  return get(`${AUTH}/sessions`, undefined, SAME_ORIGIN);
+}
+
+export async function revokeSession(sessionId) {
+  return del(`${AUTH}/sessions/${encodeURIComponent(sessionId)}`, SAME_ORIGIN);
+}
+
+export async function revokeOtherSessions() {
+  return post(`${AUTH}/sessions/revoke-others`, {}, SAME_ORIGIN);
+}
+
+export async function listAdminUsers() {
+  return get(`${AUTH}/admin/users`, undefined, SAME_ORIGIN);
+}
+
+export async function revokeInvitation(id) {
+  return del(`${AUTH}/invitations/${encodeURIComponent(id)}`, SAME_ORIGIN);
+}
+
+export async function disableUser(userId) {
+  return post(`${AUTH}/admin/users/${encodeURIComponent(userId)}/disable`, {}, SAME_ORIGIN);
+}
+
+export async function enableUser(userId) {
+  return post(`${AUTH}/admin/users/${encodeURIComponent(userId)}/enable`, {}, SAME_ORIGIN);
 }
 
 // Logout revokes the session and then reloads the whole document, so nothing

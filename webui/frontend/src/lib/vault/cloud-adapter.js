@@ -1,6 +1,16 @@
 import { ApiError, del, get, post, put } from '../api/client.js';
 import { parseFrontmatter, upsertFrontmatter } from '../frontmatter.js';
 import {
+  cacheNote,
+  cacheNoteList,
+  cacheTree,
+  enqueueOfflineWrite,
+  getCachedNote,
+  getCachedNoteList,
+  getCachedTree,
+  setCloudOffline,
+} from '../cloud/offline.js';
+import {
   baseVersionRequired,
   capabilityRequired,
   cloudNoteRef,
@@ -19,7 +29,7 @@ import {
 
 const SAME_ORIGIN = { credentials: 'same-origin' };
 
-export function createCloudAdapter({ capabilities = [], onUnauthorized = null } = {}) {
+export function createCloudAdapter({ capabilities = [], onUnauthorized = null, userId = null } = {}) {
   const granted = new Set(capabilities);
   const pathToId = new Map();
 
@@ -60,7 +70,21 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
   }
 
   function cloudGet(path, params) {
-    return call(() => get(path, params, SAME_ORIGIN));
+    const isTree = typeof path === 'string' && (path === '/api/cloud/tree' || path.startsWith('/api/cloud/tree/'));
+    const cacheKey = isTree ? `${path}?${JSON.stringify(params || {})}` : '';
+    return call(async () => {
+      try {
+        const data = await get(path, params, SAME_ORIGIN);
+        if (isTree && userId) void cacheTree(userId, cacheKey, data);
+        return data;
+      } catch (err) {
+        if (isTree && userId && err instanceof ApiError && err.status === 0) {
+          const cached = await getCachedTree(userId, cacheKey);
+          if (cached) { setCloudOffline(true); return cached; }
+        }
+        throw err;
+      }
+    });
   }
 
   function cloudPost(path, body, options = {}) {
@@ -116,8 +140,22 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
   }
 
   async function readNoteById(id) {
-    const data = await get(`/api/cloud/notes/${encodeURIComponent(id)}`, undefined, SAME_ORIGIN);
-    return snapshotOf(data?.note);
+    try {
+      const data = await get(`/api/cloud/notes/${encodeURIComponent(id)}`, undefined, SAME_ORIGIN);
+      const snapshot = snapshotOf(data?.note);
+      if (userId) void cacheNote(userId, id, snapshot);
+      return snapshot;
+    } catch (err) {
+      if (userId && err instanceof ApiError && err.status === 0) {
+        const cached = await getCachedNote(userId, id);
+        if (cached) {
+          setCloudOffline(true);
+          if (cached.ref) registerNoteRef(cached.ref);
+          return cached;
+        }
+      }
+      throw err;
+    }
   }
 
   async function listNotes({ limit, offset = 0, sort, tag, favorite } = {}) {
@@ -131,13 +169,28 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
         if (tag) query.tag = tag;
         if (favorite) query.favorite = '1';
       }
-      const data = await get('/api/cloud/notes', query, SAME_ORIGIN);
-      const notes = (Array.isArray(data?.notes) ? data.notes : []).map((dto) => {
-        const ref = cloudNoteRef(dto);
-        registerNoteRef(ref);
-        return ref;
-      });
-      return { notes, total: Number(data?.total) || 0, hasMore: Boolean(data?.hasMore) };
+      const cacheKey = JSON.stringify(query);
+      try {
+        const data = await get('/api/cloud/notes', query, SAME_ORIGIN);
+        const notes = (Array.isArray(data?.notes) ? data.notes : []).map((dto) => {
+          const ref = cloudNoteRef(dto);
+          registerNoteRef(ref);
+          return ref;
+        });
+        const payload = { notes, total: Number(data?.total) || 0, hasMore: Boolean(data?.hasMore) };
+        if (userId) void cacheNoteList(userId, cacheKey, payload);
+        return payload;
+      } catch (err) {
+        if (userId && err instanceof ApiError && err.status === 0) {
+          const cached = await getCachedNoteList(userId, cacheKey);
+          if (cached) {
+            setCloudOffline(true);
+            for (const ref of cached.notes || []) registerNoteRef(ref);
+            return cached;
+          }
+        }
+        throw err;
+      }
     });
   }
 
@@ -187,15 +240,31 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null } 
       throw baseVersionRequired();
     }
     return call(async () => {
-      const data = await put(
-        `/api/cloud/notes/${encodeURIComponent(id)}`,
-        { content, baseVersion },
-        { ...SAME_ORIGIN, ...(keepalive ? { keepalive: true } : {}) },
-      );
-      const note = data?.note;
-      const nextRef = cloudNoteRef(note);
-      registerNoteRef(nextRef);
-      return { ref: nextRef, version: note?.version ?? null, modified: note?.updatedAt ?? null };
+      try {
+        const data = await put(
+          `/api/cloud/notes/${encodeURIComponent(id)}`,
+          { content, baseVersion },
+          { ...SAME_ORIGIN, ...(keepalive ? { keepalive: true } : {}) },
+        );
+        const note = data?.note;
+        const nextRef = cloudNoteRef(note);
+        registerNoteRef(nextRef);
+        if (userId && note) void cacheNote(userId, id, snapshotOf(note));
+        return { ref: nextRef, version: note?.version ?? null, modified: note?.updatedAt ?? null };
+      } catch (err) {
+        if (userId && !keepalive && err instanceof ApiError && err.status === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setCloudOffline(true);
+          const nowIso = new Date().toISOString();
+          await enqueueOfflineWrite(userId, { noteId: id, content, baseVersion });
+          const cached = await getCachedNote(userId, id);
+          if (cached) {
+            await cacheNote(userId, id, { ...cached, content, info: { ...cached.info, modified: nowIso } });
+          }
+          const nextRef = typeof ref === 'object' ? { ...ref, version: baseVersion, modified: nowIso } : { id, version: baseVersion, modified: nowIso };
+          return { ref: nextRef, version: baseVersion, modified: nowIso, offlineQueued: true };
+        }
+        throw err;
+      }
     });
   }
 

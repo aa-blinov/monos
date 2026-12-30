@@ -127,7 +127,7 @@ export function updateMetadataInContent(content, patch = {}) {
 export function collectTags(unlockedNotes) {
   const counts = new Map();
   for (const note of unlockedNotes) {
-    const { tags } = parseFrontmatter(note.content);
+    const tags = note.indexed ? (note.tags || []) : parseFrontmatter(note.content).tags;
     for (const tag of new Set(tags)) {
       if (tag) counts.set(tag, (counts.get(tag) || 0) + 1);
     }
@@ -140,7 +140,7 @@ export function collectTags(unlockedNotes) {
 export function collectCategories(unlockedNotes) {
   const counts = new Map();
   for (const note of unlockedNotes) {
-    const { category } = parseFrontmatter(note.content);
+    const category = note.indexed ? (note.category || '') : parseFrontmatter(note.content).category;
     const name = category || '';
     if (name) counts.set(name, (counts.get(name) || 0) + 1);
   }
@@ -191,8 +191,10 @@ export function buildPropertyTable(unlockedNotes, { query = '', sort = 'modified
   const keyStats = new Map();
   const rows = [];
   for (const note of unlockedNotes) {
-    const parsed = parseFrontmatter(note.content);
-    const props = extractCustomProperties(note.content);
+    const parsed = note.indexed
+      ? { title: note.title || '', category: note.category || '', tags: note.tags || [] }
+      : parseFrontmatter(note.content);
+    const props = note.indexed ? (note.props || []) : extractCustomProperties(note.content);
     for (const p of props) {
       const existing = keyStats.get(p.key);
       if (existing) existing.count += 1;

@@ -88,7 +88,7 @@ export function createCloudRuntime({ user = null, vaultId, capabilities = [], on
     mode: 'cloud',
     user,
     vaultId,
-    adapter: createCloudAdapter({ capabilities: runtimeCapabilities, onUnauthorized }),
+    adapter: createCloudAdapter({ capabilities: runtimeCapabilities, onUnauthorized, userId: user?.id || null }),
     capabilities: runtimeCapabilities,
     onUnauthorized,
   };

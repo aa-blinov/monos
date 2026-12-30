@@ -30,7 +30,11 @@ export function createMemoryAuthRepository() {
   const userIdsByEmail = new Map();
   const codesById = new Map();
   const sessionsByTokenHash = new Map();
+  const sessionMetaByTokenHash = new Map();
+  const userMetaById = new Map(); // userId -> { createdAt, disabledAt }
   const mcpByUserId = new Map();
+  const mcpApiTokensById = new Map();
+  const mcpAuditByUserId = new Map();
 
   function countOwners() {
     let count = 0;
@@ -138,11 +142,116 @@ export function createMemoryAuthRepository() {
       return { ...match };
     },
 
-    createSession({ userId, tokenHash, expiresAt }) {
+    createSession({ userId, tokenHash, expiresAt, id = randomUUID(), createdAt = null, lastSeenAt = null, userAgent = '' }) {
       assertEpoch(expiresAt, 'expiresAt');
       const record = { userId, tokenHash, expiresAt };
+      const seen = lastSeenAt ?? createdAt ?? Date.now();
       sessionsByTokenHash.set(tokenHash, record);
+      sessionMetaByTokenHash.set(tokenHash, { id, userId, tokenHash, expiresAt, createdAt: createdAt ?? seen, lastSeenAt: seen, userAgent: String(userAgent || '').slice(0, 256) });
       return { ...record };
+    },
+
+    getSessionMeta(tokenHash) {
+      const m = sessionMetaByTokenHash.get(tokenHash);
+      return m ? { ...m } : null;
+    },
+
+    listUserSessions(userId, now) {
+      assertEpoch(now, 'now');
+      const out = [];
+      for (const [tokenHash, session] of sessionsByTokenHash) {
+        const exp = validStoredExpiry(session);
+        if (session.userId !== userId || exp === null || exp <= now) continue;
+        const meta = sessionMetaByTokenHash.get(tokenHash);
+        out.push({
+          id: meta?.id || tokenHash.slice(0, 16),
+          tokenHash,
+          createdAt: meta?.createdAt ?? null,
+          lastSeenAt: meta?.lastSeenAt ?? null,
+          expiresAt: session.expiresAt,
+          userAgent: meta?.userAgent ?? '',
+        });
+      }
+      return out.sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
+    },
+
+    revokeSessionById({ userId, sessionId }) {
+      for (const [tokenHash, meta] of sessionMetaByTokenHash) {
+        if (meta.userId === userId && meta.id === sessionId) {
+          sessionMetaByTokenHash.delete(tokenHash);
+          sessionsByTokenHash.delete(tokenHash);
+          return tokenHash;
+        }
+      }
+      return null;
+    },
+
+    revokeOtherUserSessions({ userId, keepTokenHash }) {
+      const revokedTokenHashes = [];
+      for (const [tokenHash, session] of sessionsByTokenHash) {
+        if (session.userId === userId && tokenHash !== keepTokenHash) {
+          sessionsByTokenHash.delete(tokenHash);
+          sessionMetaByTokenHash.delete(tokenHash);
+          revokedTokenHashes.push(tokenHash);
+        }
+      }
+      return { count: revokedTokenHashes.length, revokedTokenHashes };
+    },
+
+    touchSession({ tokenHash, now }) {
+      assertEpoch(now, 'now');
+      const meta = sessionMetaByTokenHash.get(tokenHash);
+      if (meta) meta.lastSeenAt = now;
+    },
+
+    isUserDisabled(id) {
+      return Boolean(userMetaById.get(id)?.disabledAt != null);
+    },
+
+    listUsers() {
+      return [...usersById.values()].map((u) => {
+        const meta = userMetaById.get(u.id) || {};
+        return { id: u.id, email: u.email, role: u.role, verifiedAt: u.verifiedAt, createdAt: meta.createdAt ?? null, disabledAt: meta.disabledAt ?? null };
+      });
+    },
+
+    listActiveInvitations(now) {
+      assertEpoch(now, 'now');
+      const out = [];
+      for (const c of codesById.values()) {
+        if (c.purpose === 'invite' && c.usedAt === null && validStoredExpiry(c) > now) {
+          out.push({ id: c.id, email: c.email, expiresAt: c.expiresAt, createdAt: c.createdAt ?? null });
+        }
+      }
+      return out;
+    },
+
+    revokeInvitation({ id, now }) {
+      assertEpoch(now, 'now');
+      const rec = codesById.get(id);
+      if (!rec || rec.purpose !== 'invite' || rec.usedAt !== null) return false;
+      rec.usedAt = now;
+      return true;
+    },
+
+    setUserDisabled({ userId, disabledAt, now }) {
+      assertEpoch(now, 'now');
+      const user = usersById.get(userId);
+      if (!user) return null;
+      const meta = userMetaById.get(userId) || { createdAt: null, disabledAt: null };
+      meta.disabledAt = disabledAt;
+      userMetaById.set(userId, meta);
+      if (disabledAt !== null) {
+        for (const [th, s] of sessionsByTokenHash) {
+          if (s.userId === userId) { sessionsByTokenHash.delete(th); sessionMetaByTokenHash.delete(th); }
+        }
+        const mcp = mcpByUserId.get(userId);
+        if (mcp) { mcp.enabled = false; mcp.updatedAt = now; }
+        for (const tok of mcpApiTokensById.values()) {
+          if (tok.userId === userId) tok.enabled = false;
+        }
+      }
+      return { id: user.id, email: user.email, role: user.role, verifiedAt: user.verifiedAt, createdAt: meta.createdAt, disabledAt: meta.disabledAt };
     },
 
     findSession({ tokenHash, now }) {
@@ -155,11 +264,15 @@ export function createMemoryAuthRepository() {
 
     revokeSession(tokenHash) {
       sessionsByTokenHash.delete(tokenHash);
+      sessionMetaByTokenHash.delete(tokenHash);
     },
 
     revokeUserSessions(userId) {
       for (const [tokenHash, session] of sessionsByTokenHash) {
-        if (session.userId === userId) sessionsByTokenHash.delete(tokenHash);
+        if (session.userId === userId) {
+          sessionsByTokenHash.delete(tokenHash);
+          sessionMetaByTokenHash.delete(tokenHash);
+        }
       }
     },
 
@@ -209,6 +322,9 @@ export function createMemoryAuthRepository() {
       if (mcp) {
         mcp.enabled = false;
         mcp.updatedAt = now;
+      }
+      for (const tok of mcpApiTokensById.values()) {
+        if (tok.userId === user.id) tok.enabled = false;
       }
       return { ...user };
     },
@@ -302,14 +418,34 @@ export function createMemoryAuthRepository() {
 
     findUserByMcpTokenHash(tokenHash) {
       if (typeof tokenHash !== 'string' || tokenHash.length === 0) return null;
+      for (const tok of mcpApiTokensById.values()) {
+        if (tok.revokedAt !== null || tok.tokenHash !== tokenHash) continue;
+        const user = usersById.get(tok.userId);
+        if (!user) return null;
+        return {
+          user: { ...user },
+          disabled: Boolean(userMetaById.get(user.id)?.disabledAt != null),
+          mcp: {
+            enabled: Boolean(tok.enabled),
+            tokenId: tok.id,
+            tokenName: tok.name,
+            tokenPrefix: tok.tokenPrefix,
+            createdAt: tok.createdAt,
+            updatedAt: tok.lastUsedAt ?? tok.createdAt,
+          },
+        };
+      }
       for (const mcp of mcpByUserId.values()) {
         if (mcp.tokenHash !== tokenHash) continue;
         const user = usersById.get(mcp.userId);
         if (!user) return null;
         return {
           user: { ...user },
+          disabled: Boolean(userMetaById.get(user.id)?.disabledAt != null),
           mcp: {
             enabled: mcp.enabled,
+            tokenId: null,
+            tokenName: 'Default',
             tokenPrefix: mcp.tokenPrefix,
             createdAt: mcp.createdAt,
             updatedAt: mcp.updatedAt,
@@ -317,6 +453,51 @@ export function createMemoryAuthRepository() {
         };
       }
       return null;
+    },
+
+    listMcpTokens(userId) {
+      return [...mcpApiTokensById.values()]
+        .filter((t) => t.userId === userId && t.revokedAt === null)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(({ tokenHash: _hash, ...pub }) => ({ ...pub }));
+    },
+
+    createMcpToken({ userId, name, tokenHash, tokenPrefix, now }) {
+      assertEpoch(now, 'now');
+      const id = randomUUID();
+      const rec = { id, userId, name: String(name || 'Token').slice(0, 80), tokenHash, tokenPrefix, enabled: true, createdAt: now, lastUsedAt: null, revokedAt: null };
+      mcpApiTokensById.set(id, rec);
+      const { tokenHash: _hash, revokedAt: _r, ...pub } = rec;
+      return { ...pub };
+    },
+
+    revokeMcpToken({ userId, tokenId, now }) {
+      assertEpoch(now, 'now');
+      const rec = mcpApiTokensById.get(tokenId);
+      if (!rec || rec.userId !== userId || rec.revokedAt !== null) return false;
+      rec.enabled = false;
+      rec.revokedAt = now;
+      return true;
+    },
+
+    touchMcpToken({ tokenId, now }) {
+      if (!tokenId) return;
+      assertEpoch(now, 'now');
+      const rec = mcpApiTokensById.get(tokenId);
+      if (rec) rec.lastUsedAt = now;
+    },
+
+    recordMcpAudit({ userId, tokenId = null, tokenName = null, method, toolName = null, status, now }) {
+      assertEpoch(now, 'now');
+      let list = mcpAuditByUserId.get(userId);
+      if (!list) { list = []; mcpAuditByUserId.set(userId, list); }
+      list.unshift({ id: randomUUID(), tokenId, tokenName, method: String(method || ''), toolName, status: String(status || 'ok'), createdAt: now });
+      if (list.length > 100) list.length = 100;
+    },
+
+    listMcpAudit({ userId, limit = 50 }) {
+      const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+      return (mcpAuditByUserId.get(userId) || []).slice(0, safeLimit).map((item) => ({ ...item }));
     },
   };
 }

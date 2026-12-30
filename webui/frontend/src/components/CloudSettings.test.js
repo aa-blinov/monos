@@ -125,13 +125,14 @@ test('ZIP import previews before confirming and never calls Local /api/*', async
   const input = screen.getByTestId('cloud-import-zip-input');
   await fireEvent.change(input, { target: { files: [file] } });
 
+  const backupCalls = () => calls.filter((c) => c.url.startsWith('/api/cloud/backup/')).map((c) => c.url);
   await waitFor(() => expect(screen.getByTestId('cloud-import-preview')).toBeTruthy());
   expect(screen.getByTestId('cloud-import-preview').textContent).toContain('2');
-  expect(calls.filter((c) => c.url !== '/api/cloud/mcp').map((c) => c.url)).toEqual(['/api/cloud/backup/import/preview']);
+  expect(backupCalls()).toEqual(['/api/cloud/backup/import/preview']);
 
   await fireEvent.click(screen.getByTestId('cloud-import-confirm'));
   await waitFor(() => expect(screen.getByTestId('cloud-data-status').textContent).toContain('2'));
-  expect(calls.filter((c) => c.url !== '/api/cloud/mcp').map((c) => c.url)).toEqual([
+  expect(backupCalls()).toEqual([
     '/api/cloud/backup/import/preview',
     '/api/cloud/backup/import',
   ]);

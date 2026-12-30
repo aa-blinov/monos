@@ -316,15 +316,26 @@ export const restoreNoteRequest = async (ref) => {
  * written over. Without it the save is not checked. In Cloud every update carries it: an empty one fails
  * client-side with base_version_required before anything is sent.
  */
-export const saveFileContent = async (ref, rawContent, baseVersion = '') => {
+export const saveFileContent = async (ref, rawContent, baseVersion = '', options = {}) => {
   // "Tabs to spaces" (Settings → Editor): the file is written with spaces, outside fenced code.
   const content = replaceTabs(rawContent, readStore(tabsToSpaces));
   const runtime = getVaultRuntime();
+  const useKeepalive = Boolean(options?.keepalive);
   if (runtime?.mode === 'cloud') {
     requireBaseVersion(baseVersion);
-    return runtime.adapter.updateNote(ref, { content, baseVersion });
+    let keepalive = false;
+    if (useKeepalive) {
+      const body = JSON.stringify({ content, baseVersion });
+      keepalive = new TextEncoder().encode(body).length <= LEAVING_SAVE_LIMIT;
+    }
+    return runtime.adapter.updateNote(ref, { content, baseVersion, ...(keepalive ? { keepalive: true } : {}) });
   }
-  return post('/api/file', baseVersion ? { content, base_version: baseVersion } : { content }, { query: { path: localPathOf(ref) } });
+  const bodyObj = baseVersion ? { content, base_version: baseVersion } : { content };
+  let keepalive = false;
+  if (useKeepalive) {
+    keepalive = new TextEncoder().encode(JSON.stringify(bodyObj)).length <= LEAVING_SAVE_LIMIT;
+  }
+  return post('/api/file', bodyObj, { query: { path: localPathOf(ref) }, ...(keepalive ? { keepalive: true } : {}) });
 };
 
 // A keepalive request outlives the page that sent it, but the browser caps its body at 64 KiB.

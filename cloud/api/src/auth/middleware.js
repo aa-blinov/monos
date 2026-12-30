@@ -129,11 +129,25 @@ export function requireSession(repo, options = {}) {
         next(unauthorizedError());
         return;
       }
+      if (typeof repo.isUserDisabled === 'function' && (await repo.isUserDisabled(user.id))) {
+        next(unauthorizedError());
+        return;
+      }
       // I-4: validate the public user shape before attaching req.auth so a
       // malformed adapter record (non-string id/email/role, non-integer
       // verifiedAt) cannot bypass the HTTP guard or reach a DTO. A malformed
       // record fails closed with a fixed, leak-free invalid_user_record error.
       assertPublicUserShape(user);
+      if (typeof repo.getSessionMeta === 'function' && typeof repo.touchSession === 'function') {
+        try {
+          const meta = await repo.getSessionMeta(tokenHash);
+          if (!meta?.lastSeenAt || now - meta.lastSeenAt > 5 * 60 * 1000) {
+            await repo.touchSession({ tokenHash, now });
+          }
+        } catch {
+          // Best-effort session activity timestamp must never break requests.
+        }
+      }
       req.auth = { session, user };
       next();
     } catch (err) {

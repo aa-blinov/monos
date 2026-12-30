@@ -1321,6 +1321,7 @@ const ruTemplateTranslations = {
     title: 'Дневная заметка',
     description: 'Фокус дня, быстрый журнал, задачи, благодарность и заметки, созданные сегодня.',
     category: 'Дневник',
+    tags: ['день', 'дневник'],
     suggestedTitle: (ctx) => titleWithDate('День', ctx),
     content: ({ localDate, time }) => `# Дневная заметка
 
@@ -1352,6 +1353,7 @@ const ruTemplateTranslations = {
     title: 'Еженедельный обзор',
     description: 'Итоги, открытые вопросы, победы, уроки и приоритеты следующей недели.',
     category: 'Обзоры',
+    tags: ['неделя', 'обзор'],
     suggestedTitle: (ctx) => titleWithDate('Еженедельный обзор', ctx),
     content: ({ localDate }) => `# Еженедельный обзор
 
@@ -1383,6 +1385,7 @@ const ruTemplateTranslations = {
     title: 'Заметка встречи',
     description: 'Повестка, участники, решения, заметки и задачи с ответственными.',
     category: 'Встречи',
+    tags: ['встреча'],
     suggestedTitle: (ctx) => titleWithDate('Встреча', ctx),
     content: ({ title, localDate, time }) => `# ${title}
 
@@ -1412,6 +1415,7 @@ const ruTemplateTranslations = {
     title: 'Встреча 1:1',
     description: 'Лёгкий шаблон для контекста, повестки, обратной связи и договорённостей.',
     category: 'Люди',
+    tags: ['встреча', 'тет-а-тет'],
     // «Встреча 1-1», а не «1-1»: по-русски название говорило одно и то же слово в двух языках, и
     // проверка перевода проходила только потому, что дата была записана по-разному.
     suggestedTitle: (ctx) => titleWithDate('Встреча 1-1', ctx),
@@ -1442,6 +1446,7 @@ const ruTemplateTranslations = {
     title: 'Бриф проекта',
     description: 'Результат, рамки, участники, этапы, риски и критерии успеха.',
     category: 'Проекты',
+    tags: ['проект'],
     suggestedTitle: () => 'Бриф проекта',
     content: ({ title, localDate }) => `# ${title}
 
@@ -1483,6 +1488,7 @@ const ruTemplateTranslations = {
     title: 'Рабочая сессия',
     description: 'Фокусированный рабочий блок с намерением, ограничениями, журналом и следующим шагом.',
     category: 'Рабочие сессии',
+    tags: ['сессия', 'работа'],
     suggestedTitle: (ctx) => titleWithDate('Рабочая сессия', ctx),
     content: ({ localDate, time }) => `# Рабочая сессия
 
@@ -1511,6 +1517,7 @@ const ruTemplateTranslations = {
     title: 'Запись решения',
     description: 'Контекст, варианты, решение, компромиссы и дата пересмотра.',
     category: 'Решения',
+    tags: ['решение', 'архитектура'],
     suggestedTitle: () => 'Решение -',
     content: ({ title, localDate }) => `# ${title}
 
@@ -1546,6 +1553,7 @@ const ruTemplateTranslations = {
     title: 'Исследовательская заметка',
     description: 'Вопрос исследования, источники, факты, выводы и уровень уверенности.',
     category: 'Исследования',
+    tags: ['исследование'],
     suggestedTitle: () => 'Исследование -',
     content: ({ title, localDate }) => `# ${title}
 
@@ -1633,6 +1641,7 @@ const ruTemplateTranslations = {
     title: 'Заметки по книге',
     description: 'Библиография, тезис, заметки по главам, цитаты и действия.',
     category: 'Книги',
+    tags: ['книга', 'чтение'],
     suggestedTitle: () => 'Книга -',
     content: ({ title }) => `# ${title}
 
@@ -1665,6 +1674,7 @@ const ruTemplateTranslations = {
     title: 'Конспект',
     description: 'Источник, три главные мысли, цитаты с местом в источнике и что читать дальше.',
     category: 'Учёба',
+    tags: ['лекция', 'учёба'],
     suggestedTitle: (ctx) => titleWithDate('Лекция', ctx),
     content: ({ title, localDate }) => `# ${title}
 
@@ -1699,6 +1709,7 @@ const ruTemplateTranslations = {
     title: 'Глава',
     description: 'Глава прозы: что она должна сделать, сам черновик и что осталось поправить.',
     category: 'Текст',
+    tags: ['текст', 'глава'],
     suggestedTitle: (ctx) => titleWithDate('Глава', ctx),
     content: ({ title }) => `# ${title}
 
@@ -1720,6 +1731,7 @@ const ruTemplateTranslations = {
     title: 'Обзор статьи / работы',
     description: 'Структура для статей, эссе, отчётов и ссылок из интернета.',
     category: 'Чтение',
+    tags: ['статья', 'обзор'],
     suggestedTitle: () => 'Обзор -',
     content: ({ title, localDate }) => `# ${title}
 
@@ -1752,6 +1764,7 @@ URL:
     title: 'Человек',
     description: 'Личная заметка о человеке: контекст, отношения, проекты, обещания и следующие шаги.',
     category: 'Люди',
+    tags: ['человек'],
     suggestedTitle: () => 'Человек -',
     content: ({ title }) => `# ${title}
 
@@ -1784,6 +1797,7 @@ URL:
     title: 'План обучения',
     description: 'Определите навык, программу, практику, ресурсы и этапы.',
     category: 'Обучение',
+    tags: ['обучение'],
     suggestedTitle: () => 'План обучения -',
     content: ({ title }) => `# ${title}
 
@@ -1816,6 +1830,7 @@ URL:
     title: 'Постмортем',
     description: 'Разбор инцидента или проекта: влияние, таймлайн, причины, действия и профилактика.',
     category: 'Обзоры',
+    tags: ['постмортем', 'ретро'],
     suggestedTitle: () => 'Постмортем -',
     content: ({ title, localDate }) => `# ${title}
 
@@ -1850,6 +1865,7 @@ URL:
     title: 'Статус',
     description: 'Что сделано, что дальше, блокеры и решение, которое нужно от других.',
     category: 'Статус',
+    tags: ['статус', 'стендап'],
     suggestedTitle: (ctx) => titleWithDate('Статус', ctx),
     content: ({ title, localDate }) => `# ${title}
 
@@ -1875,6 +1891,7 @@ URL:
     title: 'Технический документ (RFC)',
     description: 'Проблема, цели, не-цели, предложение, альтернативы, риски и план внедрения.',
     category: 'Дизайн',
+    tags: ['дизайн', 'тз'],
     suggestedTitle: () => 'Технический документ -',
     content: ({ title, localDate }) => `# ${title}
 
@@ -1911,6 +1928,7 @@ URL:
     title: 'Баг-репорт',
     description: 'Шаги воспроизведения, ожидаемое и фактическое поведение, окружение и влияние.',
     category: 'Баги',
+    tags: ['баг'],
     suggestedTitle: () => 'Баг -',
     content: ({ title, localDate }) => `# ${title}
 
@@ -1946,6 +1964,7 @@ URL:
     title: 'Созвон с клиентом',
     description: 'Цели клиента, болевые точки, что услышали, решения и следующие шаги с владельцами.',
     category: 'Клиенты',
+    tags: ['клиент', 'встреча'],
     suggestedTitle: (ctx) => titleWithDate('Созвон с клиентом', ctx),
     content: ({ title, localDate, time }) => `# ${title}
 
@@ -1975,6 +1994,7 @@ URL:
     title: 'Интервью',
     description: 'Кандидат, роль, оценки по критериям, факты из интервью и решение по найму.',
     category: 'Найм',
+    tags: ['интервью', 'найм'],
     suggestedTitle: (ctx) => titleWithDate('Интервью', ctx),
     content: ({ title, localDate, time }) => `# ${title}
 
@@ -2016,6 +2036,7 @@ URL:
     title: 'Обзор целей (OKR)',
     description: 'Цели, ключевые результаты с прогрессом, что сработало, что нет и что меняем в следующем периоде.',
     category: 'Цели',
+    tags: ['цели', 'квартал'],
     suggestedTitle: () => 'OKR -',
     content: ({ title, localDate }) => `# ${title}
 
@@ -2046,6 +2067,7 @@ URL:
     title: 'Матрица Эйзенхауэра',
     description: 'Приоритизация задач по срочности и важности: сделать, запланировать, делегировать, убрать.',
     category: 'Планирование',
+    tags: ['план', 'приоритет'],
     suggestedTitle: (ctx) => titleWithDate('Эйзенхауэр', ctx),
     content: ({ title, localDate }) => `# ${title}
 
@@ -2077,6 +2099,7 @@ URL:
     title: 'GTD-разбор входящих',
     description: 'Превратить сырые входящие в следующие действия, проекты, ожидания, «когда-нибудь» или справку.',
     category: 'Входящие',
+    tags: ['разбор', 'входящие'],
     suggestedTitle: (ctx) => titleWithDate('GTD-разбор', ctx),
     content: ({ localDate }) => `# GTD-разбор входящих
 
@@ -2106,6 +2129,7 @@ URL:
     title: 'Месячный бюджет',
     description: 'Простой финансовый план месяца: доходы, расходы, накопления и подписки.',
     category: 'Финансы',
+    tags: ['бюджет', 'финансы'],
     suggestedTitle: (ctx) => titleWithDate('Бюджет', ctx),
     content: ({ title, monthLabel }) => `# ${title}
 
@@ -2142,6 +2166,7 @@ URL:
     title: 'Трекер подписок',
     description: 'Повторяющиеся платежи, даты продления, польза и решения об отмене.',
     category: 'Финансы',
+    tags: ['подписки', 'финансы'],
     suggestedTitle: () => 'Подписки',
     content: ({ localDate }) => `# Подписки
 
@@ -2162,6 +2187,7 @@ URL:
     title: 'План питания + покупки',
     description: 'План еды на неделю, повторное использование ингредиентов и список покупок.',
     category: 'Еда',
+    tags: ['питание', 'покупки'],
     suggestedTitle: (ctx) => titleWithDate('Питание', ctx),
     content: ({ localDate }) => `# План питания
 
@@ -2199,6 +2225,7 @@ URL:
     title: 'Карточка рецепта',
     description: 'Переиспользуемый рецепт с ингредиентами, шагами, временем и улучшениями.',
     category: 'Рецепты',
+    tags: ['рецепт', 'еда'],
     suggestedTitle: () => 'Рецепт -',
     content: ({ title }) => `# ${title}
 
@@ -2227,6 +2254,7 @@ URL:
     title: 'План поездки',
     description: 'Маршрут, жильё, документы, бюджет, активности и расписание по дням.',
     category: 'Поездки',
+    tags: ['поездка', 'план'],
     suggestedTitle: () => 'Поездка -',
     content: ({ title }) => `# ${title}
 
@@ -2264,6 +2292,7 @@ URL:
     title: 'Список вещей',
     description: 'Переиспользуемый чеклист для поездки: документы, одежда, техника и здоровье.',
     category: 'Поездки',
+    tags: ['сборы', 'поездка'],
     suggestedTitle: () => 'Список вещей',
     content: () => `# Список вещей
 
@@ -2297,6 +2326,7 @@ URL:
     title: 'Обслуживание дома',
     description: 'Домашние задачи, ремонт, гарантии, покупки и следующие даты.',
     category: 'Дом',
+    tags: ['дом', 'уход'],
     suggestedTitle: (ctx) => titleWithDate('Дом', ctx),
     content: ({ localDate }) => `# Обслуживание дома
 
@@ -2328,6 +2358,7 @@ URL:
     title: 'Журнал здоровья',
     description: 'Ежедневный снимок: сон, энергия, симптомы, движение и заметки.',
     category: 'Здоровье',
+    tags: ['здоровье', 'журнал'],
     suggestedTitle: (ctx) => titleWithDate('Здоровье', ctx),
     content: ({ localDate }) => `# Журнал здоровья
 
@@ -2360,6 +2391,7 @@ URL:
     title: 'Трекер привычек',
     description: 'Простой недельный чеклист привычек с рефлексией и корректировкой.',
     category: 'Привычки',
+    tags: ['привычки', 'неделя'],
     suggestedTitle: (ctx) => titleWithDate('Привычки', ctx),
     content: ({ localDate }) => `# Трекер привычек
 
@@ -2384,6 +2416,7 @@ URL:
     title: 'Вишлист покупок',
     description: 'Сохраняйте желания до покупки: зачем, бюджет, альтернативы и дата ожидания.',
     category: 'Покупки',
+    tags: ['покупки', 'желания'],
     suggestedTitle: () => 'Вишлист',
     content: () => `# Вишлист покупок
 
@@ -2405,6 +2438,7 @@ URL:
     title: 'Личный дашборд',
     description: 'Лёгкий хаб для приоритетов, активных проектов, ожиданий и важных ссылок.',
     category: 'Главная',
+    tags: ['дашборд'],
     suggestedTitle: () => 'Личный дашборд',
     content: ({ localDate }) => `# Личный дашборд
 

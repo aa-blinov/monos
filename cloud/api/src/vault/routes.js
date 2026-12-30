@@ -148,7 +148,7 @@ function sessionKeyOf(req) {
   return String(req.auth?.session?.tokenHash || req.auth?.session?.id || req.auth?.user?.id || '');
 }
 
-export function createVaultRouter({ service, repo, config, clock = () => Date.now() } = {}) {
+export function createVaultRouter({ service, repo, config, clock = () => Date.now(), eventBus = null } = {}) {
   const router = express.Router();
   const session = requireSession(repo, { clock });
   const verified = requireVerified();
@@ -169,7 +169,7 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
 
   // Register parity routes BEFORE /notes/:id so static paths like
   // /notes/count, /notes/table, /notes/suggest, /notes/broken-links win.
-  registerParityVaultRoutes(router, { service, session, verified, origin });
+  registerParityVaultRoutes(router, { service, session, verified, origin, eventBus });
 
   router.get(
     '/notes',

@@ -466,6 +466,27 @@ test('reloadAfterPull отбрасывает результат, если за �
   assert.equal(typed.state.content, 'old text');
 });
 
+test('reloadAfterPull сбрасывает буфер редактора до проверки dirty (до и после чтения), не затирая ввод', async () => {
+  let flushedBefore = 0;
+  const before = makeReload({
+    flushEditor: () => { flushedBefore += 1; beforeState.dirty = true; },
+  });
+  const beforeState = before.state;
+  await before.reloadAfterPull();
+  assert.equal(flushedBefore, 1);
+  assert.equal(before.state.content, 'old text');
+  assert.equal(reloadNames(before.state).includes('loadFileContent'), false);
+
+  let flushedDuring = 0;
+  const during = makeReload({
+    flushEditor: () => { flushedDuring += 1; if (flushedDuring === 2) duringState.dirty = true; },
+  });
+  const duringState = during.state;
+  await during.reloadAfterPull();
+  assert.equal(flushedDuring, 2);
+  assert.equal(during.state.content, 'old text');
+});
+
 test('reloadAfterPull 404 на той же заметке уводит домой; после смены заметки — молча', async () => {
   const gone = Object.assign(new Error('gone'), { status: 404 });
   const same = makeReload({ loadFileContent: async () => { throw gone; } });

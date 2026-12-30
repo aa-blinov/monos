@@ -226,24 +226,36 @@ export function createReloadAfterPull(deps) {
   return {
     async reloadAfterPull() {
       const filePath = deps.getLoadedFilePath();
+      deps.flushEditor?.();
       if (!filePath || deps.hasUnsavedChanges() || deps.isSaving()) return;
       let data;
       try {
         data = await deps.loadFileContent(filePath);
       } catch (error) {
+        if (deps.onLocked?.(filePath, error)) return;
         if (error?.status === 404 && deps.getLoadedFilePath() === filePath) {
           deps.deletedElsewhere();
           deps.goHome();
         }
         return;
       }
+      deps.flushEditor?.();
       if (deps.getLoadedFilePath() !== filePath || deps.hasUnsavedChanges() || deps.isSaving() || !data?.version || data.version === deps.getDiskVersion()) return;
+      deps.onSnapshot?.(data);
       deps.setContent(data.content);
       deps.setEditedContent(data.content);
       deps.setDiskVersion(data.version);
+      deps.showInEditor?.(data.content);
       const count = summarizeConflicts(data.content).count;
       deps.setConflictCount(count);
       deps.applyEntry(count > 0 || deps.isConflicted(filePath) ? await deps.fetchConflictEntry(filePath) : null);
+      if (data.info) {
+        deps.setFileInfo(data.info);
+        deps.setEditableTags(data.info.metadata?.tags || []);
+        deps.setEditableCategory(data.info.metadata?.category || '');
+        deps.setCurrentNoteColor(data.info.color || '');
+        return;
+      }
       try {
         const info = await deps.loadFileInfo(filePath);
         deps.setFileInfo(info);

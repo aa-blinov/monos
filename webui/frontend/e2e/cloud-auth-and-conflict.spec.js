@@ -232,19 +232,17 @@ test('a stale save offers only reload, save-as-copy, and manual merge — never 
   await waitForCloudContent(page, noteId, 'marker-alpha');
   const v1 = await readNoteViaApi(page, noteId);
 
-  // A real second Cloud API write moves the server to v2 while the editor still
-  // holds v1.
-  const v2 = await serverWrite(page, noteId, 'SERVER TEXT marker-bravo', v1.version);
-  expect(v2.version).not.toBe(v1.version);
-
-  // The editor's next autosave is stale: 409 note_changed opens the explicit
-  // conflict modal. Nothing auto-overwrites: the server keeps the v2 text.
+  // Type local edits FIRST so the editor is dirty (live SSE must never clobber
+  // unsaved typing), then advance the server to v2 while the editor still holds
+  // v1. The next autosave is stale: 409 note_changed opens the conflict modal.
   await fillEditor(
     page,
     `ORIGINAL TEXT marker-alpha
 
 LOCAL EDIT marker-charlie`,
   );
+  const v2 = await serverWrite(page, noteId, 'SERVER TEXT marker-bravo', v1.version);
+  expect(v2.version).not.toBe(v1.version);
   await expect(page.getByTestId('cloud-conflict-modal')).toBeVisible({ timeout: 20000 });
   await expect(page.getByTestId('conflict-reload')).toBeVisible();
   await expect(page.getByTestId('conflict-save-copy')).toBeVisible();
@@ -260,8 +258,8 @@ LOCAL EDIT marker-charlie`,
 
   // Action 2 — save-as-copy: a second stale round, then the local text is saved
   // as a new note next to the original; the original is never written.
-  const v3 = await serverWrite(page, noteId, 'SERVER TEXT marker-delta', v2.version);
   await fillEditor(page, 'LOCAL EDIT marker-echo');
+  const v3 = await serverWrite(page, noteId, 'SERVER TEXT marker-delta', v2.version);
   await expect(page.getByTestId('cloud-conflict-modal')).toBeVisible({ timeout: 20000 });
   await page.getByTestId('conflict-save-copy').click();
   await expect(page.getByTestId('cloud-conflict-modal')).toHaveCount(0);
@@ -278,8 +276,9 @@ LOCAL EDIT marker-charlie`,
   // merged text is submitted explicitly against the latest version.
   await page.goto(`/notes/${noteId}`);
   await expect(page.getByTestId('editor-shell')).toBeVisible({ timeout: 30000 });
-  const v4 = await serverWrite(page, noteId, 'SERVER TEXT marker-foxtrot', v3.version);
+  await expect(page.locator('.ProseMirror').first()).toContainText('marker-delta');
   await fillEditor(page, 'LOCAL EDIT marker-golf');
+  const v4 = await serverWrite(page, noteId, 'SERVER TEXT marker-foxtrot', v3.version);
   await expect(page.getByTestId('cloud-conflict-modal')).toBeVisible({ timeout: 20000 });
   await page.getByTestId('conflict-merge').click();
   await expect(page.getByTestId('conflict-latest')).toContainText('marker-foxtrot');
@@ -295,8 +294,6 @@ LOCAL EDIT marker-charlie`,
   // the person returns to the original before it resolves, and the explicit conflict
   // comes back with the pre-handoff text. No automatic write, no late overwrite.
   // Runs inside this authenticated session: zero additional auth-route hits.
-  const v6 = await serverWrite(page, noteId, 'SERVER TEXT marker-india', merged.version);
-
   let releaseCopyGet;
   const copyGetHeld = new Promise((resolve) => { releaseCopyGet = resolve; });
   let heldCopyId = null;
@@ -311,6 +308,7 @@ LOCAL EDIT marker-charlie`,
   });
 
   await fillEditor(page, 'LOCAL EDIT marker-juliet');
+  const v6 = await serverWrite(page, noteId, 'SERVER TEXT marker-india', merged.version);
   await expect(page.getByTestId('cloud-conflict-modal')).toBeVisible({ timeout: 20000 });
   await page.getByTestId('conflict-save-copy').click();
   await expect(page.getByTestId('cloud-conflict-modal')).toHaveCount(0);

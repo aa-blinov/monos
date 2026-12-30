@@ -20,7 +20,7 @@ let base;
 test.before(async () => {
   fs.writeFileSync(note('План.md'), 'Было.\n', 'utf-8');
   fs.writeFileSync(note('Список.md'), 'Молоко.\n', 'utf-8');
-  git(['init', '-q', '--bare', remote], tempRoot);
+  git(['init', '-q', '--bare', '-b', 'master', remote], tempRoot);
   git(['init', '-q', '-b', 'master']);
   git(['config', 'user.email', 'n@x']); git(['config', 'user.name', 'Ноутбук']);
   git(['remote', 'add', 'origin', remote]);

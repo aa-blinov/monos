@@ -32,7 +32,7 @@ import { get } from 'svelte/store';
   import { capturePrintAppearance } from './lib/print.js';
   import TitleBar from './components/TitleBar.svelte';
   import { startPreferenceSync, flushPreferences } from './lib/stores/persisted.js';
-  import { localizedText, locale } from './lib/strings.js';
+  import { isSupportedLocale, localizedText, locale } from './lib/strings.js';
   import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
   import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentError, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
@@ -53,7 +53,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import FirstRunWelcome from './components/FirstRunWelcome.svelte';
   import NotFound from './components/NotFound.svelte';
   import { agentRequest, launchAgent, noteLinkRequest, terminalBridge, terminalOpen, toggleTerminal } from './lib/terminal.js';
-  import { listenForNoteChanges } from './lib/notes-events.js';
+  import { listenForCloudEvents, listenForNoteChanges } from './lib/notes-events.js';
   import { agentReviewOpen, refreshAgentReview, syncBlockedByReview } from './lib/agent-review.js';
   import AgentReviewModal from './components/AgentReviewModal.svelte';
   import { attachEdgeSwipeOpen, attachSwipeDismiss } from './lib/mobile-gestures.js';
@@ -613,6 +613,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           if (caps.git) void refreshConflicts();
         },
       });
+    } else {
+      stopNoteChanges = listenForCloudEvents({
+        onChanged: () => {
+          void loadHomeRecentNotes();
+          void sidebarComponent?.loadTree?.();
+        },
+      });
     }
     stopMenuCommands = menuEnabled ? (menuBridge?.onCommand?.(runMenuCommand) || (() => {})) : (() => {});
     stopDesktopMenuCommands = desktopCloudBridge ? (desktopCloudBridge.onMenuCommand?.(runMenuCommand) || (() => {})) : (() => {});
@@ -678,6 +685,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (settings) startPreferenceSync(settings.all, sendPreferences);
     if (settings?.theme) $activeTheme = settings.theme;
     if (settings?.themeMode) $themeMode = settings.themeMode;
+    if (!localMode && settings?.locale && isSupportedLocale(settings.locale) && get(locale) !== settings.locale) {
+      locale.set(settings.locale);
+    }
     applyTheme($activeTheme, isDarkMode);
   }
 

@@ -7,6 +7,7 @@ import { requireOrigin, requireSession, requireVerified } from '../auth/middlewa
 import { readValidClock } from '../auth/time.js';
 
 const toggleBody = z.object({ enabled: z.boolean() }).strict();
+const createTokenBody = z.object({ name: z.string().trim().min(1).max(80) }).strict();
 
 function generateMcpToken() {
   const token = `mcp_${randomBytes(32).toString('base64url')}`;
@@ -137,6 +138,67 @@ export function createMcpManagementRouter({ repo, config, clock = () => Date.now
         url: mcpEndpointUrl(req, config),
         updatedAt: saved.updatedAt,
       });
+    }),
+  );
+
+  router.get(
+    '/tokens',
+    session,
+    verified,
+    asyncRoute(async (req, res) => {
+      const tokens = typeof repo?.listMcpTokens === 'function' ? await repo.listMcpTokens(req.auth.user.id) : [];
+      res.json({ tokens });
+    }),
+  );
+
+  router.post(
+    '/tokens',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      if (typeof repo?.createMcpToken !== 'function') {
+        throw new CloudError(500, 'mcp_unavailable', 'MCP token storage is unavailable');
+      }
+      const parsed = createTokenBody.safeParse(req.body);
+      if (!parsed.success) {
+        throw new CloudError(400, 'invalid_request', 'Invalid token name');
+      }
+      const fresh = generateMcpToken();
+      const record = await repo.createMcpToken({
+        userId: req.auth.user.id,
+        name: parsed.data.name,
+        tokenHash: fresh.tokenHash,
+        tokenPrefix: fresh.tokenPrefix,
+        now: readNow(),
+      });
+      res.status(201).json({ token: fresh.token, record, url: mcpEndpointUrl(req, config) });
+    }),
+  );
+
+  router.delete(
+    '/tokens/:id',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      if (typeof repo?.revokeMcpToken !== 'function') {
+        throw new CloudError(500, 'mcp_unavailable', 'MCP token storage is unavailable');
+      }
+      const ok = await repo.revokeMcpToken({ userId: req.auth.user.id, tokenId: req.params.id, now: readNow() });
+      if (!ok) throw new CloudError(404, 'not_found', 'Token not found');
+      res.json({ revoked: true });
+    }),
+  );
+
+  router.get(
+    '/audit',
+    session,
+    verified,
+    asyncRoute(async (req, res) => {
+      const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
+      const items = typeof repo?.listMcpAudit === 'function' ? await repo.listMcpAudit({ userId: req.auth.user.id, limit }) : [];
+      res.json({ items });
     }),
   );
 

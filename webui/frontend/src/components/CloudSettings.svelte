@@ -39,7 +39,21 @@
   } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { exportNotesArchive, importNotesArchive, previewNotesImport } from '../lib/backup.js';
-  import { cloudErrorText, cloudSession, invite, logout } from '../lib/cloud/session.js';
+  import {
+    changePassword,
+    cloudErrorText,
+    cloudSession,
+    disableUser,
+    enableUser,
+    invite,
+    listAdminUsers,
+    listSessions,
+    logout,
+    revokeInvitation,
+    revokeOtherSessions,
+    revokeSession,
+  } from '../lib/cloud/session.js';
+  import { interfaceDateTime } from '../lib/date-format.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
 
   function saveCloudPreference(patch) {
@@ -84,6 +98,30 @@
   let mcpCopied = '';
   let mcpCopyTimer;
   let confirmingMcpRenew = false;
+  let mcpTokens = [];
+  let mcpNewTokenName = '';
+  let mcpNewTokenSecret = '';
+  let mcpTokenBusy = false;
+  let mcpAudit = [];
+  let mcpAuditLoading = false;
+
+  let currentPassword = '';
+  let newPassword = '';
+  let confirmNewPassword = '';
+  let revokeOthersOnPassword = true;
+  let passwordBusy = false;
+  let passwordStatus = '';
+  let passwordError = '';
+
+  let sessions = [];
+  let sessionsError = '';
+  let sessionsStatus = '';
+  let sessionsBusy = false;
+
+  let adminUsers = [];
+  let adminInvitations = [];
+  let adminError = '';
+  let adminBusy = false;
 
   const desktopBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
     ? window.monosDesktop
@@ -201,7 +239,10 @@
 
   function onLocaleChange(event) {
     const next = event?.currentTarget?.value ?? event?.target?.value;
-    if (isSupportedLocale(next)) locale.set(next);
+    if (isSupportedLocale(next)) {
+      locale.set(next);
+      saveCloudPreference({ locale: next });
+    }
   }
 
   function applyWritingPreset() {
@@ -286,6 +327,29 @@
     }
   }
 
+  function formatMoment(ts) {
+    if (!ts) return '';
+    try { return interfaceDateTime(new Date(ts), $locale); } catch { return ''; }
+  }
+
+  function describeUserAgent(ua) {
+    const raw = String(ua || '').trim();
+    if (!raw) return 'Browser';
+    const os = /iPhone|iPad/i.test(raw) ? 'iOS'
+      : /Android/i.test(raw) ? 'Android'
+      : /Mac OS X|Macintosh/i.test(raw) ? 'macOS'
+      : /Windows/i.test(raw) ? 'Windows'
+      : /Linux/i.test(raw) ? 'Linux'
+      : '';
+    const browser = /Electron\//i.test(raw) ? 'Monos Desktop'
+      : /Edg\//i.test(raw) ? 'Edge'
+      : /Chrome\//i.test(raw) ? 'Chrome'
+      : /Firefox\//i.test(raw) ? 'Firefox'
+      : /Safari\//i.test(raw) ? 'Safari'
+      : raw.slice(0, 32);
+    return os ? `${browser} (${os})` : browser;
+  }
+
   async function handleInvite() {
     const email = inviteEmail.trim();
     if (!email || inviteBusy) return;
@@ -296,10 +360,170 @@
       await invite({ email });
       inviteEmail = '';
       inviteStatus = $localizedText.cloud.inviteSent;
+      void loadAdmin();
     } catch (err) {
       inviteError = cloudErrorText(err, $localizedText) || $localizedText.cloud.settings.inviteError;
     } finally {
       inviteBusy = false;
+    }
+  }
+
+  async function handleChangePassword() {
+    if (passwordBusy) return;
+    passwordStatus = '';
+    passwordError = '';
+    if (newPassword !== confirmNewPassword) {
+      passwordError = $localizedText.cloud.settings.passwordMismatch;
+      return;
+    }
+    passwordBusy = true;
+    try {
+      await changePassword({ currentPassword, newPassword, revokeOtherSessions: revokeOthersOnPassword });
+      currentPassword = '';
+      newPassword = '';
+      confirmNewPassword = '';
+      passwordStatus = $localizedText.cloud.settings.passwordSaved;
+      void loadSessions();
+    } catch (err) {
+      passwordError = cloudErrorText(err, $localizedText) || $localizedText.cloud.settings.passwordError;
+    } finally {
+      passwordBusy = false;
+    }
+  }
+
+  async function loadSessions() {
+    sessionsError = '';
+    try {
+      const data = await listSessions();
+      sessions = Array.isArray(data?.sessions) ? data.sessions : [];
+    } catch {
+      sessionsError = $localizedText.cloud.settings.sessionsError;
+    }
+  }
+
+  async function handleRevokeSession(sessionId) {
+    if (sessionsBusy) return;
+    sessionsBusy = true;
+    sessionsError = '';
+    sessionsStatus = '';
+    try {
+      const res = await revokeSession(sessionId);
+      if (res?.current) {
+        window.location.reload();
+        return;
+      }
+      await loadSessions();
+    } catch (err) {
+      sessionsError = cloudErrorText(err, $localizedText) || $localizedText.cloud.settings.sessionsError;
+    } finally {
+      sessionsBusy = false;
+    }
+  }
+
+  async function handleRevokeOthers() {
+    if (sessionsBusy) return;
+    sessionsBusy = true;
+    sessionsError = '';
+    sessionsStatus = '';
+    try {
+      const res = await revokeOtherSessions();
+      sessionsStatus = $localizedText.cloud.settings.sessionRevokedOthers(Number(res?.revoked ?? 0));
+      await loadSessions();
+    } catch (err) {
+      sessionsError = cloudErrorText(err, $localizedText) || $localizedText.cloud.settings.sessionsError;
+    } finally {
+      sessionsBusy = false;
+    }
+  }
+
+  async function loadAdmin() {
+    if (!isOwner) return;
+    adminError = '';
+    try {
+      const data = await listAdminUsers();
+      adminUsers = Array.isArray(data?.users) ? data.users : [];
+      adminInvitations = Array.isArray(data?.invitations) ? data.invitations : [];
+    } catch {
+      adminError = $localizedText.cloud.settings.adminError;
+    }
+  }
+
+  async function handleRevokeInvite(id) {
+    if (adminBusy) return;
+    adminBusy = true;
+    adminError = '';
+    try {
+      await revokeInvitation(id);
+      await loadAdmin();
+    } catch (err) {
+      adminError = cloudErrorText(err, $localizedText) || $localizedText.cloud.settings.adminError;
+    } finally {
+      adminBusy = false;
+    }
+  }
+
+  async function handleToggleUserDisabled(member) {
+    if (adminBusy) return;
+    adminBusy = true;
+    adminError = '';
+    try {
+      if (member.disabledAt) await enableUser(member.id);
+      else await disableUser(member.id);
+      await loadAdmin();
+    } catch (err) {
+      adminError = cloudErrorText(err, $localizedText) || $localizedText.cloud.settings.adminError;
+    } finally {
+      adminBusy = false;
+    }
+  }
+
+  async function loadMcpTokensAndAudit() {
+    mcpAuditLoading = true;
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      const [tokData, audData] = await Promise.all([
+        runtime.adapter.cloudGet('/api/cloud/mcp/tokens').catch(() => null),
+        runtime.adapter.cloudGet('/api/cloud/mcp/audit').catch(() => null),
+      ]);
+      if (tokData?.tokens) mcpTokens = tokData.tokens;
+      if (audData?.items) mcpAudit = audData.items;
+    } finally {
+      mcpAuditLoading = false;
+    }
+  }
+
+  async function handleCreateNamedToken() {
+    const name = mcpNewTokenName.trim();
+    if (!name || mcpTokenBusy) return;
+    mcpTokenBusy = true;
+    mcpError = '';
+    mcpNewTokenSecret = '';
+    try {
+      const runtime = getVaultRuntime();
+      const data = await runtime.adapter.cloudPost('/api/cloud/mcp/tokens', { name });
+      mcpNewTokenName = '';
+      mcpNewTokenSecret = data?.token || '';
+      await loadMcpTokensAndAudit();
+    } catch (err) {
+      mcpError = cloudErrorText(err, $localizedText) || $localizedText.cloud.mcp.saveFailed;
+    } finally {
+      mcpTokenBusy = false;
+    }
+  }
+
+  async function handleRevokeNamedToken(tokenId) {
+    if (mcpTokenBusy) return;
+    mcpTokenBusy = true;
+    mcpError = '';
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudDel(`/api/cloud/mcp/tokens/${encodeURIComponent(tokenId)}`);
+      await loadMcpTokensAndAudit();
+    } catch (err) {
+      mcpError = cloudErrorText(err, $localizedText) || $localizedText.cloud.mcp.saveFailed;
+    } finally {
+      mcpTokenBusy = false;
     }
   }
 
@@ -428,6 +652,9 @@
 
   onMount(async () => {
     void loadMcp();
+    void loadMcpTokensAndAudit();
+    void loadSessions();
+    if (isOwner) void loadAdmin();
     if (desktopBridge) {
       try {
         const cfg = await desktopBridge.getConfig();
@@ -705,11 +932,100 @@
                     <pre class="overflow-x-auto rounded-ui border border-line bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
                   </div>
 
-                  <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="cloud-mcp-renew" on:click={() => { confirmingMcpRenew = true; }}>
-                    {$localizedText.cloud.mcp.renew}
+              <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="cloud-mcp-renew" on:click={() => { confirmingMcpRenew = true; }}>
+                {$localizedText.cloud.mcp.renew}
+              </Button>
+            </div>
+          {/if}
+
+          <Separator />
+          <div class="space-y-3" data-testid="cloud-mcp-named-tokens">
+            <div class="space-y-1">
+              <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.mcp.namedTokensTitle}</h3>
+              <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.namedTokensHint}</p>
+            </div>
+            <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={handleCreateNamedToken}>
+              <div class="min-w-48 flex-1">
+                <TextField
+                  id="cloud-mcp-token-name"
+                  variant="boxed"
+                  size="sm"
+                  label={$localizedText.cloud.mcp.tokenNameLabel}
+                  placeholder={$localizedText.cloud.mcp.tokenNamePlaceholder}
+                  bind:value={mcpNewTokenName}
+                  disabled={mcpTokenBusy}
+                  data-testid="cloud-mcp-token-name"
+                />
+              </div>
+              <Button variant="secondary" size="sm" type="submit" disabled={mcpTokenBusy || !mcpNewTokenName.trim()} loading={mcpTokenBusy} data-testid="cloud-mcp-token-create">
+                {$localizedText.cloud.mcp.createToken}
+              </Button>
+            </form>
+            {#if mcpNewTokenSecret}
+              <div class="space-y-1 rounded-ui border border-line bg-surface p-3" data-testid="cloud-mcp-named-secret">
+                <div class="flex gap-2">
+                  <FieldControl type="text" readonly value={mcpNewTokenSecret} aria-label={$localizedText.cloud.mcp.token} class="font-mono text-xs" />
+                  <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcpNewTokenSecret, 'named')}>
+                    {mcpCopied === 'named' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
                   </Button>
                 </div>
-              {/if}
+                <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
+              </div>
+            {/if}
+            {#if mcpTokens.length === 0}
+              <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.noTokens}</p>
+            {:else}
+              <ul class="divide-y divide-line rounded-ui border border-line bg-canvas">
+                {#each mcpTokens as tok (tok.id)}
+                  <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="truncate font-semibold text-ink">{tok.name}</div>
+                      <div class="text-ink-faint">
+                        <span class="font-mono">{tok.tokenPrefix}••••</span>
+                        <span class="ml-2">{tok.lastUsedAt ? $localizedText.cloud.mcp.tokenLastUsed(formatMoment(tok.lastUsedAt)) : $localizedText.cloud.mcp.tokenNeverUsed}</span>
+                      </div>
+                    </div>
+                    <Button variant="quiet" size="sm" disabled={mcpTokenBusy} on:click={() => handleRevokeNamedToken(tok.id)}>
+                      {$localizedText.cloud.mcp.revokeToken}
+                    </Button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+
+          <Separator />
+          <div class="space-y-2" data-testid="cloud-mcp-audit">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.mcp.auditTitle}</h3>
+                <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.auditHint}</p>
+              </div>
+              <Button variant="quiet" size="sm" disabled={mcpAuditLoading} on:click={loadMcpTokensAndAudit}>
+                {$localizedText.cloud.mcp.auditRefresh}
+              </Button>
+            </div>
+            {#if mcpAudit.length === 0}
+              <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.auditEmpty}</p>
+            {:else}
+              <ul class="max-h-56 divide-y divide-line overflow-y-auto rounded-ui border border-line bg-canvas text-xs">
+                {#each mcpAudit as row (row.id)}
+                  <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <div class="min-w-0">
+                      <span class="font-mono text-ink">{row.toolName || row.method}</span>
+                      {#if row.tokenName}
+                        <span class="ml-2 text-ink-faint">({row.tokenName})</span>
+                      {/if}
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <Badge tone={row.status === 'ok' ? 'neutral' : 'danger'}>{row.status === 'ok' ? $localizedText.cloud.mcp.auditOk : $localizedText.cloud.mcp.auditError}</Badge>
+                      <span class="text-ink-faint">{formatMoment(row.createdAt)}</span>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
 
               {#if mcpError}
                 <Notice tone="danger">{mcpError}</Notice>
@@ -750,38 +1066,169 @@
               </div>
             {/if}
 
+            <Separator />
+            <form class="space-y-3" on:submit|preventDefault={handleChangePassword} data-testid="cloud-password-form">
+              <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.passwordTitle}</h3>
+              <div class="grid gap-3 sm:grid-cols-3">
+                <TextField id="cloud-pw-current" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.currentPassword} bind:value={currentPassword} disabled={passwordBusy} />
+                <TextField id="cloud-pw-new" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.newPassword} bind:value={newPassword} disabled={passwordBusy} />
+                <TextField id="cloud-pw-confirm" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.confirmPassword} bind:value={confirmNewPassword} disabled={passwordBusy} />
+              </div>
+              <Checkbox id="cloud-pw-revoke-others" bind:checked={revokeOthersOnPassword} disabled={passwordBusy}>
+                {$localizedText.cloud.settings.revokeOtherSessions}
+              </Checkbox>
+              <div>
+                <Button variant="secondary" size="sm" type="submit" disabled={passwordBusy || !currentPassword || !newPassword || !confirmNewPassword} loading={passwordBusy} data-testid="cloud-password-submit">
+                  {$localizedText.cloud.settings.passwordSubmit}
+                </Button>
+              </div>
+              {#if passwordStatus}
+                <Notice tone="success">{passwordStatus}</Notice>
+              {/if}
+              {#if passwordError}
+                <Notice tone="danger">{passwordError}</Notice>
+              {/if}
+            </form>
+
+            <Separator />
+            <div class="space-y-3" data-testid="cloud-sessions-section">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.sessionsTitle}</h3>
+                  <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.sessionsHint}</p>
+                </div>
+                {#if sessions.length > 1}
+                  <Button variant="quiet" size="sm" disabled={sessionsBusy} on:click={handleRevokeOthers} data-testid="cloud-sessions-revoke-others">
+                    {$localizedText.cloud.settings.sessionRevokeOthers}
+                  </Button>
+                {/if}
+              </div>
+              {#if sessions.length === 0}
+                <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.sessionsEmpty}</p>
+              {:else}
+                <ul class="divide-y divide-line rounded-ui border border-line bg-canvas text-xs">
+                  {#each sessions as sess (sess.id)}
+                    <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="font-semibold text-ink">{describeUserAgent(sess.userAgent)}</span>
+                          {#if sess.current}
+                            <Badge tone="accent">{$localizedText.cloud.settings.sessionCurrent}</Badge>
+                          {/if}
+                        </div>
+                        {#if sess.lastSeenAt}
+                          <div class="text-ink-faint">{$localizedText.cloud.settings.sessionLastSeen(formatMoment(sess.lastSeenAt))}</div>
+                        {/if}
+                      </div>
+                      {#if !sess.current}
+                        <Button variant="quiet" size="sm" disabled={sessionsBusy} on:click={() => handleRevokeSession(sess.id)}>
+                          {$localizedText.cloud.settings.sessionRevoke}
+                        </Button>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {#if sessionsStatus}
+                <Notice tone="success">{sessionsStatus}</Notice>
+              {/if}
+              {#if sessionsError}
+                <Notice tone="danger">{sessionsError}</Notice>
+              {/if}
+            </div>
+
             {#if isOwner}
               <Separator />
-              <form class="space-y-3" on:submit|preventDefault={handleInvite} data-testid="cloud-invite-form">
-                <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
-                <div class="flex flex-wrap items-end gap-2">
-                  <div class="min-w-56 flex-1">
-                    <TextField
-                      id="cloud-invite-email"
-                      type="email"
-                      variant="boxed"
-                      size="sm"
-                      label={$localizedText.cloud.inviteEmailLabel}
-                      bind:value={inviteEmail}
-                      disabled={inviteBusy}
-                      data-testid="cloud-invite-email"
-                    />
-                  </div>
-                  <Button variant="secondary" size="sm" type="submit" disabled={inviteBusy || !inviteEmail.trim()} loading={inviteBusy} data-testid="cloud-invite-submit">
-                    {$localizedText.cloud.inviteSend}
-                  </Button>
+              <div class="space-y-4" data-testid="cloud-admin-users">
+                <div>
+                  <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.usersTitle}</h3>
+                  <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.usersHint}</p>
                 </div>
-                {#if inviteStatus}
-                  <div data-testid="cloud-invite-status">
-                    <Notice tone="success">{inviteStatus}</Notice>
+                <form class="space-y-3" on:submit|preventDefault={handleInvite} data-testid="cloud-invite-form">
+                  <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
+                  <div class="flex flex-wrap items-end gap-2">
+                    <div class="min-w-56 flex-1">
+                      <TextField
+                        id="cloud-invite-email"
+                        type="email"
+                        variant="boxed"
+                        size="sm"
+                        label={$localizedText.cloud.inviteEmailLabel}
+                        bind:value={inviteEmail}
+                        disabled={inviteBusy}
+                        data-testid="cloud-invite-email"
+                      />
+                    </div>
+                    <Button variant="secondary" size="sm" type="submit" disabled={inviteBusy || !inviteEmail.trim()} loading={inviteBusy} data-testid="cloud-invite-submit">
+                      {$localizedText.cloud.inviteSend}
+                    </Button>
+                  </div>
+                  {#if inviteStatus}
+                    <div data-testid="cloud-invite-status">
+                      <Notice tone="success">{inviteStatus}</Notice>
+                    </div>
+                  {/if}
+                  {#if inviteError}
+                    <div data-testid="cloud-invite-error">
+                      <Notice tone="danger">{inviteError}</Notice>
+                    </div>
+                  {/if}
+                </form>
+
+                <div class="space-y-2">
+                  <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.pendingInvites}</div>
+                  {#if adminInvitations.length === 0}
+                    <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.noPendingInvites}</p>
+                  {:else}
+                    <ul class="divide-y divide-line rounded-ui border border-line bg-canvas text-xs">
+                      {#each adminInvitations as inv (inv.id)}
+                        <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                          <div class="min-w-0">
+                            <div class="truncate font-semibold text-ink">{inv.email}</div>
+                            <div class="text-ink-faint">{$localizedText.cloud.settings.inviteExpires(formatMoment(inv.expiresAt))}</div>
+                          </div>
+                          <Button variant="quiet" size="sm" disabled={adminBusy} on:click={() => handleRevokeInvite(inv.id)}>
+                            {$localizedText.cloud.settings.inviteRevoke}
+                          </Button>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
+
+                {#if adminUsers.length > 0}
+                  <div class="space-y-2">
+                    <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.membersLabel}</div>
+                    <ul class="divide-y divide-line rounded-ui border border-line bg-canvas text-xs">
+                      {#each adminUsers as member (member.id)}
+                        <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                          <div class="min-w-0 space-y-0.5">
+                            <div class="truncate font-semibold text-ink">{member.email}</div>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                              <Badge tone={member.role === 'owner' ? 'accent' : 'neutral'}>{member.role === 'owner' ? $localizedText.cloud.settings.roleOwner : $localizedText.cloud.settings.roleMember}</Badge>
+                              {#if member.disabledAt}
+                                <Badge tone="danger">{$localizedText.cloud.settings.statusDisabled}</Badge>
+                              {:else if member.verifiedAt}
+                                <Badge tone="neutral">{$localizedText.cloud.settings.statusActive}</Badge>
+                              {:else}
+                                <Badge tone="neutral">{$localizedText.cloud.settings.statusUnverified}</Badge>
+                              {/if}
+                            </div>
+                          </div>
+                          {#if member.role !== 'owner' && member.id !== user?.id}
+                            <Button variant="quiet" size="sm" disabled={adminBusy} on:click={() => handleToggleUserDisabled(member)}>
+                              {member.disabledAt ? $localizedText.cloud.settings.enableMember : $localizedText.cloud.settings.disableMember}
+                            </Button>
+                          {/if}
+                        </li>
+                      {/each}
+                    </ul>
                   </div>
                 {/if}
-                {#if inviteError}
-                  <div data-testid="cloud-invite-error">
-                    <Notice tone="danger">{inviteError}</Notice>
-                  </div>
+                {#if adminError}
+                  <Notice tone="danger">{adminError}</Notice>
                 {/if}
-              </form>
+              </div>
             {/if}
 
             <Separator />

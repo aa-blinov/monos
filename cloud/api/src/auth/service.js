@@ -154,14 +154,21 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
 
   // The raw token is returned only here and in login; the repository receives
   // nothing but its SHA-256 hash.
-  async function createSession(userId) {
+  async function createSession(userId, meta = {}) {
     const now = readNow();
     const expiresAt = now + SESSION_TTL_MS;
     // Validate the computed expiry too, so an overflowing clock cannot store a
     // non-integer or unsafe expiry (I-5).
     assertValidEpochMs(expiresAt, 'invalid_epoch', 'Session expiry must be a nonnegative safe-integer epoch');
     const sessionToken = randomBytes(32).toString('base64url');
-    await repo.createSession({ userId, tokenHash: hashCode(sessionToken), expiresAt });
+    await repo.createSession({
+      userId,
+      tokenHash: hashCode(sessionToken),
+      expiresAt,
+      createdAt: now,
+      lastSeenAt: now,
+      userAgent: typeof meta?.userAgent === 'string' ? meta.userAgent.slice(0, 256) : '',
+    });
     return { sessionToken, expiresAt };
   }
 
@@ -319,7 +326,7 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
 
     createSession,
 
-    async login({ email, password } = {}) {
+    async login({ email, password, userAgent = '' } = {}) {
       const normalizedEmail = typeof email === 'string' ? normalizeEmail(email) : '';
       if (!EMAIL_PATTERN.test(normalizedEmail) || typeof password !== 'string') {
         throw invalidCredentialsError();
@@ -358,11 +365,14 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       if (!Number.isInteger(user.verifiedAt)) {
         throw new CloudError(403, 'email_not_verified', 'Email address is not verified');
       }
+      if (typeof repo.isUserDisabled === 'function' && (await repo.isUserDisabled(user.id))) {
+        throw new CloudError(403, 'account_disabled', 'Account is disabled');
+      }
       // Validate the full public shape before any session is issued (I-4): a
       // malformed adapter record (non-string id/email/role) gets a fixed,
       // leak-free server error rather than a session or a partial DTO.
       assertPublicUserShape(user);
-      const { sessionToken, expiresAt } = await createSession(user.id);
+      const { sessionToken, expiresAt } = await createSession(user.id, { userAgent });
       return { user, sessionToken, expiresAt };
     },
 
@@ -447,6 +457,85 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       if (typeof onUserSessionsRevoked === 'function') {
         await onUserSessionsRevoked({ userId: user.id });
       }
+    },
+
+    async changePassword({ userId, currentPassword, newPassword, keepTokenHash = '', revokeOtherSessions = true } = {}) {
+      if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
+        throw invalidCredentialsError();
+      }
+      validatePassword(newPassword);
+      const user = await repo.findUserById(userId);
+      if (!user) throw unauthorizedError();
+      let matches = false;
+      try {
+        matches = await verifyPassword(user.passwordHash, currentPassword);
+      } catch {
+        matches = false;
+      }
+      if (!matches) throw invalidCredentialsError();
+      const nextHash = await hashPassword(newPassword);
+      await repo.updatePassword(user.id, nextHash);
+      let revoked = 0;
+      if (revokeOtherSessions && keepTokenHash && typeof repo.revokeOtherUserSessions === 'function') {
+        const res = await repo.revokeOtherUserSessions({ userId: user.id, keepTokenHash });
+        revoked = res.count || 0;
+      }
+      if (typeof onUserSessionsRevoked === 'function') {
+        await onUserSessionsRevoked({ userId: user.id });
+      }
+      return { changed: true, revokedSessions: revoked };
+    },
+
+    async listSessions({ userId, currentTokenHash }) {
+      if (typeof repo.listUserSessions !== 'function') return [];
+      const rows = await repo.listUserSessions(userId, readNow());
+      return rows.map((row) => ({
+        id: row.id,
+        current: row.tokenHash === currentTokenHash,
+        createdAt: row.createdAt,
+        lastSeenAt: row.lastSeenAt,
+        expiresAt: row.expiresAt,
+        userAgent: row.userAgent || '',
+      }));
+    },
+
+    async revokeSessionById({ userId, sessionId }) {
+      if (typeof repo.revokeSessionById !== 'function') return null;
+      return repo.revokeSessionById({ userId, sessionId });
+    },
+
+    async revokeOtherSessions({ userId, keepTokenHash }) {
+      if (typeof repo.revokeOtherUserSessions !== 'function') return { count: 0, revokedTokenHashes: [] };
+      return repo.revokeOtherUserSessions({ userId, keepTokenHash });
+    },
+
+    async listAdminUsers() {
+      const now = readNow();
+      const users = typeof repo.listUsers === 'function' ? await repo.listUsers() : [];
+      const invitations = typeof repo.listActiveInvitations === 'function' ? await repo.listActiveInvitations(now) : [];
+      return { users, invitations };
+    },
+
+    async revokeInvitation({ id }) {
+      if (typeof repo.revokeInvitation !== 'function') return false;
+      return repo.revokeInvitation({ id, now: readNow() });
+    },
+
+    async setUserDisabled({ actor, userId, disabled }) {
+      if (actor?.role !== 'owner') {
+        throw new CloudError(403, 'owner_required', 'Owner role required');
+      }
+      const target = await repo.findUserById(userId);
+      if (!target) throw new CloudError(404, 'not_found', 'User not found');
+      if (target.role === 'owner' || target.id === actor.id) {
+        throw new CloudError(400, 'cannot_disable_owner', 'Cannot disable an owner account');
+      }
+      const now = readNow();
+      const updated = await repo.setUserDisabled({ userId, disabledAt: disabled ? now : null, now });
+      if (disabled && typeof onUserSessionsRevoked === 'function') {
+        await onUserSessionsRevoked({ userId });
+      }
+      return updated;
     },
   };
 }
