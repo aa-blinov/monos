@@ -207,9 +207,10 @@ img {
 }
 
 .brand-mark {
-  width: 22px;
-  height: 22px;
+  width: 34px;
+  height: 34px;
   flex: none;
+  object-fit: contain;
 }
 
 .site-nav {

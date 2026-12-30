@@ -787,7 +787,7 @@ test('build: the Cloud artifact cleanup removes only sw.js and manifest.webmanif
       assert.equal(existsSync(join(publicDir, icon.src.slice(1))), true, `${icon.src} exists in public`);
     }
     // Every other public root file survives byte-for-byte.
-    for (const name of ['apple-touch-icon.png', 'favicon.ico', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon.svg']) {
+    for (const name of ['apple-touch-icon.png', 'brand-mark.png', 'brand-mark-dark.png', 'favicon.ico', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon.svg']) {
       assert.deepEqual(readFileSync(join(outDir, name)), readFileSync(join(publicDir, name)), `${name} survives byte-for-byte`);
     }
     // The shared fonts survive byte-for-byte.

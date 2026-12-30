@@ -301,6 +301,8 @@ test('unified auth header groups language and theme controls and keeps login act
   installFetch({});
   mount({ path: '/login' });
   const controls = screen.getByTestId('cloud-auth-controls');
+  const brandMark = screen.getByTestId('cloud-auth-brand-mark');
+  expect(brandMark.getAttribute('src')).toBe('/brand-mark.png?v=3');
   const ruBtn = screen.getByRole('button', { name: 'RU' });
   const themeBtn = screen.getByTestId('cloud-auth-theme-toggle');
   expect(controls.contains(ruBtn)).toBe(true);
@@ -309,6 +311,7 @@ test('unified auth header groups language and theme controls and keeps login act
   expect(get(locale)).toBe('ru');
   await fireEvent.click(themeBtn);
   expect(get(themeMode)).toBe('dark');
+  expect(brandMark.getAttribute('src')).toBe('/brand-mark-dark.png?v=3');
 
   const actions = screen.getByTestId('cloud-login-actions');
   const submitBtn = actions.querySelector('button[type="submit"]');

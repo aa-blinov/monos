@@ -5,79 +5,19 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
+const brandDir = path.join(repoRoot, 'scripts', 'brand');
 const buildDir = path.join(repoRoot, 'build');
+const publicDir = path.join(repoRoot, 'webui', 'frontend', 'public');
+const clipperDir = path.join(repoRoot, 'clipper');
+const siteDir = path.join(repoRoot, 'site');
+const siteMediaDir = path.join(siteDir, 'media');
 
 const colors = {
-  skyTop: [250, 232, 184, 255],
-  skyBottom: [242, 207, 148, 255],
+  paperTop: [251, 241, 199, 255],
+  paperBottom: [245, 228, 179, 255],
   glow: [250, 189, 47, 255],
-  border: [201, 176, 130, 255],
-  sunTop: [254, 128, 25, 255],
-  sunBottom: [214, 93, 14, 255],
-  peakTop: [70, 64, 61, 255],
-  peakBottom: [46, 43, 41, 255],
-  snow: [251, 241, 199, 230],
-  horizon: [214, 93, 14, 255],
+  border: [213, 196, 161, 255],
 };
-
-const mountainPoints = [
-  [185, 765],
-  [378, 423],
-  [512, 616],
-  [646, 408],
-  [839, 765],
-];
-
-const leftSnowPoints = [
-  [378, 423],
-  [437, 508],
-  [397, 534],
-  [363, 496],
-  [326, 515],
-];
-
-const rightSnowPoints = [
-  [646, 408],
-  [702, 512],
-  [655, 534],
-  [622, 496],
-  [587, 500],
-];
-
-const svg = `<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="sky" x1="512" y1="96" x2="512" y2="928" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fae8b8"/>
-      <stop offset="1" stop-color="#f2cf94"/>
-    </linearGradient>
-    <radialGradient id="sunGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 348) scale(360)">
-      <stop stop-color="#fabd2f" stop-opacity=".22"/>
-      <stop offset="1" stop-color="#fabd2f" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="sun" x1="512" y1="236" x2="512" y2="460" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fe8019"/>
-      <stop offset="1" stop-color="#d65d0e"/>
-    </linearGradient>
-    <linearGradient id="peaks" x1="512" y1="408" x2="512" y2="765" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#46403d"/>
-      <stop offset="1" stop-color="#2e2b29"/>
-    </linearGradient>
-    <filter id="shadow" x="64" y="72" width="896" height="896" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
-      <feDropShadow dx="0" dy="38" stdDeviation="42" flood-color="#000" flood-opacity=".22"/>
-    </filter>
-  </defs>
-  <g filter="url(#shadow)">
-    <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#sky)"/>
-    <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#sunGlow)"/>
-    <rect x="108" y="108" width="808" height="808" rx="206" stroke="#c9b082" stroke-width="24"/>
-    <circle cx="512" cy="348" r="112" fill="url(#sun)"/>
-    <polygon points="185,765 378,423 512,616 646,408 839,765" fill="url(#peaks)"/>
-    <polygon points="378,423 437,508 397,534 363,496 326,515" fill="#fbf1c7" fill-opacity=".9"/>
-    <polygon points="646,408 702,512 655,534 622,496 587,500" fill="#fbf1c7" fill-opacity=".9"/>
-    <path d="M185 765H839" stroke="#d65d0e" stroke-width="38" stroke-linecap="round"/>
-  </g>
-</svg>
-`;
 
 function clamp(value, min = 0, max = 1) {
   return Math.min(max, Math.max(min, value));
@@ -116,154 +56,165 @@ function roundedRectDistance(x, y, left, top, right, bottom, radius) {
   return outside + inside - radius;
 }
 
-function pointInPolygon(x, y, points) {
-  let inside = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
-    const [xi, yi] = points[i];
-    const [xj, yj] = points[j];
-    const intersects = ((yi > y) !== (yj > y))
-      && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi);
-    if (intersects) inside = !inside;
-  }
-  return inside;
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
 }
 
-// `fullBleed` fills the whole square with the sky background, for icons the system masks itself (iOS, maskable).
-function drawIcon(size, { fullBleed = false } = {}) {
-  const data = Buffer.alloc(size * size * 4);
-  const scale = size / 1024;
-  const bgTop = fullBleed ? 0 : 96;
-  const bgSpan = fullBleed ? 1024 : 832;
+function decodePng(buffer) {
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (buffer.length < 8 || !buffer.subarray(0, 8).equals(signature)) {
+    throw new Error('Invalid PNG signature');
+  }
 
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const ux = (x + 0.5) / scale;
-      const uy = (y + 0.5) / scale;
-      const distance = roundedRectDistance(ux, uy, 96, 96, 928, 928, 218);
-      const coverage = fullBleed ? 1 : clamp(0.5 - distance * scale);
-      if (coverage <= 0) continue;
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idatChunks = [];
 
-      const gradient = mix(colors.skyTop, colors.skyBottom, clamp((uy - bgTop) / bgSpan));
-      const glowDistance = Math.hypot(ux - 512, uy - 348);
-      const glow = clamp(1 - glowDistance / 360) * 0.22;
-      const color = mix(gradient, colors.glow, glow);
-      blendPixel(data, size, x, y, color, coverage);
-
-      if (!fullBleed) {
-        const innerDist = roundedRectDistance(ux, uy, 108, 108, 916, 916, 206);
-        const border = clamp(12.5 * scale - Math.abs(innerDist) * scale);
-        blendPixel(data, size, x, y, colors.border, border);
+  while (offset + 8 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    if (dataEnd + 4 > buffer.length) {
+      throw new Error(`Truncated PNG chunk: ${type}`);
+    }
+    const chunkData = buffer.subarray(dataStart, dataEnd);
+    if (type === 'IHDR') {
+      width = chunkData.readUInt32BE(0);
+      height = chunkData.readUInt32BE(4);
+      bitDepth = chunkData[8];
+      colorType = chunkData[9];
+      const interlace = chunkData[12];
+      if (bitDepth !== 8 || colorType !== 6 || interlace !== 0) {
+        throw new Error(`Unsupported PNG format: bitDepth=${bitDepth}, colorType=${colorType}, interlace=${interlace}`);
       }
+    } else if (type === 'IDAT') {
+      idatChunks.push(chunkData);
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+
+  if (!width || !height || idatChunks.length === 0) {
+    throw new Error('PNG missing IHDR or IDAT chunks');
+  }
+
+  const raw = zlib.inflateSync(Buffer.concat(idatChunks));
+  const bpp = 4;
+  const stride = width * bpp;
+  const expected = height * (stride + 1);
+  if (raw.length < expected) {
+    throw new Error(`Inflated PNG too short: got ${raw.length}, expected ${expected}`);
+  }
+
+  const rgba = Buffer.alloc(height * stride);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    const srcRow = y * (stride + 1) + 1;
+    const dstRow = y * stride;
+    for (let x = 0; x < stride; x += 1) {
+      const value = raw[srcRow + x];
+      const left = x >= bpp ? rgba[dstRow + x - bpp] : 0;
+      const up = y > 0 ? rgba[dstRow - stride + x] : 0;
+      const upLeft = (x >= bpp && y > 0) ? rgba[dstRow - stride + x - bpp] : 0;
+      let decoded;
+      if (filter === 0) decoded = value;
+      else if (filter === 1) decoded = (value + left) & 0xff;
+      else if (filter === 2) decoded = (value + up) & 0xff;
+      else if (filter === 3) decoded = (value + ((left + up) >> 1)) & 0xff;
+      else if (filter === 4) decoded = (value + paethPredictor(left, up, upLeft)) & 0xff;
+      else throw new Error(`Unsupported PNG filter: ${filter}`);
+      rgba[dstRow + x] = decoded;
     }
   }
 
-  drawCircle(
-    data,
-    size,
-    512,
-    348,
-    112,
-    (_ux, uy) => mix(colors.sunTop, colors.sunBottom, clamp((uy - 236) / 224)),
-    scale,
-  );
-  drawPolygon(
-    data,
-    size,
-    mountainPoints,
-    (_ux, uy) => mix(colors.peakTop, colors.peakBottom, clamp((uy - 408) / 357)),
-    scale,
-  );
-  drawPolygon(data, size, leftSnowPoints, colors.snow, scale);
-  drawPolygon(data, size, rightSnowPoints, colors.snow, scale);
-  drawLine(data, size, 185, 765, 839, 765, 38, colors.horizon, scale);
-
-  return encodePng(size, size, data);
+  return { width, height, data: rgba };
 }
 
-function drawPolygon(data, size, points, colorOrFn, scale) {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const [px, py] of points) {
-    if (px < minX) minX = px;
-    if (px > maxX) maxX = px;
-    if (py < minY) minY = py;
-    if (py > maxY) maxY = py;
-  }
+function resizeRgba(src, srcW, srcH, dstW, dstH) {
+  const dst = Buffer.alloc(dstW * dstH * 4);
+  const scaleX = srcW / dstW;
+  const scaleY = srcH / dstH;
 
-  const x0 = Math.max(0, Math.floor(minX * scale - 2));
-  const x1 = Math.min(size - 1, Math.ceil(maxX * scale + 2));
-  const y0 = Math.max(0, Math.floor(minY * scale - 2));
-  const y1 = Math.min(size - 1, Math.ceil(maxY * scale + 2));
-  const samples = 4;
-  const weight = 1 / (samples * samples);
-  const dynamicColor = typeof colorOrFn === 'function';
+  for (let dy = 0; dy < dstH; dy += 1) {
+    const sy0 = dy * scaleY;
+    const sy1 = (dy + 1) * scaleY;
+    const iy0 = Math.floor(sy0);
+    const iy1 = Math.min(srcH, Math.ceil(sy1));
 
-  for (let y = y0; y <= y1; y += 1) {
-    for (let x = x0; x <= x1; x += 1) {
-      let hits = 0;
-      for (let sy = 0; sy < samples; sy += 1) {
-        const uy = (y + (sy + 0.5) / samples) / scale;
-        for (let sx = 0; sx < samples; sx += 1) {
-          const ux = (x + (sx + 0.5) / samples) / scale;
-          if (pointInPolygon(ux, uy, points)) hits += 1;
+    for (let dx = 0; dx < dstW; dx += 1) {
+      const sx0 = dx * scaleX;
+      const sx1 = (dx + 1) * scaleX;
+      const ix0 = Math.floor(sx0);
+      const ix1 = Math.min(srcW, Math.ceil(sx1));
+
+      let sumR = 0;
+      let sumG = 0;
+      let sumB = 0;
+      let sumA = 0;
+      let sumW = 0;
+
+      for (let sy = iy0; sy < iy1; sy += 1) {
+        const wy = Math.min(sy + 1, sy1) - Math.max(sy, sy0);
+        if (wy <= 0) continue;
+        const rowOffset = sy * srcW * 4;
+        for (let sx = ix0; sx < ix1; sx += 1) {
+          const wx = Math.min(sx + 1, sx1) - Math.max(sx, sx0);
+          if (wx <= 0) continue;
+          const weight = wx * wy;
+          const idx = rowOffset + sx * 4;
+          const a = (src[idx + 3] / 255) * weight;
+          sumR += (src[idx] / 255) * a;
+          sumG += (src[idx + 1] / 255) * a;
+          sumB += (src[idx + 2] / 255) * a;
+          sumA += a;
+          sumW += weight;
         }
       }
-      if (hits > 0) {
-        const color = dynamicColor ? colorOrFn((x + 0.5) / scale, (y + 0.5) / scale) : colorOrFn;
-        blendPixel(data, size, x, y, color, hits * weight);
-      }
+
+      if (sumW <= 0 || sumA <= 0) continue;
+      const outA = sumA / sumW;
+      const dstIdx = (dy * dstW + dx) * 4;
+      dst[dstIdx] = Math.round(clamp(sumR / sumA) * 255);
+      dst[dstIdx + 1] = Math.round(clamp(sumG / sumA) * 255);
+      dst[dstIdx + 2] = Math.round(clamp(sumB / sumA) * 255);
+      dst[dstIdx + 3] = Math.round(clamp(outA) * 255);
     }
   }
+
+  return dst;
 }
 
-function drawLine(data, size, x1, y1, x2, y2, width, color, scale) {
-  const radius = (width / 2) * scale;
-  const minX = Math.max(0, Math.floor(Math.min(x1, x2) * scale - radius - 2));
-  const maxX = Math.min(size - 1, Math.ceil(Math.max(x1, x2) * scale + radius + 2));
-  const minY = Math.max(0, Math.floor(Math.min(y1, y2) * scale - radius - 2));
-  const maxY = Math.min(size - 1, Math.ceil(Math.max(y1, y2) * scale + radius + 2));
-  const ax = x1 * scale;
-  const ay = y1 * scale;
-  const bx = x2 * scale;
-  const by = y2 * scale;
-  const vx = bx - ax;
-  const vy = by - ay;
-  const lengthSquared = vx * vx + vy * vy;
-
-  for (let y = minY; y <= maxY; y += 1) {
-    for (let x = minX; x <= maxX; x += 1) {
-      const px = x + 0.5;
-      const py = y + 0.5;
-      const t = lengthSquared === 0 ? 0 : clamp(((px - ax) * vx + (py - ay) * vy) / lengthSquared);
-      const dx = px - (ax + vx * t);
-      const dy = py - (ay + vy * t);
-      const distance = Math.hypot(dx, dy);
-      const coverage = clamp(radius + 0.75 - distance);
-      blendPixel(data, size, x, y, color, coverage);
-    }
-  }
-}
-
-function drawCircle(data, size, cx, cy, radius, colorOrFn, scale) {
-  const centerX = cx * scale;
-  const centerY = cy * scale;
-  const scaledRadius = radius * scale;
-  const minX = Math.max(0, Math.floor(centerX - scaledRadius - 2));
-  const maxX = Math.min(size - 1, Math.ceil(centerX + scaledRadius + 2));
-  const minY = Math.max(0, Math.floor(centerY - scaledRadius - 2));
-  const maxY = Math.min(size - 1, Math.ceil(centerY + scaledRadius + 2));
-  const dynamicColor = typeof colorOrFn === 'function';
-
-  for (let y = minY; y <= maxY; y += 1) {
-    for (let x = minX; x <= maxX; x += 1) {
-      const distance = Math.hypot(x + 0.5 - centerX, y + 0.5 - centerY);
-      const coverage = clamp(scaledRadius + 0.75 - distance);
-      if (coverage > 0) {
-        const color = dynamicColor ? colorOrFn((x + 0.5) / scale, (y + 0.5) / scale) : colorOrFn;
-        blendPixel(data, size, x, y, color, coverage);
+function compositeOver(dst, dstW, dstH, src, srcW, srcH, offsetX, offsetY) {
+  for (let sy = 0; sy < srcH; sy += 1) {
+    const dy = offsetY + sy;
+    if (dy < 0 || dy >= dstH) continue;
+    for (let sx = 0; sx < srcW; sx += 1) {
+      const dx = offsetX + sx;
+      if (dx < 0 || dx >= dstW) continue;
+      const si = (sy * srcW + sx) * 4;
+      const sa = src[si + 3] / 255;
+      if (sa <= 0) continue;
+      const di = (dy * dstW + dx) * 4;
+      const da = dst[di + 3] / 255;
+      const outA = sa + da * (1 - sa);
+      if (outA <= 0) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const sc = src[si + c] / 255;
+        const dc = dst[di + c] / 255;
+        dst[di + c] = Math.round(clamp((sc * sa + dc * da * (1 - sa)) / outA) * 255);
       }
+      dst[di + 3] = Math.round(clamp(outA) * 255);
     }
   }
 }
@@ -355,20 +306,95 @@ function createIcns(images) {
   return Buffer.concat([header, ...chunks]);
 }
 
-fs.mkdirSync(buildDir, { recursive: true });
+const markLight = decodePng(fs.readFileSync(path.join(brandDir, 'mark-light.png')));
+const markDark = decodePng(fs.readFileSync(path.join(brandDir, 'mark-dark.png')));
 
-const pngSizes = [16, 32, 48, 64, 128, 256, 512, 1024];
-const pngs = new Map(pngSizes.map((size) => [size, drawIcon(size)]));
+// `fullBleed` fills the whole square with the paper background, for icons the system masks itself (iOS, maskable).
+function drawIcon(size, { fullBleed = false } = {}) {
+  const data = Buffer.alloc(size * size * 4);
+  const scale = size / 1024;
+  const bgTop = fullBleed ? 0 : 96;
+  const bgSpan = fullBleed ? 1024 : 832;
 
-const publicDir = path.join(repoRoot, 'webui', 'frontend', 'public');
-const clipperDir = path.join(repoRoot, 'clipper');
-const siteDir = path.join(repoRoot, 'site');
-const siteMediaDir = path.join(siteDir, 'media');
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const ux = (x + 0.5) / scale;
+      const uy = (y + 0.5) / scale;
+      const distance = roundedRectDistance(ux, uy, 96, 96, 928, 928, 218);
+      const coverage = fullBleed ? 1 : clamp(0.5 - distance * scale);
+      if (coverage <= 0) continue;
+
+      const gradient = mix(colors.paperTop, colors.paperBottom, clamp((uy - bgTop) / bgSpan));
+      const glowDistance = Math.hypot(ux - 512, uy - 430);
+      const glow = clamp(1 - glowDistance / 360) * 0.1;
+      const color = mix(gradient, colors.glow, glow);
+      blendPixel(data, size, x, y, color, coverage);
+
+      if (!fullBleed) {
+        const innerDist = roundedRectDistance(ux, uy, 106, 106, 918, 918, 208);
+        const border = clamp(10 * scale - Math.abs(innerDist) * scale);
+        blendPixel(data, size, x, y, colors.border, border);
+      }
+    }
+  }
+
+  const markSize = Math.round(size * (fullBleed ? 0.78 : 0.74));
+  const scaledMark = resizeRgba(markLight.data, markLight.width, markLight.height, markSize, markSize);
+  const offset = Math.round((size - markSize) / 2);
+  compositeOver(data, size, size, scaledMark, markSize, markSize, offset, offset);
+
+  return encodePng(size, size, data);
+}
 
 for (const dir of [buildDir, publicDir, clipperDir, siteMediaDir]) {
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'icon.svg'), svg);
 }
+
+const brandLight256 = encodePng(256, 256, resizeRgba(markLight.data, markLight.width, markLight.height, 256, 256));
+const brandDark256 = encodePng(256, 256, resizeRgba(markDark.data, markDark.width, markDark.height, 256, 256));
+const brandLight512 = encodePng(512, 512, resizeRgba(markLight.data, markLight.width, markLight.height, 512, 512));
+
+fs.writeFileSync(path.join(publicDir, 'brand-mark.png'), brandLight256);
+fs.writeFileSync(path.join(publicDir, 'brand-mark-dark.png'), brandDark256);
+
+const adaptiveSvg = `<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .dark { display: none; }
+    @media (prefers-color-scheme: dark) {
+      .light { display: none; }
+      .dark { display: inline; }
+    }
+  </style>
+  <image class="light" width="256" height="256" href="data:image/png;base64,${brandLight256.toString('base64')}"/>
+  <image class="dark" width="256" height="256" href="data:image/png;base64,${brandDark256.toString('base64')}"/>
+</svg>
+`;
+
+const desktopSvg = `<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="paper" x1="512" y1="96" x2="512" y2="928" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fbf1c7"/>
+      <stop offset="1" stop-color="#f5e4b3"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 430) scale(360)">
+      <stop stop-color="#fabd2f" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#fabd2f" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#paper)"/>
+  <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#sunGlow)"/>
+  <rect x="106" y="106" width="812" height="812" rx="208" stroke="#d5c4a1" stroke-width="20"/>
+  <image x="133" y="133" width="758" height="758" href="data:image/png;base64,${brandLight512.toString('base64')}"/>
+</svg>
+`;
+
+for (const dir of [publicDir, clipperDir, siteMediaDir]) {
+  fs.writeFileSync(path.join(dir, 'icon.svg'), adaptiveSvg);
+}
+fs.writeFileSync(path.join(buildDir, 'icon.svg'), desktopSvg);
+
+const pngSizes = [16, 32, 48, 64, 128, 256, 512, 1024];
+const pngs = new Map(pngSizes.map((size) => [size, drawIcon(size)]));
 
 const ico = createIco([16, 32, 48, 64, 128, 256].map((size) => ({ size, data: pngs.get(size) })));
 fs.writeFileSync(path.join(buildDir, 'icon.png'), pngs.get(1024));
