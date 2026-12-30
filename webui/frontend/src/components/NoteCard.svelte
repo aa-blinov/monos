@@ -100,10 +100,9 @@
   $: openedDateTime = cardDateTime(cardDateValue);
   $: openedDateTitle = cardDateValue ? `${cardDatePrefix} ${cardDateTitle(cardDateValue, $locale)}` : '';
   $: cardStyle = `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 13%, transparent); --note-glow: color-mix(in srgb, ${accent} 18%, transparent);`;
-  $: pinnedRail = note?.pinned && !note?.color ? 'border-l-[3px] border-l-[var(--monos-cta)]' : '';
   $: cardClass = compact
-    ? `note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] ${pinnedRail} bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))]`
-    : `note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] ${pinnedRail} bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))] sm:px-4 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10`;
+    ? 'note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))]'
+    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))] sm:px-4 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10';
 </script>
 
 <div
