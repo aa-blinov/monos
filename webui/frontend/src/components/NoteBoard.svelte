@@ -431,7 +431,7 @@
         }}
         options={groupOptions}
         aria-label={$localizedText.app.board.groupLabel}
-        class="w-20 appearance-none cursor-pointer select-chevron"
+        class="w-20 appearance-none cursor-pointer select-chevron !border-b-0"
       />
     </div>
     {/if}

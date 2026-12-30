@@ -1455,7 +1455,7 @@
           aria-label={$localizedText.app.board.newNoteAria}
           title={$localizedText.app.board.newNoteAria}
           on:click={() => dispatch('openCreateNote')}
-          class="window-sidebar-mobile-create absolute top-1.5 min-h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:static lg:min-h-8 lg:w-8"
+          class="window-sidebar-mobile-create absolute top-1.5 h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:static lg:h-8 lg:w-8"
         >
           <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
           <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>

@@ -71,9 +71,11 @@
         class="min-w-0 max-w-full justify-start gap-1.5 px-2 font-normal normal-case sm:min-w-20 lg:min-w-28 max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-full max-sm:flex-1 max-sm:!min-w-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0 {openPanel === 'category' ? 'ui-selected' : ''}"
         on:click={() => togglePanel('category')}
       >
-        <Folder size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
-        <span class={footerWord}>{$localizedText.editor.footer.folder}</span>
-        <span class="hidden min-w-0 truncate sm:inline">{folderLabel}</span>
+        <span class="inline-flex min-w-0 max-w-full items-center gap-1.5 max-sm:flex-col max-sm:gap-0.5">
+          <Folder size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
+          <span class={footerWord}>{$localizedText.editor.footer.folder}</span>
+          <span class="hidden min-w-0 truncate sm:inline">{folderLabel}</span>
+        </span>
       </Button>
       {#if openPanel === 'category'}
         <slot name="category" />

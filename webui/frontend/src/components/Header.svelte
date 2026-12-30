@@ -252,7 +252,7 @@
     bare
     data-testid="header-quick-note"
     on:click={createQuickNote}
-    class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+    class="{isCloud ? 'hidden sm:inline-flex' : 'inline-flex'} h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
     label={$localizedText.sidebar.quickNoteFromClipboard}
   >
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
