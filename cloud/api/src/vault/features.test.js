@@ -167,3 +167,42 @@ test('tasks API, toggle-task, clip with screenshot+images, and inbound email wit
   assert.equal(received.status, 201);
   assert.equal(received.json.attachmentsSaved, 1);
 });
+
+test('Web Clipper Bearer token auth works across folders, clipping with extension CORS, and revocation', async (t) => {
+  const f = await startFixture(t);
+  const created = await f.req('POST', '/api/cloud/mcp/tokens', {
+    headers: f.headers,
+    body: { name: 'Clipper' },
+  });
+  assert.equal(created.status, 201);
+  const { token, record } = created.json;
+  assert.ok(token);
+  assert.ok(record?.id);
+
+  const folders = await f.req('GET', '/api/cloud/clip/folders', {
+    headers: { Authorization: `Bearer ${token}`, Origin: 'chrome-extension://abcdef' },
+  });
+  assert.equal(folders.status, 200);
+  assert.equal(folders.headers.get('access-control-allow-origin'), 'chrome-extension://abcdef');
+
+  const clipped = await f.req('POST', '/api/cloud/clip', {
+    headers: { Authorization: `Bearer ${token}`, Origin: 'chrome-extension://abcdef' },
+    body: {
+      title: 'Bearer Clip',
+      folder: 'Clips',
+      sourceUrl: 'https://example.com/bearer',
+      html: '<p>Saved via token</p>',
+    },
+  });
+  assert.equal(clipped.status, 201);
+  assert.equal(clipped.headers.get('access-control-allow-origin'), 'chrome-extension://abcdef');
+  assert.ok(clipped.json.id);
+
+  const revoked = await f.req('DELETE', `/api/cloud/mcp/tokens/${record.id}`, { headers: f.headers });
+  assert.equal(revoked.status, 200);
+
+  const denied = await f.req('GET', '/api/cloud/clip/folders', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(denied.status, 401);
+});

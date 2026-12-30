@@ -201,20 +201,24 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
     const token = presentedToken(req);
     if (token) {
       try {
-        if (typeof repo?.findMcpTokenByHash !== 'function') {
+        if (typeof repo?.findUserByMcpTokenHash !== 'function') {
           return next(new CloudError(401, 'unauthorized', 'Authentication required'));
         }
-        const record = await repo.findMcpTokenByHash(hashCode(token));
-        if (!record || !record.enabled || record.revokedAt) {
+        const found = await repo.findUserByMcpTokenHash(hashCode(token));
+        if (!found || found.disabled || !found.mcp?.enabled || !found.user || !Number.isInteger(found.user.verifiedAt)) {
           return next(new CloudError(401, 'unauthorized', 'Invalid clip token'));
         }
-        const user = await repo.findUserById(record.userId);
-        if (!user || user.disabledAt || !Number.isInteger(user.verifiedAt)) {
-          return next(new CloudError(401, 'unauthorized', 'Account unavailable'));
-        }
-        req.auth = { user, token: record };
+        req.auth = {
+          user: found.user,
+          token: {
+            id: found.mcp.tokenId ?? null,
+            name: found.mcp.tokenName ?? 'Default',
+          },
+        };
         const now = readValidClock(clock, 'invalid_clock', 'Clock error');
-        void repo.touchMcpToken?.(record.id, now);
+        if (found.mcp.tokenId && typeof repo.touchMcpToken === 'function') {
+          void Promise.resolve(repo.touchMcpToken({ tokenId: found.mcp.tokenId, now })).catch(() => {});
+        }
         return next();
       } catch (err) {
         return next(err);
@@ -364,7 +368,7 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
       }
 
       if (req.auth.token && typeof repo?.recordMcpAudit === 'function') {
-        void repo.recordMcpAudit({
+        void Promise.resolve(repo.recordMcpAudit({
           userId,
           tokenId: req.auth.token.id,
           tokenName: req.auth.token.name,
@@ -372,7 +376,7 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
           toolName: 'web_clip',
           status: 'ok',
           now,
-        });
+        })).catch(() => {});
       }
 
       res.status(201).json({

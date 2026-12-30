@@ -167,7 +167,8 @@ export function createInboundEmailRouter({ repo, vaultRepo, vaultService, config
       const cfg = await vaultRepo.findInboundEmailByHash?.(hashCode(token));
       if (!cfg || !cfg.enabled) throw new CloudError(401, 'unauthorized', 'Inbound email token disabled or invalid');
       const user = await repo.findUserById(cfg.userId);
-      if (!user || user.disabledAt || !Number.isInteger(user.verifiedAt)) {
+      const disabled = typeof repo.isUserDisabled === 'function' ? await repo.isUserDisabled(user?.id) : Boolean(user?.disabledAt);
+      if (!user || disabled || !Number.isInteger(user.verifiedAt)) {
         throw new CloudError(401, 'unauthorized', 'Account unavailable');
       }
 
