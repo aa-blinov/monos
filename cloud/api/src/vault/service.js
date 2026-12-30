@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CloudError } from '../errors.js';
 import { readValidClock } from '../auth/time.js';
-import { dueStatus, parseFrontmatter, parseNoteExtras, upsertFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
+import { dueStatus, parseFrontmatter, parseNoteExtras, replaceFrontmatterBody, splitFrontmatter, upsertFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
 import { cardExcerpt } from '../../../../webui/frontend/src/lib/card-excerpt.js';
 import {
   displayPathOf,
@@ -44,7 +44,7 @@ import { extractNoteIndexEntry } from './indexer.js';
 import { getAttachmentThumbnail, purgeOldThumbnails } from './thumbnails.js';
 import { generateVapidKeys, sendWebPush } from './web-push.js';
 import { detectOcrAvailability, extractAttachmentText, isOcrCandidate } from './ocr.js';
-import { createShareCredentials } from './share.js';
+import { createShareCredentials, verifySharePassword } from './share.js';
 
 export const CLOUD_PARITY_CAPABILITIES = Object.freeze([
   'notes.list', 'notes.read', 'notes.create', 'notes.update', 'notes.delete', 'notes.rename', 'notes.move',
@@ -233,6 +233,7 @@ export function createVaultService({
   thumbCacheDir = '',
   uploadTempDir = '',
   vapidSubject = 'mailto:admin@monos.local',
+  onCommentsChanged = null,
 } = {}) {
   if (typeof generateId !== 'function') {
     throw new CloudError(500, 'invalid_service_config', 'createVaultService requires an explicit generateId function');
@@ -588,12 +589,24 @@ export function createVaultService({
       }
       const r = await readReadableContent(vaultId, record, sessionKey);
       const meta = await repo.getNoteExtras?.({ vaultId, noteId: record.id });
-      return presentNoteDetail({ ...record, ...(meta || {}) }, r.content, {
+      const detail = presentNoteDetail({ ...record, ...(meta || {}) }, r.content, {
         locked: r.locked,
         unlocked: r.unlocked,
         e2ee: r.e2ee,
         ciphertext: r.e2ee ? r.raw : undefined,
       });
+      if (!r.locked && !r.e2ee) {
+        const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: vaultId, notePath: record.path }) || [];
+        if (covering.length > 0) {
+          detail.sharedWith = covering.map((s) => ({
+            shareId: s.id,
+            userId: s.targetUserId,
+            email: s.targetEmail,
+            permission: s.permission,
+          }));
+        }
+      }
+      return detail;
     },
 
     async resolveNoteId({ userId, target }) {
@@ -2463,8 +2476,536 @@ export function createVaultService({
         throw new CloudError(400, 'invalid_request', 'Collaborators cannot lock or encrypt a shared note');
       }
       const updated = await writeVersionedNote({ vaultId: share.ownerVaultId, noteId, baseVersion, storedContent: content, now, summary: 'shared_edited' });
-      publishChange(share.ownerUserId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
+      const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: share.ownerVaultId, notePath: updated.path }) || [];
+      const recipients = new Set([share.ownerUserId, ...covering.map((s) => s.targetUserId)]);
+      for (const recipientId of recipients) {
+        publishChange(recipientId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
+      }
       return { note: presentNoteDetail(updated, content) };
+    },
+
+    // --- Real-Time Collaboration Helpers ---
+    async readCollabBootstrap({ vaultId, noteId }) {
+      const record = await repo.findNote({ vaultId, noteId });
+      if (!record) throw noteNotFound();
+      const raw = await readRawContent(vaultId, record);
+      if (isLockedNote(raw)) throw lockedError();
+      return {
+        version: record.currentVersion,
+        path: displayPathOf(record.path),
+        body: splitFrontmatter(raw).body,
+        raw,
+      };
+    },
+
+    async saveCollabNoteBody({ vaultId, noteId, userId, body }) {
+      const now = readNow();
+      const record = await repo.findNote({ vaultId, noteId });
+      if (!record) throw noteNotFound();
+      const raw = await readRawContent(vaultId, record);
+      if (isLockedNote(raw)) throw lockedError();
+      const nextBody = String(body ?? '');
+      if (isLockedNote(nextBody)) {
+        throw new CloudError(400, 'invalid_request', 'Collaborators cannot lock or encrypt a shared note');
+      }
+      const nextFull = replaceFrontmatterBody(raw, nextBody);
+      if (nextFull === raw) return null;
+      const updated = await writeVersionedNote({
+        vaultId,
+        noteId,
+        baseVersion: record.currentVersion,
+        storedContent: nextFull,
+        now,
+        summary: 'collab_edited',
+      });
+      const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: vaultId, notePath: updated.path }) || [];
+      const ownerId = covering[0]?.ownerUserId || userId;
+      const recipients = new Set([ownerId, userId, ...covering.map((s) => s.targetUserId)]);
+      for (const recipientId of recipients) {
+        publishChange(recipientId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
+      }
+      return { version: updated.currentVersion, updatedAt: updated.updatedAt };
+    },
+
+    // --- Shared Folder Note Creation & Attachments ---
+    async createSharedFolderNote({ userId, shareId, title, content = '' }) {
+      const now = readNow();
+      const share = repo.findFolderShareById?.(shareId);
+      if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
+        throw new CloudError(404, 'not_found', 'Shared folder not found');
+      }
+      if (share.ownerUserId !== userId && share.permission !== 'write') {
+        throw new CloudError(403, 'forbidden', 'This shared folder is read-only');
+      }
+      const rawTitle = String(title || '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!rawTitle) throw new CloudError(400, 'invalid_request', 'Note title is required');
+      const portablePath = `${share.folderPath}/${rawTitle}.md`;
+      validatePortableNotePath(portablePath);
+      const body = String(content || '');
+      if (isLockedNote(body)) {
+        throw new CloudError(400, 'invalid_request', 'Collaborators cannot lock or encrypt a shared note');
+      }
+      const fullContent = body.startsWith('---') ? body : `---\ntitle: ${JSON.stringify(rawTitle)}\ncategory: ${JSON.stringify(share.folderPath)}\n---\n\n${body}\n`;
+      const created = await this.createNote({ userId: share.ownerUserId, path: portablePath, content: fullContent });
+      const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: share.ownerVaultId, notePath: portablePath }) || [];
+      for (const recipientId of new Set([share.ownerUserId, ...covering.map((s) => s.targetUserId)])) {
+        publishChange(recipientId, { kind: 'note_created', noteId: created.id, path: displayPathOf(created.path) });
+      }
+      return { note: created };
+    },
+
+    async getSharedFolderAttachmentBlob({ userId, shareId, attachmentPath }) {
+      const share = repo.findFolderShareById?.(shareId);
+      if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
+        throw new CloudError(404, 'not_found', 'Shared folder not found');
+      }
+      const clean = stripNotesPrefix(String(attachmentPath || ''));
+      validateAttachmentPath(clean);
+      if (!clean.startsWith(`${share.folderPath}/`)) {
+        throw new CloudError(404, 'not_found', 'Attachment not found');
+      }
+      const item = await repo.findAttachmentByPath({ vaultId: share.ownerVaultId, path: clean });
+      if (!item) throw new CloudError(404, 'not_found', 'Attachment not found');
+      const data = await objects.getBlob({ vaultId: share.ownerVaultId, blobId: item.blobId });
+      if (!data) throw new CloudError(404, 'not_found', 'Attachment data not found');
+      return { item, data };
+    },
+
+    async uploadSharedFolderAttachment({ userId, shareId, noteId, name, data, tempPath, size, sha256 }) {
+      const share = repo.findFolderShareById?.(shareId);
+      if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
+        throw new CloudError(404, 'not_found', 'Shared folder not found');
+      }
+      if (share.ownerUserId !== userId && share.permission !== 'write') {
+        throw new CloudError(403, 'forbidden', 'This shared folder is read-only');
+      }
+      let scopedNoteId;
+      let scopedFolder = share.folderPath;
+      if (noteId) {
+        const rec = await repo.findNote({ vaultId: share.ownerVaultId, noteId });
+        if (!rec || !rec.path.startsWith(`${share.folderPath}/`)) throw noteNotFound();
+        scopedNoteId = rec.id;
+        scopedFolder = undefined;
+      }
+      return this.uploadAttachment({
+        userId: share.ownerUserId,
+        noteId: scopedNoteId,
+        folder: scopedFolder,
+        name,
+        data,
+        tempPath,
+        size,
+        sha256,
+      });
+    },
+
+    // --- Threaded Note Comments & @mentions ---
+    async listComments({ userId, noteId, shareId = '' }) {
+      const access = await (async () => {
+        if (shareId) {
+          const share = repo.findFolderShareById?.(shareId);
+          if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
+            throw new CloudError(404, 'not_found', 'Shared folder not found');
+          }
+          const rec = await repo.findNote({ vaultId: share.ownerVaultId, noteId });
+          if (!rec || !rec.path.startsWith(`${share.folderPath}/`)) throw noteNotFound();
+          const raw = await readRawContent(share.ownerVaultId, rec);
+          if (isLockedNote(raw)) throw lockedError();
+          const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: share.ownerVaultId, notePath: rec.path }) || [];
+          const collaborators = [
+            { userId: share.ownerUserId, email: share.ownerEmail },
+            ...covering.map((s) => ({ userId: s.targetUserId, email: s.targetEmail })),
+          ];
+          return { vaultId: share.ownerVaultId, ownerUserId: share.ownerUserId, record: rec, collaborators, canWrite: share.ownerUserId === userId || share.permission === 'write' };
+        }
+        const vaultId = await ensureVaultId(userId);
+        const rec = await repo.findNote({ vaultId, noteId });
+        if (!rec) throw noteNotFound();
+        const raw = await readRawContent(vaultId, rec);
+        if (isLockedNote(raw)) throw lockedError();
+        const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: vaultId, notePath: rec.path }) || [];
+        const ownerUser = typeof authRepo?.findUserById === 'function' ? await authRepo.findUserById(userId) : null;
+        const collaborators = [
+          ...(ownerUser ? [{ userId: ownerUser.id, email: ownerUser.email }] : []),
+          ...covering.map((s) => ({ userId: s.targetUserId, email: s.targetEmail })),
+        ];
+        return { vaultId, ownerUserId: userId, record: rec, collaborators, canWrite: true };
+      })();
+      const uniqueCollaborators = [];
+      const seen = new Set();
+      for (const c of access.collaborators) {
+        if (!c?.userId || !c?.email || seen.has(c.userId)) continue;
+        seen.add(c.userId);
+        uniqueCollaborators.push(c);
+      }
+      const comments = repo.listNoteComments?.({ vaultId: access.vaultId, noteId: access.record.id }) || [];
+      return { comments, collaborators: uniqueCollaborators, canWrite: access.canWrite };
+    },
+
+    async createComment({ userId, authorEmail, noteId, shareId = '', body, quote = '', parentId = null }) {
+      const cleanBody = String(body || '').trim();
+      if (!cleanBody) throw new CloudError(400, 'invalid_request', 'Comment text is required');
+      if (cleanBody.length > 4000) throw new CloudError(400, 'invalid_request', 'Comment is too long');
+      const cleanQuote = String(quote || '').trim().slice(0, 500);
+      const now = readNow();
+      let vaultId;
+      let ownerUserId;
+      let ownerEmail = '';
+      let rec;
+      if (shareId) {
+        const share = repo.findFolderShareById?.(shareId);
+        if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
+          throw new CloudError(404, 'not_found', 'Shared folder not found');
+        }
+        if (share.ownerUserId !== userId && share.permission !== 'write') {
+          throw new CloudError(403, 'forbidden', 'This shared folder is read-only');
+        }
+        vaultId = share.ownerVaultId;
+        ownerUserId = share.ownerUserId;
+        ownerEmail = share.ownerEmail || '';
+        rec = await repo.findNote({ vaultId, noteId });
+        if (!rec || !rec.path.startsWith(`${share.folderPath}/`)) throw noteNotFound();
+      } else {
+        vaultId = await ensureVaultId(userId);
+        ownerUserId = userId;
+        ownerEmail = authorEmail || '';
+        rec = await repo.findNote({ vaultId, noteId });
+        if (!rec) throw noteNotFound();
+      }
+      const raw = await readRawContent(vaultId, rec);
+      if (isLockedNote(raw)) throw lockedError();
+      let normalizedParent = null;
+      if (parentId) {
+        const parent = repo.findNoteCommentById?.({ vaultId, commentId: parentId });
+        if (!parent || parent.noteId !== rec.id || parent.parentId) {
+          throw new CloudError(400, 'invalid_request', 'Invalid parent comment');
+        }
+        normalizedParent = parent.id;
+      }
+      const comment = repo.createNoteComment({
+        id: generateId(),
+        vaultId,
+        noteId: rec.id,
+        parentId: normalizedParent,
+        authorUserId: userId,
+        authorEmail: String(authorEmail || ''),
+        quote: normalizedParent ? '' : cleanQuote,
+        body: cleanBody,
+        now,
+      });
+      const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: vaultId, notePath: rec.path }) || [];
+      const participants = new Map();
+      if (ownerUserId) participants.set(ownerUserId, ownerEmail);
+      for (const s of covering) participants.set(s.targetUserId, s.targetEmail);
+      try { onCommentsChanged?.(vaultId, rec.id); } catch { /* ignore */ }
+      for (const participantId of participants.keys()) {
+        publishChange(participantId, { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) });
+      }
+      // Notify @mentioned collaborators via SSE and best-effort Web Push.
+      const mentionedEmails = new Set(
+        [...cleanBody.matchAll(/@([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/gi)].map((m) => m[1].toLowerCase()),
+      );
+      if (mentionedEmails.size > 0) {
+        const excerpt = cleanBody.slice(0, 140);
+        let vapid = null;
+        for (const [targetId, targetEmail] of participants.entries()) {
+          if (targetId === userId) continue;
+          if (!mentionedEmails.has(String(targetEmail || '').toLowerCase())) continue;
+          publishChange(targetId, {
+            kind: 'mention',
+            noteId: rec.id,
+            notePath: displayPathOf(rec.path),
+            authorEmail: String(authorEmail || ''),
+            excerpt,
+          });
+          const subs = repo.listPushSubscriptions?.(targetId) || [];
+          if (subs.length > 0) {
+            if (!vapid) vapid = getOrCreateVapidKeys();
+            for (const sub of subs) {
+              sendWebPush({
+                subscription: sub,
+                payload: {
+                  title: `${String(authorEmail || 'Someone')} mentioned you`,
+                  body: excerpt.slice(0, 120),
+                  url: `/notes/${rec.id}`,
+                  tag: `monos-mention-${comment.id}`,
+                },
+                vapid,
+                nowMs: now,
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+      return { comment };
+    },
+
+    async updateComment({ userId, actorEmail, noteId, shareId = '', commentId, body, resolved }) {
+      const now = readNow();
+      let vaultId;
+      let ownerUserId;
+      let canWrite = true;
+      let rec;
+      if (shareId) {
+        const share = repo.findFolderShareById?.(shareId);
+        if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
+          throw new CloudError(404, 'not_found', 'Shared folder not found');
+        }
+        vaultId = share.ownerVaultId;
+        ownerUserId = share.ownerUserId;
+        canWrite = share.ownerUserId === userId || share.permission === 'write';
+        rec = await repo.findNote({ vaultId, noteId });
+        if (!rec || !rec.path.startsWith(`${share.folderPath}/`)) throw noteNotFound();
+      } else {
+        vaultId = await ensureVaultId(userId);
+        ownerUserId = userId;
+        rec = await repo.findNote({ vaultId, noteId });
+        if (!rec) throw noteNotFound();
+      }
+      const existing = repo.findNoteCommentById?.({ vaultId, commentId });
+      if (!existing || existing.noteId !== rec.id) {
+        throw new CloudError(404, 'not_found', 'Comment not found');
+      }
+      const patch = {};
+      if (body !== undefined) {
+        if (existing.authorUserId !== userId) {
+          throw new CloudError(403, 'forbidden', 'Only the author can edit this comment');
+        }
+        const cleanBody = String(body || '').trim();
+        if (!cleanBody || cleanBody.length > 4000) {
+          throw new CloudError(400, 'invalid_request', 'Invalid comment text');
+        }
+        patch.body = cleanBody;
+      }
+      if (resolved !== undefined) {
+        if (!canWrite && existing.authorUserId !== userId && ownerUserId !== userId) {
+          throw new CloudError(403, 'forbidden', 'Forbidden');
+        }
+        patch.resolvedAt = resolved ? now : null;
+        patch.resolvedBy = resolved ? String(actorEmail || '') : null;
+      }
+      const updated = repo.updateNoteComment({ vaultId, commentId, ...patch, now });
+      try { onCommentsChanged?.(vaultId, rec.id); } catch { /* ignore */ }
+      const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: vaultId, notePath: rec.path }) || [];
+      for (const participantId of new Set([ownerUserId, ...covering.map((s) => s.targetUserId)])) {
+        publishChange(participantId, { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) });
+      }
+      return { comment: updated };
+    },
+
+    async deleteComment({ userId, noteId, shareId = '', commentId }) {
+      let vaultId;
+      let ownerUserId;
+      let rec;
+      if (shareId) {
+        const share = repo.findFolderShareById?.(shareId);
+        if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
+          throw new CloudError(404, 'not_found', 'Shared folder not found');
+        }
+        vaultId = share.ownerVaultId;
+        ownerUserId = share.ownerUserId;
+        rec = await repo.findNote({ vaultId, noteId });
+        if (!rec || !rec.path.startsWith(`${share.folderPath}/`)) throw noteNotFound();
+      } else {
+        vaultId = await ensureVaultId(userId);
+        ownerUserId = userId;
+        rec = await repo.findNote({ vaultId, noteId });
+        if (!rec) throw noteNotFound();
+      }
+      const existing = repo.findNoteCommentById?.({ vaultId, commentId });
+      if (!existing || existing.noteId !== rec.id) {
+        throw new CloudError(404, 'not_found', 'Comment not found');
+      }
+      if (existing.authorUserId !== userId && ownerUserId !== userId) {
+        throw new CloudError(403, 'forbidden', 'Only the author or owner can delete this comment');
+      }
+      repo.deleteNoteComment({ vaultId, commentId });
+      try { onCommentsChanged?.(vaultId, rec.id); } catch { /* ignore */ }
+      const covering = repo.listFolderSharesCoveringPath?.({ ownerVaultId: vaultId, notePath: rec.path }) || [];
+      for (const participantId of new Set([ownerUserId, ...covering.map((s) => s.targetUserId)])) {
+        publishChange(participantId, { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) });
+      }
+      return { deleted: true };
+    },
+
+    // --- Public Folder Mini-Sites ---
+    async listPublicFolderShares({ userId }) {
+      const vaultId = await ensureVaultId(userId);
+      const list = repo.listFolderPublicShares?.(vaultId) || [];
+      return {
+        shares: list.map((s) => ({
+          shared: true,
+          token: s.token,
+          url: `/s/f/${s.token}`,
+          folderPath: s.folderPath,
+          title: s.title || s.folderPath.split('/').pop() || s.folderPath,
+          allowCopy: Boolean(s.allowCopy),
+          hasPassword: Boolean(s.hasPassword),
+          expiresAt: s.expiresAt ? new Date(s.expiresAt).toISOString() : null,
+        })),
+      };
+    },
+
+    async createPublicFolderShare({ userId, folderPath, title = '', password = null, expiresInDays = null, allowCopy = true }) {
+      const now = readNow();
+      const cleanFolder = stripNotesPrefix(String(folderPath || '').trim()).replace(/\/+$/, '');
+      if (!cleanFolder) throw new CloudError(400, 'invalid_path', 'Folder path is required');
+      validatePortableFolderPath(cleanFolder);
+      const vaultId = await ensureVaultId(userId);
+      const token = generateId().replace(/-/g, '') + generateId().replace(/-/g, '').slice(0, 8);
+      const expiresAt = Number.isFinite(expiresInDays) && expiresInDays > 0
+        ? now + Math.round(expiresInDays * 24 * 60 * 60 * 1000)
+        : null;
+      const passwordHash = password ? createShareCredentials(password) : null;
+      const cleanTitle = String(title || '').trim().slice(0, 120);
+      const saved = repo.upsertFolderPublicShare({
+        token,
+        vaultId,
+        folderPath: cleanFolder,
+        title: cleanTitle,
+        allowCopy: Boolean(allowCopy),
+        now,
+        expiresAt,
+        passwordHash,
+      });
+      return {
+        shared: true,
+        token: saved.token,
+        url: `/s/f/${saved.token}`,
+        folderPath: saved.folderPath,
+        title: saved.title || saved.folderPath.split('/').pop() || saved.folderPath,
+        allowCopy: Boolean(saved.allowCopy),
+        hasPassword: Boolean(saved.hasPassword),
+        expiresAt: saved.expiresAt ? new Date(saved.expiresAt).toISOString() : null,
+      };
+    },
+
+    async deletePublicFolderShare({ userId, folderPath }) {
+      const cleanFolder = stripNotesPrefix(String(folderPath || '').trim()).replace(/\/+$/, '');
+      if (!cleanFolder) throw new CloudError(400, 'invalid_path', 'Folder path is required');
+      const vaultId = await ensureVaultId(userId);
+      repo.deleteFolderPublicShareByPath?.({ vaultId, folderPath: cleanFolder });
+      return { shared: false, folderPath: cleanFolder };
+    },
+
+    async duplicatePublicShare({ userId, kind, token, password = '', targetFolder = '' }) {
+      const now = readNow();
+      const cleanToken = String(token || '').trim();
+      if (!cleanToken || cleanToken.length < 16) throw new CloudError(404, 'not_found', 'Shared link not found');
+      const targetVaultId = await ensureVaultId(userId);
+      const cleanTarget = stripNotesPrefix(String(targetFolder || '').trim()).replace(/\/+$/, '');
+      if (cleanTarget) validatePortableFolderPath(cleanTarget);
+
+      const copyReferencedAttachments = async ({ sourceVaultId, sourceNotePath, targetNotePath, content }) => {
+        const refs = extractAttachmentRefs(content);
+        if (refs.size === 0) return 0;
+        const srcDir = sourceNotePath.includes('/') ? sourceNotePath.slice(0, sourceNotePath.lastIndexOf('/')) : '';
+        const dstDir = targetNotePath.includes('/') ? targetNotePath.slice(0, targetNotePath.lastIndexOf('/')) : '';
+        const allAtts = await repo.listAttachments({ vaultId: sourceVaultId });
+        let count = 0;
+        for (const name of refs) {
+          const candidatePath = srcDir ? `${srcDir}/_attachments/${name}` : `_attachments/${name}`;
+          const item = allAtts.find((a) => a.path === candidatePath) || allAtts.find((a) => a.name === name);
+          if (!item) continue;
+          const blob = await objects.getBlob({ vaultId: sourceVaultId, blobId: item.blobId });
+          if (!blob) continue;
+          await this.uploadAttachment({
+            userId,
+            folder: dstDir || '',
+            name: item.name,
+            data: blob,
+            size: blob.length,
+            sha256: createHash('sha256').update(blob).digest('hex'),
+          });
+          count += 1;
+        }
+        return count;
+      };
+
+      const createUniqueNote = async (desiredPath, content) => {
+        const dir = desiredPath.includes('/') ? desiredPath.slice(0, desiredPath.lastIndexOf('/')) : '';
+        const base = desiredPath.includes('/') ? desiredPath.slice(desiredPath.lastIndexOf('/') + 1) : desiredPath;
+        const stem = base.replace(/\.md$/i, '');
+        for (let i = 1; i <= 50; i += 1) {
+          const nextBase = i === 1 ? `${stem}.md` : `${stem} (${i}).md`;
+          const candidate = dir ? `${dir}/${nextBase}` : nextBase;
+          try {
+            return await this.createNote({ userId, path: candidate, content });
+          } catch (err) {
+            if (err instanceof CloudError && err.code === 'note_exists') continue;
+            throw err;
+          }
+        }
+        throw new CloudError(409, 'note_exists', 'Could not choose a unique path for the copied note');
+      };
+
+      if (kind === 'note') {
+        const share = repo.findNoteShareByToken?.(cleanToken);
+        if (!share || (share.expiresAt && share.expiresAt < now)) throw new CloudError(404, 'not_found', 'Shared note not found');
+        if (share.passwordHash && !verifySharePassword(password, share.passwordHash)) {
+          throw new CloudError(403, 'wrong_password', 'Password required to copy this note');
+        }
+        const src = await repo.findNote({ vaultId: share.vaultId, noteId: share.noteId });
+        if (!src) throw new CloudError(404, 'not_found', 'Shared note not found');
+        const raw = await readRawContent(share.vaultId, src);
+        if (isLockedNote(raw)) throw lockedError();
+        const fileName = path.posix.basename(src.path);
+        const destFolder = cleanTarget || 'Shared Copies';
+        await repo.createFolder?.({ vaultId: targetVaultId, path: destFolder });
+        const created = await createUniqueNote(`${destFolder}/${fileName}`, raw);
+        const importedAttachments = await copyReferencedAttachments({
+          sourceVaultId: share.vaultId,
+          sourceNotePath: src.path,
+          targetNotePath: stripNotesPrefix(created.path),
+          content: raw,
+        });
+        return { importedNotes: 1, importedAttachments, firstNoteId: created.id, targetFolder: destFolder };
+      }
+
+      if (kind === 'folder') {
+        const share = repo.findFolderPublicShareByToken?.(cleanToken);
+        if (!share || (share.expiresAt && share.expiresAt < now)) throw new CloudError(404, 'not_found', 'Shared section not found');
+        if (!share.allowCopy) throw new CloudError(403, 'copy_disabled', 'Copying is disabled for this shared section');
+        if (share.passwordHash && !verifySharePassword(password, share.passwordHash)) {
+          throw new CloudError(403, 'wrong_password', 'Password required to copy this section');
+        }
+        const prefix = `${share.folderPath}/`;
+        const records = (await repo.listAllNotes({ vaultId: share.vaultId }))
+          .filter((r) => r.path.startsWith(prefix))
+          .sort((a, b) => a.path.localeCompare(b.path));
+        const baseName = path.posix.basename(share.folderPath) || 'Shared';
+        const existingFolders = new Set(await repo.listFolders({ vaultId: targetVaultId }));
+        let destFolder = cleanTarget || baseName;
+        if (!cleanTarget) {
+          let i = 1;
+          while (existingFolders.has(destFolder) && i < 50) {
+            i += 1;
+            destFolder = `${baseName} (${i})`;
+          }
+        }
+        await repo.createFolder?.({ vaultId: targetVaultId, path: destFolder });
+        let importedNotes = 0;
+        let importedAttachments = 0;
+        let firstNoteId = null;
+        for (const rec of records) {
+          const raw = await readRawContent(share.vaultId, rec);
+          if (isLockedNote(raw)) continue;
+          const rel = rec.path.slice(prefix.length);
+          const targetPath = `${destFolder}/${rel}`;
+          const created = await createUniqueNote(targetPath, raw);
+          if (!firstNoteId) firstNoteId = created.id;
+          importedNotes += 1;
+          importedAttachments += await copyReferencedAttachments({
+            sourceVaultId: share.vaultId,
+            sourceNotePath: rec.path,
+            targetNotePath: stripNotesPrefix(created.path),
+            content: raw,
+          });
+        }
+        return { importedNotes, importedAttachments, firstNoteId, targetFolder: destFolder };
+      }
+
+      throw new CloudError(400, 'invalid_request', 'Share kind must be note or folder');
     },
 
     // --- OCR Status & Reindex ---

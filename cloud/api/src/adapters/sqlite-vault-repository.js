@@ -447,6 +447,7 @@ export function createSqliteVaultRepository(handle) {
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteNote.run(vaultId, noteId);
         db.prepare('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
+        db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
         deleteIndexRows(vaultId, noteId);
         stmtDeleteVersionsForNote.run(vaultId, noteId);
         return { note: mapNote(existing), versions: [...new Set([existing.current_version, ...versions])] };
@@ -459,6 +460,7 @@ export function createSqliteVaultRepository(handle) {
         if (!trashed) return null;
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteTrashed.run(vaultId, noteId);
+        db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
         deleteIndexRows(vaultId, noteId);
         stmtDeleteVersionsForNote.run(vaultId, noteId);
         return { note: mapTrashedNote(trashed), versions: [...new Set([trashed.current_version, ...versions])] };
@@ -544,6 +546,12 @@ export function createSqliteVaultRepository(handle) {
           if (s.folder_path === oldPath) stmtUpdateShareFolder.run(newPath, s.id);
           else if (s.folder_path.startsWith(prefix)) stmtUpdateShareFolder.run(`${newPrefix}${s.folder_path.slice(prefix.length)}`, s.id);
         }
+        const pubShares = db.prepare('SELECT token, folder_path FROM folder_public_shares WHERE vault_id = ?').all(vaultId);
+        const stmtUpdatePubShare = db.prepare('UPDATE folder_public_shares SET folder_path = ? WHERE token = ?');
+        for (const ps of pubShares) {
+          if (ps.folder_path === oldPath) stmtUpdatePubShare.run(newPath, ps.token);
+          else if (ps.folder_path.startsWith(prefix)) stmtUpdatePubShare.run(`${newPrefix}${ps.folder_path.slice(prefix.length)}`, ps.token);
+        }
         for (const att of stmtListAttachments.all(vaultId)) {
           if (att.path.startsWith(prefix)) {
             const nextAttPath = `${newPrefix}${att.path.slice(prefix.length)}`;
@@ -574,6 +582,7 @@ export function createSqliteVaultRepository(handle) {
         }
         // Revoke shared-folder access so recreating the same folder path never leaks future notes.
         db.prepare('DELETE FROM folder_shares WHERE owner_vault_id = ? AND (folder_path = ? OR folder_path LIKE ?)').run(vaultId, path, `${path}/%`);
+        db.prepare('DELETE FROM folder_public_shares WHERE vault_id = ? AND (folder_path = ? OR folder_path LIKE ?)').run(vaultId, path, `${path}/%`);
         // Trash attachments residing under the deleted folder.
         const movedAtts = [];
         for (const att of stmtListAttachments.all(vaultId)) {
@@ -1067,6 +1076,133 @@ export function createSqliteVaultRepository(handle) {
 
     deleteFolderShare({ shareId, userId }) {
       const info = db.prepare('DELETE FROM folder_shares WHERE id = ? AND (owner_user_id = ? OR target_user_id = ?)').run(shareId, userId, userId);
+      return Number(info.changes ?? 0) > 0;
+    },
+
+    listFolderSharesCoveringPath({ ownerVaultId, notePath }) {
+      const p = String(notePath || '');
+      return db.prepare('SELECT * FROM folder_shares WHERE owner_vault_id = ? ORDER BY created_at DESC').all(ownerVaultId)
+        .filter((r) => p.startsWith(`${r.folder_path}/`))
+        .map((r) => ({
+          id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+          folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
+          permission: r.permission, createdAt: r.created_at,
+        }));
+    },
+
+    // --- Threaded Note Comments ---
+    listNoteComments({ vaultId, noteId }) {
+      return db.prepare('SELECT * FROM note_comments WHERE vault_id = ? AND note_id = ? ORDER BY created_at ASC, id ASC').all(vaultId, noteId).map((r) => ({
+        id: r.id, vaultId: r.vault_id, noteId: r.note_id, parentId: r.parent_id ?? null,
+        authorUserId: r.author_user_id, authorEmail: r.author_email, quote: r.quote || '', body: r.body,
+        resolvedAt: r.resolved_at ?? null, resolvedBy: r.resolved_by ?? null,
+        createdAt: r.created_at, updatedAt: r.updated_at,
+      }));
+    },
+
+    findNoteCommentById({ vaultId, commentId }) {
+      const r = db.prepare('SELECT * FROM note_comments WHERE vault_id = ? AND id = ?').get(vaultId, commentId);
+      if (!r) return null;
+      return {
+        id: r.id, vaultId: r.vault_id, noteId: r.note_id, parentId: r.parent_id ?? null,
+        authorUserId: r.author_user_id, authorEmail: r.author_email, quote: r.quote || '', body: r.body,
+        resolvedAt: r.resolved_at ?? null, resolvedBy: r.resolved_by ?? null,
+        createdAt: r.created_at, updatedAt: r.updated_at,
+      };
+    },
+
+    createNoteComment({ id, vaultId, noteId, parentId = null, authorUserId, authorEmail, quote = '', body, now }) {
+      assertNow(now);
+      db.prepare(`
+        INSERT INTO note_comments (id, vault_id, note_id, parent_id, author_user_id, author_email, quote, body, resolved_at, resolved_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+      `).run(id, vaultId, noteId, bindValue(parentId), authorUserId, authorEmail, String(quote || ''), String(body || ''), now, now);
+      return {
+        id, vaultId, noteId, parentId: parentId ?? null,
+        authorUserId, authorEmail, quote: String(quote || ''), body: String(body || ''),
+        resolvedAt: null, resolvedBy: null, createdAt: now, updatedAt: now,
+      };
+    },
+
+    updateNoteComment({ vaultId, commentId, body, resolvedAt, resolvedBy, now }) {
+      assertNow(now);
+      const existing = db.prepare('SELECT * FROM note_comments WHERE vault_id = ? AND id = ?').get(vaultId, commentId);
+      if (!existing) return null;
+      const nextBody = body !== undefined ? String(body) : existing.body;
+      const nextResolvedAt = resolvedAt !== undefined ? resolvedAt : existing.resolved_at;
+      const nextResolvedBy = resolvedBy !== undefined ? resolvedBy : existing.resolved_by;
+      db.prepare(`
+        UPDATE note_comments SET body = ?, resolved_at = ?, resolved_by = ?, updated_at = ?
+        WHERE vault_id = ? AND id = ?
+      `).run(nextBody, bindValue(nextResolvedAt), bindValue(nextResolvedBy), now, vaultId, commentId);
+      return {
+        id: existing.id, vaultId: existing.vault_id, noteId: existing.note_id, parentId: existing.parent_id ?? null,
+        authorUserId: existing.author_user_id, authorEmail: existing.author_email, quote: existing.quote || '', body: nextBody,
+        resolvedAt: nextResolvedAt ?? null, resolvedBy: nextResolvedBy ?? null, createdAt: existing.created_at, updatedAt: now,
+      };
+    },
+
+    deleteNoteComment({ vaultId, commentId }) {
+      return runInTransaction(() => {
+        db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND parent_id = ?').run(vaultId, commentId);
+        const info = db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND id = ?').run(vaultId, commentId);
+        return Number(info.changes ?? 0) > 0;
+      });
+    },
+
+    // --- Public Folder Mini-Sites ---
+    upsertFolderPublicShare({ token, vaultId, folderPath, title = '', allowCopy = true, now, expiresAt = null, passwordHash = null }) {
+      assertNow(now);
+      return runInTransaction(() => {
+        const existing = db.prepare('SELECT token FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').get(vaultId, folderPath);
+        const finalToken = existing?.token || token;
+        db.prepare(`
+          INSERT INTO folder_public_shares (token, vault_id, folder_path, title, allow_copy, created_at, expires_at, password_hash)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(vault_id, folder_path) DO UPDATE SET
+            title = excluded.title,
+            allow_copy = excluded.allow_copy,
+            expires_at = excluded.expires_at,
+            password_hash = excluded.password_hash
+        `).run(finalToken, vaultId, folderPath, String(title || ''), allowCopy ? 1 : 0, now, bindValue(expiresAt), bindValue(passwordHash));
+        return {
+          token: finalToken, vaultId, folderPath, title: String(title || ''),
+          allowCopy: Boolean(allowCopy), createdAt: now, expiresAt: expiresAt ?? null,
+          passwordHash: passwordHash ?? null, hasPassword: Boolean(passwordHash),
+        };
+      });
+    },
+
+    findFolderPublicShareByPath({ vaultId, folderPath }) {
+      const r = db.prepare('SELECT * FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').get(vaultId, folderPath);
+      if (!r) return null;
+      return {
+        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
+        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
+        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+      };
+    },
+
+    findFolderPublicShareByToken(token) {
+      const r = db.prepare('SELECT * FROM folder_public_shares WHERE token = ?').get(token);
+      if (!r) return null;
+      return {
+        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
+        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
+        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+      };
+    },
+
+    listFolderPublicShares(vaultId) {
+      return db.prepare('SELECT * FROM folder_public_shares WHERE vault_id = ? ORDER BY created_at DESC').all(vaultId).map((r) => ({
+        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
+        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
+        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+      }));
+    },
+
+    deleteFolderPublicShareByPath({ vaultId, folderPath }) {
+      const info = db.prepare('DELETE FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').run(vaultId, folderPath);
       return Number(info.changes ?? 0) > 0;
     },
 

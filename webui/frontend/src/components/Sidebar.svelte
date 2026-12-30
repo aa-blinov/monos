@@ -1039,6 +1039,9 @@
       newFolderName = categoryPath;
       folderError = '';
       showCreateFolderModal = true;
+    } else if (action === 'shareFolder') {
+      closeContextMenu();
+      dispatch('openShared', { folder: categoryPath });
     } else if (action === 'setIcon') {
       iconPickerIsDir = contextMenu.isDir;
       iconPickerTarget = path;
@@ -1745,6 +1748,9 @@
       {#if contextMenu.isDir}
         <Button variant="quiet" size="md" on:click={() => handleContextAction('newNote')} class={menuItemClass} role="menuitem"><FilePlus size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.newNote}</Button>
         <Button variant="quiet" size="md" on:click={() => handleContextAction('newFolder')} class={menuItemClass} role="menuitem"><FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.newFolder}</Button>
+        {#if isCloudSidebar && contextMenu.targetPath !== 'notes'}
+          <Button variant="quiet" size="md" data-testid="context-share-folder" on:click={() => handleContextAction('shareFolder')} class={menuItemClass} role="menuitem"><Icon.Share2 size="14" strokeWidth="1.7" aria-hidden="true" /> {$locale === 'ru' ? 'Поделиться / Опубликовать' : 'Share / Publish'}</Button>
+        {/if}
         <div class={menuSeparatorClass} role="separator"></div>
       {/if}
       {#if !contextMenu.isDir}

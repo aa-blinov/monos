@@ -441,7 +441,14 @@ export default defineConfig(({ mode }) => {
         '@xterm/addon-search',
         '@xterm/addon-web-links',
         'd3-force',
+        'yjs',
+        'y-protocols/sync',
+        'y-protocols/awareness',
+        'lib0/encoding',
+        'lib0/decoding',
         '@tiptap/core',
+        '@tiptap/extension-collaboration',
+        '@tiptap/extension-collaboration-caret',
         '@tiptap/extension-code-block-lowlight',
         '@tiptap/extension-image',
         '@tiptap/extension-paragraph',
@@ -483,6 +490,7 @@ export default defineConfig(({ mode }) => {
             "/api/cloud": {
               target: process.env.VITE_CLOUD_API_URL || "http://127.0.0.1:8001",
               changeOrigin: true,
+              ws: true,
             },
           }
         : {

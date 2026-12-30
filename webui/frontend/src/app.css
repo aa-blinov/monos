@@ -342,6 +342,31 @@ button, a, input, select, textarea, summary,
 }
 @keyframes toastFade { from { opacity: 0; } to { opacity: 1; } }
 
+/* Live collaboration carets (Yjs + TipTap CollaborationCaret) */
+.collaboration-carets__caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 2px solid #b55319;
+  pointer-events: none;
+  word-break: normal;
+}
+.collaboration-carets__label {
+  position: absolute;
+  top: -1.4em;
+  left: -1px;
+  border-radius: var(--radius);
+  padding: 0.1rem 0.35rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #ffffff;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* Hide native number input stepper arrows */
 input[type="number"] {
   -moz-appearance: textfield;

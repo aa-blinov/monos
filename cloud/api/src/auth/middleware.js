@@ -104,51 +104,48 @@ function readSessionToken(cookieHeader) {
 // memory adapters and asynchronous production adapters share one path, and
 // req.auth = { session, user } is attached only after both records exist.
 // Repository errors are forwarded with next(err); next is never called twice.
+// Shared cookie session authentication for HTTP and WebSocket upgrades.
+export async function authenticateSessionCookie({ cookieHeader, repo, clock = () => Date.now(), requireVerifiedUser = false } = {}) {
+  const token = readSessionToken(cookieHeader);
+  const tokenHash = hashCode(token);
+  const now = readValidClock(clock, 'invalid_session_clock', 'Session clock must return a nonnegative safe-integer epoch');
+  const session = await repo.findSession({ tokenHash, now });
+  if (!session || !isValidEpochMs(session.expiresAt) || typeof session.userId !== 'string') {
+    throw unauthorizedError();
+  }
+  const user = await repo.findUserById(session.userId);
+  if (!user) {
+    throw unauthorizedError();
+  }
+  if (typeof repo.isUserDisabled === 'function' && (await repo.isUserDisabled(user.id))) {
+    throw unauthorizedError();
+  }
+  assertPublicUserShape(user);
+  if (typeof repo.getSessionMeta === 'function' && typeof repo.touchSession === 'function') {
+    try {
+      const meta = await repo.getSessionMeta(tokenHash);
+      if (!meta?.lastSeenAt || now - meta.lastSeenAt > 5 * 60 * 1000) {
+        await repo.touchSession({ tokenHash, now });
+      }
+    } catch {
+      // Best-effort session activity timestamp must never break requests.
+    }
+  }
+  if (requireVerifiedUser && !Number.isInteger(user.verifiedAt)) {
+    throw emailNotVerifiedError();
+  }
+  return { session, user };
+}
+
 export function requireSession(repo, options = {}) {
   const { clock = () => Date.now() } = options ?? {};
   return async (req, res, next) => {
     try {
-      const token = readSessionToken(req.headers?.cookie);
-      const tokenHash = hashCode(token);
-      // I-5: the clock result is validated against the shared safe-integer
-      // nonnegative contract before any repository lookup. A NaN, fractional,
-      // negative, or non-number now would make expiresAt <= now false and could
-      // accept an expired session, so a malformed clock fails closed with the
-      // preserved invalid_session_clock server error.
-      const now = readValidClock(clock, 'invalid_session_clock', 'Session clock must return a nonnegative safe-integer epoch');
-      const session = await repo.findSession({ tokenHash, now });
-      // Defense in depth for non-memory adapters: a malformed session record
-      // (invalid stored expiry or non-string userId) is treated as no valid
-      // session and fails closed, never attaching auth.
-      if (!session || !isValidEpochMs(session.expiresAt) || typeof session.userId !== 'string') {
-        next(unauthorizedError());
-        return;
-      }
-      const user = await repo.findUserById(session.userId);
-      if (!user) {
-        next(unauthorizedError());
-        return;
-      }
-      if (typeof repo.isUserDisabled === 'function' && (await repo.isUserDisabled(user.id))) {
-        next(unauthorizedError());
-        return;
-      }
-      // I-4: validate the public user shape before attaching req.auth so a
-      // malformed adapter record (non-string id/email/role, non-integer
-      // verifiedAt) cannot bypass the HTTP guard or reach a DTO. A malformed
-      // record fails closed with a fixed, leak-free invalid_user_record error.
-      assertPublicUserShape(user);
-      if (typeof repo.getSessionMeta === 'function' && typeof repo.touchSession === 'function') {
-        try {
-          const meta = await repo.getSessionMeta(tokenHash);
-          if (!meta?.lastSeenAt || now - meta.lastSeenAt > 5 * 60 * 1000) {
-            await repo.touchSession({ tokenHash, now });
-          }
-        } catch {
-          // Best-effort session activity timestamp must never break requests.
-        }
-      }
-      req.auth = { session, user };
+      req.auth = await authenticateSessionCookie({
+        cookieHeader: req.headers?.cookie,
+        repo,
+        clock,
+      });
       next();
     } catch (err) {
       next(err);

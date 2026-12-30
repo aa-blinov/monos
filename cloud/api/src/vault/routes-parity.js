@@ -77,6 +77,22 @@ const pushDeleteBody = z.object({ endpoint: z.string().url() });
 const shareNoteBody = z.object({ expiresInDays: z.number().positive().max(3650).nullable().optional(), password: z.string().max(128).nullable().optional() });
 const folderShareBody = z.object({ folderPath: z.string().min(1).max(300), email: z.string().email(), permission: z.enum(['read', 'write']).optional() });
 const sharedNoteUpdateBody = z.object({ content: z.string(), baseVersion: z.string().min(1) });
+const sharedNoteCreateBody = z.object({ title: z.string().min(1).max(200), content: z.string().optional() });
+const commentCreateBody = z.object({ body: z.string().min(1).max(4000), quote: z.string().max(500).optional(), parentId: z.string().nullable().optional() });
+const commentUpdateBody = z.object({ body: z.string().min(1).max(4000).optional(), resolved: z.boolean().optional() });
+const publicFolderShareBody = z.object({
+  folderPath: z.string().min(1).max(300),
+  title: z.string().max(120).optional(),
+  password: z.string().max(128).nullable().optional(),
+  expiresInDays: z.number().positive().max(3650).nullable().optional(),
+  allowCopy: z.boolean().optional(),
+});
+const duplicateShareBody = z.object({
+  kind: z.enum(['note', 'folder']),
+  token: z.string().min(16).max(200),
+  password: z.string().max(128).optional(),
+  targetFolder: z.string().max(300).optional(),
+});
 const e2eeReplaceBody = z.object({ content: z.string(), baseVersion: z.string().min(1) });
 
 export function registerParityVaultRoutes(router, { service, session, verified, origin, eventBus = null }) {
@@ -640,6 +656,153 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
       noteId: req.params.noteId,
       content: req.body.content,
       baseVersion: req.body.baseVersion,
+    }));
+  }));
+
+  router.post('/shared/:shareId/notes', session, verified, origin, validateBody(sharedNoteCreateBody), asyncRoute(async (req, res) => {
+    res.status(201).json(await service.createSharedFolderNote({
+      userId: req.auth.user.id,
+      shareId: req.params.shareId,
+      title: req.body.title,
+      content: req.body.content || '',
+    }));
+  }));
+
+  router.get('/shared/:shareId/attachments/raw', session, verified, asyncRoute(async (req, res) => {
+    const attachmentPath = typeof req.query.path === 'string' ? req.query.path : '';
+    const { item, data } = await service.getSharedFolderAttachmentBlob({
+      userId: req.auth.user.id,
+      shareId: req.params.shareId,
+      attachmentPath,
+    });
+    res.set('Content-Type', attachmentMimeForPath(item.name));
+    res.set('Cache-Control', 'private, max-age=300');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.send(data);
+  }));
+
+  router.post('/shared/:shareId/attachments', session, verified, origin, asyncRoute(async (req, res) => {
+    const upload = await streamAttachmentUpload(req, {
+      maxBytes: MAX_ATTACHMENT_BYTES,
+      tmpDir: service.uploadTempDir || '',
+    });
+    try {
+      const noteId = typeof req.query.noteId === 'string' ? req.query.noteId : undefined;
+      const result = await service.uploadSharedFolderAttachment({
+        userId: req.auth.user.id,
+        shareId: req.params.shareId,
+        noteId,
+        name: upload.name,
+        tempPath: upload.tempPath,
+        size: upload.size,
+        sha256: upload.sha256,
+      });
+      res.status(201).json(result);
+    } finally {
+      await upload.cleanup();
+    }
+  }));
+
+  // --- Threaded Note Comments & @mentions ---
+  router.get('/notes/:id/comments', session, verified, validateUuid, asyncRoute(async (req, res) => {
+    res.json(await service.listComments({ userId: req.auth.user.id, noteId: req.params.id }));
+  }));
+
+  router.post('/notes/:id/comments', session, verified, origin, validateUuid, validateBody(commentCreateBody), asyncRoute(async (req, res) => {
+    res.status(201).json(await service.createComment({
+      userId: req.auth.user.id,
+      authorEmail: req.auth.user.email,
+      noteId: req.params.id,
+      body: req.body.body,
+      quote: req.body.quote || '',
+      parentId: req.body.parentId || null,
+    }));
+  }));
+
+  router.patch('/notes/:id/comments/:commentId', session, verified, origin, validateUuid, validateBody(commentUpdateBody), asyncRoute(async (req, res) => {
+    res.json(await service.updateComment({
+      userId: req.auth.user.id,
+      actorEmail: req.auth.user.email,
+      noteId: req.params.id,
+      commentId: req.params.commentId,
+      body: req.body.body,
+      resolved: req.body.resolved,
+    }));
+  }));
+
+  router.delete('/notes/:id/comments/:commentId', session, verified, origin, validateUuid, asyncRoute(async (req, res) => {
+    res.json(await service.deleteComment({
+      userId: req.auth.user.id,
+      noteId: req.params.id,
+      commentId: req.params.commentId,
+    }));
+  }));
+
+  router.get('/shared/:shareId/notes/:noteId/comments', session, verified, asyncRoute(async (req, res) => {
+    res.json(await service.listComments({ userId: req.auth.user.id, noteId: req.params.noteId, shareId: req.params.shareId }));
+  }));
+
+  router.post('/shared/:shareId/notes/:noteId/comments', session, verified, origin, validateBody(commentCreateBody), asyncRoute(async (req, res) => {
+    res.status(201).json(await service.createComment({
+      userId: req.auth.user.id,
+      authorEmail: req.auth.user.email,
+      noteId: req.params.noteId,
+      shareId: req.params.shareId,
+      body: req.body.body,
+      quote: req.body.quote || '',
+      parentId: req.body.parentId || null,
+    }));
+  }));
+
+  router.patch('/shared/:shareId/notes/:noteId/comments/:commentId', session, verified, origin, validateBody(commentUpdateBody), asyncRoute(async (req, res) => {
+    res.json(await service.updateComment({
+      userId: req.auth.user.id,
+      actorEmail: req.auth.user.email,
+      noteId: req.params.noteId,
+      shareId: req.params.shareId,
+      commentId: req.params.commentId,
+      body: req.body.body,
+      resolved: req.body.resolved,
+    }));
+  }));
+
+  router.delete('/shared/:shareId/notes/:noteId/comments/:commentId', session, verified, origin, asyncRoute(async (req, res) => {
+    res.json(await service.deleteComment({
+      userId: req.auth.user.id,
+      noteId: req.params.noteId,
+      shareId: req.params.shareId,
+      commentId: req.params.commentId,
+    }));
+  }));
+
+  // --- Public Folder Mini-Sites & Duplicate ---
+  router.get('/shares/public-folders', session, verified, asyncRoute(async (req, res) => {
+    res.json(await service.listPublicFolderShares({ userId: req.auth.user.id }));
+  }));
+
+  router.post('/shares/public-folders', session, verified, origin, validateBody(publicFolderShareBody), asyncRoute(async (req, res) => {
+    res.status(201).json(await service.createPublicFolderShare({
+      userId: req.auth.user.id,
+      folderPath: req.body.folderPath,
+      title: req.body.title || '',
+      password: req.body.password || null,
+      expiresInDays: req.body.expiresInDays ?? null,
+      allowCopy: req.body.allowCopy !== false,
+    }));
+  }));
+
+  router.delete('/shares/public-folders', session, verified, origin, asyncRoute(async (req, res) => {
+    const folderPath = typeof req.query.path === 'string' ? req.query.path : '';
+    res.json(await service.deletePublicFolderShare({ userId: req.auth.user.id, folderPath }));
+  }));
+
+  router.post('/shares/duplicate', session, verified, origin, validateBody(duplicateShareBody), asyncRoute(async (req, res) => {
+    res.status(201).json(await service.duplicatePublicShare({
+      userId: req.auth.user.id,
+      kind: req.body.kind,
+      token: req.body.token,
+      password: req.body.password || '',
+      targetFolder: req.body.targetFolder || '',
     }));
   }));
 

@@ -15,6 +15,8 @@ import { Markdown } from 'tiptap-markdown';
 import { search } from 'prosemirror-search';
 import { MarkdownFidelity, serializeImage } from './markdown-fidelity.js';
 import { ExtendedMarkdown } from './extended-markdown-nodes.js';
+import Collaboration from '@tiptap/extension-collaboration';
+import CollaborationCaret from '@tiptap/extension-collaboration-caret';
 
 // 150 блоков в хранилище уже размечены языком (105 bash, 19 python, 8 shell…),
 // а редактор их игнорировал. `common` покрывает 11 языков из 12 встречающихся;
@@ -157,6 +159,8 @@ export function createRichEditorExtensions(placeholder, {
   onOpenLocalPath = null,
   // Is there a shell to open a file with? In the app there is; in a browser the same words are a link.
   hasShell = false,
+  // Optional real-time Yjs collaboration descriptor ({ doc, provider, user }).
+  collab = null,
 } = {}) {
   return [
     StarterKit.configure({
@@ -167,7 +171,14 @@ export function createRichEditorExtensions(placeholder, {
       codeBlock: false,
       // Абзац заменён на EditableParagraph: тот же узел, но пустая строка пишется в markdown как &nbsp;.
       paragraph: false,
+      ...(collab ? { undoRedo: false } : {}),
     }),
+    ...(collab ? [
+      Collaboration.configure({ document: collab.doc, field: 'default' }),
+      ...(collab.provider && collab.user
+        ? [CollaborationCaret.configure({ provider: collab.provider, user: collab.user })]
+        : []),
+    ] : []),
     EditableParagraph,
     CodeBlockLowlight.configure({ lowlight }),
     Placeholder.configure({ placeholder }),

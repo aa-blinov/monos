@@ -3,12 +3,13 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ArrowLeft, Maximize2, Menu, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
+  import { ArrowLeft, Maximize2, Menu, MessageSquare, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
+  import CollabPresenceBar from './CollabPresenceBar.svelte';
 
   let isCloud = false;
   try {
@@ -33,6 +34,12 @@
   export let sourceAvailable = false;
   export let splitMode = false;
   export let onToggleSplit = () => {};
+  export let collabPeers = [];
+  export let collabStatus = '';
+  export let showCommentsButton = false;
+  export let commentsOpen = false;
+  export let commentsCount = 0;
+  export let onToggleComments = () => {};
   export let sourceUrl = '';
   $: safeSourceHost = (() => {
     try {
@@ -187,6 +194,24 @@
         class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'ui-selected' : ''}"
         on:click={onToggleSource}
       >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
+    {/if}
+    {#if isCloud && !focusMode && collabPeers.length > 0}
+      <CollabPresenceBar peers={collabPeers} status={collabStatus} />
+    {/if}
+    {#if showCommentsButton && !focusMode}
+      <IconButton
+        bare
+        on:click={onToggleComments}
+        class="relative {navButtonClass} {commentsOpen ? 'text-[var(--text-primary)]' : ''}"
+        label={$locale === 'ru' ? 'Комментарии' : 'Comments'}
+        data-testid="comments-toggle"
+        aria-expanded={commentsOpen}
+      >
+        <MessageSquare class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+        {#if commentsCount > 0}
+          <span class="absolute right-1 top-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
+        {/if}
+      </IconButton>
     {/if}
     {#if outlineAvailable && !focusMode}
       <IconButton

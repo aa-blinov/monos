@@ -14,13 +14,20 @@ import { createCloudMcpMiddleware } from './mcp/runtime.js';
 import { createCloudClipRouter } from './vault/clip.js';
 import { createPublicShareRouter } from './vault/share.js';
 import { createInboundEmailRouter } from './vault/inbound-email.js';
+import { createCollabHub } from './vault/collab.js';
 import {
   createDynamicCompressionMiddleware,
   createPrecompressedStaticMiddleware,
   sendPrecompressedFile,
 } from './http-compression.js';
 
-const SPA_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+function buildSpaCsp(config) {
+  const wsOrigins = (Array.isArray(config?.allowedOrigins) ? config.allowedOrigins : [])
+    .map((o) => String(o || '').trim().replace(/^http/i, 'ws'))
+    .filter((o) => /^wss?:\/\//i.test(o))
+    .join(' ');
+  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'${wsOrigins ? ` ${wsOrigins}` : ''}; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`;
+}
 
 // Auth request bodies are small (emails, passwords, one-time codes); note
 // bodies carry whole Markdown documents and arrive with their own larger limit.
@@ -150,6 +157,7 @@ export function createApp(args) {
   const eventBus = createVaultEventBus();
   const thumbCacheDir = config.dataDir ? path.join(config.dataDir, 'thumbs') : '';
   const uploadTempDir = config.dataDir ? path.join(config.dataDir, 'uploads') : '';
+  let collabHub = null;
   const vaultService = createVaultService({
     repo: vaultRepo,
     authRepo: repo,
@@ -159,8 +167,10 @@ export function createApp(args) {
     eventBus,
     thumbCacheDir,
     uploadTempDir,
+    onCommentsChanged: (vaultId, noteId) => collabHub?.notifyCommentsChanged(vaultId, noteId),
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
   });
+  collabHub = createCollabHub({ repo, vaultRepo, vaultService, config, clock });
   const clipRouter = createCloudClipRouter({ repo, vaultService, config, clock });
   app.use('/api/cloud/clip', clipRouter);
   const inboundEmailRouter = createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock });
@@ -169,8 +179,11 @@ export function createApp(args) {
   app.use('/api/cloud', vaultRouter);
   const publicShareRouter = createPublicShareRouter({ vaultRepo, objects: noteObjects, config, clock });
   app.use('/s', publicShareRouter);
+  app.locals.attachCollab = (server) => collabHub.attachToServer(server);
+  app.locals.closeCollab = () => collabHub.close();
   app.locals.closeEvents = () => {
     vaultService.stopBackgroundJobs?.();
+    collabHub.close();
     eventBus.close();
   };
   app.locals.runGarbageCollection = () => vaultService.runGarbageCollection();
@@ -192,12 +205,13 @@ export function createApp(args) {
     next(new CloudError(404, 'not_found', 'Not found'));
   });
 
+  const spaCsp = buildSpaCsp(config);
   // Optional production static Cloud SPA serving (dist-cloud/cloud.html).
   if (staticDir) {
     const resolvedStatic = path.resolve(staticDir);
     const cloudHtmlPath = path.join(resolvedStatic, 'cloud.html');
     if (fs.existsSync(cloudHtmlPath)) {
-      app.use(createPrecompressedStaticMiddleware(resolvedStatic, { csp: SPA_CSP }));
+      app.use(createPrecompressedStaticMiddleware(resolvedStatic, { csp: spaCsp }));
       app.use('/assets', express.static(path.join(resolvedStatic, 'assets'), {
         fallthrough: true,
         immutable: true,
@@ -223,7 +237,7 @@ export function createApp(args) {
         sendPrecompressedFile(req, res, cloudHtmlPath, {
           contentType: 'text/html; charset=utf-8',
           cacheControl: 'no-cache',
-          csp: SPA_CSP,
+          csp: spaCsp,
         });
       });
     }

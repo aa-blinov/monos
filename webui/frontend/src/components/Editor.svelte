@@ -22,8 +22,11 @@
   import PropertiesPanel from './PropertiesPanel.svelte';
   import ExportPanel from './ExportPanel.svelte';
   import SharePanel from './SharePanel.svelte';
+  import CommentsPanel from './CommentsPanel.svelte';
   import SplitMarkdownPreview from './SplitMarkdownPreview.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
+  import { createCollabSession } from '../lib/cloud/collab.js';
+  import { cloudSession } from '../lib/cloud/session.js';
   import { Button, FieldControl, Modal, Portal } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
@@ -1246,7 +1249,8 @@
   function scheduleAutosave() {
     // While the Cloud conflict modal is open nothing autosaves: the person chooses first.
     // The save-as-copy handoff suspends autosave the same way until the copy is adopted.
-    if (cloudConflict || cloudCopyHandoff) return;
+    // Active real-time Yjs collaboration persists through WebSocket checkpoints instead of REST PUT.
+    if (cloudConflict || cloudCopyHandoff || collabSession) return;
     saveLifecycle.scheduleAutosave();
   }
 
@@ -1851,7 +1855,86 @@
     };
   });
 
+  // Real-time collaboration & threaded comments for Cloud shared notes.
+  let collabSession = null;
+  let collabNoteId = '';
+  let collabPeers = [];
+  let collabStatus = '';
+  let pendingCollabSeed = null;
+  let commentsOpen = false;
+  let commentsCount = 0;
+  let commentsRefreshTick = 0;
+  let commentsQuote = '';
+
+  function teardownCollab() {
+    if (collabSession) {
+      try {
+        const body = richEditor?.getMarkdown?.() ?? splitFrontmatter(editedContent).body;
+        collabSession.flushCheckpoint(body);
+      } catch { /* ignore */ }
+      collabSession.destroy();
+      collabSession = null;
+    }
+    collabNoteId = '';
+    collabPeers = [];
+    collabStatus = '';
+    pendingCollabSeed = null;
+  }
+
+  $: activeCloudNoteId = !localMode ? (loadedRef?.id || currentFile?.id || '') : '';
+  $: showCommentsButton = Boolean(!localMode && activeCloudNoteId && !lockedFilePath && !fileInfo?.e2ee && !inConflict);
+  $: wantCollab = Boolean(
+    !localMode
+    && activeCloudNoteId
+    && loadedFilePath
+    && !lockedFilePath
+    && !fileInfo?.e2ee
+    && !inConflict
+    && !rawMode
+    && !splitMode
+    && Array.isArray(fileInfo?.sharedWith)
+    && fileInfo.sharedWith.length > 0,
+  );
+  $: if (wantCollab && collabNoteId !== activeCloudNoteId) {
+    teardownCollab();
+    collabNoteId = activeCloudNoteId;
+    collabSession = createCollabSession({
+      noteId: activeCloudNoteId,
+      user: $cloudSession.user,
+      onSeed: (initialBody) => {
+        if (richEditor?.seedMarkdown) {
+          richEditor.seedMarkdown(initialBody);
+          collabSession?.markSeeded();
+        } else {
+          pendingCollabSeed = initialBody;
+        }
+      },
+      onPeersChange: (peers) => { collabPeers = peers; },
+      onStatusChange: (next) => { collabStatus = next; },
+      onSaved: (msg) => {
+        if (msg?.version) diskVersion = msg.version;
+        saveMessage = $localizedText.editor.saved;
+        saveFailed = false;
+      },
+      onCommentsChanged: () => { commentsRefreshTick += 1; },
+    });
+  } else if (!wantCollab && collabSession) {
+    teardownCollab();
+  }
+  $: if (richEditor && pendingCollabSeed !== null && collabSession) {
+    const body = pendingCollabSeed;
+    pendingCollabSeed = null;
+    void tick().then(() => {
+      richEditor?.seedMarkdown?.(body);
+      collabSession?.markSeeded();
+    });
+  }
+  $: if (!showCommentsButton && commentsOpen) {
+    commentsOpen = false;
+  }
+
   onDestroy(() => {
+    teardownCollab();
     flushEditorMarkdown();
     // The note is gone: the menu must not keep its checkmarks.
     updateMenuState({ hasNote: false, focus: false, outline: false, notePath: '', noteTitle: '' });
@@ -1975,6 +2058,15 @@
     outlineAvailable={!inConflict}
     sourceMode={rawMode}
     splitMode={splitMode}
+    {collabPeers}
+    {collabStatus}
+    {showCommentsButton}
+    {commentsOpen}
+    {commentsCount}
+    onToggleComments={() => {
+      commentsQuote = richEditor?.getSelectedText?.() || '';
+      commentsOpen = !commentsOpen;
+    }}
     sourceUrl={parseNoteExtras(editedContent).sourceUrl}
     sourceAvailable={Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked}
     onToggleSource={() => { flushEditorMarkdown(); chooseRawMode(!rawMode); }}
@@ -2148,6 +2240,7 @@
           bind:this={richEditor}
           content={richContentForEditor}
           editable={!cloudCopyHandoff}
+          collab={collabSession}
           focus={focusMode}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
           notePath={visibleFile?.path}
@@ -2158,7 +2251,12 @@
           onDocumentFile={handleDocumentFile}
           resolveImageSrc={resolveEditorImageSrc}
           resolveImagePath={resolveEditorImagePath}
-          onUpdate={(md) => { ignoreRichUpdate = true; editedContent = replaceFrontmatterBody(editedContent, md); ignoreRichUpdate = false; }}
+          onUpdate={(md) => {
+            ignoreRichUpdate = true;
+            editedContent = replaceFrontmatterBody(editedContent, md);
+            ignoreRichUpdate = false;
+            if (collabSession) collabSession.sendCheckpoint(md);
+          }}
           on:imageClick={openImageRename}
           on:openNote={(event) => openLinkedNote(event.detail)}
           on:scrolled={(event) => updateHeaderCompact(event.detail)}
@@ -2169,6 +2267,16 @@
       </div>
       <!-- No outline over a conflict: the merge markers would read as Markdown headings and list both
            versions of a title as if they were the note's structure. -->
+      {#if !focusMode && !inConflict && commentsOpen && showCommentsButton}
+        <CommentsPanel
+          noteId={activeCloudNoteId}
+          canWrite={true}
+          selectedQuote={commentsQuote}
+          refreshTick={commentsRefreshTick}
+          on:count={(e) => { commentsCount = e.detail; }}
+          onClose={() => { commentsOpen = false; }}
+        />
+      {/if}
       {#if !focusMode && !inConflict}
         <OutlinePanel
           content={editedContent}
@@ -2322,6 +2430,7 @@
         {#if !localMode && !fileInfo?.locked}
           <SharePanel
             noteId={currentFile?.id || loadedRef?.id || ''}
+            folderPath={currentFolder}
             panelClass={panelClass}
             labelClass={panelLabelClass}
             focusAction={focusFirstControl}

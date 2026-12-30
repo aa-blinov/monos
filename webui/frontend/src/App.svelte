@@ -19,7 +19,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
   import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
-  import { Button, IconButton } from '@monos/ui';
+  import { Button, FieldControl, IconButton, Modal } from '@monos/ui';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
   import NoteBoard from './components/NoteBoard.svelte';
@@ -990,12 +990,60 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     clearSearch();
     navigate('/tasks');
   }
-  async function openShared() {
+  let copySharePrompt = null; // { kind, token, error, busy, password }
+
+  async function runDuplicateShare({ kind, token, password = '' }) {
+    try {
+      const runtime = getVaultRuntime();
+      const res = await runtime.adapter.cloudPost('/api/cloud/shares/duplicate', {
+        kind,
+        token,
+        ...(password ? { password } : {}),
+      });
+      copySharePrompt = null;
+      if (typeof window !== 'undefined') {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState(null, '', cleanUrl);
+      }
+      if (sidebarComponent?.loadTree) await sidebarComponent.loadTree();
+      void loadHomeRecentNotes();
+      showNotice($locale === 'ru' ? `Скопировано заметок: ${res?.importedNotes || 1}` : `Copied ${res?.importedNotes || 1} note(s)`);
+      if (res?.firstNoteId) {
+        handleNavigate({ detail: { id: res.firstNoteId, path: '', name: '', isDir: false } });
+      }
+    } catch (err) {
+      if (err?.body?.code === 'wrong_password' || err?.status === 403) {
+        copySharePrompt = {
+          kind,
+          token,
+          password,
+          busy: false,
+          error: password ? ($locale === 'ru' ? 'Неверный пароль' : 'Incorrect password') : '',
+        };
+        return;
+      }
+      copySharePrompt = null;
+      showNotice(err?.body?.detail || ($locale === 'ru' ? 'Не удалось скопировать ссылку' : 'Failed to copy shared link'));
+    }
+  }
+
+  onMount(() => {
+    if (localMode || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('copyShare') || '';
+    const kind = params.get('kind') === 'folder' ? 'folder' : 'note';
+    if (!token) return;
+    void runDuplicateShare({ kind, token });
+  });
+
+  async function openShared(event = null) {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    const folder = typeof event?.detail?.folder === 'string' ? event.detail.folder.replace(/^notes\/?/, '').trim() : '';
+    const target = folder ? `/shared?folder=${encodeURIComponent(folder)}` : '/shared';
     setRoutePath('/shared');
     clearSearch();
-    navigate('/shared');
+    navigate(target);
   }
   function handleTabSelect(event) {
     const tab = event.detail;
@@ -1816,4 +1864,33 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     on:close={() => agentReviewOpen.set(false)}
     on:open={(event) => { agentReviewOpen.set(false); handleNavigate({ detail: { path: event.detail, name: event.detail.split('/').pop(), isDir: false } }); }}
   />
+{/if}
+
+{#if copySharePrompt}
+  <Modal open={true} title={$locale === 'ru' ? 'Скопировать по ссылке' : 'Copy shared content'} on:close={() => { copySharePrompt = null; }}>
+    <form
+      class="space-y-3"
+      on:submit|preventDefault={() => {
+        copySharePrompt = { ...copySharePrompt, busy: true, error: '' };
+        void runDuplicateShare({ kind: copySharePrompt.kind, token: copySharePrompt.token, password: copySharePrompt.password });
+      }}
+    >
+      <p class="text-xs text-[var(--text-secondary)]">
+        {$locale === 'ru' ? 'Введите пароль для копирования этого материала в ваш Monos' : 'Enter the password to copy this content into your Monos'}
+      </p>
+      <FieldControl
+        type="password"
+        bind:value={copySharePrompt.password}
+        placeholder={$locale === 'ru' ? 'Пароль' : 'Password'}
+        class="w-full"
+      />
+      {#if copySharePrompt.error}
+        <p role="alert" class="text-xs text-[var(--red-text)]">{copySharePrompt.error}</p>
+      {/if}
+      <div class="flex justify-end gap-2">
+        <Button variant="secondary" size="sm" on:click={() => { copySharePrompt = null; }}>{$locale === 'ru' ? 'Отмена' : 'Cancel'}</Button>
+        <Button variant="primary" size="sm" type="submit" disabled={copySharePrompt.busy || !copySharePrompt.password}>{$locale === 'ru' ? 'Скопировать' : 'Copy'}</Button>
+      </div>
+    </form>
+  </Modal>
 {/if}

@@ -1,15 +1,23 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, Spinner } from '@monos/ui';
-  import { Folder, Users, Trash2, ArrowLeft } from 'lucide-svelte';
+  import { ArrowLeft, Copy, ExternalLink, Folder, Globe, MessageSquare, Plus, Trash2, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { cloudSession } from '../lib/cloud/session.js';
+  import { createCollabSession } from '../lib/cloud/collab.js';
+  import { replaceFrontmatterBody } from '../lib/frontmatter.js';
   import { locale } from '../lib/strings.js';
+  import RichEditor from './RichEditor.svelte';
+  import CollabPresenceBar from './CollabPresenceBar.svelte';
+  import CommentsPanel from './CommentsPanel.svelte';
 
   let loading = true;
   let error = '';
   let status = '';
+  let tab = 'collab';
   let outgoing = [];
   let incoming = [];
+  let publicSections = [];
   let folders = [];
 
   let shareFolder = '';
@@ -17,17 +25,37 @@
   let sharePermission = 'read';
   let busy = false;
 
+  let pubFolder = '';
+  let pubTitle = '';
+  let pubPassword = '';
+  let pubDays = '';
+  let pubAllowCopy = true;
+  let copiedToken = '';
+
   let activeShare = null;
   let sharedNotes = [];
   let activeNote = null;
   let editContent = '';
   let savingNote = false;
+  let newNoteTitle = '';
+  let creatingNote = false;
+
+  let richEditor = null;
+  let collabSession = null;
+  let collabPeers = [];
+  let collabStatus = '';
+  let pendingSeedBody = null;
+  let commentsOpen = false;
+  let commentsCount = 0;
+  let commentsRefreshTick = 0;
+  let commentsQuote = '';
 
   $: isRu = $locale === 'ru';
   $: labels = isRu
     ? {
-        title: 'Общие папки',
-        shareHeading: 'Поделиться папкой с пользователем Monos',
+        title: 'Общие папки и разделы',
+        tabCollab: 'Совместный доступ',
+        tabPublish: 'Публичные разделы',
         folder: 'Папка',
         email: 'Email пользователя',
         permission: 'Доступ',
@@ -36,16 +64,31 @@
         shareBtn: 'Поделиться',
         outgoing: 'Я поделился',
         incoming: 'Доступные мне',
-        empty: 'Пока нет общих папок.',
+        empty: 'Пока нет общих папок',
+        emptyNotes: 'В этой папке пока нет заметок',
+        emptyPub: 'Опубликованных разделов пока нет',
         revoke: 'Отозвать',
         leave: 'Выйти',
         back: 'К папкам',
         save: 'Сохранить',
         saved: 'Сохранено',
+        newNotePlaceholder: 'Название новой заметки',
+        newNoteBtn: 'Новая заметка',
+        comments: 'Комментарии',
+        publishTitle: 'Заголовок раздела (необязательно)',
+        publishPassword: 'Пароль (необязательно)',
+        publishDays: 'Дней до истечения',
+        publishAllowCopy: 'Разрешить копировать раздел в свой Monos',
+        publishBtn: 'Опубликовать раздел',
+        copy: 'Копировать',
+        copied: 'Скопировано',
+        open: 'Открыть',
+        protected: 'Под паролем',
       }
     : {
-        title: 'Shared Folders',
-        shareHeading: 'Share a folder with another Monos user',
+        title: 'Shared & Published',
+        tabCollab: 'Collaborators',
+        tabPublish: 'Published sections',
         folder: 'Folder',
         email: 'User email',
         permission: 'Access',
@@ -54,13 +97,105 @@
         shareBtn: 'Share folder',
         outgoing: 'Shared by me',
         incoming: 'Shared with me',
-        empty: 'No shared folders yet.',
+        empty: 'No shared folders yet',
+        emptyNotes: 'No notes in this folder yet',
+        emptyPub: 'No published sections yet',
         revoke: 'Revoke',
         leave: 'Leave',
         back: 'Back to folders',
         save: 'Save',
         saved: 'Saved',
+        newNotePlaceholder: 'New note title',
+        newNoteBtn: 'New note',
+        comments: 'Comments',
+        publishTitle: 'Section title (optional)',
+        publishPassword: 'Password (optional)',
+        publishDays: 'Expires in days',
+        publishAllowCopy: 'Allow visitors to copy into their Monos',
+        publishBtn: 'Publish section',
+        copy: 'Copy',
+        copied: 'Copied',
+        open: 'Open',
+        protected: 'Password protected',
       };
+
+  function teardownCollab() {
+    if (collabSession) {
+      try {
+        if (activeShare?.permission === 'write' && richEditor) {
+          collabSession.flushCheckpoint(richEditor.getMarkdown?.());
+        }
+      } catch { /* ignore */ }
+      collabSession.destroy();
+      collabSession = null;
+    }
+    collabPeers = [];
+    collabStatus = '';
+    pendingSeedBody = null;
+  }
+
+  function startCollabForNote(share, note) {
+    teardownCollab();
+    if (!share?.id || !note?.id) return;
+    collabSession = createCollabSession({
+      shareId: share.id,
+      noteId: note.id,
+      user: $cloudSession.user,
+      onSeed: (initialBody) => {
+        if (richEditor?.seedMarkdown) {
+          richEditor.seedMarkdown(initialBody);
+          collabSession?.markSeeded();
+        } else {
+          pendingSeedBody = initialBody;
+        }
+      },
+      onPeersChange: (peers) => { collabPeers = peers; },
+      onStatusChange: (next) => { collabStatus = next; },
+      onSaved: (msg) => {
+        if (activeNote && msg?.version) {
+          activeNote = { ...activeNote, version: msg.version };
+        }
+        status = labels.saved;
+      },
+      onCommentsChanged: () => { commentsRefreshTick += 1; },
+      onError: (msg) => { error = msg?.detail || 'Collaboration save error'; },
+    });
+  }
+
+  $: if (richEditor && pendingSeedBody !== null && collabSession) {
+    const body = pendingSeedBody;
+    pendingSeedBody = null;
+    void tick().then(() => {
+      richEditor?.seedMarkdown?.(body);
+      collabSession?.markSeeded();
+    });
+  }
+
+  function resolveSharedImageSrc(src) {
+    if (!activeShare?.id || !src) return src;
+    if (/^(?:https?:|data:|blob:)/i.test(src)) return src;
+    const clean = String(src).replace(/^\.?\//, '');
+    const noteDir = activeNote?.path && activeNote.path.includes('/')
+      ? activeNote.path.slice(0, activeNote.path.lastIndexOf('/'))
+      : activeShare.folderPath;
+    const relPath = clean.startsWith('_attachments/') ? `${noteDir}/${clean}` : clean;
+    return `/api/cloud/shared/${encodeURIComponent(activeShare.id)}/attachments/raw?path=${encodeURIComponent(relPath)}`;
+  }
+
+  async function handleSharedImageFile(file) {
+    if (!activeShare?.id || !activeNote?.id || activeShare.permission !== 'write') return null;
+    const runtime = getVaultRuntime();
+    const fd = new FormData();
+    fd.append('name', file.name);
+    fd.append('file', file, file.name);
+    const res = await runtime.adapter.cloudFetchRaw(
+      `/api/cloud/shared/${encodeURIComponent(activeShare.id)}/attachments?noteId=${encodeURIComponent(activeNote.id)}`,
+      { method: 'POST', body: fd },
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return { name: data.name, relativePath: `_attachments/${encodeURIComponent(data.name).replace(/\(/g, '%28').replace(/\)/g, '%29')}` };
+  }
 
   async function loadAll() {
     loading = true;
@@ -68,14 +203,23 @@
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
-      const [shares, dirs] = await Promise.all([
+      const [shares, pub, dirs] = await Promise.all([
         runtime.adapter.cloudGet('/api/cloud/shares/folders'),
+        runtime.adapter.cloudGet('/api/cloud/shares/public-folders'),
         runtime.adapter.cloudGet('/api/cloud/directories'),
       ]);
       outgoing = shares?.outgoing || [];
       incoming = shares?.incoming || [];
+      publicSections = pub?.shares || [];
       folders = (Array.isArray(dirs) ? dirs : []).map((d) => String(d).replace(/^notes\/?/, '')).filter(Boolean);
-      if (!shareFolder && folders.length) shareFolder = folders[0];
+      const paramFolder = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('folder') || '' : '';
+      if (paramFolder && folders.includes(paramFolder)) {
+        shareFolder = paramFolder;
+        pubFolder = paramFolder;
+      } else {
+        if (!shareFolder && folders.length) shareFolder = folders[0];
+        if (!pubFolder && folders.length) pubFolder = folders[0];
+      }
     } catch (err) {
       error = err?.message || 'Failed to load shared folders';
     } finally {
@@ -109,6 +253,7 @@
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudDel(`/api/cloud/shares/folders/${encodeURIComponent(id)}`);
       if (activeShare?.id === id) {
+        teardownCollab();
         activeShare = null;
         activeNote = null;
       }
@@ -118,44 +263,114 @@
     }
   }
 
+  async function publishSection() {
+    if (!pubFolder || busy) return;
+    busy = true;
+    error = '';
+    try {
+      const runtime = getVaultRuntime();
+      const days = Number(pubDays);
+      await runtime.adapter.cloudPost('/api/cloud/shares/public-folders', {
+        folderPath: pubFolder,
+        title: pubTitle.trim(),
+        password: pubPassword || null,
+        expiresInDays: Number.isFinite(days) && days > 0 ? days : null,
+        allowCopy: pubAllowCopy,
+      });
+      pubTitle = '';
+      pubPassword = '';
+      pubDays = '';
+      await loadAll();
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to publish section';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function unpublishSection(folderPath) {
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudDel(`/api/cloud/shares/public-folders?path=${encodeURIComponent(folderPath)}`);
+      await loadAll();
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to revoke section';
+    }
+  }
+
+  async function copyPublicUrl(url, token) {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${url}`);
+      copiedToken = token;
+      setTimeout(() => { if (copiedToken === token) copiedToken = ''; }, 1800);
+    } catch { /* ignore */ }
+  }
+
   async function openSharedFolder(share) {
     error = '';
+    teardownCollab();
     try {
       const runtime = getVaultRuntime();
       const data = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(share.id)}/notes`);
       activeShare = data.share;
       sharedNotes = data.notes || [];
       activeNote = null;
+      commentsOpen = false;
     } catch (err) {
       error = err?.message || 'Failed to open shared folder';
+    }
+  }
+
+  async function createNoteInSharedFolder() {
+    const title = newNoteTitle.trim();
+    if (!title || !activeShare?.id || creatingNote) return;
+    creatingNote = true;
+    error = '';
+    try {
+      const runtime = getVaultRuntime();
+      const res = await runtime.adapter.cloudPost(`/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes`, { title, content: '' });
+      newNoteTitle = '';
+      await openSharedFolder(activeShare);
+      if (res?.note) await openSharedNote(res.note);
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to create note';
+    } finally {
+      creatingNote = false;
     }
   }
 
   async function openSharedNote(noteSummary) {
     error = '';
     status = '';
+    commentsCount = 0;
     try {
       const runtime = getVaultRuntime();
       const data = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(noteSummary.id)}`);
       activeNote = data.note;
       editContent = data.note.content || '';
+      startCollabForNote(activeShare, activeNote);
     } catch (err) {
       error = err?.message || 'Failed to open note';
     }
   }
 
-  async function saveSharedNote() {
-    if (!activeNote || savingNote) return;
+  async function saveSharedNoteFallback() {
+    if (!activeNote || savingNote || activeShare?.permission !== 'write') return;
     savingNote = true;
     error = '';
     status = '';
     try {
-      const runtime = getVaultRuntime();
-      const res = await runtime.adapter.cloudPut(
-        `/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(activeNote.id)}`,
-        { content: editContent, baseVersion: activeNote.version },
-      );
-      activeNote = res.note;
+      if (collabSession) {
+        const md = richEditor?.getMarkdown?.() ?? editContent;
+        collabSession.flushCheckpoint(md);
+      } else {
+        const runtime = getVaultRuntime();
+        const res = await runtime.adapter.cloudPut(
+          `/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(activeNote.id)}`,
+          { content: editContent, baseVersion: activeNote.version },
+        );
+        activeNote = res.note;
+      }
       status = labels.saved;
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to save';
@@ -164,123 +379,233 @@
     }
   }
 
+  function closeActiveNote() {
+    teardownCollab();
+    activeNote = null;
+    commentsOpen = false;
+  }
+
   onMount(() => { void loadAll(); });
+  onDestroy(() => { teardownCollab(); });
 </script>
 
-<div class="mx-auto flex h-full w-full max-w-4xl flex-col gap-4 overflow-y-auto px-4 py-6 lg:px-8" data-testid="shared-folders-view">
-  <div class="flex items-center justify-between gap-3">
-    <h1 class="flex items-center gap-2 font-serif text-3xl font-semibold text-[var(--text-primary)]">
-      <Users size="24" strokeWidth="1.7" aria-hidden="true" />
-      <span>{labels.title}</span>
-    </h1>
-    {#if activeShare}
-      <Button variant="text" size="sm" on:click={() => { activeShare = null; activeNote = null; }}>
-        <ArrowLeft size="14" strokeWidth="1.7" class="mr-1" />{labels.back}
-      </Button>
-    {/if}
-  </div>
-
-  {#if error}
-    <p role="alert" class="rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
-  {/if}
-
-  {#if loading}
-    <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
-  {:else if activeNote}
-    <div class="flex flex-1 flex-col gap-3">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="font-serif text-lg font-semibold text-[var(--text-primary)]">{activeNote.name}</h2>
-          <p class="text-xs text-[var(--text-tertiary)]">{activeShare.ownerEmail} / {activeShare.folderPath}</p>
+<div class="mx-auto flex h-full w-full {activeNote ? 'max-w-none px-0 py-0' : 'max-w-4xl px-4 py-6 lg:px-8'} flex-col gap-4 overflow-hidden" data-testid="shared-folders-view">
+  {#if activeNote}
+    <div class="flex h-full min-h-0 flex-1 overflow-hidden">
+      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
+          <div class="min-w-0">
+            <h2 class="truncate font-serif text-lg font-semibold text-[var(--text-primary)]">{activeNote.name}</h2>
+            <p class="truncate text-xs text-[var(--text-tertiary)]">{activeShare.ownerEmail} / {activeShare.folderPath}</p>
+          </div>
+          <div class="flex items-center gap-2">
+            {#if collabPeers.length > 0}
+              <CollabPresenceBar peers={collabPeers} status={collabStatus} />
+            {/if}
+            {#if status}<span class="text-xs text-[var(--text-tertiary)]">{status}</span>{/if}
+            <Button variant={commentsOpen ? 'secondary' : 'text'} size="sm" data-testid="shared-comments-toggle" on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}>
+              <MessageSquare size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />
+              <span>{labels.comments}{commentsCount > 0 ? ` (${commentsCount})` : ''}</span>
+            </Button>
+            {#if activeShare.permission === 'write'}
+              <Button variant="secondary" size="sm" disabled={savingNote} on:click={saveSharedNoteFallback}>{labels.save}</Button>
+            {/if}
+            <Button variant="text" size="sm" on:click={closeActiveNote}>
+              <ArrowLeft size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.back}
+            </Button>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          {#if status}<span class="text-xs text-[var(--text-tertiary)]">{status}</span>{/if}
-          {#if activeShare.permission === 'write'}
-            <Button variant="primary" size="sm" disabled={savingNote} on:click={saveSharedNote}>{labels.save}</Button>
-          {/if}
-          <Button variant="secondary" size="sm" on:click={() => { activeNote = null; }}>{labels.back}</Button>
+        {#if error}
+          <p role="alert" class="mx-4 mt-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+        {/if}
+        <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <RichEditor
+            bind:this={richEditor}
+            content={editContent}
+            editable={activeShare.permission === 'write'}
+            collab={collabSession}
+            notePath={activeNote.path}
+            linksResolve={false}
+            attachmentsEnabled={activeShare.permission === 'write'}
+            localFilesEnabled={false}
+            resolveImageSrc={resolveSharedImageSrc}
+            onImageFile={handleSharedImageFile}
+            onUpdate={(md) => {
+              editContent = replaceFrontmatterBody(editContent, md);
+              if (activeShare?.permission === 'write') collabSession?.sendCheckpoint(md);
+            }}
+          />
         </div>
       </div>
-      <FieldControl
-        bare
-        as="textarea"
-        readonly={activeShare.permission !== 'write' ? true : null}
-        class="min-h-[24rem] flex-1 resize-none rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] p-4 font-mono text-sm leading-relaxed text-[var(--text-primary)] outline-none"
-        bind:value={editContent}
-      />
-    </div>
-  {:else if activeShare}
-    <div class="space-y-2">
-      <h2 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-        <Folder size="16" strokeWidth="1.7" /> {activeShare.folderPath}
-        <span class="text-xs font-normal text-[var(--text-tertiary)]">({activeShare.ownerEmail}, {activeShare.permission})</span>
-      </h2>
-      {#if sharedNotes.length === 0}
-        <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{labels.empty}</p>
-      {:else}
-        {#each sharedNotes as n (n.id)}
-          <button
-            type="button"
-            class="flex w-full items-center justify-between rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] px-4 py-3 text-left transition hover:bg-[var(--bg-secondary)]"
-            on:click={() => openSharedNote(n)}
-          >
-            <div>
-              <p class="font-serif text-base font-semibold text-[var(--text-primary)]">{n.name}</p>
-              {#if n.excerpt}<p class="mt-0.5 line-clamp-1 text-xs text-[var(--text-tertiary)]">{n.excerpt}</p>{/if}
-            </div>
-          </button>
-        {/each}
+      {#if commentsOpen}
+        <CommentsPanel
+          noteId={activeNote.id}
+          shareId={activeShare.id}
+          canWrite={activeShare.permission === 'write'}
+          selectedQuote={commentsQuote}
+          refreshTick={commentsRefreshTick}
+          on:count={(e) => { commentsCount = e.detail; }}
+          onClose={() => { commentsOpen = false; }}
+        />
       {/if}
     </div>
   {:else}
-    <form class="grid grid-cols-1 gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4 sm:grid-cols-[1fr_1.4fr_auto_auto]" on:submit|preventDefault={createShare}>
-      <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={shareFolder} aria-label={labels.folder}>
-        {#each folders as f (f)}<option value={f}>{f}</option>{/each}
-      </select>
-      <FieldControl type="email" bind:value={shareEmail} placeholder={labels.email} aria-label={labels.email} class="h-9 text-xs" />
-      <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={sharePermission} aria-label={labels.permission}>
-        <option value="read">{labels.readOnly}</option>
-        <option value="write">{labels.readWrite}</option>
-      </select>
-      <Button variant="primary" size="sm" type="submit" disabled={busy || !shareFolder || !shareEmail}>{labels.shareBtn}</Button>
-    </form>
+    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+      <div class="flex items-center justify-between gap-3">
+        <h1 class="flex items-center gap-2 font-serif text-3xl font-semibold text-[var(--text-primary)]">
+          <Users size="24" strokeWidth="1.7" aria-hidden="true" />
+          <span>{labels.title}</span>
+        </h1>
+        {#if activeShare}
+          <Button variant="text" size="sm" on:click={() => { teardownCollab(); activeShare = null; activeNote = null; }}>
+            <ArrowLeft size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.back}
+          </Button>
+        {/if}
+      </div>
 
-    <section class="space-y-2">
-      <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.incoming}</h2>
-      {#if incoming.length === 0}
-        <p class="text-xs text-[var(--text-tertiary)]">{labels.empty}</p>
-      {:else}
-        {#each incoming as s (s.id)}
-          <div class="flex items-center justify-between rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-            <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" on:click={() => openSharedFolder(s)}>
-              <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" />
-              <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
-              <span class="text-xs text-[var(--text-tertiary)]">({s.ownerEmail}, {s.permission})</span>
-            </button>
-            <Button variant="text" size="sm" on:click={() => removeShare(s.id)}>{labels.leave}</Button>
-          </div>
-        {/each}
+      {#if error}
+        <p role="alert" class="rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
       {/if}
-    </section>
 
-    <section class="space-y-2">
-      <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.outgoing}</h2>
-      {#if outgoing.length === 0}
-        <p class="text-xs text-[var(--text-tertiary)]">{labels.empty}</p>
+      {#if loading}
+        <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
+      {:else if activeShare}
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <Folder size="16" strokeWidth="1.7" aria-hidden="true" /> {activeShare.folderPath}
+              <span class="text-xs font-normal text-[var(--text-tertiary)]">({activeShare.ownerEmail}, {activeShare.permission})</span>
+            </h2>
+            {#if activeShare.permission === 'write'}
+              <form class="flex items-center gap-2" on:submit|preventDefault={createNoteInSharedFolder}>
+                <FieldControl type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="h-8 text-xs" />
+                <Button variant="primary" size="sm" type="submit" disabled={creatingNote || !newNoteTitle.trim()}>
+                  <Plus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.newNoteBtn}
+                </Button>
+              </form>
+            {/if}
+          </div>
+          {#if sharedNotes.length === 0}
+            <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{labels.emptyNotes}</p>
+          {:else}
+            {#each sharedNotes as n (n.id)}
+              <button
+                type="button"
+                class="flex w-full items-center justify-between rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] px-4 py-3 text-left transition hover:bg-[var(--bg-secondary)]"
+                on:click={() => openSharedNote(n)}
+              >
+                <div>
+                  <p class="font-serif text-base font-semibold text-[var(--text-primary)]">{n.name}</p>
+                  {#if n.excerpt}<p class="mt-0.5 line-clamp-1 text-xs text-[var(--text-tertiary)]">{n.excerpt}</p>{/if}
+                </div>
+              </button>
+            {/each}
+          {/if}
+        </div>
       {:else}
-        {#each outgoing as s (s.id)}
-          <div class="flex items-center justify-between rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-            <div class="flex min-w-0 items-center gap-2">
-              <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" />
-              <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
-              <span class="text-xs text-[var(--text-tertiary)]">→ {s.targetEmail} ({s.permission})</span>
+        <div class="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-2" role="tablist">
+          <Button variant={tab === 'collab' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={tab === 'collab'} on:click={() => { tab = 'collab'; }}>
+            <Users size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.tabCollab}
+          </Button>
+          <Button variant={tab === 'publish' ? 'secondary' : 'text'} size="sm" role="tab" aria-selected={tab === 'publish'} data-testid="tab-publish-sections" on:click={() => { tab = 'publish'; }}>
+            <Globe size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.tabPublish}
+          </Button>
+        </div>
+
+        {#if tab === 'collab'}
+          <form class="grid grid-cols-1 gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4 sm:grid-cols-[1fr_1.4fr_auto_auto]" on:submit|preventDefault={createShare}>
+            <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={shareFolder} aria-label={labels.folder}>
+              {#each folders as f (f)}<option value={f}>{f}</option>{/each}
+            </select>
+            <FieldControl type="email" bind:value={shareEmail} placeholder={labels.email} aria-label={labels.email} class="h-9 text-xs" />
+            <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={sharePermission} aria-label={labels.permission}>
+              <option value="read">{labels.readOnly}</option>
+              <option value="write">{labels.readWrite}</option>
+            </select>
+            <Button variant="primary" size="sm" type="submit" disabled={busy || !shareFolder || !shareEmail}>{labels.shareBtn}</Button>
+          </form>
+
+          <section class="space-y-2">
+            <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.incoming}</h2>
+            {#if incoming.length === 0}
+              <p class="text-xs text-[var(--text-tertiary)]">{labels.empty}</p>
+            {:else}
+              {#each incoming as s (s.id)}
+                <div class="flex items-center justify-between rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                  <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" on:click={() => openSharedFolder(s)}>
+                    <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
+                    <span class="text-xs text-[var(--text-tertiary)]">({s.ownerEmail}, {s.permission})</span>
+                  </button>
+                  <Button variant="text" size="sm" on:click={() => removeShare(s.id)}>{labels.leave}</Button>
+                </div>
+              {/each}
+            {/if}
+          </section>
+
+          <section class="space-y-2">
+            <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.outgoing}</h2>
+            {#if outgoing.length === 0}
+              <p class="text-xs text-[var(--text-tertiary)]">{labels.empty}</p>
+            {:else}
+              {#each outgoing as s (s.id)}
+                <div class="flex items-center justify-between rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                  <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" on:click={() => openSharedFolder(s)}>
+                    <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
+                    <span class="text-xs text-[var(--text-tertiary)]">({s.targetEmail}, {s.permission})</span>
+                  </button>
+                  <Button variant="text" size="sm" on:click={() => removeShare(s.id)}>
+                    <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                  </Button>
+                </div>
+              {/each}
+            {/if}
+          </section>
+        {:else}
+          <form class="space-y-3 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4" on:submit|preventDefault={publishSection} data-testid="publish-section-form">
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={pubFolder} aria-label={labels.folder}>
+                {#each folders as f (f)}<option value={f}>{f}</option>{/each}
+              </select>
+              <FieldControl type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="h-9 text-xs" />
+              <FieldControl type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="h-9 text-xs" />
+              <FieldControl type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="h-9 text-xs" />
             </div>
-            <Button variant="text" size="sm" on:click={() => removeShare(s.id)}>
-              <Trash2 size="14" strokeWidth="1.7" class="mr-1" />{labels.revoke}
-            </Button>
-          </div>
-        {/each}
+            <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <input type="checkbox" bind:checked={pubAllowCopy} />
+              <span>{labels.publishAllowCopy}</span>
+            </label>
+            <Button variant="primary" size="sm" type="submit" disabled={busy || !pubFolder}>{labels.publishBtn}</Button>
+          </form>
+
+          <section class="space-y-2">
+            {#if publicSections.length === 0}
+              <p class="text-xs text-[var(--text-tertiary)]">{labels.emptyPub}</p>
+            {:else}
+              {#each publicSections as s (s.token)}
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3" data-testid="published-section-row">
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium text-[var(--text-primary)]">{s.title}</p>
+                    <p class="truncate text-xs text-[var(--text-tertiary)]">{s.folderPath}{s.hasPassword ? ` (${labels.protected})` : ''}</p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <Button variant="secondary" size="sm" on:click={() => copyPublicUrl(s.url, s.token)}>
+                      <Copy size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{copiedToken === s.token ? labels.copied : labels.copy}
+                    </Button>
+                    <a href={s.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                      <ExternalLink size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.open}
+                    </a>
+                    <Button variant="text" size="sm" class="text-[var(--red-text)]" on:click={() => unpublishSection(s.folderPath)}>
+                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                    </Button>
+                  </div>
+                </div>
+              {/each}
+            {/if}
+          </section>
+        {/if}
       {/if}
-    </section>
+    </div>
   {/if}
 </div>

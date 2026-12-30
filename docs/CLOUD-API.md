@@ -456,3 +456,23 @@ an `undefined` `verifiedAt` or serialize `NaN` as `null`).
 - Invite codes: 7 days. Verification and recovery codes: 15 minutes. Sessions: 30 days.
 - Codes are random one-time secrets submitted in JSON bodies (never links or URL query parameters); only
   SHA-256 code hashes are stored, and codes are single-use.
+
+## Collaboration, Comments & Public Sections
+
+- **Real-time Yjs WebSocket (`WS /api/cloud/collab?noteId=...&shareId=...`):** authenticates using the
+  `monos_cloud_session` cookie and exact `Origin` allow-list. Refuses locked/E2EE notes (`423`), enforces
+  read-only collaborators on sync updates and checkpoint messages, coordinates single-client initial
+  seeding, and persists body checkpoints while preserving YAML frontmatter.
+- **Shared folder notes & attachments:**
+  - `POST /api/cloud/shared/:shareId/notes` — create a note inside a writable shared folder.
+  - `GET /api/cloud/shared/:shareId/attachments/raw?path=...` — read an attachment scoped to the shared folder.
+  - `POST /api/cloud/shared/:shareId/attachments` — upload an attachment inside a writable shared folder.
+- **Threaded comments & `@mentions`:**
+  - `GET / POST /api/cloud/notes/:id/comments`, `PATCH / DELETE /api/cloud/notes/:id/comments/:commentId`
+  - `GET / POST /api/cloud/shared/:shareId/notes/:noteId/comments`, `PATCH / DELETE /api/cloud/shared/:shareId/notes/:noteId/comments/:commentId`
+  - Supports root comments with optional quoted text, threaded replies (`parentId`), resolve/reopen, and
+    `@email` collaborator mentions over SSE and best-effort Web Push.
+- **Public folder mini-sites & duplication:**
+  - `GET /api/cloud/shares/public-folders`, `POST /api/cloud/shares/public-folders`, `DELETE /api/cloud/shares/public-folders?path=...`
+  - Public zero-JS site routes: `GET / POST /s/f/:token`, `GET /s/f/:token/p/:noteId`, `GET /s/f/:token/asset/:noteId/:name` (excludes locked/E2EE notes, rewrites `[[wiki-links]]`, relative `.md` links, and referenced `_attachments/...` URLs).
+  - `POST /api/cloud/shares/duplicate` (`{ kind: 'note' | 'folder', token, password?, targetFolder? }`) copies an unlocked shared note or section (plus referenced attachments) into the caller's vault.

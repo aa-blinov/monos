@@ -1,4 +1,4 @@
-import { ApiError, del, get, post, put } from '../api/client.js';
+import { ApiError, del, get, patch, post, put } from '../api/client.js';
 import { parseFrontmatter, upsertFrontmatter } from '../frontmatter.js';
 import { get as getStore } from 'svelte/store';
 import { decryptE2eeNote, e2eeSession, encryptE2eeNote, getActiveE2eePassphrase, isClientE2eeNote } from '../cloud/e2ee.js';
@@ -98,6 +98,10 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     return call(() => put(path, body, { ...SAME_ORIGIN, ...options }));
   }
 
+  function cloudPatch(path, body, options = {}) {
+    return call(() => patch(path, body, { ...SAME_ORIGIN, ...options }));
+  }
+
   function cloudDel(path, options = {}) {
     return call(() => del(path, { ...SAME_ORIGIN, ...options }));
   }
@@ -144,6 +148,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         locked,
         unlocked,
         ...(isE2ee ? { e2ee: true, ciphertext: note?.ciphertext || '' } : {}),
+        ...(Array.isArray(note?.sharedWith) && note.sharedWith.length > 0 ? { sharedWith: note.sharedWith } : {}),
       },
     };
   }
@@ -354,6 +359,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     cloudGet,
     cloudPost,
     cloudPut,
+    cloudPatch,
     cloudDel,
     cloudFetchRaw,
   };

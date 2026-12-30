@@ -263,3 +263,134 @@ test('public share serves spaced/Cyrillic attachments + PDF links, handles %, an
   });
   assert.equal(badPush.status, 400);
 });
+
+test('threaded comments, @mention SSE, shared-folder notes/attachments, public section mini-site, and duplicate copy', async (t) => {
+  const f = await startFixture(t);
+
+  // Create verified second user (bob@example.com)
+  const inv = await f.req('POST', '/api/cloud/auth/invitations', { headers: f.headers, body: { email: 'bob@example.com' } });
+  assert.equal(inv.status, 204);
+  const invCode = f.mailer.messages.findLast((m) => m.email === 'bob@example.com')?.code;
+  const acc = await f.req('POST', '/api/cloud/auth/accept-invite', { body: { code: invCode, password: 'BobPassword!12345' } });
+  assert.equal(acc.status, 204);
+  const verCode = f.mailer.messages.findLast((m) => m.email === 'bob@example.com')?.code;
+  const ver = await f.req('POST', '/api/cloud/auth/verify-email', { body: { code: verCode } });
+  assert.equal(ver.status, 200);
+  const bobHeaders = { Cookie: ver.headers.get('set-cookie').split(';')[0] };
+
+  // Seed a folder with index, child page, locked page, and referenced/unreferenced assets.
+  const idx = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: { path: 'Docs/index.md', content: '# Handbook\n\nSee [[Guide|Read Guide]] and ![pic](_attachments/ok.png)\n' },
+  });
+  assert.equal(idx.status, 201);
+  const idxId = idx.json.note.id;
+  await f.req('POST', `/api/cloud/attachments?noteId=${idxId}&name=ok.png`, {
+    headers: f.headers, rawBody: TINY_PNG, contentType: 'image/png',
+  });
+  await f.req('POST', `/api/cloud/attachments?noteId=${idxId}&name=unlisted.png`, {
+    headers: f.headers, rawBody: TINY_PNG, contentType: 'image/png',
+  });
+  const guide = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: { path: 'Docs/Sub/Guide.md', content: '# Guide\n\nStep by step\n' },
+  });
+  assert.equal(guide.status, 201);
+  const guideId = guide.json.note.id;
+  await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: { path: 'Docs/Secret.md', content: '---\nmonos-e2ee: v1\n---\n\n-----BEGIN MONOS E2EE NOTE-----\ncipher\n-----END MONOS E2EE NOTE-----\n' },
+  });
+
+  // Share Docs read-write with Bob.
+  const share = await f.req('POST', '/api/cloud/shares/folders', {
+    headers: f.headers,
+    body: { folderPath: 'Docs', email: 'bob@example.com', permission: 'write' },
+  });
+  assert.equal(share.status, 201);
+  const shareId = share.json.id;
+
+  // Owner readNote exposes sharedWith.
+  const ownerRead = await f.req('GET', `/api/cloud/notes/${idxId}`, { headers: f.headers });
+  assert.equal(ownerRead.status, 200);
+  assert.equal(ownerRead.json.note.sharedWith?.length, 1);
+  assert.equal(ownerRead.json.note.sharedWith[0].email, 'bob@example.com');
+
+  // Bob creates a note and accesses scoped attachment inside shared folder.
+  const bobNote = await f.req('POST', `/api/cloud/shared/${shareId}/notes`, {
+    headers: bobHeaders,
+    body: { title: 'Bob Note', content: 'Hello from Bob' },
+  });
+  assert.equal(bobNote.status, 201);
+  const bobAttOk = await f.req('GET', `/api/cloud/shared/${shareId}/attachments/raw?path=${encodeURIComponent('Docs/_attachments/ok.png')}`, { headers: bobHeaders });
+  assert.equal(bobAttOk.status, 200);
+  const bobAttBad = await f.req('GET', `/api/cloud/shared/${shareId}/attachments/raw?path=${encodeURIComponent('Private/_attachments/x.png')}`, { headers: bobHeaders });
+  assert.equal(bobAttBad.status, 404);
+
+  // Threaded comments + resolve + @mention.
+  const c1 = await f.req('POST', `/api/cloud/shared/${shareId}/notes/${idxId}/comments`, {
+    headers: bobHeaders,
+    body: { quote: 'Handbook', body: 'Hey @alice@example.com please check this' },
+  });
+  assert.equal(c1.status, 201);
+  const reply = await f.req('POST', `/api/cloud/notes/${idxId}/comments`, {
+    headers: f.headers,
+    body: { parentId: c1.json.comment.id, body: 'Checked, looks good' },
+  });
+  assert.equal(reply.status, 201);
+  const resolved = await f.req('PATCH', `/api/cloud/notes/${idxId}/comments/${c1.json.comment.id}`, {
+    headers: f.headers,
+    body: { resolved: true },
+  });
+  assert.equal(resolved.status, 200);
+  assert.ok(resolved.json.comment.resolvedAt);
+  const listC = await f.req('GET', `/api/cloud/notes/${idxId}/comments`, { headers: f.headers });
+  assert.equal(listC.json.comments.length, 2);
+
+  // Public folder mini-site with password gate & allowCopy.
+  const pub = await f.req('POST', '/api/cloud/shares/public-folders', {
+    headers: f.headers,
+    body: { folderPath: 'Docs', title: 'Team Wiki', password: 'wiki-password', allowCopy: true },
+  });
+  assert.equal(pub.status, 201);
+  const pubToken = pub.json.token;
+
+  const lockedHtml = await f.req('GET', `/s/f/${pubToken}`);
+  assert.equal(lockedHtml.status, 401);
+  const loginRes = await f.req('POST', `/s/f/${pubToken}`, {
+    rawBody: 'password=wiki-password',
+    contentType: 'application/x-www-form-urlencoded',
+  });
+  assert.equal(loginRes.status, 303);
+  const shareCookie = loginRes.headers.get('set-cookie').split(';')[0];
+
+  const siteHtml = await f.req('GET', `/s/f/${pubToken}`, { headers: { Cookie: shareCookie } });
+  assert.equal(siteHtml.status, 200);
+  assert.match(siteHtml.text, /Team Wiki/);
+  assert.match(siteHtml.text, new RegExp(`/s/f/${pubToken}/p/${guideId}`));
+  assert.match(siteHtml.text, /class="wiki-link"/);
+  assert.match(siteHtml.text, /copyShare=/);
+  assert.doesNotMatch(siteHtml.text, /Secret/);
+
+  const okAsset = await f.req('GET', `/s/f/${pubToken}/asset/${idxId}/ok.png`, { headers: { Cookie: shareCookie } });
+  assert.equal(okAsset.status, 200);
+  const blockedAsset = await f.req('GET', `/s/f/${pubToken}/asset/${idxId}/unlisted.png`, { headers: { Cookie: shareCookie } });
+  assert.equal(blockedAsset.status, 404);
+
+  // Duplicate published section into Bob's own vault.
+  const dupBadPw = await f.req('POST', '/api/cloud/shares/duplicate', {
+    headers: bobHeaders,
+    body: { kind: 'folder', token: pubToken, password: 'wrong' },
+  });
+  assert.equal(dupBadPw.status, 403);
+  const dupOk = await f.req('POST', '/api/cloud/shares/duplicate', {
+    headers: bobHeaders,
+    body: { kind: 'folder', token: pubToken, password: 'wiki-password', targetFolder: 'Copied Docs' },
+  });
+  assert.equal(dupOk.status, 201);
+  assert.equal(dupOk.json.importedNotes, 3); // index, Guide, Bob Note (Secret excluded!)
+  assert.equal(dupOk.json.importedAttachments, 1);
+
+  const bobList = await f.req('GET', '/api/cloud/notes?limit=50', { headers: bobHeaders });
+  assert.equal(bobList.json.notes.length, 3);
+});

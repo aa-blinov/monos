@@ -118,6 +118,7 @@ export async function startServer({
     listener.once('listening', () => {
       listener.removeListener('error', onStartupError);
       listener.on('error', handleServerError);
+      if (typeof app.locals?.attachCollab === 'function') app.locals.attachCollab(listener);
       resolve(listener);
     });
   });
@@ -145,6 +146,7 @@ export async function startServer({
       try {
         clearTimeout(gcTimer);
         clearInterval(reminderTimer);
+        if (typeof app.locals?.closeCollab === 'function') app.locals.closeCollab();
         if (typeof app.locals?.closeEvents === 'function') app.locals.closeEvents();
         await new Promise((resolve, reject) => {
           server.close((err) => {

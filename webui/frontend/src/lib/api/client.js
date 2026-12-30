@@ -115,6 +115,12 @@ export function put(path, body, options = {}) {
   return request(appendQuery(path, buildQuery(query)), init);
 }
 
+/** PATCH with JSON body. */
+export function patch(path, body, options = {}) {
+  const { init, query } = withBody('PATCH', body, options);
+  return request(appendQuery(path, buildQuery(query)), init);
+}
+
 /** DELETE without body. */
 export function del(path, options = {}) {
   const { query, ...rest } = options;

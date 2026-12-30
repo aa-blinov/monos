@@ -48,6 +48,8 @@
   export let linksResolve = true;
   export let attachmentsEnabled = true;
   export let localFilesEnabled = true;
+  // Optional real-time Yjs collaboration descriptor ({ doc, provider, user, roomKey }).
+  export let collab = null;
 
   const dispatch = createEventDispatcher();
 
@@ -256,6 +258,7 @@
       onOpenLocalPath: (path) => { void openLocalFile(path); },
       // No shell without Electron: the same words there are a link, never a button that does nothing.
       hasShell: Boolean(window.monosMenu?.openPath),
+      collab,
       onUpdate: editorCallbacks.onUpdate,
       onSelectionUpdate: editorCallbacks.onSelectionUpdate,
       onTransaction: editorCallbacks.onTransaction,
@@ -700,7 +703,38 @@
     updateActive(editor);
   }
 
+  export function seedMarkdown(md) {
+    const nextContent = md || '';
+    if (!editor || !collab?.doc) return;
+    if (editor.state.doc.textContent.length === 0 && editor.state.doc.childCount <= 1) {
+      const parsed = markdownToEditorContent(nextContent);
+      collab.doc.transact(() => {
+        editor.commands.setContent(parsed, { emitUpdate: false });
+      }, 'seed');
+    }
+    contentSync.markApplied(nextContent);
+    updateActive(editor);
+  }
+
+  export function getSelectedText() {
+    if (!editor || editor.isDestroyed) return '';
+    const { from, to } = editor.state.selection;
+    if (from === to) return '';
+    return editor.state.doc.textBetween(from, to, ' ').trim();
+  }
+
+  let mountedCollabKey = null;
   $: if (editor) {
+    const nextKey = collab?.roomKey || null;
+    if (nextKey !== mountedCollabKey) {
+      mountedCollabKey = nextKey;
+      editor.destroy();
+      editor = null;
+      createEditor();
+    }
+  }
+
+  $: if (editor && !collab) {
     const nextContent = content || '';
     if (nextContent !== contentSync.lastAppliedContent) {
       // Разметка, которую мы сами отдали родителю мигновением назад, — это не
@@ -738,6 +772,7 @@
     // Unmounted before the tick lands, the cleanup has already run with no editor to destroy —
     // creating one then would mount into a detached element and leak it. The flag holds it off.
     let destroyed = false;
+    mountedCollabKey = collab?.roomKey || null;
     tick().then(() => { if (!destroyed) createEditor(); });
     return () => {
       destroyed = true;

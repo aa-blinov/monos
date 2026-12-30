@@ -6,6 +6,7 @@
   import { locale } from '../lib/strings.js';
 
   export let noteId = '';
+  export let folderPath = '';
   export let panelClass = '';
   export let labelClass = '';
   export let focusAction;
@@ -143,5 +144,11 @@
   {/if}
   {#if error}
     <p role="alert" class="mt-2 text-xs text-[var(--red-text)]">{error}</p>
+  {/if}
+  {#if folderPath}
+    <a
+      href={`/shared?folder=${encodeURIComponent(folderPath)}`}
+      class="mt-2 block border-t border-[var(--border-subtle)] pt-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+    >{isRu ? 'Опубликовать или открыть весь раздел' : 'Share or publish entire section'}</a>
   {/if}
 </div>

@@ -261,6 +261,35 @@ CREATE VIRTUAL TABLE IF NOT EXISTS attachments_fts USING fts5(
   text,
   tokenize='trigram'
 );
+
+CREATE TABLE IF NOT EXISTS note_comments (
+  id TEXT PRIMARY KEY,
+  vault_id TEXT NOT NULL,
+  note_id TEXT NOT NULL,
+  parent_id TEXT,
+  author_user_id TEXT NOT NULL,
+  author_email TEXT NOT NULL,
+  quote TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  resolved_at INTEGER,
+  resolved_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_comments_note ON note_comments(vault_id, note_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS folder_public_shares (
+  token TEXT PRIMARY KEY,
+  vault_id TEXT NOT NULL,
+  folder_path TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  allow_copy INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  password_hash TEXT,
+  UNIQUE(vault_id, folder_path)
+);
+CREATE INDEX IF NOT EXISTS idx_folder_public_shares_vault ON folder_public_shares(vault_id);
 `;
 
 export function plainRow(row) {

@@ -36,6 +36,9 @@ export function createMemoryVaultRepository() {
   const noteSharesByToken = new Map();
   const noteSharesByNoteId = new Map();
   const folderShares = new Map();
+  const noteCommentsById = new Map();
+  const folderPublicSharesByToken = new Map();
+  const folderPublicSharesByKey = new Map(); // `${vaultId}:${folderPath}` -> token
   const inboundEmailByUser = new Map();
   const attachmentTextByKey = new Map();
 
@@ -268,6 +271,9 @@ export function createMemoryVaultRepository() {
       noteIdByPathByVaultId.get(vaultId)?.delete(note.path);
       const share = noteSharesByNoteId.get(noteId);
       if (share) { noteSharesByNoteId.delete(noteId); noteSharesByToken.delete(share.token); }
+      for (const [cid, c] of [...noteCommentsById.entries()]) {
+        if (c.vaultId === vaultId && c.noteId === noteId) noteCommentsById.delete(cid);
+      }
       const versions = versionsByNoteByVaultId.get(vaultId)?.get(noteId) || [];
       versionsByNoteByVaultId.get(vaultId)?.delete(noteId);
       return { note: { ...note }, versions: versions.map((v) => v.version) };
@@ -278,6 +284,9 @@ export function createMemoryVaultRepository() {
       const trashed = trashedMap?.get(noteId);
       if (!trashed) return null;
       trashedMap.delete(noteId);
+      for (const [cid, c] of [...noteCommentsById.entries()]) {
+        if (c.vaultId === vaultId && c.noteId === noteId) noteCommentsById.delete(cid);
+      }
       const versions = versionsByNoteByVaultId.get(vaultId)?.get(noteId) || [];
       versionsByNoteByVaultId.get(vaultId)?.delete(noteId);
       return { note: { ...trashed }, versions: versions.map((v) => v.version) };
@@ -356,6 +365,20 @@ export function createMemoryVaultRepository() {
           else if (s.folderPath.startsWith(prefix)) s.folderPath = `${newPrefix}${s.folderPath.slice(prefix.length)}`;
         }
       }
+      for (const ps of folderPublicSharesByToken.values()) {
+        if (ps.vaultId === vaultId) {
+          const oldKey = `${vaultId}:${ps.folderPath}`;
+          if (ps.folderPath === oldPath) {
+            folderPublicSharesByKey.delete(oldKey);
+            ps.folderPath = newPath;
+            folderPublicSharesByKey.set(`${vaultId}:${newPath}`, ps.token);
+          } else if (ps.folderPath.startsWith(prefix)) {
+            folderPublicSharesByKey.delete(oldKey);
+            ps.folderPath = `${newPrefix}${ps.folderPath.slice(prefix.length)}`;
+            folderPublicSharesByKey.set(`${vaultId}:${ps.folderPath}`, ps.token);
+          }
+        }
+      }
       const atts = attachmentsByVaultId.get(vaultId);
       const attIndex = attachmentIdByPathByVaultId.get(vaultId);
       if (atts && attIndex) {
@@ -399,6 +422,12 @@ export function createMemoryVaultRepository() {
       for (const [id, s] of [...folderShares.entries()]) {
         if (s.ownerVaultId === vaultId && (s.folderPath === path || s.folderPath.startsWith(prefix))) {
           folderShares.delete(id);
+        }
+      }
+      for (const [tok, ps] of [...folderPublicSharesByToken.entries()]) {
+        if (ps.vaultId === vaultId && (ps.folderPath === path || ps.folderPath.startsWith(prefix))) {
+          folderPublicSharesByToken.delete(tok);
+          folderPublicSharesByKey.delete(`${vaultId}:${ps.folderPath}`);
         }
       }
       const atts = attachmentsByVaultId.get(vaultId);
@@ -718,6 +747,100 @@ export function createMemoryVaultRepository() {
       const rec = folderShares.get(shareId);
       if (!rec || (rec.ownerUserId !== userId && rec.targetUserId !== userId)) return false;
       folderShares.delete(shareId);
+      return true;
+    },
+
+    listFolderSharesCoveringPath({ ownerVaultId, notePath }) {
+      const p = String(notePath || '');
+      return [...folderShares.values()]
+        .filter((s) => s.ownerVaultId === ownerVaultId && p.startsWith(`${s.folderPath}/`))
+        .map((s) => ({ ...s }));
+    },
+
+    listNoteComments({ vaultId, noteId }) {
+      return [...noteCommentsById.values()]
+        .filter((c) => c.vaultId === vaultId && c.noteId === noteId)
+        .sort((a, b) => (a.createdAt - b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map((c) => ({ ...c }));
+    },
+
+    findNoteCommentById({ vaultId, commentId }) {
+      const c = noteCommentsById.get(commentId);
+      return c && c.vaultId === vaultId ? { ...c } : null;
+    },
+
+    createNoteComment({ id, vaultId, noteId, parentId = null, authorUserId, authorEmail, quote = '', body, now }) {
+      assertNow(now);
+      const rec = {
+        id, vaultId, noteId, parentId: parentId ?? null,
+        authorUserId, authorEmail, quote: String(quote || ''), body: String(body || ''),
+        resolvedAt: null, resolvedBy: null, createdAt: now, updatedAt: now,
+      };
+      noteCommentsById.set(id, rec);
+      return { ...rec };
+    },
+
+    updateNoteComment({ vaultId, commentId, body, resolvedAt, resolvedBy, now }) {
+      assertNow(now);
+      const existing = noteCommentsById.get(commentId);
+      if (!existing || existing.vaultId !== vaultId) return null;
+      if (body !== undefined) existing.body = String(body);
+      if (resolvedAt !== undefined) existing.resolvedAt = resolvedAt;
+      if (resolvedBy !== undefined) existing.resolvedBy = resolvedBy;
+      existing.updatedAt = now;
+      return { ...existing };
+    },
+
+    deleteNoteComment({ vaultId, commentId }) {
+      const existing = noteCommentsById.get(commentId);
+      if (!existing || existing.vaultId !== vaultId) return false;
+      for (const [cid, c] of [...noteCommentsById.entries()]) {
+        if (c.vaultId === vaultId && c.parentId === commentId) noteCommentsById.delete(cid);
+      }
+      noteCommentsById.delete(commentId);
+      return true;
+    },
+
+    upsertFolderPublicShare({ token, vaultId, folderPath, title = '', allowCopy = true, now, expiresAt = null, passwordHash = null }) {
+      assertNow(now);
+      const key = `${vaultId}:${folderPath}`;
+      const existingToken = folderPublicSharesByKey.get(key);
+      const finalToken = existingToken || token;
+      const rec = {
+        token: finalToken, vaultId, folderPath, title: String(title || ''),
+        allowCopy: Boolean(allowCopy), createdAt: now, expiresAt: expiresAt ?? null,
+        passwordHash: passwordHash ?? null, hasPassword: Boolean(passwordHash),
+      };
+      folderPublicSharesByToken.set(finalToken, rec);
+      folderPublicSharesByKey.set(key, finalToken);
+      return { ...rec };
+    },
+
+    findFolderPublicShareByPath({ vaultId, folderPath }) {
+      const token = folderPublicSharesByKey.get(`${vaultId}:${folderPath}`);
+      if (!token) return null;
+      const rec = folderPublicSharesByToken.get(token);
+      return rec ? { ...rec } : null;
+    },
+
+    findFolderPublicShareByToken(token) {
+      const rec = folderPublicSharesByToken.get(token);
+      return rec ? { ...rec } : null;
+    },
+
+    listFolderPublicShares(vaultId) {
+      return [...folderPublicSharesByToken.values()]
+        .filter((s) => s.vaultId === vaultId)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((s) => ({ ...s }));
+    },
+
+    deleteFolderPublicShareByPath({ vaultId, folderPath }) {
+      const key = `${vaultId}:${folderPath}`;
+      const token = folderPublicSharesByKey.get(key);
+      if (!token) return false;
+      folderPublicSharesByKey.delete(key);
+      folderPublicSharesByToken.delete(token);
       return true;
     },
 

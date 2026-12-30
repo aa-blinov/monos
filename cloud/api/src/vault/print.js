@@ -30,7 +30,7 @@ function safeImageSrc(url, resolveImage) {
   return '';
 }
 
-function inlineFormat(text, { resolveImage, resolveLink } = {}) {
+function inlineFormat(text, { resolveImage, resolveLink, resolveWikiLink } = {}) {
   const tokens = [];
   const stash = (html) => {
     const key = `\u0000I${tokens.length}\u0000`;
@@ -53,8 +53,30 @@ function inlineFormat(text, { resolveImage, resolveLink } = {}) {
     const rel = isExt ? ' target="_blank" rel="noopener noreferrer"' : '';
     return stash(`<a href="${escapeHtml(href)}"${rel}>${escapeHtml(label)}</a>`);
   });
-  src = src.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, (_, _target, label) => stash(`<span class="wiki">${escapeHtml(label)}</span>`));
-  src = src.replace(/\[\[([^\]]+)\]\]/g, (_, target) => stash(`<span class="wiki">${escapeHtml(target)}</span>`));
+  src = src.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, (_, target, label) => {
+    if (typeof resolveWikiLink === 'function') {
+      const resolved = resolveWikiLink(target, label);
+      if (resolved) {
+        const href = typeof resolved === 'string' ? resolved : resolved.href;
+        const text = typeof resolved === 'string' ? label : (resolved.label || label);
+        const safe = safeHref(href);
+        if (safe) return stash(`<a class="wiki-link" href="${escapeHtml(safe)}">${escapeHtml(text)}</a>`);
+      }
+    }
+    return stash(`<span class="wiki">${escapeHtml(label)}</span>`);
+  });
+  src = src.replace(/\[\[([^\]]+)\]\]/g, (_, target) => {
+    if (typeof resolveWikiLink === 'function') {
+      const resolved = resolveWikiLink(target, target);
+      if (resolved) {
+        const href = typeof resolved === 'string' ? resolved : resolved.href;
+        const text = typeof resolved === 'string' ? target : (resolved.label || target);
+        const safe = safeHref(href);
+        if (safe) return stash(`<a class="wiki-link" href="${escapeHtml(safe)}">${escapeHtml(text)}</a>`);
+      }
+    }
+    return stash(`<span class="wiki">${escapeHtml(target)}</span>`);
+  });
 
   let out = escapeHtml(src);
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -181,8 +203,11 @@ export function markdownToSafeHtml(content, options = {}) {
   return html.join('\n');
 }
 
-export function wrapDocument(title, bodyHtml, { autoPrint = false, footer = '' } = {}) {
+export function wrapDocument(title, bodyHtml, { autoPrint = false, footer = '', extraCss = '', rawLayout = false } = {}) {
   const printHint = autoPrint ? '<p class="print-note">Print / Save as PDF (Ctrl+P / Cmd+P)</p>' : '';
+  const bodyCss = rawLayout
+    ? 'body { font-family: Georgia, "Times New Roman", serif; margin: 0; padding: 0; color: #2a241f; background: #fbf8f1; line-height: 1.65; }'
+    : 'body { font-family: Georgia, "Times New Roman", serif; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.5rem; color: #2a241f; background: #fbf8f1; line-height: 1.65; }';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -191,7 +216,7 @@ export function wrapDocument(title, bodyHtml, { autoPrint = false, footer = '' }
 <title>${escapeHtml(title)}</title>
 <style>
   :root { color-scheme: light; }
-  body { font-family: Georgia, "Times New Roman", serif; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.5rem; color: #2a241f; background: #fbf8f1; line-height: 1.65; }
+  ${bodyCss}
   h1, h2, h3, h4 { line-height: 1.25; margin-top: 1.6em; }
   h1 { margin-top: 0; font-size: 2rem; }
   pre { background: #f2ece0; padding: 1rem; overflow-x: auto; border-radius: 6px; border: 1px solid #e2d9c8; }
@@ -218,6 +243,7 @@ export function wrapDocument(title, bodyHtml, { autoPrint = false, footer = '' }
     .print-note, .share-footer { display: none; }
     pre { white-space: pre-wrap; }
   }
+  ${extraCss}
 </style>
 </head>
 <body>
