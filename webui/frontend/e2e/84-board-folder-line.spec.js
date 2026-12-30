@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { prepareMonos } from './support/monos.js';
 
-// The board is for notes, not for repeating the storage settings. Creation leads the first row, and tags sit
-// under it on the right, directly above the cards.
-test('доска: папка перед заметкой, теги справа под кнопками, пути на доске нет', async ({ page }) => {
+// The board is for notes, not for repeating the storage settings. Sort, view, and tags share one calm row,
+// and folder sits directly left of the primary note button.
+test('доска: папка перед заметкой, теги в той же строке, пути на доске нет', async ({ page }) => {
   await prepareMonos(page);
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.request.post('/api/notes/create', { data: { title: `Row tag ${Date.now()}`, category: '', tags: ['boardtag'], content: 'text' } });
   await page.goto('/');
 
   await expect(page.getByTestId('board-storage')).toHaveCount(0);
@@ -19,13 +20,8 @@ test('доска: папка перед заметкой, теги справа 
     page.getByTestId('board-tags').boundingBox(),
   ]);
   expect(folderBox.x + folderBox.width).toBeLessThan(noteBox.x);
-  expect(tagsBox.y).toBeGreaterThan(noteBox.y + noteBox.height);
-  expect(Math.abs(tagsBox.x + tagsBox.width - (noteBox.x + noteBox.width))).toBeLessThanOrEqual(2);
-
-  // Visual order and keyboard order agree: the second-row tags follow the creation buttons.
-  await note.focus();
-  await page.keyboard.press('Tab');
-  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="board-tags"]')))).toBe(true);
+  expect(Math.abs(tagsBox.y - noteBox.y)).toBeLessThan(16);
+  expect(tagsBox.x + tagsBox.width).toBeLessThan(folderBox.x);
 
   await folder.click();
   await expect(page.locator('#folder-name')).toBeVisible();

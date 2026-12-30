@@ -1408,7 +1408,7 @@
       toggleTestid="pinned-toggle"
       bodyTestid="pinned-list"
       on:toggle={() => pinnedCollapsed.update((value) => !value)}
-      class="mb-2 shrink-0 px-4"
+      class="monos-calm-section mb-2 shrink-0 px-4"
     >
       <!-- Three rows and a way to see the rest: with fifteen pinned notes the block took the whole panel on a phone, and
            the folders a person came for started below the fold. -->
@@ -1446,20 +1446,34 @@
     <div class="mb-2 shrink-0 px-4 {$pinnedNotes.length > 0 ? 'lg:mb-2' : 'lg:mb-4'}">
       <!-- Without pins this is the app's top row, so "Create" lines up with the sidebar toggle. Once pins push the
            tree down, a 56px row is just empty space: the heading keeps its 32px reading height instead. -->
-      <div class="window-sidebar-tree-heading window-drag-bar flex min-h-14 items-center justify-between gap-3 {$pinnedNotes.length > 0 ? 'max-lg:min-h-8 lg:min-h-8' : ''}">
+      <div class="window-sidebar-tree-heading window-drag-bar flex min-h-14 items-center justify-between gap-2 {$pinnedNotes.length > 0 ? 'max-lg:min-h-8 lg:min-h-8' : ''}">
         <p class="text-xs font-semibold normal-case tracking-normal text-[var(--text-secondary)]">{$localizedText.sidebar.knowledgeTree}</p>
-        <Button
-          variant="text"
-          size="sm"
-          data-testid="tree-new-note"
-          aria-label={$localizedText.app.board.newNoteAria}
-          title={$localizedText.app.board.newNoteAria}
-          on:click={() => dispatch('openCreateNote')}
-          class="window-sidebar-mobile-create absolute top-1.5 h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:static lg:h-8 lg:w-8"
-        >
-          <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
-          <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
-        </Button>
+        <div class="window-sidebar-mobile-create absolute top-1.5 flex shrink-0 items-center gap-1 lg:static">
+          <Button
+            variant="text"
+            size="sm"
+            data-testid="tree-new-folder"
+            aria-label={$localizedText.app.board.newFolderAria}
+            title={$localizedText.app.board.newFolderAria}
+            on:click={() => openNewFolder()}
+            class="h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:h-8 lg:w-8"
+          >
+            <FolderPlus size="16" strokeWidth="1.7" aria-hidden="true" />
+            <span class="sr-only">{$localizedText.app.board.newFolderAria}</span>
+          </Button>
+          <Button
+            variant="text"
+            size="sm"
+            data-testid="tree-new-note"
+            aria-label={$localizedText.app.board.newNoteAria}
+            title={$localizedText.app.board.newNoteAria}
+            on:click={() => dispatch('openCreateNote')}
+            class="h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:h-8 lg:w-8"
+          >
+            <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
+            <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
+          </Button>
+        </div>
       </div>
     </div>
 

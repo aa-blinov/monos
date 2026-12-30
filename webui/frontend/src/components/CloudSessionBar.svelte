@@ -161,7 +161,7 @@
     on:click={toggleMenu}
     class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] lg:h-10 lg:w-10"
   >
-    <Avatar name={user?.email ?? ''} size="sm" />
+    <Avatar name={user?.email ?? ''} size="sm" class="max-sm:!h-9 max-sm:!w-9" />
   </button>
 
   {#if menuOpen}

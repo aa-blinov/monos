@@ -110,7 +110,8 @@ test('NoteBoard группирует board по цветам только пос
   render(NoteBoard, { notes });
 
   expect(screen.queryByText(uiText.app.board.colorGroup('#8ec07c'))).toBeNull();
-  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.groupByColor }));
+  await fireEvent.click(screen.getByTestId('board-view-toggle'));
+  await fireEvent.click(screen.getByTestId('board-group-color'));
 
   expect(screen.getByText(uiText.app.board.colorGroup('#8ec07c'))).toBeTruthy();
   expect(screen.getByText(uiText.app.board.colorGroup('#fabd2f'))).toBeTruthy();
@@ -119,7 +120,8 @@ test('NoteBoard группирует board по цветам только пос
 test('NoteBoard показывает переключатель группировки по цветам на мобильном', async () => {
   render(NoteBoard, { notes, mobile: true });
 
-  await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.groupByColor }));
+  await fireEvent.click(screen.getByTestId('board-view-toggle'));
+  await fireEvent.click(screen.getByTestId('board-group-color'));
 
   expect(screen.getByText(uiText.app.board.colorGroup('#8ec07c'))).toBeTruthy();
   expect(screen.getByText(uiText.app.board.colorGroup('#fabd2f'))).toBeTruthy();
@@ -127,15 +129,16 @@ test('NoteBoard показывает переключатель группиро
 
 // Which counts fit is worked out from the board's own width (lib/dashboard.js, fittingColumnCounts); jsdom has
 // no layout, so here the board is as narrow as can be.
-test('NoteBoard: где не влезают даже две колонки, цифр нет, а выбор не теряется', () => {
+test('NoteBoard: где не влезают даже две колонки, цифр нет, а выбор не теряется', async () => {
   boardColumns.set('4');
   render(NoteBoard, { notes });
 
+  await fireEvent.click(screen.getByTestId('board-view-toggle'));
   for (const count of [2, 3, 4]) {
     expect(screen.queryByRole('button', { name: uiText.app.board.columns(count) })).toBeNull();
   }
   expect(get(boardColumns)).toBe('4');
-  expect(screen.getByRole('button', { name: uiText.app.board.groupByColor })).toBeTruthy();
+  expect(screen.getByTestId('board-group-color')).toBeTruthy();
 });
 
 test('NoteBoard показывает много тегов перед датой открытия в desktop карточке', () => {
@@ -384,9 +387,9 @@ test('Cloud: доска скрывает Local-only контролы и не д�
 
   // Order, grouping and tag filters are Local mechanics: absent, not dead.
   expect(document.querySelector('#board-sort')).toBeNull();
+  expect(screen.queryByTestId('board-view-toggle')).toBeNull();
   expect(screen.queryByTestId('board-group-color')).toBeNull();
   expect(screen.queryByTestId('board-group-folder')).toBeNull();
-  expect(screen.queryByTestId('board-group-select')).toBeNull();
   // Folder creation belongs to the tree; note creation is a granted capability.
   expect(screen.queryByTestId('board-new-folder')).toBeNull();
   expect(screen.getByTestId('board-new-note')).toBeTruthy();
@@ -435,6 +438,7 @@ test('Cloud full parity: доска показывает сортировку, �
   });
 
   expect(document.querySelector('#board-sort')).toBeTruthy();
+  await fireEvent.click(screen.getByTestId('board-view-toggle'));
   expect(screen.getByTestId('board-group-color')).toBeTruthy();
   expect(screen.getByTestId('board-group-folder')).toBeTruthy();
 

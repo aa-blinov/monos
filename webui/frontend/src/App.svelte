@@ -1416,7 +1416,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           showBack={showHeaderBack}
           showSearch={isDashboardRoute && caps.search}
           sidebarOpen={$sidebarOpen}
-          newFolderInHeader={isDashboardRoute && isPhone && caps.tree}
+          newFolderInHeader={isDashboardRoute && isPhone && caps.tree && localMode}
           newNoteInHeader={isDashboardRoute && isPhone && caps.create}
           on:newFolder={() => sidebarComponent?.openNewFolder?.()}
           on:newNote={openNewNoteFlow}

@@ -10,6 +10,7 @@ test('доска по папкам: у каждой папки свой заго
   await page.request.post('/api/notes/create', { data: { title: `Beta ${stamp}`, category: 'Folders B', tags: [], content: 'text' } });
 
   await page.goto('/');
+  await page.getByTestId('board-view-toggle').click();
   await page.getByTestId('board-group-folder').click();
 
   // One heading per folder, and the loose notes close the board under their own words.

@@ -355,31 +355,31 @@
       {#if lockedNotes === 0}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-0 text-xs text-[var(--text-tertiary)]">
           {#if unusedItems.length > 0}
-          <Button variant="text" size="sm" type="button" data-testid="attachments-review-unused" on:click={reviewUnused} class="min-h-8 max-sm:min-h-11 !px-0">{$localizedText.attachments.reviewUnused}</Button>
+          <Button variant="text" size="sm" type="button" data-testid="attachments-review-unused" on:click={reviewUnused} class="min-h-8 max-sm:min-h-11 !px-0 font-medium normal-case tracking-normal">{$localizedText.attachments.reviewUnused}</Button>
           <span data-testid="attachments-unused-summary">{$localizedText.attachments.unusedSummary(unusedItems.length, formatAttachmentSize(unusedSize, $locale))}</span>
           {#if !selecting}
-            <Button variant="text" size="sm" type="button" data-testid="attachments-select" on:click={() => { selecting = true; }} class="min-h-8 max-sm:min-h-11 !px-0">{$localizedText.attachments.select}</Button>
+            <Button variant="text" size="sm" type="button" data-testid="attachments-select" on:click={() => { selecting = true; }} class="min-h-8 max-sm:min-h-11 !px-0 font-medium normal-case tracking-normal">{$localizedText.attachments.select}</Button>
           {/if}
           {/if}
           <!-- Alone in its row it read as a section title above the grid; the icon and the right edge make it a button. -->
-          <Button variant="text" size="sm" type="button" data-testid="attachments-trash-open" aria-haspopup="dialog" on:click={openTrash} class="ml-auto min-h-8 max-sm:min-h-11 !px-0"><Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.attachments.removed}</Button>
+          <Button variant="text" size="sm" type="button" data-testid="attachments-trash-open" aria-haspopup="dialog" on:click={openTrash} class="ml-auto min-h-8 max-sm:min-h-11 !px-0 font-medium normal-case tracking-normal"><Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.attachments.removed}</Button>
         </div>
       {/if}
 
       {#if selecting}
-        <div class="rounded-ui sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 text-xs" data-testid="attachments-selection-bar">
+        <div class="rounded-ui sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-3 py-2 text-xs" data-testid="attachments-selection-bar">
           {#if confirming}
             <span class="min-w-0 flex-1">{$localizedText.attachments.confirmTrash(selectedItems.length, formatAttachmentSize(selectedSize, $locale))}</span>
-            <Button variant="text" size="sm" type="button" data-testid="attachments-confirm" disabled={busy} on:click={() => trash(selectedItems.map((item) => item.path))} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.confirmYes}</Button>
-            <Button variant="text" size="sm" type="button" on:click={() => { confirming = false; }} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.confirmNo}</Button>
+            <Button variant="text" size="sm" type="button" data-testid="attachments-confirm" disabled={busy} on:click={() => trash(selectedItems.map((item) => item.path))} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.confirmYes}</Button>
+            <Button variant="text" size="sm" type="button" on:click={() => { confirming = false; }} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.confirmNo}</Button>
           {:else}
             <span class="text-[var(--text-secondary)]" data-testid="attachments-selected">{$localizedText.attachments.selected(selectedItems.length, formatAttachmentSize(selectedSize, $locale))}</span>
-            <Button variant="text" size="sm" type="button" data-testid="attachments-select-unused" on:click={() => { selected = new Set(unusedShown.map((item) => item.path)); }} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.selectUnusedShown(unusedShown.length)}</Button>
+            <Button variant="text" size="sm" type="button" data-testid="attachments-select-unused" on:click={() => { selected = new Set(unusedShown.map((item) => item.path)); }} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.selectUnusedShown(unusedShown.length)}</Button>
             {#if selectedItems.length > 0}
-              <Button variant="text" size="sm" type="button" on:click={() => { selected = new Set(); }} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.clearSelection}</Button>
-              <Button variant="text" size="sm" type="button" data-testid="attachments-trash" on:click={() => { confirming = true; }} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.moveToTrash(selectedItems.length)}</Button>
+              <Button variant="text" size="sm" type="button" on:click={() => { selected = new Set(); }} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.clearSelection}</Button>
+              <Button variant="text" size="sm" type="button" data-testid="attachments-trash" on:click={() => { confirming = true; }} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.moveToTrash(selectedItems.length)}</Button>
             {/if}
-            <Button variant="text" size="sm" type="button" on:click={stopSelecting} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.selectDone}</Button>
+            <Button variant="text" size="sm" type="button" on:click={stopSelecting} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.selectDone}</Button>
           {/if}
         </div>
       {/if}

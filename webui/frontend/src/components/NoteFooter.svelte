@@ -47,10 +47,11 @@
   // Below sm a footer action is a 44px column: its glyph over one short word, because a phone has no tooltip to
   // name it and eight bare icons are eight guesses. min-w-0 lets truncate shrink the word instead of letting
   // it spill over the button's edge onto its neighbour («Folder» over the tag icon).
+  $: showSaveStripOnShort = Boolean(saveFailed || saveError);
   const footerWord = 'hidden max-sm:block w-full min-w-0 truncate text-center text-[length:var(--text-whisper)] leading-none tracking-normal normal-case';
 </script>
 
-<div class="safe-footer-bar relative flex h-11 shrink-0 items-center gap-2 {saveLine ? 'max-sm:h-auto max-sm:pt-6' : 'max-sm:h-12 short:max-sm:h-11'} max-sm:gap-1 border-t border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel)] px-2 sm:px-4" data-testid="editor-footer" inert={loading}>
+<div class="safe-footer-bar relative flex h-11 shrink-0 items-center gap-2 {saveLine ? (showSaveStripOnShort ? 'max-sm:h-auto max-sm:pt-6' : 'max-sm:h-auto max-sm:pt-6 short:max-sm:h-11 short:max-sm:pt-0') : 'max-sm:h-12 short:max-sm:h-11'} max-sm:gap-1 border-t border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel)] px-2 sm:px-4" data-testid="editor-footer" inert={loading}>
   <!-- In a conflict the properties are part of what is being resolved: they wait, dimmed, until it is.
        On a phone each property wrapper takes an equal share (flex-1 basis-0, as the «…» wrapper below
        already did): shrink-to-content left the folder cell 44px wide, and its word ran over the tag icon. -->
@@ -83,7 +84,7 @@
          раздвигала их. Пока надписи нет, она не занимает место: пустой элемент в ряду с отступами
          раздвигает иконки вдвое. На телефоне места в ряду нет вовсе — там надпись ложится полосой
          над нижней панелью, как окошки свойств. -->
-    <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? 'max-sm:flex max-sm:h-6 max-sm:items-center max-sm:truncate max-sm:border-b max-sm:border-[var(--note-page-border)]' : 'sr-only'} {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:top-0 max-sm:justify-start max-sm:bg-[var(--note-page-panel)] max-sm:px-3">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>{/if}</p>
+    <p role="status" aria-live="polite" data-testid="save-line" class="flex items-center gap-2 whitespace-nowrap text-xs {saveLine ? (showSaveStripOnShort ? 'max-sm:flex max-sm:h-6 max-sm:items-center max-sm:truncate max-sm:border-b max-sm:border-[var(--note-page-border)]' : 'max-sm:flex max-sm:h-6 max-sm:items-center max-sm:truncate max-sm:border-b max-sm:border-[var(--note-page-border)] short:max-sm:sr-only') : 'sr-only'} {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} max-sm:absolute max-sm:inset-x-0 max-sm:top-0 max-sm:justify-start max-sm:bg-[var(--note-page-panel)] max-sm:px-3">{saveLine}{#if saveFailed}<Button variant="text" size="sm" type="button" class="underline underline-offset-2 hover:opacity-70" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>{/if}</p>
 
     <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-panel-anchor="tags">
       <IconButton
@@ -98,7 +99,7 @@
       >
         <Tag size="14" strokeWidth="1.7" aria-hidden="true" />
         <span class={footerWord}>{$localizedText.editor.footer.tags}{tagsCount ? ` ${tagsCount}` : ''}</span>
-        <span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{tagsLabel}</span>
+        <span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{$localizedText.editor.footer.tags}{tagsCount ? ` ${tagsCount}` : ''}</span>
       </IconButton>
       {#if openPanel === 'tags'}
         <slot name="tags" />
@@ -157,9 +158,9 @@
       pressed={pinnedNow}
       label={$localizedText.editor.pinDo}
       on:click={onTogglePin}
-      class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition lg:w-auto lg:gap-1.5 lg:px-2 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {pinnedNow ? 'ui-selected' : ''}"
+      class="max-sm:!hidden inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition lg:w-auto lg:gap-1.5 lg:px-2 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {pinnedNow ? 'font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
     >
-      <Pin size="14" strokeWidth="1.7" fill={pinnedNow ? 'currentColor' : 'none'} aria-hidden="true" />
+      <Pin size="14" strokeWidth="1.7" fill={pinnedNow ? 'currentColor' : 'none'} class={pinnedNow ? 'text-[var(--monos-cta)]' : ''} aria-hidden="true" />
       <span class="hidden max-w-[12rem] truncate text-xs normal-case tracking-normal lg:inline">{$localizedText.editor.pinDo}</span>
     </IconButton>
   </div>

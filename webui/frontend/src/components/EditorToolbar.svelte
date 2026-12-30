@@ -24,6 +24,7 @@
   export let active;
   export let canUndo = false;
   export let canRedo = false;
+  export let focused = true;
   /** The code-copy button's transient "Copied" label state, owned (and timed) by the editor. */
   export let codeCopied = false;
   /** Runs a formatting command by name: (method, attrs) => void, the editor's `cmd` invoked. */
@@ -177,7 +178,7 @@
 </script>
 
 <svelte:window on:click={closeMoreOnOutsideClick} on:keydown={closeMoreOnEscape} />
-<div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel,var(--bg-primary))]" role="presentation" on:mousedown|preventDefault data-more-tools>
+<div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel,var(--bg-primary))] transition-opacity duration-200 {focused || moreOpen || viewPanel ? 'opacity-100' : 'opacity-75 hover:opacity-100 focus-within:opacity-100'}" role="presentation" on:mousedown|preventDefault data-more-tools>
   <div class="relative min-w-0 flex-1">
   {#if toolbarRunsPast}
     <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[var(--note-page-panel,var(--bg-primary))] to-transparent lg:hidden" aria-hidden="true" data-testid="toolbar-more-hint"></span>

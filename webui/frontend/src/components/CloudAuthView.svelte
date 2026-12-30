@@ -184,7 +184,7 @@
 </script>
 
 <div class="flex min-h-full flex-1 flex-col bg-canvas text-ink">
-  <div class="safe-auth-shell mx-auto flex w-full max-w-md flex-1 flex-col px-6 sm:justify-center sm:px-4" data-testid="cloud-auth-column">
+  <div class="safe-auth-shell monos-calm mx-auto flex w-full max-w-md flex-1 flex-col px-6 sm:justify-center sm:px-4" data-testid="cloud-auth-column">
     <div class="mb-6 flex items-center justify-between gap-3 sm:mb-4" data-testid="cloud-auth-header">
       <div class="flex items-center gap-2.5">
         <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" data-testid="cloud-auth-brand-mark" class="h-10 w-10 shrink-0 object-contain" aria-hidden="true" />
@@ -221,7 +221,7 @@
       </div>
     </div>
 
-    <Card padding="none" bare class="flex flex-1 flex-col gap-6 rounded-ui sm:flex-none sm:border sm:border-[var(--monos-hairline)] sm:bg-surface sm:p-6 sm:shadow-rest">
+    <Card padding="none" bare class="flex flex-1 flex-col gap-6 rounded-ui sm:flex-none sm:border sm:border-[var(--monos-card-border)] sm:bg-[var(--monos-card-bg)] sm:p-6 sm:[box-shadow:var(--monos-card-shadow)]">
       {#if initialError}
         <div class="space-y-3">
           <Notice tone="danger">{cloudErrorText(initialError, $localizedText)}</Notice>

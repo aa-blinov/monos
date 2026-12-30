@@ -29,19 +29,20 @@ test('доска: много тегов, «Ещё N» открывает спи�
   await page.getByTestId('board-tag-option').click();
 
   await expect(menu).toHaveCount(0);
-  await expect(strip.getByRole('button', { name: rare })).toHaveAttribute('aria-pressed', 'true');
+  await expect(strip.getByTestId('board-tag-active')).toHaveAttribute('aria-pressed', 'true');
+  await expect(strip.getByTestId('board-tag-active')).toContainText(rare);
   await expect(page.getByTestId('board-count')).toHaveText(/1 of 1$/i);
 
-  // The tags are a solid second row under the creation buttons, not another control inside the order box.
+  // Tags sit inline inside the single sticky bar alongside the sort, view, and creation controls.
   const note = await page.getByTestId('board-new-note').boundingBox();
   const tags = await strip.boundingBox();
-  expect(tags.y).toBeGreaterThan(note.y + note.height);
+  expect(Math.abs(tags.y - note.y)).toBeLessThan(16);
   const heights = await strip.locator('button:visible').evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)));
   expect(new Set(heights).size).toBe(1);
   expect(heights[0]).toBe(36);
 
-  await strip.getByRole('button', { name: rare }).click();
-  await expect(page.getByTestId('board-count')).not.toHaveText(/of 1$/i);
+  await strip.getByTestId('board-tag-active').click();
+  await expect(strip.getByTestId('board-tag-active')).toHaveCount(0);
 
   await page.getByTestId('board-tags-more').click();
   await expect(menu).toBeVisible();

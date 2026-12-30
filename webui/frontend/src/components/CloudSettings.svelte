@@ -676,7 +676,7 @@
   });
 </script>
 
-<div class="safe-bottom-scroll h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" bind:this={scroller} on:scroll={scheduleUpdateActive} data-testid="cloud-settings">
+<div class="safe-bottom-scroll monos-calm h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" bind:this={scroller} on:scroll={scheduleUpdateActive} data-testid="cloud-settings">
   <div class="mx-auto w-full max-w-6xl">
     <div class="mb-6">
       <h1 class="truncate font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.settings.title}</h1>
@@ -743,7 +743,7 @@
             </div>
           </div>
 
-          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-card-border)] !bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)]">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="space-y-1">
                 <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.typographyTitle}</h2>
@@ -809,7 +809,7 @@
         </section>
 
         <section id="cloud-settings-data" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-data">
-          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-card-border)] !bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)]">
             <div class="space-y-1">
               <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.sections.data}</h2>
               <p class="text-xs leading-relaxed text-ink-soft">{$localizedText.cloud.settings.dataHint}</p>
@@ -832,7 +832,7 @@
             </div>
 
             {#if importPreview}
-              <div class="space-y-3 rounded-ui border border-line bg-canvas p-4" data-testid="cloud-import-preview">
+              <div class="space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-4" data-testid="cloud-import-preview">
                 <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.importPreviewTitle}</h3>
                 <p class="text-xs text-ink-soft">
                   {$localizedText.cloud.settings.importPreviewSummary(
@@ -866,7 +866,7 @@
         </section>
 
         <section id="cloud-settings-mcp" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-mcp">
-          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-card-border)] !bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)]">
             <div class="space-y-1">
               <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.mcp.title}</h2>
               <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.hint}</p>
@@ -1013,7 +1013,7 @@
                 {#if mcpTokens.length === 0}
                   <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.noTokens}</p>
                 {:else}
-                  <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas">
+                  <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)]">
                     {#each mcpTokens as tok (tok.id)}
                       <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                         <div class="min-w-0">
@@ -1063,7 +1063,7 @@
                 {#if mcpAudit.length === 0}
                   <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.auditEmpty}</p>
                 {:else}
-                  <ul class="max-h-56 divide-y divide-[var(--monos-hairline)] overflow-y-auto rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                  <ul class="max-h-56 divide-y divide-[var(--monos-hairline)] overflow-y-auto rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
                     {#each mcpAudit as row (row.id)}
                       <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                         <div class="min-w-0">
@@ -1109,7 +1109,7 @@
         </section>
 
         <section id="cloud-settings-account" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-account">
-          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-card-border)] !bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)]">
             <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.sections.account}</h2>
             {#if user}
               <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1198,7 +1198,7 @@
                   {#if sessions.length === 0}
                     <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.sessionsEmpty}</p>
                   {:else}
-                    <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                    <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
                       {#each sessions as sess (sess.id)}
                         <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                           <div class="min-w-0">
@@ -1289,7 +1289,7 @@
                       {#if adminInvitations.length === 0}
                         <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.noPendingInvites}</p>
                       {:else}
-                        <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                        <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
                           {#each adminInvitations as inv (inv.id)}
                             <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                               <div class="min-w-0">
@@ -1308,7 +1308,7 @@
                     {#if adminUsers.length > 0}
                       <div class="space-y-2">
                         <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.membersLabel}</div>
-                        <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                        <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
                           {#each adminUsers as member (member.id)}
                             <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                               <div class="min-w-0 space-y-0.5">

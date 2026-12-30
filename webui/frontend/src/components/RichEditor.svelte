@@ -57,6 +57,7 @@
   const urlPromptCtl = createUrlPromptController();
   $: pendingUrl = $urlPromptCtl.pending;
   let editor;
+  let editorFocused = false;
   let canUndo = false;
   let canRedo = false;
   let active = { bold: false, italic: false, strike: false, code: false, highlight: false, subscript: false, superscript: false, heading: 0, bullet: false, ordered: false, task: false, quote: false, codeBlock: false, table: false, codeLanguage: '' };
@@ -258,8 +259,8 @@
       onUpdate: editorCallbacks.onUpdate,
       onSelectionUpdate: editorCallbacks.onSelectionUpdate,
       onTransaction: editorCallbacks.onTransaction,
-      onFocus: editorCallbacks.onFocus,
-      onBlur: editorCallbacks.onBlur,
+      onFocus: (...args) => { editorFocused = true; editorCallbacks.onFocus?.(...args); },
+      onBlur: (...args) => { editorFocused = false; editorCallbacks.onBlur?.(...args); },
     });
     editor.mount(editorEl);
     contentSync.bind(editor, content || '');
@@ -782,6 +783,7 @@
       {active}
       {canUndo}
       {canRedo}
+      focused={editorFocused}
       codeCopied={codeCopied}
       run={(method, attrs) => cmd(method, attrs)()}
       tableCommand={tableCommand}

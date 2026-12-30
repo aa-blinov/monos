@@ -6,7 +6,7 @@
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import { boardColumnCount, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags, noteKey } from '../lib/dashboard.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { ChevronDown, Copy, ExternalLink, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus } from 'lucide-svelte';
+  import { ChevronDown, Copy, ExternalLink, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import BoardTags from './BoardTags.svelte';
@@ -16,7 +16,7 @@
   import { boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { Button, FieldControl, IconButton, Menu } from '@monos/ui';
+  import { Button, IconButton, Menu } from '@monos/ui';
 
   export let notes = [];
   export let query = '';
@@ -95,6 +95,8 @@
     }
   }
   // The board's own width, not the window's: the sidebar takes its share.
+  let viewMenuOpen = false;
+  let viewMenuRoot = null;
   let boardWidth = 0;
   const hydratedExcerptPaths = new Set();
 
@@ -177,15 +179,22 @@
     ? ($boardSort === 'title' ? $localizedText.app.board.sortTitleShort : $boardSort === 'opened' ? $localizedText.app.board.sortOpenedShort : $localizedText.app.board.sortModifiedShort)
     : currentSortLabel;
   $: sortMenuItems = sortOptions.map(([value, label]) => ({ value, label, checked: $boardSort === value, testid: `board-sort-${value}` }));
-  $: groupMode = $boardGroupByFolder ? 'folder' : $boardGroupByColor ? 'color' : 'none';
-  $: groupOptions = [
-    { value: 'none', label: $localizedText.app.board.groupNone },
-    { value: 'color', label: $localizedText.app.board.groupByColorShort },
-    { value: 'folder', label: $localizedText.app.board.groupByFolderShort },
-  ];
+  $: hasActiveViewGrouping = $boardGroupByColor || $boardGroupByFolder;
+  $: showViewMenu = caps.color || caps.tree || (!mobile && availableColumnCounts.length > 1);
 
-  function handleWindowClick() {
+  function handleWindowClick(event) {
     closeContextMenu();
+    if (viewMenuOpen && viewMenuRoot && !viewMenuRoot.contains(event.target)) {
+      viewMenuOpen = false;
+    }
+  }
+
+  function handleWindowKeydown(event) {
+    if (viewMenuOpen && event.key === 'Escape') {
+      event.stopPropagation();
+      viewMenuOpen = false;
+      viewMenuRoot?.querySelector('[data-testid="board-view-toggle"]')?.focus();
+    }
   }
 
   let menuOpener = null;
@@ -352,14 +361,12 @@
 
 </script>
 
-<svelte:window on:click={handleWindowClick} />
+<svelte:window on:click={handleWindowClick} on:keydown={handleWindowKeydown} />
 
 {#if !query.trim()}
-<!-- Order and creation share the first row; tags sit under the creation buttons, above the cards. The whole
-     filter stays in sight while the board scrolls. The page's top padding and the background above the sticky
-     edge are the same step, so a card cannot show through the strip. -->
-<div class="sticky top-0 z-30 mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-2 sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
-  <div data-testid="board-toolbar" class="relative z-30 col-start-1 row-start-1 inline-flex items-center gap-1 justify-self-start p-0">
+<!-- Single calm sticky bar: sort, view popover (grouping + columns), and inline tags on the left; creation on the right. -->
+<div class="sticky top-0 z-30 mb-4 flex items-center gap-2 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
+  <div data-testid="board-toolbar" class="relative z-30 flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
     {#if caps.sort}
     <Menu
       items={sortMenuItems}
@@ -368,7 +375,7 @@
       align="start"
       width="auto"
       menuTestid="board-sort-menu"
-      class="inline-flex items-center"
+      class="inline-flex shrink-0 items-center"
       on:select={(event) => chooseSort(event.detail.value)}
     >
       <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
@@ -377,7 +384,7 @@
           id="board-sort"
           {...triggerProps}
           aria-label={`${$localizedText.app.board.sortLabel}: ${currentSortLabel}`}
-          class="inline-flex h-8 max-sm:!h-11 max-sm:!min-h-11 max-sm:max-w-36 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+          class="inline-flex h-9 max-sm:!h-11 max-sm:!min-h-11 max-sm:max-w-36 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
           on:click={toggle}
         >
           <span class="truncate">{mobile ? currentSortLabelShort : currentSortLabel}</span>
@@ -386,83 +393,110 @@
       </svelte:fragment>
     </Menu>
     {/if}
-    {#if caps.sort && (caps.color || caps.tree)}
-    <span class="mx-1 h-4 w-px bg-[var(--monos-hairline)]" aria-hidden="true"></span>
-    {/if}
-    {#if caps.color}
-    <IconButton
-      bare
-      label={$boardGroupByColor ? $localizedText.app.board.ungroupByColor : $localizedText.app.board.groupByColor}
-      pressed={$boardGroupByColor}
-      data-testid="board-group-color"
-      class="hidden sm:flex h-8 items-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {$boardGroupByColor ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-      on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; }}
-    >
-      <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
-      <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByColorShort}</span>
-    </IconButton>
-    {/if}
-    {#if caps.tree}
-    <!-- The board by project: a folder with two hundred notes on one sheet is a wall, and the folder was a small grey
-         word on the card. -->
-    <IconButton
-      bare
-      label={$boardGroupByFolder ? $localizedText.app.board.ungroupByFolder : $localizedText.app.board.groupByFolder}
-      pressed={$boardGroupByFolder}
-      data-testid="board-group-folder"
-      class="hidden sm:flex h-8 items-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {$boardGroupByFolder ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-      on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; }}
-    >
-      <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
-      <span class="hidden sm:inline" aria-hidden="true">{$localizedText.app.board.groupByFolderShort}</span>
-    </IconButton>
-    {/if}
-    {#if caps.color || caps.tree}
-    <!-- A phone has one line for the order: the grouping is a select there, not two pressed buttons. -->
-    <div class="shrink-0 sm:hidden">
-      <FieldControl
-        as="select"
-        data-testid="board-group-select"
-        value={groupMode}
-        on:change={(event) => {
-          const value = (event.detail ?? event).target.value;
-          $boardGroupByColor = value === 'color';
-          $boardGroupByFolder = value === 'folder';
-        }}
-        options={groupOptions}
-        aria-label={$localizedText.app.board.groupLabel}
-        class="min-w-20 w-auto max-w-36 appearance-none cursor-pointer select-chevron !border-b-0"
-      />
-    </div>
-    {/if}
-    {#if !mobile && availableColumnCounts.length > 1}
-      {#if caps.sort || caps.color || caps.tree}
-      <span class="mx-1 h-4 w-px bg-[var(--monos-hairline)]" aria-hidden="true"></span>
-      {/if}
-      <!-- The word names the group, so the numbers need no "columns" after each. -->
-      <span class="px-1 text-xs normal-case tracking-normal text-[var(--text-tertiary)]" aria-hidden="true">{$localizedText.app.board.columnsLabel}</span>
-      {#each availableColumnCounts as columnCount}
-        <IconButton
-          bare
-          class="h-8 min-w-8 rounded-ui px-2 text-xs tabular-nums normal-case tracking-normal transition {drawnColumns === columnCount ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-          label={$localizedText.app.board.columns(columnCount)}
-          pressed={drawnColumns === columnCount}
-          on:click={() => $boardColumns = String(columnCount)}
+    {#if showViewMenu}
+      <div class="relative shrink-0" bind:this={viewMenuRoot}>
+        <Button
+          variant="text"
+          size="sm"
+          type="button"
+          data-testid="board-view-toggle"
+          aria-haspopup="dialog"
+          aria-expanded={viewMenuOpen}
+          class="inline-flex h-9 max-sm:!h-11 max-sm:!min-h-11 items-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {hasActiveViewGrouping || viewMenuOpen ? 'ui-selected text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          on:click={() => { viewMenuOpen = !viewMenuOpen; }}
         >
-          {columnCount}
-        </IconButton>
-      {/each}
+          <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span>{$localizedText.app.board.viewLabel}</span>
+          {#if hasActiveViewGrouping}
+            <span class="h-2 w-2 rounded-full bg-[var(--monos-cta)]" aria-hidden="true"></span>
+          {/if}
+        </Button>
+        {#if viewMenuOpen}
+          <div
+            data-testid="board-view-menu"
+            role="dialog"
+            aria-label={$localizedText.app.board.viewLabel}
+            class="absolute left-0 top-full z-40 mt-2 w-60 space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-3 shadow-lg shadow-black/10"
+          >
+            {#if caps.color || caps.tree}
+              <div class="space-y-1">
+                <div class="px-2 pb-1 text-[length:var(--text-whisper)] font-medium text-[var(--text-tertiary)]">{$localizedText.app.board.groupLabel}</div>
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  type="button"
+                  data-testid="board-group-none"
+                  aria-pressed={!$boardGroupByColor && !$boardGroupByFolder}
+                  class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {!$boardGroupByColor && !$boardGroupByFolder ? 'ui-selected text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                  on:click={() => { $boardGroupByColor = false; $boardGroupByFolder = false; }}
+                >
+                  <span>{$localizedText.app.board.groupNone}</span>
+                </Button>
+                {#if caps.color}
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    type="button"
+                    data-testid="board-group-color"
+                    aria-pressed={$boardGroupByColor}
+                    class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByColor ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                    on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; }}
+                  >
+                    <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
+                    <span>{$localizedText.app.board.groupByColorShort}</span>
+                  </Button>
+                {/if}
+                {#if caps.tree}
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    type="button"
+                    data-testid="board-group-folder"
+                    aria-pressed={$boardGroupByFolder}
+                    class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByFolder ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                    on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; }}
+                  >
+                    <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
+                    <span>{$localizedText.app.board.groupByFolderShort}</span>
+                  </Button>
+                {/if}
+              </div>
+            {/if}
+            {#if !mobile && availableColumnCounts.length > 1}
+              <div class="space-y-1.5 {caps.color || caps.tree ? 'border-t border-[var(--monos-hairline)] pt-3' : ''}">
+                <div class="px-2 text-[length:var(--text-whisper)] font-medium text-[var(--text-tertiary)]">{$localizedText.app.board.columnsLabel}</div>
+                <div class="flex items-center gap-1" role="group" aria-label={$localizedText.app.board.columnsLabel}>
+                  {#each availableColumnCounts as columnCount}
+                    <IconButton
+                      bare
+                      class="h-8 flex-1 rounded-ui px-2 text-xs tabular-nums normal-case tracking-normal transition {drawnColumns === columnCount ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+                      label={$localizedText.app.board.columns(columnCount)}
+                      pressed={drawnColumns === columnCount}
+                      on:click={() => $boardColumns = String(columnCount)}
+                    >
+                      {columnCount}
+                    </IconButton>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if caps.tags}
+      <BoardTags on:choose={(event) => chooseTag(event.detail)} />
     {/if}
   </div>
-  <!-- Creation closes the first row. The folder comes before the note, and only the note is the filled action. -->
-  <div class="col-start-3 row-start-1 hidden items-center gap-2 sm:flex">
+  <!-- Creation closes the single row. The folder recedes behind the single filled Note button. -->
+  <div class="hidden shrink-0 items-center gap-2 sm:flex">
     {#if caps.tree}
     <Button
-      variant="secondary"
+      variant="quiet"
       size="sm"
       type="button"
       data-testid="board-new-folder"
-      class="h-9 shrink-0 items-center gap-1.5 border-[var(--monos-hairline)] bg-transparent px-3 font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      class="h-9 shrink-0 items-center gap-1.5 px-3 font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       on:click={createFolder}
     >
       <FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -481,11 +515,6 @@
       <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
       <span>{$localizedText.app.board.newNoteShort}</span>
     </Button>
-    {/if}
-  </div>
-  <div class="col-start-2 row-start-1 min-w-0 justify-self-start sm:col-start-1 sm:col-span-3 sm:row-start-2 sm:w-full sm:justify-self-stretch">
-    {#if caps.tags}
-    <BoardTags on:choose={(event) => chooseTag(event.detail)} />
     {/if}
   </div>
 </div>
@@ -540,7 +569,7 @@
   {/each}
 </div>
 
-{#if !query.trim() && $homeRecentTotal !== null && orderedNotes.length > 0}
+{#if !query.trim() && $homeRecentTotal !== null && orderedNotes.length > 0 && (Boolean($boardTag) || orderedNotes.length < $homeRecentTotal || $homeRecentTotal > 12)}
   <p class="mt-6 text-center text-xs normal-case tracking-normal text-[var(--text-tertiary)]" data-testid="board-count">
     {$localizedText.app.board.shownOf(Math.min(orderedNotes.length, $homeRecentTotal), $homeRecentTotal)}
   </p>

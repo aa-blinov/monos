@@ -220,43 +220,45 @@
 {/if}
   {#if newFolderInHeader && caps.tree}
     <Button
-      variant="secondary"
+      variant="text"
       size="sm"
       type="button"
       data-testid="header-new-folder"
       title={$localizedText.app.board.newFolderAria}
       aria-label={$localizedText.app.board.newFolderAria}
-      class="inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 max-sm:min-h-11"
+      class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui !border-0 bg-transparent !p-0 hover:bg-transparent active:bg-transparent max-sm:min-h-11"
       on:click={newFolder}
     >
-      <FolderPlus size={18} strokeWidth={1.7} aria-hidden="true" />
+      <span class="inline-flex h-9 w-9 items-center justify-center rounded-ui border border-[var(--monos-hairline)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]">
+        <FolderPlus size="16" strokeWidth="1.7" aria-hidden="true" />
+      </span>
       <span class="sr-only">{$localizedText.app.board.newFolderAria}</span>
     </Button>
   {/if}
   {#if newNoteInHeader && caps.create}
-    <!-- A square, not a labelled pill: the word took a third of the row, and the search beside it was squeezed to a
-         strip. The name is still there for a screen reader and for a hover, and the plus is the shape every phone
-         reading this already knows. -->
+    <!-- A 44px tap target holding a 36px visual mark so it aligns optically with the 36px Avatar on phones. -->
     <Button
-      variant="primary"
+      variant="text"
       size="sm"
       type="button"
       data-testid="header-new-note"
       title={$localizedText.app.board.newNoteAria}
       aria-label={$localizedText.app.board.newNoteAria}
-      class="monos-cta inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 max-sm:min-h-11"
+      class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui !border-0 bg-transparent !p-0 hover:bg-transparent active:bg-transparent max-sm:min-h-11"
       on:click={newNote}
     >
-      <Plus size="20" strokeWidth="1.7" aria-hidden="true" />
+      <span class="monos-cta inline-flex h-9 w-9 items-center justify-center rounded-ui border transition">
+        <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+      </span>
       <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
     </Button>
   {/if}
-  {#if showSearch && caps.tree}
+  {#if showSearch && caps.tree && !isCloud}
   <IconButton
     bare
     data-testid="header-quick-note"
     on:click={createQuickNote}
-    class="{isCloud ? 'hidden sm:inline-flex' : 'inline-flex'} h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+    class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
     label={$localizedText.sidebar.quickNoteFromClipboard}
   >
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />

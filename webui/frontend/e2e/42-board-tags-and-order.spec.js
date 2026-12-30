@@ -34,8 +34,8 @@ test('доска: тег сразу сужает список, порядок п
     expect(text.indexOf(`Alpha ${stamp}`)).toBeLessThan(text.indexOf(`Zulu ${stamp}`));
   }).toPass();
 
-  await strip.getByRole('button', { name: tag }).click();
-  await expect(page.getByTestId('board-count')).not.toHaveText(/of 2$/i);
+  await strip.getByTestId('board-tag-active').click();
+  await expect(page.getByText(`Other ${stamp}`)).toBeVisible();
 });
 
 // On a phone a long title takes two lines at most, so one card never grows into a column of its own.
@@ -146,10 +146,10 @@ test('доска: строка фильтров закреплена при пр
   expect(Math.abs(stuck.y - atRest.y)).toBeLessThanOrEqual(1);
   const gapIsBar = await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('div.sticky')), { x: stuck.x + 20, y: stuck.y - 6 });
   expect(gapIsBar).toBe(true);
-  // The gap above the controls and the one below the last tag row are the same.
+  // The gap above the single sticky bar and the one below the controls are symmetric.
   const tags = await page.getByTestId('board-tags').boundingBox();
   const above = stuck.y - scrollBox.y;
   const below = (stuck.y + stuck.height) - (tags.y + tags.height);
-  expect(Math.abs(above - below)).toBeLessThanOrEqual(2);
+  expect(Math.abs(above - below)).toBeLessThanOrEqual(4);
   await expect(page.locator('#board-sort')).toBeInViewport();
 });

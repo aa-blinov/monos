@@ -585,6 +585,22 @@ textarea::placeholder,
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-strong) 45%, transparent);
 }
 
+.monos-calm label.uppercase,
+.monos-calm [role="group"] button.uppercase,
+.monos-calm span.uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 500;
+}
+
+.monos-calm-section button.uppercase,
+.monos-calm-section h2.uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
 @media (max-width: 639px) {
   .monos-search-field button {
     min-height: 2.75rem;
