@@ -146,6 +146,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let routePath = initialRoutePath;
   $: isDashboardRoute = routePath === '/';
   $: isNoteOpen = routePath.startsWith('/notes/');
+  $: isSharedNoteOpen = /^\/shared\/[^/]+\/[^/]+\/?$/.test(routePath.split(/[?#]/)[0]);
   $: showHeaderBack = !isDashboardRoute;
   // Which place behind the sidebar's Library row the open screen is, and whether it is the settings screen. The foot
   // marks both: without a mark the row looked the same on the board and inside the trash, and the place one had just
@@ -1584,7 +1585,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
            column, so opening a note (which brings its own header) does not shift the tree. -->
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
         <!-- A note brings its own header (back, sidebar, trash beside the folder path); the app bar is for the rest. -->
-        {#if !isNoteOpen}
+        {#if !isNoteOpen && !isSharedNoteOpen}
         <Header
           bind:this={headerComponent}
           on:toggleSidebar={toggleSidebar}
@@ -1706,7 +1707,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           {/await}
         {:else if routePath === '/shared' || routePath.startsWith('/shared/')}
           {#await import('./components/SharedFoldersView.svelte') then sharedModule}
-            <svelte:component this={sharedModule.default} {routePath} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} />
+            <svelte:component this={sharedModule.default} {routePath} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} />
           {/await}
         {:else if routePath === '/trash'}
           {#await import('./components/TrashView.svelte') then trashModule}

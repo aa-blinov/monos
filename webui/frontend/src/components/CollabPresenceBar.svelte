@@ -18,6 +18,9 @@
       : status === 'disconnected'
         ? 'var(--red)'
         : 'var(--text-tertiary)';
+  $: showConnectionStatus = status === 'reconnecting' || status === 'connecting' || status === 'disconnected';
+  $: peerTooltip = peers.map((p) => p.email).filter(Boolean).join(', ');
+  $: barTitle = peerTooltip ? `${label} (${peerTooltip})` : label;
   $: visiblePeers = peers.slice(0, 4);
   $: extraCount = Math.max(0, peers.length - visiblePeers.length);
 </script>
@@ -27,31 +30,35 @@
     class="flex shrink-0 items-center gap-1.5"
     data-testid="collab-presence-bar"
     aria-label={label}
-    title={peers.length > 0 ? peers.map((p) => p.email).filter(Boolean).join(', ') : label}
+    title={barTitle}
   >
-    <span
-      class="inline-block h-2 w-2 shrink-0 rounded-full"
-      style="background: {statusColor};"
-      aria-hidden="true"
-    ></span>
+    {#if showConnectionStatus}
+      <span
+        class="inline-block h-2 w-2 shrink-0 rounded-full"
+        style="background: {statusColor};"
+        aria-hidden="true"
+      ></span>
+    {/if}
     {#if visiblePeers.length > 0}
       <div class="flex items-center -space-x-1.5">
         {#each visiblePeers as peer (peer.id || peer.email)}
           {@const color = collabColorFor(peer.id || peer.email)}
           {@const name = collabDisplayName(peer.email)}
           <span
-            class="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 bg-[var(--bg-primary)] text-xs font-semibold text-[var(--text-primary)]"
+            class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 bg-[var(--bg-primary)] text-[length:var(--text-whisper)] font-semibold text-[var(--text-primary)]"
             style="border-color: {color};"
             title={peer.email ? `${peer.email}${peer.permission === 'read' ? (isRu ? ' (чтение)' : ' (read)') : ''}` : name}
           >{name.slice(0, 1).toUpperCase()}</span>
         {/each}
         {#if extraCount > 0}
           <span
-            class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-xs font-medium text-[var(--text-secondary)]"
+            class="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[length:var(--text-whisper)] font-medium text-[var(--text-secondary)]"
           >+{extraCount}</span>
         {/if}
       </div>
     {/if}
-    <span class="hidden text-xs text-[var(--text-tertiary)] sm:inline" data-testid="collab-status-label">{label}</span>
+    {#if showConnectionStatus}
+      <span class="hidden text-xs text-[var(--text-tertiary)] sm:inline" data-testid="collab-status-label">{label}</span>
+    {/if}
   </div>
 {/if}

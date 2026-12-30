@@ -1,15 +1,17 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, IconButton, Spinner } from '@monos/ui';
-  import { ArrowLeft, Copy, ExternalLink, Folder, Globe, Link2, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
+  import { ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
   import { createCollabSession } from '../lib/cloud/collab.js';
   import { replaceFrontmatterBody, parseFrontmatter, upsertFrontmatter } from '../lib/frontmatter.js';
   import { navigate } from '../lib/router.js';
-  import { locale } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
+  import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import RichEditor from './RichEditor.svelte';
   import CollabPresenceBar from './CollabPresenceBar.svelte';
+  import CloudSessionBar from './CloudSessionBar.svelte';
   import CommentsPanel from './CommentsPanel.svelte';
 
   export let routePath = '/shared';
@@ -64,6 +66,9 @@
 
   $: isOwner = $cloudSession.user?.role === 'owner';
   $: isRu = $locale === 'ru';
+  $: routeHasNote = Boolean(parseSharedRoute(routePath).noteId);
+  $: sidebarToggleLabel = $sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
+  const navButtonClass = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-10 lg:w-10';
   $: labels = isRu
     ? {
         title: 'Общие папки и разделы',
@@ -87,6 +92,7 @@
         back: 'К папкам',
         notesList: 'Заметки раздела',
         save: 'Сохранить',
+        saving: 'Сохранение…',
         saved: 'Сохранено',
         newNotePlaceholder: 'Новая заметка',
         newNoteBtn: 'Создать',
@@ -125,6 +131,7 @@
         back: 'Back to folders',
         notesList: 'Section notes',
         save: 'Save',
+        saving: 'Saving…',
         saved: 'Saved',
         newNotePlaceholder: 'New note title',
         newNoteBtn: 'Create',
@@ -537,6 +544,14 @@
     else navigate('/shared');
   }
 
+  function handleKeydown(event) {
+    if (!activeNote || activeShare?.permission !== 'write') return;
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && String(event.key || '').toLowerCase() === 's') {
+      event.preventDefault();
+      void saveSharedNoteFallback();
+    }
+  }
+
   onMount(() => {
     void loadAll().then(() => {
       lastSyncedRoute = routePath;
@@ -561,116 +576,167 @@
   onDestroy(() => { teardownCollab(); });
 </script>
 
-<div class="mx-auto flex h-full w-full {activeNote ? 'max-w-none px-0 py-0' : 'max-w-4xl px-4 py-6 lg:px-8'} flex-col gap-4 overflow-hidden" data-testid="shared-folders-view">
-  {#if activeNote && activeShare}
-    <div class="flex h-full min-h-0 flex-1 overflow-hidden">
-      {#if sharedListOpen}
-        <aside class="flex h-full w-56 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] max-lg:hidden" data-testid="shared-notes-sidebar">
-          <div class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
-            <span class="truncate text-xs font-semibold text-[var(--text-secondary)]">{activeShare.folderPath}</span>
-          </div>
-          <div class="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-            {#each sharedNotes as n (n.id)}
-              <button
-                type="button"
-                class="flex w-full items-center rounded-ui px-2 py-2 text-left text-xs transition {n.id === activeNote.id ? 'bg-[var(--bg-secondary)] font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
-                on:click={() => openSharedNote(n)}
-              >
-                <span class="truncate">{n.name}</span>
-              </button>
-            {/each}
-          </div>
-          {#if activeShare.permission === 'write'}
-            <form class="shrink-0 space-y-2 border-t border-[var(--border-subtle)] p-2" on:submit|preventDefault={createNoteInSharedFolder}>
-              <FieldControl variant="boxed" size="sm" type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="w-full" />
-              <Button variant="secondary" size="sm" type="submit" disabled={creatingNote || !newNoteTitle.trim()} class="w-full font-medium normal-case tracking-normal">
-                <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
-                <span>{labels.newNoteBtn}</span>
-              </Button>
-            </form>
-          {/if}
-        </aside>
-      {/if}
+<svelte:window on:keydown={handleKeydown} />
 
-      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4">
-          <div class="flex min-w-0 items-center gap-1.5">
-            <IconButton bare class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] max-lg:hidden" label={labels.notesList} data-testid="shared-sidebar-toggle" on:click={() => { sharedListOpen = !sharedListOpen; }}>
-              <PanelLeft size="16" strokeWidth="1.7" aria-hidden="true" />
-            </IconButton>
-            <Button variant="text" size="sm" class="shrink-0 font-medium normal-case tracking-normal" on:click={closeActiveNote}>
-              <ArrowLeft size="14" strokeWidth="1.7" aria-hidden="true" />
-              <span>{labels.back}</span>
-            </Button>
-          </div>
-          <div class="flex shrink-0 items-center gap-1.5">
-            <CollabPresenceBar peers={collabPeers} status={collabStatus} />
-            {#if status}<span class="text-xs text-[var(--text-tertiary)] max-sm:hidden">{status}</span>{/if}
-            <IconButton bare class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={copiedNoteLink ? labels.linkCopied : labels.copyLink} data-testid="shared-copy-link" on:click={copyActiveNoteLink}>
-              <Link2 size="16" strokeWidth="1.7" aria-hidden="true" />
-            </IconButton>
-            <Button variant={commentsOpen ? 'secondary' : 'text'} size="sm" data-testid="shared-comments-toggle" class="shrink-0 font-medium normal-case tracking-normal" on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}>
-              <MessageSquare size="14" strokeWidth="1.7" aria-hidden="true" />
-              <span class="max-sm:hidden">{labels.comments}{commentsCount > 0 ? ` (${commentsCount})` : ''}</span>
-            </Button>
-            {#if activeShare.permission === 'write'}
-              <Button variant="secondary" size="sm" disabled={savingNote} class="shrink-0 font-medium normal-case tracking-normal" on:click={saveSharedNoteFallback}>{labels.save}</Button>
-            {/if}
-          </div>
-        </div>
-        <div class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-3 lg:px-8">
-          <div class="mx-auto max-w-[48rem] space-y-1">
-            {#if activeShare.permission === 'write'}
-              <input
-                type="text"
-                data-testid="shared-note-title"
-                bind:value={sharedTitle}
-                on:blur={commitSharedTitle}
-                on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
-                class="h-10 w-full bg-transparent font-serif text-2xl font-semibold text-[var(--text-primary)] outline-none focus:underline"
-              />
-            {:else}
-              <h2 class="font-serif text-2xl font-semibold text-[var(--text-primary)]" data-testid="shared-note-title">{sharedTitle}</h2>
-            {/if}
-            <p class="text-xs text-[var(--text-tertiary)]">{activeShare.ownerEmail} / {activeShare.folderPath}</p>
-          </div>
-        </div>
-        {#if error}
-          <p role="alert" class="mx-4 mt-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
-        {/if}
-        <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <RichEditor
-            bind:this={richEditor}
-            content={editContent}
-            editable={activeShare.permission === 'write'}
-            collab={collabSession}
-            notePath={activeNote.path}
-            linksResolve={true}
-            attachmentsEnabled={activeShare.permission === 'write'}
-            localFilesEnabled={false}
-            resolveImageSrc={resolveSharedImageSrc}
-            onImageFile={handleSharedImageFile}
-            on:openNote={handleSharedWikiLink}
-            onUpdate={(md) => {
-              editContent = replaceFrontmatterBody(editContent, md);
-              if (activeShare?.permission === 'write') collabSession?.sendCheckpoint(md);
-            }}
-          />
-        </div>
-      </div>
-      {#if commentsOpen}
-        <CommentsPanel
-          noteId={activeNote.id}
-          shareId={activeShare.id}
-          canWrite={activeShare.permission === 'write'}
-          selectedQuote={commentsQuote}
-          refreshTick={commentsRefreshTick}
-          on:count={(e) => { commentsCount = e.detail; }}
-          on:jumpQuote={(e) => { richEditor?.findText?.(e.detail); }}
-          onClose={() => { commentsOpen = false; }}
+<div class="mx-auto flex h-full w-full {activeNote || routeHasNote ? 'max-w-none gap-0 px-0 py-0' : 'max-w-4xl gap-4 px-4 py-6 lg:px-8'} flex-col overflow-hidden" data-testid="shared-folders-view">
+  {#if (activeNote && activeShare) || routeHasNote}
+    <header
+      class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 shrink-0 items-center gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] sm:gap-2"
+      data-sidebar-open={$sidebarOpen ? 'true' : 'false'}
+    >
+      <IconButton bare on:click={closeActiveNote} class={navButtonClass} label={labels.back}>
+        <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+      </IconButton>
+      <IconButton bare on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel}>
+        <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+      </IconButton>
+      {#if activeShare}
+        <button
+          type="button"
+          class="hidden h-8 min-w-0 items-center gap-1.5 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:inline-flex {sharedListOpen ? 'text-[var(--text-primary)]' : ''}"
+          aria-pressed={sharedListOpen}
+          title={labels.notesList}
+          data-testid="shared-sidebar-toggle"
+          on:click={() => { sharedListOpen = !sharedListOpen; }}
+        >
+          <PanelLeft size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+          <span class="max-w-[14rem] truncate">{activeShare.folderPath}</span>
+        </button>
+        <span class="ml-1 min-w-0 truncate text-xs text-[var(--text-tertiary)] lg:hidden">{activeShare.folderPath}</span>
+      {/if}
+      <div class="flex-1"></div>
+      {#if activeNote && activeShare}
+        <CollabPresenceBar peers={collabPeers} status={collabStatus} />
+        <IconButton
+          bare
+          class={navButtonClass}
+          label={copiedNoteLink ? labels.linkCopied : labels.copyLink}
+          data-testid="shared-copy-link"
+          on:click={copyActiveNoteLink}
+        >
+          {#if copiedNoteLink}
+            <Check class="h-5 w-5 text-[var(--green-text)]" strokeWidth="1.7" aria-hidden="true" />
+          {:else}
+            <Link2 class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          {/if}
+        </IconButton>
+        <IconButton
+          bare
+          class="relative {navButtonClass} {commentsOpen ? 'text-[var(--text-primary)]' : ''}"
+          label={labels.comments}
+          data-testid="shared-comments-toggle"
+          aria-expanded={commentsOpen}
+          on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}
+        >
+          <MessageSquare class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          {#if commentsCount > 0}
+            <span class="absolute right-1 top-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
+          {/if}
+        </IconButton>
+      {/if}
+      {#if $cloudSession.user}
+        <CloudSessionBar
+          user={$cloudSession.user}
+          verified={$cloudSession.status === 'verified'}
+          on:openSettings={() => dispatch('openSettings')}
         />
       {/if}
-    </div>
+    </header>
+    {#if activeNote && activeShare}
+      <div class="flex min-h-0 flex-1 overflow-hidden">
+        {#if sharedListOpen}
+          <aside class="flex h-full w-56 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] max-lg:hidden" data-testid="shared-notes-sidebar">
+            <div class="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+              {#each sharedNotes as n (n.id)}
+                <button
+                  type="button"
+                  class="flex w-full items-center rounded-ui px-2 py-2 text-left text-xs transition {n.id === activeNote.id ? 'bg-[var(--bg-secondary)] font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
+                  on:click={() => openSharedNote(n)}
+                >
+                  <span class="truncate">{n.name}</span>
+                </button>
+              {/each}
+            </div>
+            {#if activeShare.permission === 'write'}
+              <form class="shrink-0 space-y-2 border-t border-[var(--border-subtle)] p-2" on:submit|preventDefault={createNoteInSharedFolder}>
+                <FieldControl variant="boxed" size="sm" type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="w-full" />
+                <Button variant="secondary" size="sm" type="submit" disabled={creatingNote || !newNoteTitle.trim()} class="w-full font-medium normal-case tracking-normal">
+                  <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
+                  <span>{labels.newNoteBtn}</span>
+                </Button>
+              </form>
+            {/if}
+          </aside>
+        {/if}
+
+        <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-3 lg:px-8">
+            <div class="mx-auto max-w-[48rem] space-y-1">
+              {#if activeShare.permission === 'write'}
+                <input
+                  type="text"
+                  data-testid="shared-note-title"
+                  bind:value={sharedTitle}
+                  on:blur={commitSharedTitle}
+                  on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+                  class="h-10 w-full bg-transparent font-serif text-2xl font-semibold text-[var(--text-primary)] outline-none focus:underline"
+                />
+              {:else}
+                <h2 class="font-serif text-2xl font-semibold text-[var(--text-primary)]" data-testid="shared-note-title">{sharedTitle}</h2>
+              {/if}
+              <p class="text-xs text-[var(--text-tertiary)]">
+                {activeShare.ownerEmail} / {activeShare.folderPath}{#if savingNote}, {labels.saving}{:else if status}, {status}{/if}
+              </p>
+            </div>
+          </div>
+          {#if error}
+            <div role="alert" class="mx-4 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+              <span>{error}</span>
+              {#if activeShare.permission === 'write'}
+                <Button variant="text" size="sm" disabled={savingNote} class="shrink-0 font-medium normal-case tracking-normal" on:click={saveSharedNoteFallback}>{labels.save}</Button>
+              {/if}
+            </div>
+          {/if}
+          <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <RichEditor
+              bind:this={richEditor}
+              content={editContent}
+              editable={activeShare.permission === 'write'}
+              collab={collabSession}
+              notePath={activeNote.path}
+              linksResolve={true}
+              attachmentsEnabled={activeShare.permission === 'write'}
+              localFilesEnabled={false}
+              resolveImageSrc={resolveSharedImageSrc}
+              onImageFile={handleSharedImageFile}
+              on:openNote={handleSharedWikiLink}
+              onUpdate={(md) => {
+                editContent = replaceFrontmatterBody(editContent, md);
+                if (activeShare?.permission === 'write') collabSession?.sendCheckpoint(md);
+              }}
+            />
+          </div>
+        </div>
+        {#if commentsOpen}
+          <CommentsPanel
+            noteId={activeNote.id}
+            shareId={activeShare.id}
+            canWrite={activeShare.permission === 'write'}
+            selectedQuote={commentsQuote}
+            refreshTick={commentsRefreshTick}
+            on:count={(e) => { commentsCount = e.detail; }}
+            on:jumpQuote={(e) => { richEditor?.findText?.(e.detail); }}
+            onClose={() => { commentsOpen = false; }}
+          />
+        {/if}
+      </div>
+    {:else if error}
+      <div class="flex flex-1 items-start justify-center p-4 lg:p-8">
+        <p role="alert" class="w-full max-w-lg rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+      </div>
+    {:else}
+      <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
+    {/if}
   {:else}
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
       <div class="flex items-center justify-between gap-3">
