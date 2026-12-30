@@ -15,7 +15,7 @@ export const fontOptions = [
   { name: 'Fira Code', family: '"Fira Code", ui-monospace, monospace', category: 'mono' },
 ];
 
-export const DEFAULT_FONT = 'JetBrains Mono';
+export const DEFAULT_FONT = 'IBM Plex Sans';
 
 // Previous font defaults mapped to their @monos/ui preset equivalents so saved preferences stay valid.
 const LEGACY_FONTS = {

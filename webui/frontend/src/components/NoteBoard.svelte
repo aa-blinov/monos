@@ -358,8 +358,8 @@
 <!-- Order and creation share the first row; tags sit under the creation buttons, above the cards. The whole
      filter stays in sight while the board scrolls. The page's top padding and the background above the sticky
      edge are the same step, so a card cannot show through the strip. -->
-<div class="sticky top-0 z-30 mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-2 sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
-  <div data-testid="board-toolbar" class="relative z-30 col-start-1 row-start-1 inline-flex items-center gap-1 justify-self-start max-sm:p-0 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-primary)_65%,transparent)] p-1 shadow-sm shadow-black/5 backdrop-blur-sm">
+<div class="sticky top-0 z-30 mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-2 sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
+  <div data-testid="board-toolbar" class="relative z-30 col-start-1 row-start-1 inline-flex items-center gap-1 justify-self-start p-0">
     {#if caps.sort}
     <Menu
       items={sortMenuItems}
@@ -377,7 +377,7 @@
           id="board-sort"
           {...triggerProps}
           aria-label={`${$localizedText.app.board.sortLabel}: ${currentSortLabel}`}
-          class="inline-flex h-7 max-sm:!h-11 max-sm:!min-h-11 max-sm:max-w-36 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-[length:var(--text-whisper-lg)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+          class="inline-flex h-8 max-sm:!h-11 max-sm:!min-h-11 max-sm:max-w-36 cursor-pointer items-center gap-1 rounded-ui bg-transparent px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {open ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
           on:click={toggle}
         >
           <span class="truncate">{mobile ? currentSortLabelShort : currentSortLabel}</span>
@@ -387,7 +387,7 @@
     </Menu>
     {/if}
     {#if caps.sort && (caps.color || caps.tree)}
-    <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
+    <span class="mx-1 h-4 w-px bg-[var(--monos-hairline)]" aria-hidden="true"></span>
     {/if}
     {#if caps.color}
     <IconButton
@@ -395,7 +395,7 @@
       label={$boardGroupByColor ? $localizedText.app.board.ungroupByColor : $localizedText.app.board.groupByColor}
       pressed={$boardGroupByColor}
       data-testid="board-group-color"
-      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByColor ? 'ui-selected font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+      class="hidden sm:flex h-8 items-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {$boardGroupByColor ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
       on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; }}
     >
       <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -410,7 +410,7 @@
       label={$boardGroupByFolder ? $localizedText.app.board.ungroupByFolder : $localizedText.app.board.groupByFolder}
       pressed={$boardGroupByFolder}
       data-testid="board-group-folder"
-      class="hidden sm:flex h-7 items-center gap-1.5 rounded-ui px-2 text-[length:var(--text-whisper-lg)] transition {$boardGroupByFolder ? 'ui-selected font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+      class="hidden sm:flex h-8 items-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {$boardGroupByFolder ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
       on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; }}
     >
       <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -437,14 +437,14 @@
     {/if}
     {#if !mobile && availableColumnCounts.length > 1}
       {#if caps.sort || caps.color || caps.tree}
-      <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
+      <span class="mx-1 h-4 w-px bg-[var(--monos-hairline)]" aria-hidden="true"></span>
       {/if}
       <!-- The word names the group, so the numbers need no "columns" after each. -->
-      <span class="px-1 text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]" aria-hidden="true">{$localizedText.app.board.columnsLabel}</span>
+      <span class="px-1 text-xs normal-case tracking-normal text-[var(--text-tertiary)]" aria-hidden="true">{$localizedText.app.board.columnsLabel}</span>
       {#each availableColumnCounts as columnCount}
         <IconButton
           bare
-          class="h-7 min-w-8 rounded-ui px-2 text-[length:var(--text-whisper-lg)] tabular-nums transition {drawnColumns === columnCount ? 'ui-selected font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="h-8 min-w-8 rounded-ui px-2 text-xs tabular-nums normal-case tracking-normal transition {drawnColumns === columnCount ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
           label={$localizedText.app.board.columns(columnCount)}
           pressed={drawnColumns === columnCount}
           on:click={() => $boardColumns = String(columnCount)}
@@ -462,7 +462,7 @@
       size="sm"
       type="button"
       data-testid="board-new-folder"
-      class="h-9 shrink-0 items-center gap-1.5 px-3"
+      class="h-9 shrink-0 items-center gap-1.5 border-[var(--monos-hairline)] bg-transparent px-3 font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       on:click={createFolder}
     >
       <FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -475,7 +475,7 @@
       size="sm"
       type="button"
       data-testid="board-new-note"
-      class="monos-cta h-9 shrink-0 items-center gap-1.5 px-3"
+      class="monos-cta h-9 shrink-0 items-center gap-1.5 px-3 font-semibold normal-case tracking-normal"
       on:click={createNote}
     >
       <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -495,14 +495,14 @@
   {#each displayGroups as group (group.id)}
     <section class="space-y-3">
       {#if group.showHeading}
-        <div class="flex items-center gap-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">
+        <div class="flex items-center gap-2.5 text-xs font-semibold tracking-normal text-[var(--text-secondary)]">
           <span
-            class="h-3 w-3 rounded-full border {group.id === 'pinned' && !group.color ? 'border-[var(--monos-cta)] bg-[var(--monos-cta)]' : 'border-[var(--border-subtle)]'}"
+            class="h-2 w-2 rounded-full border {group.id === 'pinned' && !group.color ? 'border-[var(--monos-cta)] bg-[var(--monos-cta)]' : 'border-[var(--border-subtle)]'}"
             style={group.color ? `background: ${group.color};` : undefined}
             aria-hidden="true"
           ></span>
           <span>{group.label}</span>
-          {#if !group.hideCount}<span class="text-[var(--text-tertiary)]">{group.notes.length}</span>{/if}
+          {#if !group.hideCount}<span class="font-normal text-[var(--text-tertiary)]">{group.notes.length}</span>{/if}
         </div>
       {/if}
       <div class={gridClass} style={gridStyle} role="list">
@@ -541,7 +541,7 @@
 </div>
 
 {#if !query.trim() && $homeRecentTotal !== null && orderedNotes.length > 0}
-  <p class="mt-6 text-center text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" data-testid="board-count">
+  <p class="mt-6 text-center text-xs normal-case tracking-normal text-[var(--text-tertiary)]" data-testid="board-count">
     {$localizedText.app.board.shownOf(Math.min(orderedNotes.length, $homeRecentTotal), $homeRecentTotal)}
   </p>
 {/if}

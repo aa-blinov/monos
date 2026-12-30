@@ -113,6 +113,7 @@ test('Cloud hardening: SSE live sync, resized thumbnails, Range, account/session
   // 5. Named MCP token + live MCP tool call + audit log + sessions + invite revoke + password change
   await page.goto('/settings');
   await expect(page.getByTestId('cloud-settings-mcp')).toBeVisible();
+  await page.getByTestId('cloud-disclosure-mcp-tokens').click();
   await page.getByTestId('cloud-mcp-token-name').fill('E2E Agent');
   await page.getByTestId('cloud-mcp-token-create').click();
   await expect(page.getByTestId('cloud-mcp-named-secret')).toBeVisible();
@@ -130,15 +131,18 @@ test('Cloud hardening: SSE live sync, resized thumbnails, Range, account/session
   });
   expect(mcpResp.status).toBe(200);
 
+  await page.getByTestId('cloud-disclosure-mcp-audit').click();
   await page.getByTestId('cloud-mcp-audit').getByRole('button', { name: /Refresh|Обновить/ }).click();
   await expect(page.getByTestId('cloud-mcp-audit')).toContainText('monos_list_tree');
 
   // Pending invite list & revoke
+  await page.getByTestId('cloud-disclosure-users').click();
   await page.getByTestId('cloud-invite-email').fill('pending@example.test');
   await page.getByTestId('cloud-invite-submit').click();
   await expect(page.getByTestId('cloud-admin-users')).toContainText('pending@example.test');
 
   // Active sessions section
+  await page.getByTestId('cloud-disclosure-sessions').click();
   await expect(page.getByTestId('cloud-sessions-section')).toBeVisible();
 
   // Locale sync persists via /api/cloud/preferences
@@ -149,6 +153,7 @@ test('Cloud hardening: SSE live sync, resized thumbnails, Range, account/session
   }).toBe('ru');
 
   // Change password via UI
+  await page.getByTestId('cloud-disclosure-password').click();
   await page.locator('#cloud-pw-current').fill(OWNER.password);
   await page.locator('#cloud-pw-new').fill('owner-password-456');
   await page.locator('#cloud-pw-confirm').fill('owner-password-456');

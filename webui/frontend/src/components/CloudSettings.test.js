@@ -54,6 +54,9 @@ test('renders Appearance, Data, MCP, and Account with zero Local /api/* requests
   expect(screen.getByTestId('cloud-settings-mcp')).toBeTruthy();
   expect(screen.getByTestId('cloud-settings-account')).toBeTruthy();
   expect(screen.getByTestId('cloud-account-email').textContent).toBe('owner@example.com');
+  expect(screen.queryByTestId('cloud-invite-form')).toBeNull();
+
+  await fireEvent.click(screen.getByTestId('cloud-disclosure-users'));
   expect(screen.getByTestId('cloud-invite-form')).toBeTruthy();
 
   await fireEvent.click(screen.getByTestId('cloud-pref-theme-nord'));
@@ -86,6 +89,7 @@ test('member account hides invite form and logout calls /api/cloud/auth/logout',
   });
 
   render(CloudSettings);
+  expect(screen.queryByTestId('cloud-disclosure-users')).toBeNull();
   expect(screen.queryByTestId('cloud-invite-form')).toBeNull();
   await fireEvent.click(screen.getByTestId('cloud-settings-logout'));
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
@@ -171,6 +175,7 @@ test('MCP settings enable shows one-time token, reload masks it, renew rotates, 
 
   const tokenField = await screen.findByTestId('cloud-mcp-token-value');
   expect(tokenField.value).toBe('mcp_first123_secret_one');
+  await fireEvent.click(screen.getByTestId('cloud-disclosure-mcp-snippet'));
   expect(screen.getByTestId('cloud-mcp-connection').textContent).toContain('mcp_first123_secret_one');
 
   // Remount simulates reload: raw token is gone, only masked prefix remains.

@@ -129,7 +129,7 @@
     {#if folded}
       <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>
     {:else}
-      <div class="ml-2 flex min-w-0 flex-1 items-center gap-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
+      <div class="ml-2 flex min-w-0 flex-1 items-center gap-1 text-xs normal-case tracking-normal text-[var(--text-tertiary)]">
         <!-- On a phone only the folder the note lies in stays: three parts cut at both ends ("BA… / DIGITAL NOMAD RESID…")
              said nothing, and a single "…" says that the path is longer. -->
         {#if breadcrumbParts.length > 1}
@@ -208,7 +208,7 @@
         title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
         aria-label={$localizedText.editorHeader.noteTitle}
         placeholder={$localizedText.editorHeader.noteTitle}
-        class="block resize-none overflow-hidden text-lg lg:text-2xl leading-tight font-serif font-medium tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
+        class="block resize-none overflow-hidden text-xl lg:text-3xl leading-snug font-serif font-semibold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
       />
       {#if fileInfo}
         <!-- One sentence: the parts follow each other separated by commas. As plain text the line wraps

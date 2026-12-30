@@ -319,13 +319,13 @@
       <EmptyState title={$localizedText.attachments.emptyTitle} hint={$localizedText.attachments.empty} />
     {:else}
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={$localizedText.attachments.title}>
-        <FilterChip class="max-sm:min-h-9 {filter === 'all' ? 'ui-selected' : ''}" active={filter === 'all'} data-testid="attachments-filter-all" on:click={() => { filter = 'all'; narrowed(); }}>{$localizedText.attachments.filterAll} ({items.length})</FilterChip>
-        <FilterChip class="max-sm:min-h-9 {filter === 'unused' ? 'ui-selected' : ''}" active={filter === 'unused'} data-testid="attachments-filter-unused" on:click={() => { filter = 'unused'; narrowed(); }}>{$localizedText.attachments.filterUnused} ({unusedItems.length})</FilterChip>
+        <FilterChip class="max-sm:min-h-9 font-normal normal-case tracking-normal {filter === 'all' ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}" active={filter === 'all'} data-testid="attachments-filter-all" on:click={() => { filter = 'all'; narrowed(); }}>{$localizedText.attachments.filterAll} ({items.length})</FilterChip>
+        <FilterChip class="max-sm:min-h-9 font-normal normal-case tracking-normal {filter === 'unused' ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}" active={filter === 'unused'} data-testid="attachments-filter-unused" on:click={() => { filter = 'unused'; narrowed(); }}>{$localizedText.attachments.filterUnused} ({unusedItems.length})</FilterChip>
 
-        <Button variant="secondary" size="sm" data-testid="attachments-filters-toggle" aria-expanded={filtersOpen} class="sm:hidden" on:click={() => { filtersOpen = !filtersOpen; }}>{$localizedText.attachments.filters(activeFilters)}</Button>
+        <Button variant="secondary" size="sm" data-testid="attachments-filters-toggle" aria-expanded={filtersOpen} class="sm:hidden normal-case tracking-normal font-medium" on:click={() => { filtersOpen = !filtersOpen; }}>{$localizedText.attachments.filters(activeFilters)}</Button>
         <div class="contents {filtersOpen ? '' : 'max-sm:hidden'}" data-testid="attachments-filter-row">
         {#if names.size > 0}
-          <FilterChip class="max-sm:min-h-9 {filter === 'duplicates' ? 'ui-selected' : ''}" active={filter === 'duplicates'} data-testid="attachments-filter-duplicates" on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}>{$localizedText.attachments.filterDuplicates}</FilterChip>
+          <FilterChip class="max-sm:min-h-9 font-normal normal-case tracking-normal {filter === 'duplicates' ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}" active={filter === 'duplicates'} data-testid="attachments-filter-duplicates" on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}>{$localizedText.attachments.filterDuplicates}</FilterChip>
         {/if}
         <FieldControl as="select" aria-label={$localizedText.attachments.kindLabel} data-testid="attachments-kind" bind:value={$attachmentsKind} on:change={narrowed} class="!w-auto" options={[
           { value: 'all', label: $localizedText.attachments.kindAll },
@@ -390,7 +390,7 @@
         <Button variant="text" size="sm" data-testid="attachments-skip" on:click={skipToEnd} class="sr-only focus:not-sr-only">{$localizedText.attachments.skipToEnd}</Button>
         <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="attachments-grid">
           {#each shown as item (item.path)}
-            <li class="rounded-ui relative flex min-w-0 flex-col overflow-hidden border {selected.has(item.path) ? 'border-accent-text' : 'border-[var(--border-subtle)]'}" data-testid="attachment-card">
+            <li class="rounded-ui relative flex min-w-0 flex-col overflow-hidden border bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)] {selected.has(item.path) ? 'border-accent-text' : 'border-[var(--monos-card-border)]'}" data-testid="attachment-card">
               <Button variant="text" size="sm"
                 type="button"
                 data-testid="attachment-open"
@@ -428,9 +428,9 @@
                 </span>
               {/if}
               <div class="min-w-0 space-y-1 p-3">
-                <p class="truncate text-xs font-bold text-[var(--text-primary)]" title={item.name}>{item.name}</p>
-                <p class="truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]" title={item.folder || '/'} data-testid="attachment-folder">{folderTail(item.folder)}</p>
-                <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
+                <p class="truncate text-xs font-medium text-[var(--text-primary)]" title={item.name}>{item.name}</p>
+                <p class="truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]" title={item.folder || '/'} data-testid="attachment-folder">{folderTail(item.folder)}</p>
+                <p class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">
                   {formatAttachmentSize(item.size, $locale)}, {isoDate(new Date(item.modified))}
                 </p>
                 {#if item.usedBy.length === 0}

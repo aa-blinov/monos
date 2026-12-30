@@ -36,7 +36,7 @@
   aria-label={$localizedText.settings.navLabel}
   data-testid="settings-nav"
   bind:this={navEl}
-  class="sticky -top-4 z-10 -mx-4 mb-6 flex flex-wrap gap-0.5 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 pb-2 pt-6 sm:-top-6 sm:gap-1 sm:pt-8 lg:top-8 lg:mx-0 lg:mb-0 lg:flex-col lg:flex-nowrap lg:self-start lg:border-0 lg:bg-transparent lg:p-0"
+  class="sticky -top-4 z-10 -mx-4 mb-6 flex flex-wrap gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-4 pb-2 pt-6 sm:-top-6 sm:pt-8 lg:top-8 lg:mx-0 lg:mb-0 lg:flex-col lg:flex-nowrap lg:self-start lg:border-0 lg:bg-transparent lg:p-0"
 >
   {#each items as item (item.id)}
     <Button variant="text" size="sm"
@@ -44,9 +44,9 @@
       aria-current={active === item.id ? 'true' : undefined}
       data-nav-id={item.id}
       on:click={() => dispatch('go', item.id)}
-      class="shrink-0 justify-start rounded-ui border-l-2 px-2 py-1.5 text-left text-xs uppercase transition sm:px-3 {active === item.id
-        ? 'ui-selected font-bold'
-        : 'border-transparent text-[var(--text-secondary)] hover:bg-transparent hover:text-[var(--text-primary)]'}"
+      class="shrink-0 justify-start rounded-ui border-0 px-3 py-2 text-left text-sm font-medium normal-case tracking-normal transition {active === item.id
+        ? 'bg-[color-mix(in_srgb,var(--ui-accent)_14%,transparent)] font-semibold text-[var(--text-primary)]'
+        : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)]'}"
     >{item.label}</Button>
   {/each}
 </nav>

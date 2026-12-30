@@ -18,7 +18,7 @@ test('fontOptions содержит известные семейства с ка
     assert.ok(opt.family);
     assert.ok(['mono', 'sans', 'serif', 'display', 'system'].includes(opt.category), `unexpected category ${opt.category}`);
   }
-  assert.equal(DEFAULT_FONT, 'JetBrains Mono');
+  assert.equal(DEFAULT_FONT, 'IBM Plex Sans');
   assert.ok(fontOptions.some((o) => o.name === 'JetBrains Mono'));
   assert.ok(fontOptions.some((o) => o.name === 'IBM Plex Sans'));
   assert.ok(fontOptions.some((o) => o.name === 'Source Serif 4'));

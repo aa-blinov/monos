@@ -50,7 +50,7 @@
   const footerWord = 'hidden max-sm:block w-full min-w-0 truncate text-center text-[length:var(--text-whisper)] leading-none tracking-normal normal-case';
 </script>
 
-<div class="safe-footer-bar relative flex h-11 shrink-0 items-center gap-2 {saveLine ? 'max-sm:h-auto max-sm:pt-6' : 'max-sm:h-12 short:max-sm:h-11'} max-sm:gap-1 border-t border-[var(--note-page-border)] bg-[var(--note-page-panel)] px-2 sm:px-4" data-testid="editor-footer" inert={loading}>
+<div class="safe-footer-bar relative flex h-11 shrink-0 items-center gap-2 {saveLine ? 'max-sm:h-auto max-sm:pt-6' : 'max-sm:h-12 short:max-sm:h-11'} max-sm:gap-1 border-t border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel)] px-2 sm:px-4" data-testid="editor-footer" inert={loading}>
   <!-- In a conflict the properties are part of what is being resolved: they wait, dimmed, until it is.
        On a phone each property wrapper takes an equal share (flex-1 basis-0, as the «…» wrapper below
        already did): shrink-to-content left the folder cell 44px wide, and its word ran over the tag icon. -->

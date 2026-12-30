@@ -109,7 +109,7 @@
         <FilterChip
           bind:element={chipEls[tag]}
           active={$boardTag === tag}
-          class="{shown.includes(tag) ? '' : 'invisible absolute left-0 top-0'} h-9 max-w-[12rem] shrink-0 {$boardTag === tag ? 'ui-selected' : ''}"
+          class="{shown.includes(tag) ? '' : 'invisible absolute left-0 top-0'} h-8 max-w-[12rem] shrink-0 font-normal normal-case tracking-normal {$boardTag === tag ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => choose(tag)}
         >
           {tag}
@@ -123,7 +123,7 @@
           data-testid="board-tags-more"
           aria-haspopup="dialog"
           aria-expanded={open}
-          class="h-9 max-sm:h-11 max-w-[8rem] shrink-0 sm:max-w-none {$boardTag ? 'ui-selected' : ''}"
+          class="h-8 max-sm:h-11 max-w-[8rem] shrink-0 font-normal normal-case tracking-normal sm:max-w-none {$boardTag ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={toggle}
         >
           <span class="min-w-0 truncate sm:hidden">{$boardTag || $localizedText.app.board.tagsLabel}</span>

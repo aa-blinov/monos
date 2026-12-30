@@ -5,6 +5,7 @@
   import { fetchSearchPage } from '../lib/search-results.js';
   import { loadTagsRequest } from '../lib/sidebar-api.js';
   import { localizedText } from '../lib/strings.js';
+  import { isMacPlatform } from '../lib/shortcut-label.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
@@ -107,6 +108,7 @@
   function newFolder() { dispatch('newFolder'); }
   function newNote() { dispatch('newNote'); }
   $: sidebarToggleLabel = sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
+  const searchShortcut = isMacPlatform() ? '⌘K' : 'Ctrl K';
   export function openSearch() {
     if (!showSearch || !caps.search) return;
     searchInputEl?.focus();
@@ -117,7 +119,7 @@
      with 8px above and below. The back arrow and the sidebar toggle are the same button in the same place, so
      they must not step down by four pixels when the screen changes. -->
 <header
-  class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] sm:gap-2"
+  class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 items-center gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] sm:gap-2"
   data-sidebar-open={sidebarOpen ? 'true' : 'false'}
 >
   {#if showBack}
@@ -157,7 +159,7 @@
   {#if showSearch}
   {#if caps.search}
   <div class="flex min-w-0 flex-1 items-center">
-  <div class="window-search-wrap relative min-w-0 flex-1">
+  <div class="window-search-wrap relative min-w-0 flex-1 max-w-xl">
     <SearchField
       bind:value={$searchQuery}
       bind:inputEl={searchInputEl}
@@ -189,6 +191,8 @@
           >
             <Bookmark size="12" strokeWidth="1.7" aria-hidden="true" />
           </Button>
+        {:else}
+          <span class="hidden sm:inline-flex pointer-events-none select-none translate-x-6 items-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-1.5 py-0.5 font-mono text-[length:var(--text-whisper)] leading-none text-[var(--text-tertiary)]" aria-hidden="true">{searchShortcut}</span>
         {/if}
       </svelte:fragment>
     </SearchField>
@@ -252,7 +256,7 @@
     bare
     data-testid="header-quick-note"
     on:click={createQuickNote}
-    class="{isCloud ? 'hidden sm:inline-flex' : 'inline-flex'} h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+    class="{isCloud ? 'hidden sm:inline-flex' : 'inline-flex'} h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
     label={$localizedText.sidebar.quickNoteFromClipboard}
   >
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />

@@ -221,7 +221,7 @@
       </div>
     </div>
 
-    <Card padding="none" bare class="flex flex-1 flex-col gap-6 rounded-ui sm:flex-none sm:border sm:border-line sm:bg-surface sm:p-6 sm:shadow-rest">
+    <Card padding="none" bare class="flex flex-1 flex-col gap-6 rounded-ui sm:flex-none sm:border sm:border-[var(--monos-hairline)] sm:bg-surface sm:p-6 sm:shadow-rest">
       {#if initialError}
         <div class="space-y-3">
           <Notice tone="danger">{cloudErrorText(initialError, $localizedText)}</Notice>
@@ -271,7 +271,7 @@
               </nav>
             </div>
             <Separator />
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
           </div>
         </form>
       {/if}
@@ -315,7 +315,7 @@
               <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.inviteView.toLogin}</Link>
             </nav>
             <Separator />
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.inviteView.submit}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.inviteView.submit}</Button>
           </div>
         </form>
       {/if}

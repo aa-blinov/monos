@@ -84,7 +84,7 @@
   --aqua: var(--ui-success);
   --text-whisper: var(--ui-text-whisper);
   --text-whisper-lg: var(--ui-text-whisper-lg);
-  --ui-font: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+  --ui-font: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
 
   /* The colour of text that says "error", "warning" or "done". The raw palette colours are fills (a dot, a border);
      as text on paper or on a tinted banner they fall to 2.5:1 on some palettes. The kit's `-text` variants are
@@ -99,8 +99,11 @@
   --monos-cta: color-mix(in srgb, var(--ui-warning) 74%, black);
   --monos-cta-hover: color-mix(in srgb, var(--ui-warning) 66%, black);
   --monos-cta-ink: #ffffff;
+  --monos-hairline: color-mix(in srgb, var(--border-subtle) 55%, transparent);
+  --monos-sidebar-bg: color-mix(in srgb, var(--bg-secondary) 44%, var(--bg-primary));
+  --monos-card-border: color-mix(in srgb, var(--border-subtle) 65%, transparent);
   --monos-card-bg: color-mix(in srgb, var(--ui-bg) 52%, white);
-  --monos-card-shadow: 0 1px 2px rgba(40, 32, 24, 0.06), 0 1px 1px rgba(40, 32, 24, 0.03);
+  --monos-card-shadow: 0 1px 2px rgba(40, 32, 24, 0.04), 0 4px 12px rgba(40, 32, 24, 0.03);
 }
 
 :root[data-mode="dark"] {
@@ -110,8 +113,11 @@
   --monos-cta: color-mix(in srgb, var(--ui-warning) 90%, white);
   --monos-cta-hover: color-mix(in srgb, var(--ui-warning) 80%, white);
   --monos-cta-ink: #141211;
+  --monos-hairline: color-mix(in srgb, var(--border-subtle) 62%, transparent);
+  --monos-sidebar-bg: color-mix(in srgb, var(--bg-secondary) 52%, var(--bg-primary));
+  --monos-card-border: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --monos-card-bg: color-mix(in srgb, var(--ui-surface) 62%, var(--ui-bg));
-  --monos-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --monos-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
 }
 
 /* The kit themes set color-scheme at the root; Monos keeps that on form
@@ -147,7 +153,7 @@
   body {
     @apply bg-[var(--bg-primary)] text-[var(--text-primary)] transition-none;
     overscroll-behavior-y: none;
-    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
   }
 
   button, a, input, select, textarea, summary,
@@ -157,15 +163,15 @@
   }
 
   h1 {
-    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
     @apply text-xl font-bold tracking-tight;
   }
   h2 {
-    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
     @apply text-lg font-bold tracking-tight;
   }
   h3 {
-    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
     @apply text-base font-bold tracking-tight;
   }
 
@@ -236,11 +242,11 @@ button, a, input, select, textarea, summary,
 }
 
 .font-serif {
-  font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
 }
 
 .font-sans {
-  font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
 }
 
 .font-mono {
@@ -564,6 +570,21 @@ textarea::placeholder,
    below sm they take the field's full 44px height: 24px high was a miss for a thumb inside a 44px field.
    The width stays 24px — widening both buttons in the ~170px phone header left the typed text a few
    letters wide (measured). */
+.monos-search-field input[type="search"] {
+  border-color: transparent;
+  background-color: color-mix(in srgb, var(--bg-secondary) 72%, var(--bg-primary));
+}
+
+.monos-search-field input[type="search"]:hover:not(:disabled):not(:focus) {
+  background-color: var(--bg-secondary);
+}
+
+.monos-search-field input[type="search"]:focus {
+  border-color: var(--border-strong);
+  background-color: var(--bg-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-strong) 45%, transparent);
+}
+
 @media (max-width: 639px) {
   .monos-search-field button {
     min-height: 2.75rem;

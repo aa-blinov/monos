@@ -78,6 +78,7 @@
   // raw `<<<<<<<` lines are never shown as the note's text. The stores key by the
   // note identity (the ref id; in Local that is the path itself).
   $: inConflict = (Boolean(noteKey(note)) && $conflictedNotes.has(noteKey(note))) || note?.conflict === true || hasConflictMarkers(note?.excerpt);
+  $: hasCustomColor = Boolean(note?.color);
   $: accent = note?.color || 'var(--border-subtle)';
   $: tags = Array.isArray(note?.tags) ? note.tags : [];
   $: compactTags = tags.slice(0, 2);
@@ -99,10 +100,12 @@
   $: openedDate = relativeDay(cardDateValue, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday });
   $: openedDateTime = cardDateTime(cardDateValue);
   $: openedDateTitle = cardDateValue ? `${cardDatePrefix} ${cardDateTitle(cardDateValue, $locale)}` : '';
-  $: cardStyle = `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 13%, transparent); --note-glow: color-mix(in srgb, ${accent} 18%, transparent);`;
+  $: cardStyle = hasCustomColor
+    ? `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 11%, transparent); --note-glow: color-mix(in srgb, ${accent} 16%, transparent);`
+    : `--note-accent: ${accent};`;
   $: cardClass = compact
-    ? 'note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))]'
-    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_55%,var(--border-subtle))] sm:px-4 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-xl sm:hover:shadow-black/10';
+    ? 'note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))]'
+    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))] sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-lg sm:hover:shadow-black/5';
 </script>
 
 <div
@@ -124,8 +127,10 @@
   on:dragover={(event) => { event.preventDefault(); dispatch('dragOver', { note, event }); }}
   on:drop={(event) => dispatch('drop', { note, event })}
 >
-  <span class="pointer-events-none absolute inset-0 bg-[var(--note-tint)] opacity-70 transition group-hover:opacity-100"></span>
-  <span class="pointer-events-none absolute -right-12 -top-16 h-32 w-32 rounded-full bg-[var(--note-glow)] blur-2xl"></span>
+  {#if hasCustomColor}
+    <span class="pointer-events-none absolute inset-0 bg-[var(--note-tint)] opacity-75 transition group-hover:opacity-100"></span>
+    <span class="pointer-events-none absolute -right-12 -top-16 h-32 w-32 rounded-full bg-[var(--note-glow)] blur-2xl"></span>
+  {/if}
 
   <!-- `line-clamp` sets its own display: a `block` beside it wins and the title runs to any length. -->
   <span class="relative shrink-0 font-serif line-clamp-2 {compact ? 'text-base' : 'text-lg sm:text-xl'} font-bold leading-tight tracking-tight break-words">
@@ -170,13 +175,13 @@
       {#if visibleTags.length > 0}
         <span class="flex min-w-0 gap-1.5 overflow-hidden">
           {#each visibleTags as tag}
-            <span class="min-w-0 truncate rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
+            <span class="min-w-0 truncate rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
               #{tag}
             </span>
           {/each}
           <!-- The rest are counted here too: a card that showed two of five tags said the note had two. -->
           {#if hiddenTagCount > 0}
-            <span class="shrink-0 rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
+            <span class="shrink-0 rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
               +{hiddenTagCount}
             </span>
           {/if}
@@ -197,12 +202,12 @@
       <span class="flex h-6 min-w-0 flex-wrap gap-1.5 overflow-hidden">
       {#if visibleTags.length > 0}
         {#each visibleTags as tag}
-          <span class="rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
+          <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
             #{tag}
           </span>
         {/each}
         {#if hiddenTagCount > 0}
-          <span class="rounded-ui border border-[color-mix(in_srgb,var(--ui-accent)_26%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--ui-accent)_9%,var(--bg-primary))] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
+          <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
             +{hiddenTagCount}
           </span>
         {/if}

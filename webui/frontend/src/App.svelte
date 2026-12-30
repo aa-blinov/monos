@@ -1387,7 +1387,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           {settingsOpen}
         />
         {#if !isMobile && $sidebarOpen}
-          <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-px bg-[var(--border-subtle)]"></span>
+          <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-px bg-[var(--monos-hairline)]"></span>
           <span role="presentation" on:pointerdown={startSidebarResize} on:mousedown={startSidebarResize} on:dblclick={resetSidebarWidth}>
             <IconButton
               bare
@@ -1561,7 +1561,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                 <NoteBoard
                   notes={$homeRecentNotes}
                   mobile={isMobile}
-                  showCreateCard={true}
+                  showCreateCard={false}
                   on:createFolder={() => sidebarComponent?.openNewFolder?.()}
                   on:createNote={openNewNoteFlow}
                   on:openFull={(e) => openRecentNote(e.detail)}

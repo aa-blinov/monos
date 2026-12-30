@@ -177,7 +177,7 @@
 </script>
 
 <svelte:window on:click={closeMoreOnOutsideClick} on:keydown={closeMoreOnEscape} />
-<div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))]" role="presentation" on:mousedown|preventDefault data-more-tools>
+<div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel,var(--bg-primary))]" role="presentation" on:mousedown|preventDefault data-more-tools>
   <div class="relative min-w-0 flex-1">
   {#if toolbarRunsPast}
     <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[var(--note-page-panel,var(--bg-primary))] to-transparent lg:hidden" aria-hidden="true" data-testid="toolbar-more-hint"></span>
@@ -187,33 +187,33 @@
   <!-- Undo and redo are keyboard actions, and on a phone the row opens with what a thumb reaches for: bold and
        italic. The pair waits in «…» there, so nothing is lost. -->
   <span class="contents max-sm:hidden">
-    <IconButton bare on:click={() => run('undo')} disabled={!canUndo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-    <IconButton bare on:click={() => run('redo')} disabled={!canRedo} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-    <span class="w-px h-5 bg-[var(--border-subtle)] mx-1 sm:mx-1.5"></span>
+    <IconButton bare on:click={() => run('undo')} disabled={!canUndo} class="p-1.5 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.undo)}><Undo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+    <IconButton bare on:click={() => run('redo')} disabled={!canRedo} class="p-1.5 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition disabled:opacity-20" label={shortcutLabel($localizedText.richEditor.redo)}><Redo2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+    <span class="w-px h-4 bg-[var(--monos-hairline)] mx-1 sm:mx-1.5"></span>
   </span>
 
-  <IconButton bare on:click={() => run('toggleBold')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bold ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.bold)}><Bold size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <IconButton bare on:click={() => run('toggleItalic')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.italic ? 'bg-[var(--bg-secondary)]' : ''}" label={shortcutLabel($localizedText.richEditor.italic)}><Italic size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <span class="w-px h-5 bg-[var(--border-subtle)] mx-1 sm:mx-1.5"></span>
+  <IconButton bare on:click={() => run('toggleBold')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {active.bold ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={shortcutLabel($localizedText.richEditor.bold)}><Bold size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleItalic')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {active.italic ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={shortcutLabel($localizedText.richEditor.italic)}><Italic size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <span class="w-px h-4 bg-[var(--monos-hairline)] mx-1 sm:mx-1.5"></span>
 
-  <IconButton bare on:click={() => run('toggleHeading', { level: 1 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 1 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading1}><Heading1 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <IconButton bare on:click={() => run('toggleHeading', { level: 2 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.heading === 2 ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.heading2}><Heading2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <span class="w-px h-5 bg-[var(--border-subtle)] mx-1 sm:mx-1.5"></span>
+  <IconButton bare on:click={() => run('toggleHeading', { level: 1 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {active.heading === 1 ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={$localizedText.richEditor.heading1}><Heading1 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleHeading', { level: 2 })} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {active.heading === 2 ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={$localizedText.richEditor.heading2}><Heading2 size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <span class="w-px h-4 bg-[var(--monos-hairline)] mx-1 sm:mx-1.5"></span>
 
-  <IconButton bare on:click={() => run('toggleBulletList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.bullet ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.bulletList}><List size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <IconButton bare on:click={() => run('toggleOrderedList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.ordered ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.numberedList}><ListOrdered size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <IconButton bare on:click={() => run('toggleTaskList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {active.task ? 'bg-[var(--bg-secondary)]' : ''}" label={$localizedText.richEditor.checklist}><CheckSquare size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleBulletList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {active.bullet ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={$localizedText.richEditor.bulletList}><List size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleOrderedList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {active.ordered ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={$localizedText.richEditor.numberedList}><ListOrdered size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <IconButton bare on:click={() => run('toggleTaskList')} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {active.task ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={$localizedText.richEditor.checklist}><CheckSquare size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
   {#if visibleExtras > 0}
-    <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
+    <span class="w-px h-4 bg-[var(--monos-hairline)] mx-1.5"></span>
     <div class="flex shrink-0 items-center gap-0.5" bind:this={extrasEl} data-testid="toolbar-extras">
       {#each extraTools.slice(0, visibleExtras) as tool (tool.id)}
-        <IconButton bare on:click={tool.run} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {tool.on ? 'bg-[var(--bg-secondary)]' : ''}" label={tool.label}><svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
+        <IconButton bare on:click={tool.run} class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {tool.on ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}" label={tool.label}><svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" /></IconButton>
       {/each}
     </div>
   {/if}
   {#if active.table || active.codeBlock}
     <!-- Tools for the block the caret is in sit in the same row, so the text never jumps when they appear. -->
-    <span class="w-px h-5 bg-[var(--border-subtle)] mx-1.5"></span>
+    <span class="w-px h-4 bg-[var(--monos-hairline)] mx-1.5"></span>
     <div class="flex shrink-0 items-center gap-1 text-xs" role="group" aria-label={active.table ? $localizedText.richEditor.blockTools.table : $localizedText.richEditor.blockTools.code} data-testid="block-tools">
     <span class="mr-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{active.table ? $localizedText.richEditor.blockTools.table : $localizedText.richEditor.blockTools.code}</span>
     {#if active.table}
@@ -242,12 +242,12 @@
   <!-- The view of the text: its width and the line spacing. Pinned at the right, so they are always at hand — except
        on a phone, where these four icons pushed the headings and the checklist past the edge, and they wait in «…»
        with their names instead. -->
-  <span class="w-px h-5 max-sm:hidden bg-[var(--border-subtle)] mx-1.5 shrink-0"></span>
+  <span class="w-px h-4 max-sm:hidden bg-[var(--monos-hairline)] mx-1.5 shrink-0"></span>
   <!-- The preset is one press, not four panels: prose wants its own face, measure and leading, and the person
        who writes prose should not hunt for three settings before the first paragraph. -->
   <IconButton bare
     on:click={() => applyWritingPreset({ fontFamily, editorFontSize, contentWidth, lineHeight })}
-    class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition max-sm:hidden"
+    class="p-1.5 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition max-sm:hidden"
     data-testid="writing-preset-button"
     label={$localizedText.settings.presetWriting}
     tooltipText={$localizedText.settings.presetWritingHint}
@@ -258,7 +258,7 @@
     <div class="relative max-sm:hidden shrink-0" data-view-panel={control.id}>
       <IconButton bare
         on:click={() => { viewPanel = viewPanel === control.id ? null : control.id; moreOpen = false; }}
-        class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] transition {viewPanel === control.id ? 'ui-selected' : ''}"
+        class="p-1.5 rounded-ui hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition {viewPanel === control.id ? 'ui-selected' : 'text-[var(--text-secondary)]'}"
         label={control.label}
         tooltipText="{control.label}: {control.options.find((option) => option.value === control.value)?.label || ''}"
       >

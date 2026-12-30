@@ -11,10 +11,9 @@
     Notice,
     SegmentedControl,
     SelectField,
-    Separator,
     TextField,
   } from '@monos/ui';
-  import { ShieldAlert } from 'lucide-svelte';
+  import { ChevronRight, ShieldAlert } from 'lucide-svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import SettingsNav from './SettingsNav.svelte';
   import { themes } from '../lib/themes.js';
@@ -104,6 +103,12 @@
   let mcpTokenBusy = false;
   let mcpAudit = [];
   let mcpAuditLoading = false;
+  let mcpSnippetOpen = false;
+  let mcpTokensOpen = false;
+  let mcpAuditOpen = false;
+  let passwordOpen = false;
+  let sessionsOpen = false;
+  let usersOpen = false;
 
   let currentPassword = '';
   let newPassword = '';
@@ -699,7 +704,7 @@
           />
 
           <div class="space-y-2">
-            <span class="block text-xs uppercase tracking-[0.12em] text-ink-soft">{$localizedText.settings.themeMode}</span>
+            <span class="block text-xs font-medium text-ink-soft">{$localizedText.settings.themeMode}</span>
             <SegmentedControl
               label={$localizedText.settings.themeMode}
               full
@@ -710,7 +715,7 @@
           </div>
 
           <div class="space-y-2">
-            <span class="block text-xs uppercase tracking-[0.12em] text-ink-soft">{$localizedText.settings.colorTheme}</span>
+            <span class="block text-xs font-medium text-ink-soft">{$localizedText.settings.colorTheme}</span>
             <div class="grid grid-cols-3 gap-2 sm:gap-3 xl:grid-cols-6">
               {#each Object.entries(themes) as [key, t]}
                 <Card
@@ -738,77 +743,82 @@
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button variant="secondary" size="sm" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
-            <p class="max-w-lg text-xs leading-relaxed text-ink-faint">{$localizedText.settings.presetWritingHint}</p>
-          </div>
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-1">
+                <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.typographyTitle}</h2>
+                <p class="max-w-lg text-xs leading-relaxed text-ink-faint">{$localizedText.settings.presetWritingHint}</p>
+              </div>
+              <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
+            </div>
 
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
-            <SelectField
-              id="cloud-pref-font"
-              label={$localizedText.settings.font}
-              options={fontSelectOptions}
-              value={$fontFamily}
-              on:change={bindPrefSelect(fontFamily, 'fontFamily')}
-            />
-            <SelectField
-              id="cloud-pref-size"
-              label={$localizedText.settings.size}
-              hint={$localizedText.settings.sizeHint}
-              options={fontSizeSelectOptions}
-              value={$fontSize}
-              on:change={bindPrefSelect(fontSize, 'fontSize')}
-            />
-            <SelectField
-              id="cloud-pref-editor-size"
-              label={$localizedText.settings.fontSize}
-              hint={$localizedText.settings.fontSizeHint}
-              options={editorFontSizeSelectOptions}
-              value={$editorFontSize}
-              on:change={bindPrefSelect(editorFontSize, 'editorFontSize')}
-            />
-            <SelectField
-              id="cloud-pref-tabs"
-              label={$localizedText.settings.tabsToSpaces}
-              options={tabsSelectOptions}
-              value={$tabsToSpaces}
-              on:change={bindPrefSelect(tabsToSpaces, 'tabsToSpaces')}
-            />
-            <SelectField
-              id="cloud-pref-note-mode"
-              label={$localizedText.settings.noteMode}
-              options={noteModeSelectOptions}
-              value={$noteMode}
-              on:change={bindPrefSelect(noteMode, 'noteMode')}
-            />
-            <SelectField
-              id="cloud-pref-content-width"
-              label={$localizedText.richEditor.contentWidth}
-              options={contentWidthSelectOptions}
-              value={$contentWidth}
-              on:change={bindPrefSelect(contentWidth, 'contentWidth')}
-            />
-            <SelectField
-              id="cloud-pref-line-height"
-              label={$localizedText.richEditor.lineHeight}
-              options={lineHeightSelectOptions}
-              value={$lineHeight}
-              on:change={bindPrefSelect(lineHeight, 'lineHeight')}
-            />
-          </div>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+              <SelectField
+                id="cloud-pref-font"
+                label={$localizedText.settings.font}
+                options={fontSelectOptions}
+                value={$fontFamily}
+                on:change={bindPrefSelect(fontFamily, 'fontFamily')}
+              />
+              <SelectField
+                id="cloud-pref-size"
+                label={$localizedText.settings.size}
+                hint={$localizedText.settings.sizeHint}
+                options={fontSizeSelectOptions}
+                value={$fontSize}
+                on:change={bindPrefSelect(fontSize, 'fontSize')}
+              />
+              <SelectField
+                id="cloud-pref-editor-size"
+                label={$localizedText.settings.fontSize}
+                hint={$localizedText.settings.fontSizeHint}
+                options={editorFontSizeSelectOptions}
+                value={$editorFontSize}
+                on:change={bindPrefSelect(editorFontSize, 'editorFontSize')}
+              />
+              <SelectField
+                id="cloud-pref-tabs"
+                label={$localizedText.settings.tabsToSpaces}
+                options={tabsSelectOptions}
+                value={$tabsToSpaces}
+                on:change={bindPrefSelect(tabsToSpaces, 'tabsToSpaces')}
+              />
+              <SelectField
+                id="cloud-pref-note-mode"
+                label={$localizedText.settings.noteMode}
+                options={noteModeSelectOptions}
+                value={$noteMode}
+                on:change={bindPrefSelect(noteMode, 'noteMode')}
+              />
+              <SelectField
+                id="cloud-pref-content-width"
+                label={$localizedText.richEditor.contentWidth}
+                options={contentWidthSelectOptions}
+                value={$contentWidth}
+                on:change={bindPrefSelect(contentWidth, 'contentWidth')}
+              />
+              <SelectField
+                id="cloud-pref-line-height"
+                label={$localizedText.richEditor.lineHeight}
+                options={lineHeightSelectOptions}
+                value={$lineHeight}
+                on:change={bindPrefSelect(lineHeight, 'lineHeight')}
+              />
+            </div>
+          </Card>
         </section>
 
         <section id="cloud-settings-data" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-data">
-          <Card padding="lg" class="space-y-4">
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
             <div class="space-y-1">
-              <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.settings.sections.data}</h2>
+              <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.sections.data}</h2>
               <p class="text-xs leading-relaxed text-ink-soft">{$localizedText.cloud.settings.dataHint}</p>
             </div>
             <div class="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" disabled={exportBusy} loading={exportBusy} on:click={handleExport} data-testid="cloud-export-zip">
+              <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={exportBusy} loading={exportBusy} on:click={handleExport} data-testid="cloud-export-zip">
                 {$localizedText.cloud.settings.exportArchive}
               </Button>
-              <Button variant="secondary" size="sm" disabled={previewBusy || importBusy} loading={previewBusy} on:click={() => importInput?.click()} data-testid="cloud-import-zip-trigger">
+              <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={previewBusy || importBusy} loading={previewBusy} on:click={() => importInput?.click()} data-testid="cloud-import-zip-trigger">
                 {$localizedText.cloud.settings.importArchive}
               </Button>
               <input
@@ -856,14 +866,14 @@
         </section>
 
         <section id="cloud-settings-mcp" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-mcp">
-          <Card padding="lg" class="space-y-4">
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
             <div class="space-y-1">
-              <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.mcp.title}</h2>
+              <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.mcp.title}</h2>
               <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.hint}</p>
             </div>
-            <div role="note" class="flex gap-3 rounded-ui border border-line bg-surface px-4 py-3">
-              <ShieldAlert size="20" strokeWidth="1.7" class="mt-0.5 shrink-0 text-ink" aria-hidden="true" />
-              <p class="text-xs leading-relaxed text-ink">{$localizedText.cloud.mcp.security}</p>
+            <div role="note" class="flex items-start gap-2.5 text-xs leading-relaxed text-ink-soft">
+              <ShieldAlert size="16" strokeWidth="1.7" class="mt-0.5 shrink-0 text-ink-faint" aria-hidden="true" />
+              <p>{$localizedText.cloud.mcp.security}</p>
             </div>
 
             {#if mcpStatus === 'error'}
@@ -886,7 +896,7 @@
                     <div class="text-xs text-ink-soft">{$localizedText.cloud.mcp.endpoint}</div>
                     <div class="flex gap-2">
                       <FieldControl type="text" readonly value={mcp.url} aria-label={$localizedText.cloud.mcp.endpoint} class="font-mono text-xs" />
-                      <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.url, 'url')}>
+                      <Button variant="text" size="md" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(mcp.url, 'url')}>
                         {mcpCopied === 'url' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
                       </Button>
                     </div>
@@ -904,7 +914,7 @@
                           data-testid="cloud-mcp-token-value"
                           class="font-mono text-xs"
                         />
-                        <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcpIssuedToken, 'token')}>
+                        <Button variant="text" size="md" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpIssuedToken, 'token')}>
                           {mcpCopied === 'token' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
                         </Button>
                       </div>
@@ -922,108 +932,155 @@
                     {/if}
                   </div>
 
-                  <div class="space-y-1">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-xs text-ink-soft">{$localizedText.cloud.mcp.snippetLabel}</span>
-                      <Button variant="text" size="sm" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
-                        {mcpCopied === 'snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                      </Button>
-                    </div>
-                    <pre class="overflow-x-auto rounded-ui border border-line bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
+                  <div class="border-t border-[var(--monos-hairline)] pt-2">
+                    <button
+                      type="button"
+                      data-testid="cloud-disclosure-mcp-snippet"
+                      aria-expanded={mcpSnippetOpen}
+                      class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:text-ink"
+                      on:click={() => { mcpSnippetOpen = !mcpSnippetOpen; }}
+                    >
+                      <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetLabel}</span>
+                      <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {mcpSnippetOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+                    </button>
+                    {#if mcpSnippetOpen}
+                      <div class="space-y-2 pb-1 pt-2">
+                        <div class="flex justify-end">
+                          <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
+                            {mcpCopied === 'snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                          </Button>
+                        </div>
+                        <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
+                      </div>
+                    {/if}
                   </div>
 
-              <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="cloud-mcp-renew" on:click={() => { confirmingMcpRenew = true; }}>
-                {$localizedText.cloud.mcp.renew}
-              </Button>
-            </div>
-          {/if}
-
-          <Separator />
-          <div class="space-y-3" data-testid="cloud-mcp-named-tokens">
-            <div class="space-y-1">
-              <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.mcp.namedTokensTitle}</h3>
-              <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.namedTokensHint}</p>
-            </div>
-            <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={handleCreateNamedToken}>
-              <div class="min-w-48 flex-1">
-                <TextField
-                  id="cloud-mcp-token-name"
-                  variant="boxed"
-                  size="sm"
-                  label={$localizedText.cloud.mcp.tokenNameLabel}
-                  placeholder={$localizedText.cloud.mcp.tokenNamePlaceholder}
-                  bind:value={mcpNewTokenName}
-                  disabled={mcpTokenBusy}
-                  data-testid="cloud-mcp-token-name"
-                />
-              </div>
-              <Button variant="secondary" size="sm" type="submit" disabled={mcpTokenBusy || !mcpNewTokenName.trim()} loading={mcpTokenBusy} data-testid="cloud-mcp-token-create">
-                {$localizedText.cloud.mcp.createToken}
-              </Button>
-            </form>
-            {#if mcpNewTokenSecret}
-              <div class="space-y-1 rounded-ui border border-line bg-surface p-3" data-testid="cloud-mcp-named-secret">
-                <div class="flex gap-2">
-                  <FieldControl type="text" readonly value={mcpNewTokenSecret} aria-label={$localizedText.cloud.mcp.token} class="font-mono text-xs" />
-                  <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcpNewTokenSecret, 'named')}>
-                    {mcpCopied === 'named' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                  <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={mcpBusy} data-testid="cloud-mcp-renew" on:click={() => { confirmingMcpRenew = true; }}>
+                    {$localizedText.cloud.mcp.renew}
                   </Button>
                 </div>
-                <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
+              {/if}
+
+          <div class="border-t border-[var(--monos-hairline)] pt-2">
+            <button
+              type="button"
+              data-testid="cloud-disclosure-mcp-tokens"
+              aria-expanded={mcpTokensOpen}
+              class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+              on:click={() => { mcpTokensOpen = !mcpTokensOpen; }}
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-ink">{$localizedText.cloud.mcp.namedTokensTitle}</span>
+                  {#if mcpTokens.length > 0}
+                    <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{mcpTokens.length}</span>
+                  {/if}
+                </div>
+                <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.mcp.namedTokensHint}</p>
               </div>
-            {/if}
-            {#if mcpTokens.length === 0}
-              <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.noTokens}</p>
-            {:else}
-              <ul class="divide-y divide-line rounded-ui border border-line bg-canvas">
-                {#each mcpTokens as tok (tok.id)}
-                  <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                    <div class="min-w-0">
-                      <div class="truncate font-semibold text-ink">{tok.name}</div>
-                      <div class="text-ink-faint">
-                        <span class="font-mono">{tok.tokenPrefix}••••</span>
-                        <span class="ml-2">{tok.lastUsedAt ? $localizedText.cloud.mcp.tokenLastUsed(formatMoment(tok.lastUsedAt)) : $localizedText.cloud.mcp.tokenNeverUsed}</span>
-                      </div>
+              <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {mcpTokensOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+            </button>
+            {#if mcpTokensOpen}
+              <div class="space-y-3 pb-2 pt-3" data-testid="cloud-mcp-named-tokens">
+                <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={handleCreateNamedToken}>
+                  <div class="min-w-48 flex-1">
+                    <TextField
+                      id="cloud-mcp-token-name"
+                      variant="boxed"
+                      size="sm"
+                      label={$localizedText.cloud.mcp.tokenNameLabel}
+                      placeholder={$localizedText.cloud.mcp.tokenNamePlaceholder}
+                      bind:value={mcpNewTokenName}
+                      disabled={mcpTokenBusy}
+                      data-testid="cloud-mcp-token-name"
+                    />
+                  </div>
+                  <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" type="submit" disabled={mcpTokenBusy || !mcpNewTokenName.trim()} loading={mcpTokenBusy} data-testid="cloud-mcp-token-create">
+                    {$localizedText.cloud.mcp.createToken}
+                  </Button>
+                </form>
+                {#if mcpNewTokenSecret}
+                  <div class="space-y-1 rounded-ui border border-[var(--monos-hairline)] bg-surface p-3" data-testid="cloud-mcp-named-secret">
+                    <div class="flex gap-2">
+                      <FieldControl type="text" readonly value={mcpNewTokenSecret} aria-label={$localizedText.cloud.mcp.token} class="font-mono text-xs" />
+                      <Button variant="text" size="md" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpNewTokenSecret, 'named')}>
+                        {mcpCopied === 'named' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                      </Button>
                     </div>
-                    <Button variant="quiet" size="sm" disabled={mcpTokenBusy} on:click={() => handleRevokeNamedToken(tok.id)}>
-                      {$localizedText.cloud.mcp.revokeToken}
-                    </Button>
-                  </li>
-                {/each}
-              </ul>
+                    <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
+                  </div>
+                {/if}
+                {#if mcpTokens.length === 0}
+                  <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.noTokens}</p>
+                {:else}
+                  <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas">
+                    {#each mcpTokens as tok (tok.id)}
+                      <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                        <div class="min-w-0">
+                          <div class="truncate font-semibold text-ink">{tok.name}</div>
+                          <div class="text-ink-faint">
+                            <span class="font-mono">{tok.tokenPrefix}••••</span>
+                            <span class="ml-2">{tok.lastUsedAt ? $localizedText.cloud.mcp.tokenLastUsed(formatMoment(tok.lastUsedAt)) : $localizedText.cloud.mcp.tokenNeverUsed}</span>
+                          </div>
+                        </div>
+                        <Button variant="quiet" size="sm" disabled={mcpTokenBusy} on:click={() => handleRevokeNamedToken(tok.id)}>
+                          {$localizedText.cloud.mcp.revokeToken}
+                        </Button>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
             {/if}
           </div>
 
-          <Separator />
-          <div class="space-y-2" data-testid="cloud-mcp-audit">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.mcp.auditTitle}</h3>
-                <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.auditHint}</p>
+          <div class="border-t border-[var(--monos-hairline)] pt-2">
+            <button
+              type="button"
+              data-testid="cloud-disclosure-mcp-audit"
+              aria-expanded={mcpAuditOpen}
+              class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+              on:click={() => { mcpAuditOpen = !mcpAuditOpen; }}
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-ink">{$localizedText.cloud.mcp.auditTitle}</span>
+                  {#if mcpAudit.length > 0}
+                    <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{mcpAudit.length}</span>
+                  {/if}
+                </div>
+                <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.mcp.auditHint}</p>
               </div>
-              <Button variant="quiet" size="sm" disabled={mcpAuditLoading} on:click={loadMcpTokensAndAudit}>
-                {$localizedText.cloud.mcp.auditRefresh}
-              </Button>
-            </div>
-            {#if mcpAudit.length === 0}
-              <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.auditEmpty}</p>
-            {:else}
-              <ul class="max-h-56 divide-y divide-line overflow-y-auto rounded-ui border border-line bg-canvas text-xs">
-                {#each mcpAudit as row (row.id)}
-                  <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                    <div class="min-w-0">
-                      <span class="font-mono text-ink">{row.toolName || row.method}</span>
-                      {#if row.tokenName}
-                        <span class="ml-2 text-ink-faint">({row.tokenName})</span>
-                      {/if}
-                    </div>
-                    <div class="flex shrink-0 items-center gap-2">
-                      <Badge tone={row.status === 'ok' ? 'neutral' : 'danger'}>{row.status === 'ok' ? $localizedText.cloud.mcp.auditOk : $localizedText.cloud.mcp.auditError}</Badge>
-                      <span class="text-ink-faint">{formatMoment(row.createdAt)}</span>
-                    </div>
-                  </li>
-                {/each}
-              </ul>
+              <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {mcpAuditOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+            </button>
+            {#if mcpAuditOpen}
+              <div class="space-y-2 pb-2 pt-3" data-testid="cloud-mcp-audit">
+                <div class="flex justify-end">
+                  <Button variant="quiet" size="sm" disabled={mcpAuditLoading} on:click={loadMcpTokensAndAudit}>
+                    {$localizedText.cloud.mcp.auditRefresh}
+                  </Button>
+                </div>
+                {#if mcpAudit.length === 0}
+                  <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.auditEmpty}</p>
+                {:else}
+                  <ul class="max-h-56 divide-y divide-[var(--monos-hairline)] overflow-y-auto rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                    {#each mcpAudit as row (row.id)}
+                      <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                        <div class="min-w-0">
+                          <span class="font-mono text-ink">{row.toolName || row.method}</span>
+                          {#if row.tokenName}
+                            <span class="ml-2 text-ink-faint">({row.tokenName})</span>
+                          {/if}
+                        </div>
+                        <div class="flex shrink-0 items-center gap-2">
+                          <Badge tone={row.status === 'ok' ? 'neutral' : 'danger'}>{row.status === 'ok' ? $localizedText.cloud.mcp.auditOk : $localizedText.cloud.mcp.auditError}</Badge>
+                          <span class="text-ink-faint">{formatMoment(row.createdAt)}</span>
+                        </div>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
             {/if}
           </div>
 
@@ -1052,202 +1109,243 @@
         </section>
 
         <section id="cloud-settings-account" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-account">
-          <Card padding="lg" class="space-y-4">
-            <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.settings.sections.account}</h2>
+          <Card padding="lg" class="space-y-4 !border-[var(--monos-hairline)]">
+            <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.sections.account}</h2>
             {#if user}
-              <div class="flex items-center gap-3">
-                <Avatar name={user.email} size="md" />
-                <div class="min-w-0 space-y-1">
-                  <p class="truncate text-sm font-bold text-ink" data-testid="cloud-account-email">{user.email}</p>
-                  <span data-testid="cloud-account-role">
-                    <Badge tone={isOwner ? 'accent' : 'neutral'} dot={isOwner}>{roleLabel}</Badge>
-                  </span>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex min-w-0 items-center gap-3">
+                  <Avatar name={user.email} size="md" />
+                  <div class="min-w-0 space-y-1">
+                    <p class="truncate text-sm font-semibold text-ink" data-testid="cloud-account-email">{user.email}</p>
+                    <span data-testid="cloud-account-role">
+                      <Badge tone={isOwner ? 'accent' : 'neutral'} dot={isOwner}>{roleLabel}</Badge>
+                    </span>
+                  </div>
                 </div>
-              </div>
-            {/if}
-
-            <Separator />
-            <form class="space-y-3" on:submit|preventDefault={handleChangePassword} data-testid="cloud-password-form">
-              <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.passwordTitle}</h3>
-              <div class="grid gap-3 sm:grid-cols-3">
-                <TextField id="cloud-pw-current" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.currentPassword} bind:value={currentPassword} disabled={passwordBusy} />
-                <TextField id="cloud-pw-new" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.newPassword} bind:value={newPassword} disabled={passwordBusy} />
-                <TextField id="cloud-pw-confirm" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.confirmPassword} bind:value={confirmNewPassword} disabled={passwordBusy} />
-              </div>
-              <Checkbox id="cloud-pw-revoke-others" bind:checked={revokeOthersOnPassword} disabled={passwordBusy}>
-                {$localizedText.cloud.settings.revokeOtherSessions}
-              </Checkbox>
-              <div>
-                <Button variant="secondary" size="sm" type="submit" disabled={passwordBusy || !currentPassword || !newPassword || !confirmNewPassword} loading={passwordBusy} data-testid="cloud-password-submit">
-                  {$localizedText.cloud.settings.passwordSubmit}
+                <Button variant="secondary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" disabled={logoutBusy} loading={logoutBusy} on:click={handleLogout} data-testid="cloud-settings-logout">
+                  {$localizedText.cloud.logout}
                 </Button>
               </div>
-              {#if passwordStatus}
-                <Notice tone="success">{passwordStatus}</Notice>
+              {#if logoutError}
+                <Notice tone="danger">{logoutError}</Notice>
               {/if}
-              {#if passwordError}
-                <Notice tone="danger">{passwordError}</Notice>
-              {/if}
-            </form>
+            {/if}
 
-            <Separator />
-            <div class="space-y-3" data-testid="cloud-sessions-section">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.sessionsTitle}</h3>
-                  <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.sessionsHint}</p>
-                </div>
-                {#if sessions.length > 1}
-                  <Button variant="quiet" size="sm" disabled={sessionsBusy} on:click={handleRevokeOthers} data-testid="cloud-sessions-revoke-others">
-                    {$localizedText.cloud.settings.sessionRevokeOthers}
-                  </Button>
-                {/if}
-              </div>
-              {#if sessions.length === 0}
-                <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.sessionsEmpty}</p>
-              {:else}
-                <ul class="divide-y divide-line rounded-ui border border-line bg-canvas text-xs">
-                  {#each sessions as sess (sess.id)}
-                    <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2">
-                          <span class="font-semibold text-ink">{describeUserAgent(sess.userAgent)}</span>
-                          {#if sess.current}
-                            <Badge tone="accent">{$localizedText.cloud.settings.sessionCurrent}</Badge>
-                          {/if}
-                        </div>
-                        {#if sess.lastSeenAt}
-                          <div class="text-ink-faint">{$localizedText.cloud.settings.sessionLastSeen(formatMoment(sess.lastSeenAt))}</div>
-                        {/if}
-                      </div>
-                      {#if !sess.current}
-                        <Button variant="quiet" size="sm" disabled={sessionsBusy} on:click={() => handleRevokeSession(sess.id)}>
-                          {$localizedText.cloud.settings.sessionRevoke}
-                        </Button>
-                      {/if}
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-              {#if sessionsStatus}
-                <Notice tone="success">{sessionsStatus}</Notice>
-              {/if}
-              {#if sessionsError}
-                <Notice tone="danger">{sessionsError}</Notice>
+            <div class="border-t border-[var(--monos-hairline)] pt-2">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-password"
+                aria-expanded={passwordOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                on:click={() => { passwordOpen = !passwordOpen; }}
+              >
+                <span class="text-xs font-semibold text-ink">{$localizedText.cloud.settings.passwordTitle}</span>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {passwordOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if passwordOpen}
+                <form class="space-y-3 pb-2 pt-3" on:submit|preventDefault={handleChangePassword} data-testid="cloud-password-form">
+                  <div class="grid gap-3 sm:grid-cols-3">
+                    <TextField id="cloud-pw-current" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.currentPassword} bind:value={currentPassword} disabled={passwordBusy} />
+                    <TextField id="cloud-pw-new" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.newPassword} bind:value={newPassword} disabled={passwordBusy} />
+                    <TextField id="cloud-pw-confirm" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.confirmPassword} bind:value={confirmNewPassword} disabled={passwordBusy} />
+                  </div>
+                  <Checkbox id="cloud-pw-revoke-others" bind:checked={revokeOthersOnPassword} disabled={passwordBusy}>
+                    {$localizedText.cloud.settings.revokeOtherSessions}
+                  </Checkbox>
+                  <div>
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" type="submit" disabled={passwordBusy || !currentPassword || !newPassword || !confirmNewPassword} loading={passwordBusy} data-testid="cloud-password-submit">
+                      {$localizedText.cloud.settings.passwordSubmit}
+                    </Button>
+                  </div>
+                  {#if passwordStatus}
+                    <Notice tone="success">{passwordStatus}</Notice>
+                  {/if}
+                  {#if passwordError}
+                    <Notice tone="danger">{passwordError}</Notice>
+                  {/if}
+                </form>
               {/if}
             </div>
 
-            {#if isOwner}
-              <Separator />
-              <div class="space-y-4" data-testid="cloud-admin-users">
-                <div>
-                  <h3 class="text-xs font-bold text-ink">{$localizedText.cloud.settings.usersTitle}</h3>
-                  <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.usersHint}</p>
-                </div>
-                <form class="space-y-3" on:submit|preventDefault={handleInvite} data-testid="cloud-invite-form">
-                  <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
-                  <div class="flex flex-wrap items-end gap-2">
-                    <div class="min-w-56 flex-1">
-                      <TextField
-                        id="cloud-invite-email"
-                        type="email"
-                        variant="boxed"
-                        size="sm"
-                        label={$localizedText.cloud.inviteEmailLabel}
-                        bind:value={inviteEmail}
-                        disabled={inviteBusy}
-                        data-testid="cloud-invite-email"
-                      />
-                    </div>
-                    <Button variant="secondary" size="sm" type="submit" disabled={inviteBusy || !inviteEmail.trim()} loading={inviteBusy} data-testid="cloud-invite-submit">
-                      {$localizedText.cloud.inviteSend}
-                    </Button>
+            <div class="border-t border-[var(--monos-hairline)] pt-2">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-sessions"
+                aria-expanded={sessionsOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                on:click={() => { sessionsOpen = !sessionsOpen; }}
+              >
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold text-ink">{$localizedText.cloud.settings.sessionsTitle}</span>
+                    {#if sessions.length > 0}
+                      <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{sessions.length}</span>
+                    {/if}
                   </div>
-                  {#if inviteStatus}
-                    <div data-testid="cloud-invite-status">
-                      <Notice tone="success">{inviteStatus}</Notice>
+                  <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.settings.sessionsHint}</p>
+                </div>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {sessionsOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if sessionsOpen}
+                <div class="space-y-3 pb-2 pt-3" data-testid="cloud-sessions-section">
+                  {#if sessions.length > 1}
+                    <div class="flex justify-end">
+                      <Button variant="quiet" size="sm" disabled={sessionsBusy} on:click={handleRevokeOthers} data-testid="cloud-sessions-revoke-others">
+                        {$localizedText.cloud.settings.sessionRevokeOthers}
+                      </Button>
                     </div>
                   {/if}
-                  {#if inviteError}
-                    <div data-testid="cloud-invite-error">
-                      <Notice tone="danger">{inviteError}</Notice>
-                    </div>
-                  {/if}
-                </form>
-
-                <div class="space-y-2">
-                  <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.pendingInvites}</div>
-                  {#if adminInvitations.length === 0}
-                    <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.noPendingInvites}</p>
+                  {#if sessions.length === 0}
+                    <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.sessionsEmpty}</p>
                   {:else}
-                    <ul class="divide-y divide-line rounded-ui border border-line bg-canvas text-xs">
-                      {#each adminInvitations as inv (inv.id)}
+                    <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                      {#each sessions as sess (sess.id)}
                         <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                           <div class="min-w-0">
-                            <div class="truncate font-semibold text-ink">{inv.email}</div>
-                            <div class="text-ink-faint">{$localizedText.cloud.settings.inviteExpires(formatMoment(inv.expiresAt))}</div>
-                          </div>
-                          <Button variant="quiet" size="sm" disabled={adminBusy} on:click={() => handleRevokeInvite(inv.id)}>
-                            {$localizedText.cloud.settings.inviteRevoke}
-                          </Button>
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                </div>
-
-                {#if adminUsers.length > 0}
-                  <div class="space-y-2">
-                    <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.membersLabel}</div>
-                    <ul class="divide-y divide-line rounded-ui border border-line bg-canvas text-xs">
-                      {#each adminUsers as member (member.id)}
-                        <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                          <div class="min-w-0 space-y-0.5">
-                            <div class="truncate font-semibold text-ink">{member.email}</div>
-                            <div class="flex flex-wrap items-center gap-1.5">
-                              <Badge tone={member.role === 'owner' ? 'accent' : 'neutral'}>{member.role === 'owner' ? $localizedText.cloud.settings.roleOwner : $localizedText.cloud.settings.roleMember}</Badge>
-                              {#if member.disabledAt}
-                                <Badge tone="danger">{$localizedText.cloud.settings.statusDisabled}</Badge>
-                              {:else if member.verifiedAt}
-                                <Badge tone="neutral">{$localizedText.cloud.settings.statusActive}</Badge>
-                              {:else}
-                                <Badge tone="neutral">{$localizedText.cloud.settings.statusUnverified}</Badge>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <span class="font-semibold text-ink">{describeUserAgent(sess.userAgent)}</span>
+                              {#if sess.current}
+                                <Badge tone="accent">{$localizedText.cloud.settings.sessionCurrent}</Badge>
                               {/if}
                             </div>
+                            {#if sess.lastSeenAt}
+                              <div class="text-ink-faint">{$localizedText.cloud.settings.sessionLastSeen(formatMoment(sess.lastSeenAt))}</div>
+                            {/if}
                           </div>
-                          {#if member.role !== 'owner' && member.id !== user?.id}
-                            <Button variant="quiet" size="sm" disabled={adminBusy} on:click={() => handleToggleUserDisabled(member)}>
-                              {member.disabledAt ? $localizedText.cloud.settings.enableMember : $localizedText.cloud.settings.disableMember}
+                          {#if !sess.current}
+                            <Button variant="quiet" size="sm" disabled={sessionsBusy} on:click={() => handleRevokeSession(sess.id)}>
+                              {$localizedText.cloud.settings.sessionRevoke}
                             </Button>
                           {/if}
                         </li>
                       {/each}
                     </ul>
-                  </div>
-                {/if}
-                {#if adminError}
-                  <Notice tone="danger">{adminError}</Notice>
-                {/if}
-              </div>
-            {/if}
-
-            <Separator />
-            <div>
-              <Button variant="secondary" size="sm" disabled={logoutBusy} loading={logoutBusy} on:click={handleLogout} data-testid="cloud-settings-logout">
-                {$localizedText.cloud.logout}
-              </Button>
-              {#if logoutError}
-                <div class="mt-2">
-                  <Notice tone="danger">{logoutError}</Notice>
+                  {/if}
+                  {#if sessionsStatus}
+                    <Notice tone="success">{sessionsStatus}</Notice>
+                  {/if}
+                  {#if sessionsError}
+                    <Notice tone="danger">{sessionsError}</Notice>
+                  {/if}
                 </div>
               {/if}
             </div>
 
+            {#if isOwner}
+              <div class="border-t border-[var(--monos-hairline)] pt-2">
+                <button
+                  type="button"
+                  data-testid="cloud-disclosure-users"
+                  aria-expanded={usersOpen}
+                  class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                  on:click={() => { usersOpen = !usersOpen; }}
+                >
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-semibold text-ink">{$localizedText.cloud.settings.usersTitle}</span>
+                      {#if adminUsers.length + adminInvitations.length > 0}
+                        <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{adminUsers.length + adminInvitations.length}</span>
+                      {/if}
+                    </div>
+                    <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.settings.usersHint}</p>
+                  </div>
+                  <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {usersOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+                </button>
+                {#if usersOpen}
+                  <div class="space-y-4 pb-2 pt-3" data-testid="cloud-admin-users">
+                    <form class="space-y-3" on:submit|preventDefault={handleInvite} data-testid="cloud-invite-form">
+                      <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
+                      <div class="flex flex-wrap items-end gap-2">
+                        <div class="min-w-56 flex-1">
+                          <TextField
+                            id="cloud-invite-email"
+                            type="email"
+                            variant="boxed"
+                            size="sm"
+                            label={$localizedText.cloud.inviteEmailLabel}
+                            bind:value={inviteEmail}
+                            disabled={inviteBusy}
+                            data-testid="cloud-invite-email"
+                          />
+                        </div>
+                        <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" type="submit" disabled={inviteBusy || !inviteEmail.trim()} loading={inviteBusy} data-testid="cloud-invite-submit">
+                          {$localizedText.cloud.inviteSend}
+                        </Button>
+                      </div>
+                      {#if inviteStatus}
+                        <div data-testid="cloud-invite-status">
+                          <Notice tone="success">{inviteStatus}</Notice>
+                        </div>
+                      {/if}
+                      {#if inviteError}
+                        <div data-testid="cloud-invite-error">
+                          <Notice tone="danger">{inviteError}</Notice>
+                        </div>
+                      {/if}
+                    </form>
+
+                    <div class="space-y-2">
+                      <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.pendingInvites}</div>
+                      {#if adminInvitations.length === 0}
+                        <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.noPendingInvites}</p>
+                      {:else}
+                        <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                          {#each adminInvitations as inv (inv.id)}
+                            <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                              <div class="min-w-0">
+                                <div class="truncate font-semibold text-ink">{inv.email}</div>
+                                <div class="text-ink-faint">{$localizedText.cloud.settings.inviteExpires(formatMoment(inv.expiresAt))}</div>
+                              </div>
+                              <Button variant="quiet" size="sm" disabled={adminBusy} on:click={() => handleRevokeInvite(inv.id)}>
+                                {$localizedText.cloud.settings.inviteRevoke}
+                              </Button>
+                            </li>
+                          {/each}
+                        </ul>
+                      {/if}
+                    </div>
+
+                    {#if adminUsers.length > 0}
+                      <div class="space-y-2">
+                        <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.membersLabel}</div>
+                        <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-canvas text-xs">
+                          {#each adminUsers as member (member.id)}
+                            <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                              <div class="min-w-0 space-y-0.5">
+                                <div class="truncate font-semibold text-ink">{member.email}</div>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                  <Badge tone={member.role === 'owner' ? 'accent' : 'neutral'}>{member.role === 'owner' ? $localizedText.cloud.settings.roleOwner : $localizedText.cloud.settings.roleMember}</Badge>
+                                  {#if member.disabledAt}
+                                    <Badge tone="danger">{$localizedText.cloud.settings.statusDisabled}</Badge>
+                                  {:else if member.verifiedAt}
+                                    <Badge tone="neutral">{$localizedText.cloud.settings.statusActive}</Badge>
+                                  {:else}
+                                    <Badge tone="neutral">{$localizedText.cloud.settings.statusUnverified}</Badge>
+                                  {/if}
+                                </div>
+                              </div>
+                              {#if member.role !== 'owner' && member.id !== user?.id}
+                                <Button variant="quiet" size="sm" disabled={adminBusy} on:click={() => handleToggleUserDisabled(member)}>
+                                  {member.disabledAt ? $localizedText.cloud.settings.enableMember : $localizedText.cloud.settings.disableMember}
+                                </Button>
+                              {/if}
+                            </li>
+                          {/each}
+                        </ul>
+                      </div>
+                    {/if}
+                    {#if adminError}
+                      <Notice tone="danger">{adminError}</Notice>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+
             {#if desktopBridge}
-              <Separator />
-              <div class="space-y-3" data-testid="cloud-desktop-section">
+              <div class="space-y-3 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-desktop-section">
                 <div class="space-y-1">
-                  <h3 class="text-xs font-bold uppercase tracking-[0.2em] text-ink-soft">{$localizedText.cloud.desktop.title}</h3>
+                  <h3 class="text-xs font-semibold text-ink">{$localizedText.cloud.desktop.title}</h3>
                   <p class="text-xs text-ink-soft">{$localizedText.cloud.desktop.hint}</p>
                 </div>
                 <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={connectDesktopCloud}>

@@ -195,6 +195,7 @@ test('full Cloud parity: folders, rename+relink, search, tags, properties, favor
   expect(exportRes.ok()).toBeTruthy();
   shared.exportZip = Buffer.from(await exportRes.body());
 
+  await page.getByTestId('cloud-disclosure-users').click();
   await page.getByTestId('cloud-invite-email').fill(MEMBER.email);
   await page.getByTestId('cloud-invite-submit').click();
   await expect(page.getByTestId('cloud-invite-status')).toBeVisible({ timeout: 10000 });

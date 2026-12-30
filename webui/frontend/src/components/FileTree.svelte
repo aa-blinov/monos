@@ -200,7 +200,7 @@
             <svelte:component this={iconMap[node.icon]} size="14" />
           </span>
         {:else}
-          <Icon.FileText class="h-3 w-3 shrink-0 opacity-30" strokeWidth="1.7" aria-hidden="true" />
+          <Icon.FileText class="h-3 w-3 shrink-0 opacity-45" strokeWidth="1.7" aria-hidden="true" />
         {/if}
       {/if}
     </span>
@@ -232,7 +232,7 @@
   </div>
 
   {#if node.is_dir && isExpanded && node.children}
-    <div class="ml-2.5 border-l border-[var(--border-subtle)] pl-1.5 lg:ml-3 lg:pl-2">
+    <div class="ml-2.5 border-l border-[var(--monos-hairline)] pl-1.5 lg:ml-3 lg:pl-2">
       <!-- A refresh keeps stale rows usable; only an empty folder needs the placeholder. -->
       {#if node.children_loading && node.children.length === 0}
         <div class="px-2 py-1 text-xs text-[var(--text-tertiary)]" role="status">{$localizedText.sidebar.loading}</div>

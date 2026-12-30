@@ -1380,7 +1380,7 @@
     width=""
     scroll={false}
     bordered={false}
-    class="relative overflow-hidden bg-[var(--bg-primary)]"
+    class="relative overflow-hidden bg-[var(--monos-sidebar-bg)]"
     role="presentation"
     on:contextmenu={handleBackgroundRightClick}
   >
@@ -1447,7 +1447,7 @@
       <!-- Without pins this is the app's top row, so "Create" lines up with the sidebar toggle. Once pins push the
            tree down, a 56px row is just empty space: the heading keeps its 32px reading height instead. -->
       <div class="window-sidebar-tree-heading window-drag-bar flex min-h-14 items-center justify-between gap-3 {$pinnedNotes.length > 0 ? 'max-lg:min-h-8 lg:min-h-8' : ''}">
-        <p class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] lg:text-[length:var(--text-whisper-lg)] lg: tracking-[0.2em]">{$localizedText.sidebar.knowledgeTree}</p>
+        <p class="text-xs font-semibold normal-case tracking-normal text-[var(--text-secondary)]">{$localizedText.sidebar.knowledgeTree}</p>
         <Button
           variant="text"
           size="sm"
@@ -1554,7 +1554,7 @@
   {/if}
 
   <!-- Stats Footer -->
-  <div class="{mobile ? 'safe-sidebar-footer flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-4 pb-6 pt-3' : 'flex shrink-0 flex-col gap-1 border-t border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-whisper-lg)] uppercase'} tracking-[0.12em]">
+  <div class="{mobile ? 'safe-sidebar-footer flex shrink-0 flex-col gap-1 border-t border-[var(--monos-hairline)] px-4 pb-6 pt-3' : 'flex shrink-0 flex-col gap-1 border-t border-[var(--monos-hairline)] px-3 py-2 text-xs'}">
     {#if mobile}
       <!-- Three rows, as on a desktop: Other, Terminal, Settings. The tools and the trash live in Other. -->
       <div class="flex flex-col gap-0.5" data-testid="phone-tools">
@@ -1607,7 +1607,7 @@
         </SidebarItem>
       </div>
     {:else}
-      <span class="text-[var(--text-secondary)]">
+      <span class="px-2 text-xs normal-case tracking-normal text-[var(--text-tertiary)]">
         {selectedNoteCount > 0 ? $localizedText.sidebar.selectedNotes(selectedNoteCount) : $localizedText.sidebar.notes(tree ? totalNotes : 0)}
       </span>
       <div class="flex flex-col gap-0.5">
@@ -2016,7 +2016,7 @@
   :global(.template-preview h1) {
     margin-bottom: 1.25rem;
     color: var(--text-primary);
-    font-family: var(--font-family, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
     font-size: 1.25rem;
     font-weight: 600;
     line-height: 1.25;

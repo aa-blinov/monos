@@ -141,7 +141,7 @@
           {$localizedText.templates.hint}
         </p>
       </div>
-      <Button variant="primary" size="md" class="shrink-0" on:click={openNewTemplate}>
+      <Button variant="primary" size="md" class="monos-cta shrink-0 font-semibold normal-case tracking-normal" on:click={openNewTemplate}>
         <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
         <span>{$localizedText.templates.newTemplate}</span>
       </Button>
@@ -154,7 +154,7 @@
     <div class="grid gap-4">
       <section>
         <div class="mb-4">
-          <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.libraryTitle}</h2>
+          <h2 class="text-sm font-semibold normal-case tracking-normal text-[var(--text-primary)]">{$localizedText.templates.libraryTitle}</h2>
         </div>
 
         <div class="space-y-6">
@@ -162,13 +162,13 @@
             <section>
               <div class="mb-3">
                 <div class="flex items-center gap-3">
-                  <h3 class="shrink-0 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{group.title}</h3>
-                  <span class="h-px flex-1 bg-[var(--border-subtle)]"></span>
+                  <h3 class="shrink-0 text-xs font-semibold normal-case tracking-normal text-[var(--text-secondary)]">{group.title}</h3>
+                  <span class="h-px flex-1 bg-[var(--monos-hairline)]"></span>
                 </div>
               </div>
               <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
                 {#each group.templates as template (template.id)}
-                  <article class="rounded-ui border border-[var(--border-subtle)] p-4 opacity-100 {template.hidden ? 'opacity-55' : ''}">
+                  <article class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4 [box-shadow:var(--monos-card-shadow)] opacity-100 {template.hidden ? 'opacity-55' : ''}">
                     <div class="flex items-start justify-between gap-3">
                       <div class="min-w-0">
                         <h4 class="break-words font-serif text-lg tracking-tight">{template.title}</h4>
@@ -176,7 +176,7 @@
                     </div>
                     <div class="mt-3 flex flex-wrap gap-1.5">
                       {#each template.tags as tag}
-                        <span class="rounded-ui border border-[var(--border-subtle)] px-2 py-0.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">#{tag}</span>
+                        <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">#{tag}</span>
                       {/each}
                     </div>
                     <!-- The card is for making a note: creation is the first, bold word; hiding waits after it as a quiet
@@ -184,7 +184,7 @@
                          «Новый шаблон» above — and the cards stay words. -->
                     <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
                       {#if !template.hidden}
-                        <Button variant="text" size="sm" class="px-0 font-bold" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                        <Button variant="text" size="sm" class="px-0 font-semibold normal-case tracking-normal" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
                       {:else}
                         <span></span>
                       {/if}
@@ -208,17 +208,17 @@
 
       <section>
         <div class="mb-4">
-          <h2 class="text-xs font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.templates.myTemplates}</h2>
+          <h2 class="text-sm font-semibold normal-case tracking-normal text-[var(--text-primary)]">{$localizedText.templates.myTemplates}</h2>
         </div>
 
         {#if filteredCustomTemplates.length === 0}
-          <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
+          <div class="rounded-ui border border-dashed border-[var(--monos-hairline)] px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
             {$localizedText.templates.noCustomTemplates}
           </div>
         {:else}
           <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
             {#each filteredCustomTemplates as template (template.id)}
-              <article class="rounded-ui border border-[var(--border-subtle)] p-4">
+              <article class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4 [box-shadow:var(--monos-card-shadow)]">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
                     <h3 class="break-words font-serif text-lg tracking-tight">{template.title}</h3>
@@ -237,11 +237,11 @@
                 </div>
                 <div class="mt-3 flex flex-wrap gap-1.5">
                   {#each template.tags as tag}
-                    <span class="rounded-ui border border-[var(--border-subtle)] px-2 py-0.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">#{tag}</span>
+                    <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">#{tag}</span>
                   {/each}
                 </div>
                 <div class="mt-4 flex justify-end">
-                  <Button variant="text" size="sm" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                  <Button variant="text" size="sm" class="font-semibold normal-case tracking-normal" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
                 </div>
               </article>
             {/each}
