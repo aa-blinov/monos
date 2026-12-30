@@ -58,6 +58,8 @@ test('sqlite auth repository enforces single owner, atomic verify/recovery, and 
   const auth2 = createSqliteAuthRepository(h2);
   assert.equal(auth2.findUserByEmail('owner@example.com').id, owner.id);
   assert.equal(auth2.findUserById(member.id).passwordHash, 'hm2');
+  assert.equal(auth2.findUserById(undefined), null);
+  assert.equal(auth2.isUserDisabled(undefined), false);
   assert.ok(auth2.findSession({ tokenHash: 'sess-owner', now: NOW + 500 }));
   assert.equal(auth2.findSession({ tokenHash: 'sess-member', now: NOW + 500 }), null);
 });

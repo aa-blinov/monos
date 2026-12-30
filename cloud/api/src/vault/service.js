@@ -2408,10 +2408,13 @@ export function createVaultService({
       }
       const targetEmail = String(email || '').trim().toLowerCase();
       const targetUser = await authRepo.findUserByEmail(targetEmail);
+      if (!targetUser) {
+        throw new CloudError(404, 'user_not_found', 'No verified user found with that email');
+      }
       const targetDisabled = typeof authRepo.isUserDisabled === 'function'
-        ? await authRepo.isUserDisabled(targetUser?.id)
-        : Boolean(targetUser?.disabledAt);
-      if (!targetUser || targetDisabled || !Number.isInteger(targetUser.verifiedAt)) {
+        ? await authRepo.isUserDisabled(targetUser.id)
+        : Boolean(targetUser.disabledAt);
+      if (targetDisabled || !Number.isInteger(targetUser.verifiedAt)) {
         throw new CloudError(404, 'user_not_found', 'No verified user found with that email');
       }
       if (targetUser.id === userId) {

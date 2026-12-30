@@ -191,6 +191,7 @@ export function createSqliteAuthRepository(handle) {
     },
 
     findUserById(id) {
+      if (typeof id !== 'string' || !id) return null;
       return mapUser(stmtFindUserById.get(id));
     },
 
@@ -300,6 +301,7 @@ export function createSqliteAuthRepository(handle) {
     },
 
     isUserDisabled(id) {
+      if (typeof id !== 'string' || !id) return false;
       const row = stmtFindUserById.get(id);
       return Boolean(row && row.disabled_at !== null && row.disabled_at !== undefined);
     },
