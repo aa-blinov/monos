@@ -30,4 +30,5 @@ test('cardExcerpt: убирает первый заголовок, если он
   assert.equal(cardExcerpt('#   запуск   monos cloud\n\nКороткий план.', 240, 'Запуск Monos Cloud'), 'Короткий план.');
   assert.equal(cardExcerpt('# Другой заголовок\n\nТекст.', 240, 'Запуск Monos Cloud'), 'Другой заголовок: Текст.');
   assert.equal(cardExcerpt('# Запуск Monos Cloud\n\nТекст.'), 'Запуск Monos Cloud: Текст.');
+  assert.equal(cardExcerpt('Запуск Monos Cloud: Короткий план запуска.', 240, 'Запуск Monos Cloud'), 'Короткий план запуска.');
 });

@@ -73,5 +73,12 @@ export function cardExcerpt(markdown, maxLength = 240, title = '') {
     previous = entry;
     if (out.length > maxLength) break;
   }
+  if (normalizedTitle) {
+    const prefix = `${normalizedTitle}:`;
+    if (out.toLowerCase().startsWith(prefix)) {
+      const rest = out.slice(prefix.length).trimStart();
+      if (rest) out = rest;
+    }
+  }
   return out.length > maxLength ? `${out.slice(0, maxLength - 1).trimEnd()}…` : out;
 }
