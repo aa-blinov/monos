@@ -1,0 +1,140 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-monos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monos}
+      POSTGRES_DB: ${POSTGRES_DB:-monos}
+    volumes:
+      - monos_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-monos} -d ${POSTGRES_DB:-monos}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - monos_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    restart: unless-stopped
+    environment:
+      CLOUD_S3_ACCESS_KEY_ID: ${CLOUD_S3_ACCESS_KEY_ID:-monos}
+      CLOUD_S3_SECRET_ACCESS_KEY: ${CLOUD_S3_SECRET_ACCESS_KEY:-monos-secret}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        cat > /tmp/s3.json <<EOF
+        {"identities":[{"name":"monos","credentials":[{"accessKey":"$${CLOUD_S3_ACCESS_KEY_ID}","secretKey":"$${CLOUD_S3_SECRET_ACCESS_KEY}"}],"actions":["Admin","Read","List","Tagging","Write"]}]}
+        EOF
+        exec weed server -s3 -s3.port=8333 -s3.config=/tmp/s3.json -dir=/data -ip.bind=0.0.0.0
+    volumes:
+      - monos_s3_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null 2>&1 && nc -z 127.0.0.1 8333 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    restart: unless-stopped
+    deploy:
+      replicas: 2
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      CLOUD_HOST: 0.0.0.0
+      CLOUD_PORT: "8001"
+      CLOUD_STATIC_DIR: /app/webui/frontend/dist-cloud
+      CLOUD_TRUST_PROXY: "1"
+      CLOUD_ALLOWED_ORIGINS: ${CLOUD_ALLOWED_ORIGINS:?CLOUD_ALLOWED_ORIGINS is required}
+      CLOUD_BOOTSTRAP_TOKEN: ${CLOUD_BOOTSTRAP_TOKEN:?CLOUD_BOOTSTRAP_TOKEN is required}
+      CLOUD_DATABASE_URL: ${CLOUD_DATABASE_URL:-postgres://monos:monos@postgres:5432/monos}
+      CLOUD_REDIS_URL: ${CLOUD_REDIS_URL:-redis://redis:6379}
+      CLOUD_S3_ENDPOINT: ${CLOUD_S3_ENDPOINT:-http://seaweedfs:8333}
+      CLOUD_S3_REGION: ${CLOUD_S3_REGION:-us-east-1}
+      CLOUD_S3_BUCKET: ${CLOUD_S3_BUCKET:-monos}
+      CLOUD_S3_ACCESS_KEY_ID: ${CLOUD_S3_ACCESS_KEY_ID:-monos}
+      CLOUD_S3_SECRET_ACCESS_KEY: ${CLOUD_S3_SECRET_ACCESS_KEY:-monos-secret}
+      CLOUD_S3_FORCE_PATH_STYLE: "true"
+      CLOUD_MAIL_FROM: ${CLOUD_MAIL_FROM:-}
+      CLOUD_MAIL_WEBHOOK_URL: ${CLOUD_MAIL_WEBHOOK_URL:-}
+      CLOUD_MAIL_WEBHOOK_TOKEN: ${CLOUD_MAIL_WEBHOOK_TOKEN:-}
+      CLOUD_SMTP_HOST: ${CLOUD_SMTP_HOST:-}
+      CLOUD_SMTP_PORT: ${CLOUD_SMTP_PORT:-}
+      CLOUD_SMTP_SECURE: ${CLOUD_SMTP_SECURE:-}
+      CLOUD_SMTP_USER: ${CLOUD_SMTP_USER:-}
+      CLOUD_SMTP_PASS: ${CLOUD_SMTP_PASS:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8001/api/cloud/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      CLOUD_WORKER_HEALTH_HOST: 0.0.0.0
+      CLOUD_WORKER_HEALTH_PORT: "8002"
+      CLOUD_ALLOWED_ORIGINS: ${CLOUD_ALLOWED_ORIGINS:?CLOUD_ALLOWED_ORIGINS is required}
+      CLOUD_BOOTSTRAP_TOKEN: ${CLOUD_BOOTSTRAP_TOKEN:?CLOUD_BOOTSTRAP_TOKEN is required}
+      CLOUD_DATABASE_URL: ${CLOUD_DATABASE_URL:-postgres://monos:monos@postgres:5432/monos}
+      CLOUD_REDIS_URL: ${CLOUD_REDIS_URL:-redis://redis:6379}
+      CLOUD_S3_ENDPOINT: ${CLOUD_S3_ENDPOINT:-http://seaweedfs:8333}
+      CLOUD_S3_REGION: ${CLOUD_S3_REGION:-us-east-1}
+      CLOUD_S3_BUCKET: ${CLOUD_S3_BUCKET:-monos}
+      CLOUD_S3_ACCESS_KEY_ID: ${CLOUD_S3_ACCESS_KEY_ID:-monos}
+      CLOUD_S3_SECRET_ACCESS_KEY: ${CLOUD_S3_SECRET_ACCESS_KEY:-monos-secret}
+      CLOUD_S3_FORCE_PATH_STYLE: "true"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8002/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+
+volumes:
+  monos_pg_data:
+  monos_redis_data:
+  monos_s3_data:

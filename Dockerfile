@@ -21,6 +21,7 @@ RUN npm --prefix cloud/api ci --omit=dev
 COPY package.json ./package.json
 COPY shared ./shared
 COPY cloud/api/drizzle ./cloud/api/drizzle
+COPY cloud/api/scripts ./cloud/api/scripts
 COPY cloud/api/src ./cloud/api/src
 COPY webui/frontend/package.json ./webui/frontend/package.json
 COPY webui/frontend/src/lib/frontmatter.js ./webui/frontend/src/lib/frontmatter.js
