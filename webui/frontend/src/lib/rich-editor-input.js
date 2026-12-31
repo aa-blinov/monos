@@ -3,8 +3,22 @@
 // Lifted out of RichEditor.svelte so the rules can be tested with a fake editor; the component keeps
 // only the prompt's open state and the handleTextInput registration.
 
-import { isMarkdownBurst } from './markdown-burst.js';
 import { markdownToEditorContent } from './markdown-editor-content.js';
+
+const BLOCK_MARKER = /(^|\n)[ \t]{0,3}(#{1,6}[ \t]|[-*+][ \t]|>[ \t]|```|~~~)/;
+const ORDERED_MARKER = /(^|\n)[ \t]{0,3}\d{1,9}[.)][ \t]/;
+const INLINE_MARKER = /\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/;
+
+/**
+ * @param {string} text the text a single input event is about to insert
+ * @returns {boolean} true when the text carries Markdown that should be parsed
+ */
+export function isMarkdownBurst(text) {
+  const value = String(text || '');
+  if (value.length < 2) return false;
+  if (BLOCK_MARKER.test(value) || INLINE_MARKER.test(value)) return true;
+  return value.includes('\n') && ORDERED_MARKER.test(value);
+}
 
 /**
  * The parsed blocks for a text-input burst, or null when the text should insert as typed:

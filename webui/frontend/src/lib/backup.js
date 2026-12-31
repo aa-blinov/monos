@@ -6,22 +6,16 @@
  * bring their notes across without first finding the settings screen.
  */
 
-import { getVaultRuntime } from './vault/runtime.js';
+import { cloudRuntimeFor, getVaultRuntime } from './vault/runtime.js';
 import { capabilityRequired } from './vault/contract.js';
 
 function cloudRuntimeForBackup() {
-  let runtime;
   try {
-    runtime = getVaultRuntime();
+    return cloudRuntimeFor('export');
   } catch (err) {
     if (err?.code === 'vault_runtime_missing') return null;
     throw err;
   }
-  if (runtime?.mode === 'cloud') {
-    runtime.adapter.requireCapability('export');
-    return runtime;
-  }
-  return null;
 }
 
 function archiveNameFromResponse(response) {

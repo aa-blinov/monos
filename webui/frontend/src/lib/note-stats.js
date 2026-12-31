@@ -1,14 +1,22 @@
-// Progress of the task list inside a single note.
-//
-// Counting happens on the Markdown source, not on the editor DOM: both editors
-// (TipTap and the plain source view) write the same `- [ ]` / `- [x]` syntax,
-// so one parser serves both and the number cannot drift from what is saved.
+import { splitFrontmatter } from './frontmatter.js';
 
+const WORDS_PER_MINUTE = 200;
 const TASK_LINE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]/;
-
-// Inline code and fenced blocks hold example checklists; counting them would
-// report progress the note author never wrote.
 const FENCE = /^[ \t]*(?:`{3,}|~{3,})/;
+
+export function wordStats(text) {
+  const safe = splitFrontmatter(text).body;
+  const words = safe.trim() ? safe.trim().split(/\s+/).length : 0;
+  const chars = safe.length;
+  const charsNoSpaces = safe.replace(/\s+/g, '').length;
+  const readingMinutes = words === 0 ? 0 : Math.max(1, Math.ceil(words / WORDS_PER_MINUTE));
+  return { words, chars, charsNoSpaces, readingMinutes };
+}
+
+export function formatReadingTime(minutes) {
+  if (!minutes || minutes < 1) return '< 1 min';
+  return `${Math.round(minutes)} min read`;
+}
 
 export function taskProgress(markdown) {
   const result = { total: 0, done: 0, percent: 0, isComplete: false };
@@ -21,7 +29,6 @@ export function taskProgress(markdown) {
       continue;
     }
     if (inFence) continue;
-
     const match = TASK_LINE.exec(line);
     if (!match) continue;
     result.total += 1;

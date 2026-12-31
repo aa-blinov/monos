@@ -167,65 +167,34 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   onDestroy(() => window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice));
   let systemThemeSignal = 0;
   let routePath = initialRoutePath;
+  const ROUTE_SPECS = [
+    { path: '/tasks', place: 'openTasks', cap: 'tasks', view: 'tasks', title: (t) => t.sidebar?.tasks || '' },
+    { path: '/inbox', place: 'openInbox', cap: 'inbox', view: 'inbox', title: (t) => t.sidebar?.inbox || '' },
+    { path: '/shared', prefix: '/shared/', place: 'openShared', cap: 'shared', view: 'shared', title: (t) => t.sidebar?.shared || '' },
+    { path: '/settings', place: '', cap: 'settings', view: localMode ? 'settings' : 'cloudSettings', title: (t) => t.sidebar?.settings || '' },
+    { path: '/help', place: '', cap: 'help', view: 'help', title: (t) => t.help?.title || '' },
+    { path: '/map', place: 'openMap', cap: 'map', view: 'map', title: (t) => t.map?.title || '' },
+    { path: '/favorites', place: 'openFavorites', cap: 'favorites', view: 'favorites', title: (t) => t.favorites?.title || '' },
+    { path: '/attachments', place: 'openAttachments', cap: 'attachments', view: 'attachments', title: (t) => t.attachments?.title || '' },
+    { path: '/properties', place: 'openProperties', cap: 'properties', view: 'properties', title: (t) => t.properties?.tableTitle || t.properties?.title || '' },
+    { path: '/templates', place: 'openTemplatesManager', cap: 'templates', view: 'templates', title: (t) => t.sidebar?.templates || '' },
+    { path: '/trash', place: 'openTrash', cap: 'trash', view: 'trash', title: (t) => t.sidebar?.trash || '' },
+  ];
+  const matchRouteSpec = (pathname) => ROUTE_SPECS.find((spec) => pathname === spec.path || (spec.prefix && pathname.startsWith(spec.prefix))) || null;
+
   $: isDashboardRoute = routePath === '/';
+  $: matchedRouteSpec = matchRouteSpec(routePath);
   $: isNoteOpen = routePath.startsWith('/notes/');
   $: isSharedNoteOpen = /^\/shared\/(?:note\/[^/]+|[^/]+\/[^/]+)\/?$/.test(routePath.split(/[?#]/)[0]);
   $: showHeaderBack = !isDashboardRoute && (localMode || isMobile || !$sidebarOpen || routePath.startsWith('/shared/'));
-  $: headerSectionTitle = (() => {
-    if (localMode || isDashboardRoute) return '';
-    if (routePath === '/tasks') return $localizedText.sidebar?.tasks || '';
-    if (routePath === '/inbox') return $localizedText.sidebar?.inbox || '';
-    if (routePath === '/shared' || routePath.startsWith('/shared/')) return $localizedText.sidebar?.shared || '';
-    if (routePath === '/settings') return $localizedText.sidebar?.settings || '';
-    if (routePath === '/help') return $localizedText.help?.title || '';
-    if (routePath === '/map') return $localizedText.map?.title || '';
-    if (routePath === '/favorites') return $localizedText.favorites?.title || '';
-    if (routePath === '/attachments') return $localizedText.attachments?.title || '';
-    if (routePath === '/properties') return $localizedText.properties?.tableTitle || $localizedText.properties?.title || '';
-    if (routePath === '/templates') return $localizedText.sidebar?.templates || '';
-    if (routePath === '/trash') return $localizedText.sidebar?.trash || '';
-    return '';
-  })();
+  $: headerSectionTitle = (localMode || isDashboardRoute || !matchedRouteSpec) ? '' : matchedRouteSpec.title($localizedText);
   $: sidebarShowsAccountMenu = !localMode && caps.tree && !isMobile && $sidebarOpen;
-  // Which place behind the sidebar's Library row the open screen is, and whether it is the settings screen. The foot
-  // marks both: without a mark the row looked the same on the board and inside the trash, and the place one had just
-  // opened could not be found again.
-  const placeByRoute = {
-    '/map': 'openMap',
-    '/favorites': 'openFavorites',
-    '/attachments': 'openAttachments',
-    '/properties': 'openProperties',
-    '/templates': 'openTemplatesManager',
-    '/tasks': 'openTasks',
-    '/inbox': 'openInbox',
-    '/shared': 'openShared',
-    '/trash': 'openTrash',
-  };
-  // Cleared on the settings route: the foot marks one place at a time, and a tags/saved-searches panel
-  // left open while Settings opens must not leave the Library row filled beside the Settings row.
   $: currentPlace = routePath === '/settings' ? ''
-    : placeByRoute[routePath]
-      || (routePath.startsWith('/shared/') ? 'openShared' : '')
+    : matchedRouteSpec?.place
       || (tagPanelOpen ? 'openTags' : savedSearchPanelOpen ? 'openSavedSearches' : '');
   $: settingsOpen = routePath === '/settings';
 
-  // A known screen the current vault does not carry shows a truthful
-  // unavailable state instead of mounting a Local screen that would issue
-  // Local requests on mount.
-  const routeCapabilities = {
-    '/settings': 'settings',
-    '/help': 'help',
-    '/trash': 'trash',
-    '/templates': 'templates',
-    '/properties': 'properties',
-    '/favorites': 'favorites',
-    '/attachments': 'attachments',
-    '/map': 'map',
-    '/tasks': 'tasks',
-    '/inbox': 'inbox',
-    '/shared': 'shared',
-  };
-  $: requiredRouteCap = routeCapabilities[routePath] || (routePath.startsWith('/shared/') ? 'shared' : null);
+  $: requiredRouteCap = matchedRouteSpec?.cap || null;
   $: unavailableRoute = requiredRouteCap && !caps[requiredRouteCap] ? routePath : null;
 
   let boardScrollContainer = null;
@@ -241,8 +210,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let showCreateNoteModal = false;
   let createNoteInitialCategory = '';
   let savedQuickNote = null;
-  let quickNoteIssue = '';
-  let syncError = '';
+  let infoModal = null; // { title, message }
   if (!$urlSearchQuery) urlSearchQuery.set(searchParamFromUrl().trim());
   if (caps.search && $urlSearchQuery) $searchQuery = $urlSearchQuery;
 
@@ -314,18 +282,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
   function isKnownAppRoute(pathname) {
     return pathname === '/'
-      || pathname === '/settings'
-      || pathname === '/trash'
-      || pathname === '/templates'
-      || pathname === '/properties'
-      || pathname === '/map'
-      || pathname === '/attachments'
-      || pathname === '/favorites'
-      || pathname === '/tasks'
-      || pathname === '/shared'
-      || pathname.startsWith('/shared/')
-      || pathname === '/help'
-      || pathname.startsWith('/notes/');
+      || pathname.startsWith('/notes/')
+      || Boolean(matchRouteSpec(pathname));
   }
 
   function setRoutePath(pathname) {
@@ -776,29 +734,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       ? null
       : noteRouteParam(routePath) !== null
         ? 'notePage'
-        : routePath === '/settings'
-          ? (localMode ? 'settings' : 'cloudSettings')
-          : routePath === '/help'
-            ? 'help'
-            : routePath === '/tasks'
-              ? 'tasks'
-              : routePath === '/inbox'
-                ? 'inbox'
-                : (routePath === '/shared' || routePath.startsWith('/shared/'))
-                  ? 'shared'
-                  : routePath === '/trash'
-                    ? 'trash'
-                    : routePath === '/templates'
-                      ? 'templates'
-                      : routePath === '/properties'
-                        ? 'properties'
-                        : routePath === '/favorites'
-                          ? 'favorites'
-                          : routePath === '/attachments'
-                            ? 'attachments'
-                            : routePath === '/map'
-                              ? 'map'
-                              : null;
+        : (matchedRouteSpec?.view || null);
 
   $: if (activeViewKey) ensureView(activeViewKey);
 
@@ -1158,15 +1094,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     scheduleBoardScrollRestore();
   }
 
-  async function maybeFillBoardViewport() {
-    if ($noteView !== 'board' || !homeRecentHasMore || homeRecentLoading) return;
-    await tick();
-    const container = document.querySelector('[data-board-scroll]');
-    if (container && container.scrollHeight - container.clientHeight < 640) {
-      void loadHomeRecentNotes({ append: true });
-    }
-  }
-
   function openRecentNote(note) {
     const ref = toNavRef(note, localMode);
     if (!ref) return;
@@ -1256,45 +1183,32 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (refreshTree && sidebarComponent) sidebarComponent.loadTree();
   }
   function goHome() { void showDashboard({ closeSidebar: false }); }
-  async function openSettings() {
+  async function navigateToRoute(path, url = path) {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
     if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/settings');
+    setRoutePath(path);
     clearSearch();
-    navigate('/settings');
+    navigate(url);
   }
-  // From the first-run screen: Settings, opened at the part that does what the person chose.
+  const openSettings = () => navigateToRoute('/settings');
   function openSettingsAt(section) {
     settingsSection.set(section);
-    openSettings();
+    void openSettings();
   }
-  async function openHelp(topic = '') {
-    // The address of a topic, when one is asked for; as an event handler it gets the event, not a topic.
+  const openHelp = (topic = '') => {
     const wanted = typeof topic === 'string' ? topic : '';
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/help');
-    clearSearch();
-    navigate(wanted ? `/help?topic=${wanted}` : '/help');
-  }
-  async function openTrash() {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/trash');
-    clearSearch();
-    navigate('/trash');
-  }
-  async function openTasks() {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/tasks');
-    clearSearch();
-    navigate('/tasks');
-  }
+    return navigateToRoute('/help', wanted ? `/help?topic=${wanted}` : '/help');
+  };
+  const openTrash = () => navigateToRoute('/trash');
+  const openTasks = () => navigateToRoute('/tasks');
+  const openInbox = () => navigateToRoute('/inbox');
+  const openTemplatesManager = () => navigateToRoute('/templates');
+  const openPropertiesView = () => navigateToRoute('/properties');
+  const openFavorites = () => navigateToRoute('/favorites');
+  const openAttachments = () => navigateToRoute('/attachments');
+  const openMap = (focus = '') => navigateToRoute('/map', focus ? `/map?focus=${encodeURIComponent(focus)}` : '/map');
+
   let copySharePrompt = null; // { kind, token, error, busy, password }
 
   async function runDuplicateShare({ kind, token, password = '' }) {
@@ -1349,19 +1263,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     folderShareModal = { folderPath, tab: event?.detail?.tab === 'publish' ? 'publish' : 'collab' };
   }
 
-  async function openInbox() {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/inbox');
-    clearSearch();
-    navigate('/inbox');
-  }
-
   async function openShared(event = null) {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
     const shareId = typeof event?.detail?.shareId === 'string' ? event.detail.shareId.trim() : '';
     const noteShareId = typeof event?.detail?.noteShareId === 'string' ? event.detail.noteShareId.trim() : '';
     const noteId = typeof event?.detail?.noteId === 'string' ? event.detail.noteId.trim() : '';
@@ -1380,9 +1282,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       if (tab) qs.set('tab', tab);
       target = `/shared?${qs.toString()}`;
     }
-    setRoutePath(target.split('?')[0]);
-    clearSearch();
-    navigate(target);
+    return navigateToRoute(target.split('?')[0], target);
   }
   function handleTabSelect(event) {
     const tab = event.detail;
@@ -1407,51 +1307,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       if (neighbor) handleTabSelect({ detail: neighbor });
       else goHome();
     }
-  }
-  async function openTemplatesManager() {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/templates');
-    clearSearch();
-    navigate('/templates');
-  }
-
-  async function openPropertiesView() {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/properties');
-    clearSearch();
-    navigate('/properties');
-  }
-
-  async function openFavorites() {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/favorites');
-    clearSearch();
-    navigate('/favorites');
-  }
-
-  async function openAttachments() {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/attachments');
-    clearSearch();
-    navigate('/attachments');
-  }
-
-  // The map of notes; `focus` is a note to centre on ("Show on the map" in a note's Related panel).
-  async function openMap(focus = '') {
-    const leave = canLeaveNote();
-    if (leave !== true && !(await leave)) return;
-    if (isDashboardRoute) rememberBoardScrollPosition();
-    setRoutePath('/map');
-    clearSearch();
-    navigate(focus ? `/map?focus=${encodeURIComponent(focus)}` : '/map');
   }
 
   function openTagPanel() {
@@ -1518,11 +1373,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     window.addEventListener('pointerup', stopSidebarResize);
     window.addEventListener('mousemove', handleSidebarResize);
     window.addEventListener('mouseup', stopSidebarResize);
-  }
-
-  function applySidebarWidth(width) {
-    setSidebarWidth(width);
-    saveSidebarWidth($sidebarWidth);
   }
 
   function resetSidebarWidth() {
@@ -1856,8 +1706,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:openCreateNote={openNewNoteFlow}
           on:goHome={goHome}
           on:quickNoteSaved={(e) => { savedQuickNote = e.detail; promoteRecentNote(e.detail); if (isMobile) setSidebarOpen(false); }}
-          on:quickNoteIssue={(e) => { quickNoteIssue = e.detail; if (isMobile) setSidebarOpen(false); }}
-          on:syncError={(e) => { syncError = e.detail; if (isMobile) setSidebarOpen(false); }}
+          on:quickNoteIssue={(e) => { infoModal = { title: $localizedText.sidebar.modals.quickNoteNotCreated, message: e.detail }; if (isMobile) setSidebarOpen(false); }}
+          on:syncError={(e) => { infoModal = { title: $localizedText.sidebar.errors.syncFailed, message: e.detail }; if (isMobile) setSidebarOpen(false); }}
           on:syncOk={() => { autoPullState = { ...autoPullState, error: null }; }}
           mobile={isMobile}
           autoPullState={autoPullState}
@@ -2227,33 +2077,18 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     {/await}
   {/if}
 
-  {#if quickNoteIssue}
+  {#if infoModal}
     {#await import('./components/InfoModal.svelte') then infoModule}
       <svelte:component
         this={infoModule.default}
-        title={$localizedText.sidebar.modals.quickNoteNotCreated}
-        message={quickNoteIssue}
+        title={infoModal.title}
+        message={infoModal.message}
         primaryLabel={$localizedText.sidebar.modals.understood}
-        on:close={() => quickNoteIssue = ''}
-        on:primary={() => quickNoteIssue = ''}
+        on:close={() => infoModal = null}
+        on:primary={() => infoModal = null}
       />
     {:catch}
-      {(() => { quickNoteIssue = ''; return ''; })()}
-    {/await}
-  {/if}
-
-  {#if syncError}
-    {#await import('./components/InfoModal.svelte') then infoModule}
-      <svelte:component
-        this={infoModule.default}
-        title={$localizedText.sidebar.errors.syncFailed}
-        message={syncError}
-        primaryLabel={$localizedText.sidebar.modals.understood}
-        on:close={() => syncError = ''}
-        on:primary={() => syncError = ''}
-      />
-    {:catch}
-      {(() => { syncError = ''; return ''; })()}
+      {(() => { infoModal = null; return ''; })()}
     {/await}
   {/if}
 

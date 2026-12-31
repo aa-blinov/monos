@@ -180,10 +180,12 @@ test('есть эндпоинт неиспользуемых вложений', 
 
 test('эндпоинт считает вложение использованным по ссылке из заметки', () => {
   // Референсы собираются из markdown самих заметок: иначе в отчёт попадали бы
-  // все файлы подряд. Сборщик ссылок живёт в attachment-scan.js.
+  // все файлы подряд. Сборщик ссылок живёт в attachment-scan.js, а отсев в attachment-service.js.
   const scanSource = read(BACKEND, 'attachment-scan.js');
+  const serviceSource = read(BACKEND, 'attachment-service.js');
   assert.ok(/matchAll\(\/\\\]\\\(/.test(scanSource), 'ссылки собираются из текста заметки — по одному пути на файл');
-  assert.match(attachmentsSource, /referenced\.has/);
+  assert.match(attachmentsSource, /listOrphanAttachments\(\)/);
+  assert.match(serviceSource, /item\.usedBy\.length === 0/);
 });
 
 test('вложения вынесены из настроек на свою страницу: в настройках только ссылка', () => {

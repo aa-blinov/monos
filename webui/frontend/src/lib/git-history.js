@@ -1,25 +1,9 @@
 /**
  * Note history, served by git in Local mode or by versioned object revisions in Cloud mode.
  */
-import { getVaultRuntime } from './vault/runtime.js';
-import { capabilityRequired } from './vault/contract.js';
+import { cloudRuntimeFor, localPathOf } from './vault/runtime.js';
 
-function cloudRuntimeForHistory() {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability('history');
-    return runtime;
-  }
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes('history')) {
-    throw capabilityRequired('history');
-  }
-  return null;
-}
-
-function localPathOf(refOrPath) {
-  if (typeof refOrPath === 'string') return refOrPath;
-  return String(refOrPath?.path ?? refOrPath?.id ?? '');
-}
+const cloudRuntimeForHistory = () => cloudRuntimeFor('history');
 
 async function readJson(url, options) {
   const response = await fetch(url, options);

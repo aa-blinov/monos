@@ -27,14 +27,14 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `vault/local-adapter.test.js` | Local request preservation, DTO mapping, the read sequence, `openRoute` without prefetch, capability fail-closed |
 | `vault/cloud-adapter.js` | The Cloud `VaultAdapter` over `/api/cloud`: UUID-only request URLs, `credentials: 'same-origin'`, 401 invokes `onUnauthorized` once and rethrows, never falls back to Local |
 | `vault/cloud-adapter.test.js` | UUID-only URLs, snapshot mapping from the Task 2 DTO, `note_ref_required` refusals, 401/network isolation, capability gating before transport |
-| `vault/conflict.js` | The Cloud stale-write boundary as pure helpers: `copyPathCandidates(portablePath, limit = 100)` (`Name (conflict copy).md`, then numbered 2..100, folder and extension preserved), `isNoteChangedError` (409 `note_changed`), `isNoteExistsError` (409 `note_exists`). No transport, no runtime, no store |
+| `vault/conflict.js` | The Cloud stale-write boundary as pure helpers: `copyPathCandidates(portablePath, limit = 100)`, `isNoteChangedError`, `isNoteExistsError`, plus `isTrashedNameClash` and `clashPath` for Trash name clashes |
 | `vault/conflict.test.js` | Candidate naming order/limit/folder+extension preservation, and the exact 409 code shapes that are (and are not) a Cloud note_changed / note_exists |
 | `cloud/session.js` | The non-persisted Cloud web session over `/api/cloud/auth` and `/api/cloud/vault`: `cloudSession` state (`loading`/`anonymous`/`unverified`/`verified`), `bootstrapCloudSession`/`login`/`logout`/`bootstrapOwner`/`verifyEmail`, password change, active sessions, owner user/invitation admin, the injected idempotent full-reload gate for 401 and account change, in-memory `returnTo` deep links, and server `code` → localized error mapping. No token is persisted and no Local fallback exists |
 | `cloud/offline.js` | User-scoped IndexedDB mirror and offline write queue for Monos Cloud: `cloudOfflineState`, `registerCloudServiceWorker` (`/cloud-sw.js`), unlocked-note caching (locked notes are never persisted in plaintext), `enqueueOfflineWrite` preserving the initial `baseVersion`, `flushOfflineWrites`, and full cache wipe on logout or 401 |
 | `cloud/collab.js` | Real-time Yjs CRDT collaboration client for shared Cloud notes: deterministic peer colors/names, WebSocket URL builder, binary sync/awareness/meta framing, initial-seed coordination, debounced checkpoint saves, and reconnect backoff |
 | `cloud/collab-identity.js` | Zero-dependency collaborator identity helpers (`COLLAB_PALETTE`, `collabColorFor`, `collabDisplayName`) so views and share modals do not pull Yjs |
 | `cloud/collab-identity.test.js` | Tests deterministic peer colors across `COLLAB_PALETTE` and display name extraction from email |
-| `cloud/view-cache.js` | In-memory SWR cache for Cloud views (`getViewCache`, `setViewCache`, `invalidateViewCache`, `clearViewCache`), wiped on logout/401/account switch |
+| `cloud/view-cache.js` | In-memory SWR cache and `createViewLoader` request-guarded loader for Cloud views (`getViewCache`, `setViewCache`, `invalidateViewCache`, `clearViewCache`), wiped on logout/401/account switch |
 | `cloud/view-cache.test.js` | Tests get/set, prefix invalidation, and full cache clear |
 | `cloud/notifications.js` | Persistent Cloud Inbox store over `/api/cloud/notifications`: `cloudNotifications`, `cloudUnreadCount`, refresh, mark-read, mark-all-read, and clear helpers |
 | `cloud/session.test.js` | `/me` 401 → anonymous, verified → vault bootstrap and runtime install, unverified → auth-only, network failure rethrows unresolved, login/logout/invite/recovery 204 and error handling, bootstrap success and closed refusal, error-code mapping, no vault or Local request before verification, deep-link return, logout revoke-then-reload order, the 401/account-change gate, foreground revalidation (same-user stays mounted, 401/account-change gates, stale-answer discard, idle no-op), and the build-level guards: cloud.html, the mode-aware Vite config, production bootstrap absence, the deterministic Cloud proxy target `http://127.0.0.1:8001` with Local unchanged, and the Cloud-only artifact boundary (`removeCloudPwaArtifacts` removes `sw.js`/`manifest.webmanifest` from a Cloud output directory while every other public file and font survives byte-for-byte, wired only into the Cloud build) |
@@ -45,9 +45,10 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `stores/persisted.js` | `writable` wrapper that mirrors to `localStorage`, with `serialize` / `deserialize` / `migrate` options |
 | `stores/persisted.test.js` | Migration, corrupt JSON, custom serializer, subscriber notifications |
-| `app-shell.js` | Side-effect wrapper that wires the persisted stores to the document on load (theme application, font size, etc.) |
-| `drag-data.js` | Serialize/deserialize drag payloads for the editor's attachment drag-and-drop |
-| `drag-payload.js` | The payload a dragged note carries, so the file tree can move it wherever the drag started from |
+| `app-shell.js` | Side-effect wrapper that wires persisted stores to the document on load plus `shouldRegisterServiceWorker` |
+| `drag-payload.js` | Drag payloads for tree notes (`TREE_NOTE_PATHS_DRAG_TYPE`) and note wiki-links (`NOTE_LINK_DRAG_TYPE`, `noteLinkLabel`, `noteLinkPayload`, `wikiLinkForNote`) |
+| `viewport.js` | Reactive `isPhone` store backed by `matchMedia('(max-width: 639px)')` (`createIsPhoneStore`, `PHONE_MEDIA_QUERY`) |
+| `viewport.test.js` | Media-query match, change listener, unsubscribe cleanup, and SSR fallback tests |
 | `mobile-gestures.js` | Pure touch gesture helpers for mobile drawers (edge-swipe open, swipe-to-dismiss) and long-press with synthetic click/contextmenu suppression |
 | `mobile-gestures.test.js` | Tests for swipe classification, horizontal scroll ancestor opt-out, drawer drag offsets, and long-press timer/cancel/suppression |
 
@@ -76,8 +77,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 
 | Module | Purpose |
 |--------|---------|
-| `note-format.js` | `displayNoteName(note)` strips `.md`; `recentPathLabel(note, fallback)` formats a "Quick Notes" style folder label |
-| `note-format.test.js` | Edge cases: missing fields, mixed case extension, fallback behavior |
 | `preview-html.js` | Renders a sanitized HTML preview of a markdown source; consumed by the Template Library and editor preview pane |
 | `markdown-editor-content.js` | TipTap-friendly serialization of the editor's content; `![[name.ext]]` becomes an image, a PDF frame or a file card by its extension, and an unknown extension stays a note embed |
 | `wiki-links.js` | `parseWikiLink`, `findWikiLinks`, `replaceWikiLinks`, `wikiLinkSpans`, `newNoteForWikiLink` for `[[Note Title]]` syntax |
@@ -113,8 +112,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `help-search.test.js` | Ranking, ё, Markdown marks ignored, empty query |
 | `keyboard-state.js` | `keyboardIsUp`, `watchKeyboard` — marks the root `data-keyboard` while the on-screen keyboard is up, so the `short` variant compacts the header and toolbar |
 | `keyboard-state.test.js` | Needs a focused field and a lost keyboard of height; marks and clears the root |
-| `trashed-clash.js` | `isTrashedNameClash`, `clashPath` — a rename or move into a name held by a note in the Trash is told apart from a plain clash, and the path to restore is named |
-| `trashed-clash.test.js` | Only 409 with the trashed code counts; the path is the new name in the same folder |
 | `trash-undo.js` | `announceTrashed`, `trashedNote`, `undoTrash`, `trashedNotice` — a note moved to the trash can be brought back (pinned again) from the app's notice for a few seconds |
 | `trash-undo.test.js` | Name and pin remembered, a newer notice wins, undo restores and re-pins |
 | `qr-code.js` | `qrPath(text)` — a QR code as one SVG path with its quiet zone, made locally for the phone-access address |
@@ -135,13 +132,11 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `document-title.js` | The browser tab's title per route ("Trash — Monos", "CV — Monos") |
 | `search-field.js` | `SEARCH_INPUT_CLASS`, `SEARCH_ICON_CLASS`, `SEARCH_BUTTON_CLASS`, `SEARCH_CLEAR_CLASS`, and `*_COMPACT_CLASS` a size down — the board search's look, shared by every search box (`SearchField.svelte`, the header, the palette, the terminal's find bar) |
 | `search-field.test.js` | The board look, and every search box in the app built from it |
-| `service-worker.js` | `shouldRegisterServiceWorker` says whether the app registers its install worker (`public/sw.js`): a production build, HTTPS and a browser that supports it |
 | `chunk-reload.js` | One-shot lazy-chunk load error detection and cooldown-guarded page reload (`isChunkLoadError`, `tryChunkReloadOnce`) for stale deploy chunks |
 | `chunk-reload.test.js` | Tests chunk error matching, offline guard, 30s reload cooldown, and storage error handling |
 | `callouts.test.js` | Marker type and title, plain quotes and link-like brackets not taken for callouts, tone by type, escaped markers restored on save |
 | `richEditorExtensions.js` | TipTap extension set used by the rich editor |
-| `rich-editor-paste.js` | Paste handler for the rich editor: images, links, plain text fallbacks |
-| `rich-editor-clipboard.js` | Paste/drop mechanics lifted out of `RichEditor.svelte`: image/PDF/any-file insertion (a file becomes a card the system opens), Markdown paste, note-link drag payload, drop-position insertion; the editor instance arrives as an argument |
+| `rich-editor-clipboard.js` | Paste/drop mechanics lifted out of `RichEditor.svelte`: image/PDF/any-file insertion, `markdownTextFromClipboard`, note-link drag payload, drop-position insertion |
 | `rich-editor-clipboard.test.js` | Fake-editor tests for image insertion and path escaping, Markdown/image paste, drag payload parsing, drop-position selection, PDF embed, drag kind, note-link drop |
 | `rich-editor-input.js` | Text-entry paths that are not keystrokes: dictation/IME Markdown bursts (parsed like a paste, replacing exactly the range the input event names) and the URL prompt's answer (link over the extended selection, or an image node) |
 | `rich-editor-input.test.js` | Burst detection vs plain typing, burst insertion range, link/image prompt application and its guards, prompt copy per kind |
@@ -173,8 +168,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `property-panels.test.js` | Controller transitions: toggle open/close with focus-restore intent, switch committing the outgoing panel first, outside-press rules, silent reset on note change, subscribe/unsubscribe |
 | `rich-editor-suggestions.js` | Pure cores of the slash and wiki suggestion menus lifted out of `RichEditor.svelte`: slash query matching (substring + subsequence over id/shortcut/localized label), trigger recovery and query reading over the document, the `[[…` context parse, shared menu-placement maths, suggestion stepping, the latest-only suggestions fetch guard, slash-query advance decisions, wiki refresh predicate, picked-suggestion range, active-index clamp, the wiki-link bar's show-decision and position, and the slash/wiki open-close-step state controllers the component mirrors, plus the slash query-refresh sequencing (refreshSlashQuery: trigger recovery, caret-backtrack close, advance with hasMatches) |
 | `rich-editor-suggestions.test.js` | Slash matching incl. Cyrillic labels, trigger walk-back, wiki context validity window, menu placement (below/above/capped/clamped), index stepping wrap, stale-fetch discard and error-to-empty |
-| `markdown-burst.js` | `isMarkdownBurst(text)` tells an input event that carries Markdown (dictation, IME, a line inserted at once) from typing, so the rich editor parses it instead of keeping the syntax as escaped text |
-| `markdown-burst.test.js` | Plain text stays plain, block and inline markers are detected, a bare `2024.` is not a list |
 
 ## Templates
 
@@ -188,8 +181,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `date-format.test.js` | Russian and ISO dates, months, the time stamp with dashes, no colons in file names |
 | `file-name.js` | `fileNameProblem(name)` names what a name cannot be: forbidden characters (the Windows set), a trailing dot or space, a reserved device name, too many bytes — or null; the backend applies the same rules |
 | `file-name.test.js` | Allowed names, each forbidden character, edge dots and spaces, reserved names, the UTF-8 length limit, empty input |
-| `quick-note-rename.js` | `resolveQuickNoteRename(current, new, ext='.md')` decides if a quick note should be renamed before opening |
-| `quick-note-rename.test.js` | Case-insensitive equality, empty input, extension normalization |
 
 ## Search and command palette
 
@@ -219,7 +210,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `sidebar.js` | Sidebar open/width stores (`sidebarOpen`, `sidebarWidth`, `isResizingSidebar`) and their clamps; the component's own methods are exported from `Sidebar.svelte` itself via `bind:this` |
 | `sidebar.test.js` | Width clamping and store defaults |
-| `sidebar-utils.js` | Tree manipulation helpers: sort, filter, find-by-path |
+| `sidebar-utils.js` | Tree manipulation helpers, `displayNoteName`, `recentPathLabel`, and `resolveQuickNoteRename` |
 | `sidebar-utils.test.js` | Tree shape edge cases |
 | `sidebar-pinned.js` | Frontmatter-backed pins: `pinnedNotes` / `pinsKnown` / `pinEvents` stores + `isPinned` / `pinNote` / `unpinNote` / `markPinned` / `forgetPin` / `pinSyncMark` / `setPinnedFromList` / `migrateLegacyPins` |
 | `sidebar-pinned.test.js` | Authoritative list sync, race protection with `pinSyncMark`, optimistic pin/unpin rollback, `pinEvents`, and legacy localStorage migration |
@@ -277,9 +268,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `richEditorExtras.test.js` | Node names, which TipTap uses to tell the nodes apart |
 | `saved-searches.js` | Saved searches stored next to the notes: load, add (saving the same query again only renames it), rename, remove; rolls back when the disk write fails |
 | `saved-searches.test.js` | Add, rename and remove; the empty query; rollback on a failed write |
-| `task-progress.js` | Counts finished and total task-list items in a note (`taskProgress`) and formats the status line (`formatTaskProgress`) |
-| `word-stats.js` | `wordStats(text)` — word/character counts and estimated reading time (200 wpm) |
-| `word-stats.test.js` | Empty text, rounding up to 1 minute, whitespace handling |
+| `note-stats.js` | Unified note metrics: `wordStats`, `formatReadingTime`, `taskProgress`, and `formatTaskProgress` (reusing `splitFrontmatter`) |
+| `note-stats.test.js` | Word counts, reading time rounding, and fenced-code-safe checklist task progress tests |
 | `quick-switcher.js` | Quick-switcher parsing and filtering: `note:`, `tag:` prefixes, fuzzy note matching |
 | `quick-switcher.test.js` | Prefix parsing, tag filters, ranking |
 
@@ -309,8 +299,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `icons.js` | Available `lucide-svelte` icon names for the icon picker: the shared list, the folder-only glyphs, and the note list without them |
 | `attachments.js` | Helpers for the editor's attachment model (sort, dedupe, find by name); `imageNameFor` keeps a picture's own name unless it is a generic one, `markdownLinkPath` escapes spaces and parentheses for a Markdown link; `attachmentKindFromName` and `attachmentExtension` name a kind the way the backend does, `isAttachableFile` takes any file but a note |
-| `file-paths.js` | `findLocalPaths(text)` gives the local paths in a piece of text with their positions (`/Users/…`, `~/…`, `C:\…`, `file:///…`), `looksLikeLocalPath` judges a whole inline-code span (spaces inside), `localPathFromHref` turns a Markdown link target into a path or refuses it |
-| `file-paths.test.js` | Paths in sentences with trailing punctuation, home and Windows paths, addresses and dates that are not paths, a slash alone, spaces in code |
 | `local-file-open.js` | `resolveLocalFilePath(notePath, raw)` — a path of the person's own stays as it is, `_attachments/…` resolves from the note; `openLocalPath` asks the shell and answers `{ok, kind}` / `{ok: false, code}`; `openFailureText` turns that answer into a line for the window |
 | `local-file-open.test.js` | The shell's answers passed through, a thrown call, the browser's download fallback, and the text of each refusal |
 | `rich-editor-file-links.js` | `collectLocalFileLinks(doc)`, `localFileLinkAt` and the `LocalFileLinks` extension: paths in the text, in inline code and in links to files of the notes are decorated, and Ctrl/⌘+click opens them; the text is never rewritten |

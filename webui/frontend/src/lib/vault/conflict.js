@@ -41,3 +41,15 @@ export function isNoteChangedError(error) {
 export function isNoteExistsError(error) {
   return Boolean(error) && error.status === 409 && error.body?.code === 'note_exists';
 }
+
+/** True when a rename or move collides with a note currently sitting in the Trash (409 code: trashed). */
+export function isTrashedNameClash(error) {
+  return error?.status === 409 && error?.body?.code === 'trashed';
+}
+
+/** The path a trashed note occupied (the rename destination in the same folder). */
+export function clashPath(path, newName) {
+  const parts = String(path || '').split('/');
+  parts[parts.length - 1] = newName;
+  return parts.join('/');
+}

@@ -4,9 +4,24 @@
 // exported insertImageFile/insertNoteLink surface other components call).
 
 import { firstAttachableFileFromDataTransfer, firstImageFileFromDataTransfer, imageDisplayName, isPdfFile, markdownLinkPath } from './attachments.js';
-import { NOTE_LINK_DRAG_TYPE, wikiLinkForNote } from './drag-data.js';
+import { NOTE_LINK_DRAG_TYPE, wikiLinkForNote } from './drag-payload.js';
 import { markdownToEditorContent } from './markdown-editor-content.js';
-import { markdownTextFromClipboard } from './rich-editor-paste.js';
+
+const MARKDOWN_CLIPBOARD_PATTERN = /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s+\S|\d+\.\s+\S|>\s+\S|```|~~~|---\s*$|\[[ xX]\]\s+\S)|(\*\*[^*]+\*\*|__[^_]+__|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|`[^`]+`|\[\[[^\]]+\]\])/m;
+
+function clipboardTypes(dataTransfer) {
+  return [...(dataTransfer?.types || [])].map((type) => String(type).toLowerCase());
+}
+
+export function markdownTextFromClipboard(dataTransfer) {
+  if (!dataTransfer) return '';
+  const explicitMarkdown = dataTransfer.getData?.('text/markdown') || '';
+  if (explicitMarkdown.trim()) return explicitMarkdown;
+  if (clipboardTypes(dataTransfer).includes('text/html')) return '';
+
+  const text = dataTransfer.getData?.('text/plain') || '';
+  return MARKDOWN_CLIPBOARD_PATTERN.test(text) ? text : '';
+}
 
 /** Uploads the image beside the note and inserts it as its own paragraph at the caret. */
 export async function insertImageFile(editor, file, onImageFile) {

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { markdownToEditorContent } from '../lib/markdown-editor-content.js';
-import { markdownTextFromClipboard } from '../lib/rich-editor-paste.js';
+import { markdownTextFromClipboard } from '../lib/rich-editor-clipboard.js';
 import { createRichEditorExtensions } from '../lib/richEditorExtensions.js';
 import { contentWidthOptions } from '../lib/fonts.js';
 import { locale, uiText } from '../lib/strings.js';

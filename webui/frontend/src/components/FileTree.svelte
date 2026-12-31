@@ -6,7 +6,7 @@
   import { Icon } from '../lib/tree-icons.js';
   import { conflictedNotes } from '../lib/git-conflicts.js';
   import { agentTouched } from '../lib/agent-review.js';
-  import { NOTE_LINK_DRAG_TYPE, noteLinkPayload } from '../lib/drag-data.js';
+  import { NOTE_LINK_DRAG_TYPE, noteLinkPayload } from '../lib/drag-payload.js';
   import { writeNoteDragPayload, readNoteDragPayload } from '../lib/drag-payload.js';
 
   const dispatch = createEventDispatcher();

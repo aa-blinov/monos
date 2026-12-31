@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wordStats } from './word-stats.js';
+import { wordStats } from './note-stats.js';
 
 test('frontmatter не входит в счётчик слов и времени чтения', () => {
   const stats = wordStats('---\ntitle: "Новая заметка"\ntags: []\n---\n\n');

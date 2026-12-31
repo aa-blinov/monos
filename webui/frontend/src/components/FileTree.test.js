@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { expect, test, vi } from 'vitest';
-import { NOTE_LINK_DRAG_TYPE } from '../lib/drag-data.js';
+import { NOTE_LINK_DRAG_TYPE } from '../lib/drag-payload.js';
 import { installTooltips } from '../lib/tooltip.js';
 import FileTree from './FileTree.svelte';
 

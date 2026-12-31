@@ -1,6 +1,6 @@
 <script>
   import { localizedText } from '../lib/strings.js';
-  import { displayNoteName, recentPathLabel } from '../lib/note-format.js';
+  import { displayNoteName, recentPathLabel } from '../lib/sidebar-utils.js';
   import { Button, Card, Modal, Portal } from '@monos/ui';
 
   export let open = false;

@@ -1,9 +1,8 @@
 <script>
   import { createEventDispatcher, tick } from 'svelte';
   import { Button, FieldControl, Modal, Portal } from '@monos/ui';
-  import { resolveQuickNoteRename } from '../lib/quick-note-rename.js';
+  import { displayNoteName, resolveQuickNoteRename } from '../lib/sidebar-utils.js';
   import { localizedText } from '../lib/strings.js';
-  import { displayNoteName } from '../lib/note-format.js';
 
   /** The saved quick note — object with { path, name, isDir }. */
   export let note = null;

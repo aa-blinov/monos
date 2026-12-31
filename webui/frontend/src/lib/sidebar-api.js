@@ -1,34 +1,10 @@
 import { get, post, del } from './api/client.js';
-import { getVaultRuntime } from './vault/runtime.js';
-import { capabilityRequired } from './vault/contract.js';
+import { cloudRuntimeFor, getVaultRuntime, localPathOf, requireLocalCapability } from './vault/runtime.js';
 
 // Cloud-aware sidebar transport wrappers. Every call checks the explicit
 // runtime: in Cloud mode the required capability must be granted before any
 // fetch (failing closed with capability_required otherwise) and every request
 // goes to /api/cloud/*; Local-only surfaces (localGit) strictly refuse Cloud.
-function requireLocalCapability(name) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
-    throw capabilityRequired(name);
-  }
-}
-
-function cloudRuntimeFor(name) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability(name);
-    return runtime;
-  }
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
-    throw capabilityRequired(name);
-  }
-  return null;
-}
-
-function localPathOf(refOrPath) {
-  if (typeof refOrPath === 'string') return refOrPath;
-  return String(refOrPath?.path ?? refOrPath?.id ?? '');
-}
 
 function registerTreeRefs(node, adapter) {
   if (!node || typeof node !== 'object') return;

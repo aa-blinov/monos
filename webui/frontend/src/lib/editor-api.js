@@ -1,8 +1,8 @@
 import { get as readStore } from 'svelte/store';
 import { replaceTabs, tabsToSpaces } from './tabs.js';
 import { get, post, put, del } from './api/client.js';
-import { getVaultRuntime } from './vault/runtime.js';
-import { baseVersionRequired, capabilityRequired } from './vault/contract.js';
+import { cloudRuntimeFor, getVaultRuntime, localPathOf, requireLocalCapability } from './vault/runtime.js';
+import { baseVersionRequired } from './vault/contract.js';
 
 // The editor's transport wrappers. The configured vault runtime decides which
 // store a call reaches, and the whole ref is the identity — the notes/… path in
@@ -12,33 +12,6 @@ import { baseVersionRequired, capabilityRequired } from './vault/contract.js';
 // runtime reach a Local URL. There is no unconfigured Local fallback: every
 // transport reads the explicit runtime at call time and fails before fetch when
 // it is absent.
-
-/** The Local transport path of a ref: a string passes through, a ref gives its display path. */
-function localPathOf(ref) {
-  if (typeof ref === 'string') return ref;
-  return String(ref?.path ?? ref?.id ?? '');
-}
-
-/** Local-only surfaces fail closed before any fetch: Local mode AND the capability. */
-function requireLocalCapability(name) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
-    throw capabilityRequired(name);
-  }
-}
-
-/** Check whether we are in Cloud mode with `name` granted; otherwise enforce Local mode + `name`. */
-function cloudRuntimeFor(name) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability(name);
-    return runtime;
-  }
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
-    throw capabilityRequired(name);
-  }
-  return null;
-}
 
 function registerCloudItems(adapter, items) {
   if (!Array.isArray(items)) return;

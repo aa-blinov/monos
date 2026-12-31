@@ -1,5 +1,4 @@
-import { getVaultRuntime } from './vault/runtime.js';
-import { capabilityRequired } from './vault/contract.js';
+import { cloudRuntimeFor, getVaultRuntime } from './vault/runtime.js';
 
 const IMAGE_MIME_PREFIX = 'image/';
 const WEBP_MIME = 'image/webp';
@@ -337,18 +336,6 @@ export function formatAttachmentSize(bytes, locale = 'en') {
     unit += 1;
   }
   return `${scaled >= 10 ? Math.round(scaled) : Math.round(scaled * 10) / 10} ${units[unit]}`;
-}
-
-function cloudRuntimeFor(name) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability(name);
-    return runtime;
-  }
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
-    throw capabilityRequired(name);
-  }
-  return null;
 }
 
 /** Files under `_attachments` that no note points at. */

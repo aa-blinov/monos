@@ -1,18 +1,5 @@
 import { get, post } from './api/client.js';
-import { getVaultRuntime } from './vault/runtime.js';
-import { capabilityRequired } from './vault/contract.js';
-
-function cloudRuntimeFor(name) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability(name);
-    return runtime;
-  }
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
-    throw capabilityRequired(name);
-  }
-  return null;
-}
+import { cloudRuntimeFor } from './vault/runtime.js';
 
 /** Tags with note counts, busiest first. */
 export async function loadTagStats() {

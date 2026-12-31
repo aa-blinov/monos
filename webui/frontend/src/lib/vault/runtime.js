@@ -76,6 +76,38 @@ export function createLocalRuntime() {
   };
 }
 
+/** The Local transport path of a ref: a string passes through, a ref gives its display path. */
+export function localPathOf(refOrPath) {
+  if (typeof refOrPath === 'string') return refOrPath;
+  return String(refOrPath?.path ?? refOrPath?.id ?? '');
+}
+
+/** True when the configured runtime is Cloud mode; false when Local or unconfigured. */
+export function isCloudRuntime() {
+  return currentRuntime?.mode === 'cloud';
+}
+
+/** Local-only surfaces fail closed before any fetch: Local mode AND the capability. */
+export function requireLocalCapability(name) {
+  const runtime = getVaultRuntime();
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
+    throw capabilityRequired(name);
+  }
+}
+
+/** Returns the Cloud runtime when in Cloud mode with `name` granted; otherwise enforces Local mode + `name` and returns null. */
+export function cloudRuntimeFor(name) {
+  const runtime = getVaultRuntime();
+  if (runtime.mode === 'cloud') {
+    runtime.adapter.requireCapability(name);
+    return runtime;
+  }
+  if (runtime.mode !== 'local' || !runtime.capabilities.includes(name)) {
+    throw capabilityRequired(name);
+  }
+  return null;
+}
+
 /**
  * The Cloud runtime Task 4 installs once the session answers. Only the four
  * server-returned note capabilities survive, plus cloud.session; anything else

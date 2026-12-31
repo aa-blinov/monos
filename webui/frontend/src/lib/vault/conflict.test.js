@@ -51,3 +51,20 @@ test('isNoteExistsError называет только 409 note_exists', () => {
   assert.equal(isNoteExistsError({ status: 400, body: { code: 'note_exists' } }), false);
   assert.equal(isNoteExistsError(undefined), false);
 });
+
+// Merged from trashed-clash.test.js
+import { clashPath, isTrashedNameClash } from './conflict.js';
+
+test('only a 409 with the trashed code is a clash with the Trash', () => {
+  assert.equal(isTrashedNameClash({ status: 409, body: { code: 'trashed' } }), true);
+  assert.equal(isTrashedNameClash({ status: 409, body: { code: 'exists' } }), false);
+  assert.equal(isTrashedNameClash({ status: 410, body: { code: 'trashed' } }), false);
+  assert.equal(isTrashedNameClash(null), false);
+  assert.equal(isTrashedNameClash(new Error('x')), false);
+});
+
+test('the clashing path is the new name in the same folder', () => {
+  assert.equal(clashPath('notes/Work/Old.md', 'New.md'), 'notes/Work/New.md');
+  assert.equal(clashPath('notes/Old.md', 'New.md'), 'notes/New.md');
+});
+

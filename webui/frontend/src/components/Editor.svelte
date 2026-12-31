@@ -74,7 +74,7 @@
   import { isFavoriteProperties, setFavoriteRequest } from '../lib/favorites.js';
   import { replaceTabs, tabsToSpaces } from '../lib/tabs.js';
   import { flushOpenNote } from '../lib/note-refresh.js';
-  import { isTrashedNameClash } from '../lib/trashed-clash.js';
+  import { isTrashedNameClash } from '../lib/vault/conflict.js';
   import { createFolderRequest, createNoteRequest, loadDirectoriesRequest, loadTagsRequest, moveItemRequest, renameItemRequest } from '../lib/sidebar-api.js';
   import { announceTrashed, trashedNote } from '../lib/trash-undo.js';
   import { conflictedFiles, conflictedNotes, refreshConflicts } from '../lib/git-conflicts.js';
@@ -87,8 +87,7 @@
     resolveMarkdownImagePath,
   } from '../lib/attachments.js';
   import { displayFolderName, localizedText, locale } from '../lib/strings.js';
-  import { wordStats } from '../lib/word-stats.js';
-  import { taskProgress as taskProgressOf } from '../lib/task-progress.js';
+  import { taskProgress as taskProgressOf, wordStats } from '../lib/note-stats.js';
   import { summarizeConflicts } from '../lib/conflict-markers.js';
   import ConflictNoteView from './ConflictNoteView.svelte';
   import ConflictDeletedView from './ConflictDeletedView.svelte';

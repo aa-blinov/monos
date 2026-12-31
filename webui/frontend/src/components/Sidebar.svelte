@@ -112,7 +112,7 @@
     checkGitStatus,
   } from '../lib/sidebar-api.js';
   import { bulkTagRequest, duplicateNoteRequest, loadFileContent, loadFileInfo, restoreNoteRequest, saveFileContent, uploadAttachment } from '../lib/editor-api.js';
-  import { clashPath, isTrashedNameClash } from '../lib/trashed-clash.js';
+  import { clashPath, isTrashedNameClash } from '../lib/vault/conflict.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote } from '../lib/note-refresh.js';
   import {
     convertImageToWebp,

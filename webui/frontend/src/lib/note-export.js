@@ -7,25 +7,9 @@
  * print.js, because only the desktop shell can render it.
  */
 import { marked } from 'marked';
-import { getVaultRuntime } from './vault/runtime.js';
-import { capabilityRequired } from './vault/contract.js';
+import { cloudRuntimeFor, localPathOf } from './vault/runtime.js';
 
-function cloudRuntimeForExport() {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability('export');
-    return runtime;
-  }
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes('export')) {
-    throw capabilityRequired('export');
-  }
-  return null;
-}
-
-function localPathOf(refOrPath) {
-  if (typeof refOrPath === 'string') return refOrPath;
-  return String(refOrPath?.path ?? refOrPath?.id ?? '');
-}
+const cloudRuntimeForExport = () => cloudRuntimeFor('export');
 
 // Символы, запрещённые в именах файлов хотя бы одной из систем.
 const UNSAFE_FILE_CHARS = /[\\/?%*:|"<>\u0000-\u001f]/g;

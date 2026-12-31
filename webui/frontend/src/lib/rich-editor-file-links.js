@@ -13,7 +13,51 @@
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Extension } from '@tiptap/core';
-import { findLocalPaths, localPathFromHref, looksLikeLocalPath } from './file-paths.js';
+
+const CANDIDATE = /(^|[\s([{«„"'`])((?:file:\/\/[^\s<>"|?*\u0000-\u001f`]+|[A-Za-z]:[\\/][^\s<>"|?*\u0000-\u001f`]*|~\/[^\s<>"|?*\u0000-\u001f`]*|\/[^\s<>"|?*\u0000-\u001f`]*))/gu;
+const TRAILING = /[.,;:!?»”"'’)\]}>]+$/u;
+
+export function looksLikeLocalPath(value, { allowSpaces = false } = {}) {
+  const text = String(value ?? '').trim();
+  if (!text || text.length < 2) return false;
+  if (allowSpaces && /\s/.test(text) && !/^(file:\/\/|~\/|[A-Za-z]:[\\/]|\/)/i.test(text)) return false;
+  if (/^file:\/\//i.test(text)) return true;
+  if (/^[A-Za-z]:[\\/]/.test(text)) return true;
+  if (text.startsWith('~/')) return text.length > 2;
+  if (text.startsWith('//')) return false;
+  return text.startsWith('/') && text.length > 1 && (allowSpaces || !/\s/.test(text));
+}
+
+export function findLocalPaths(text) {
+  const source = String(text ?? '');
+  if (!source) return [];
+  const found = [];
+  CANDIDATE.lastIndex = 0;
+  let match;
+  while ((match = CANDIDATE.exec(source)) !== null) {
+    const prefixLength = match[1].length;
+    let raw = match[2];
+    if (raw.startsWith('//')) continue;
+    const trimmed = raw.replace(TRAILING, '');
+    if (!trimmed || !looksLikeLocalPath(trimmed)) continue;
+    raw = trimmed;
+    const from = match.index + prefixLength;
+    found.push({ from, to: from + raw.length, path: raw, href: raw });
+    CANDIDATE.lastIndex = from + raw.length;
+  }
+  return found;
+}
+
+export function localPathFromHref(href) {
+  const value = String(href ?? '').trim();
+  if (!value) return null;
+  if (/^(https?:|mailto:|data:|blob:|javascript:|#)/i.test(value)) return null;
+  try {
+    return decodeURI(value);
+  } catch {
+    return value;
+  }
+}
 
 export const localFileLinksKey = new PluginKey('localFileLinks');
 
