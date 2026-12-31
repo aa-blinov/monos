@@ -2,13 +2,18 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, expect, test, vi } from 'vitest';
 import LockPanel from './LockPanel.svelte';
 import { locale, uiText } from '../lib/strings.js';
+import { getVaultRuntime } from '../lib/vault/runtime.js';
+
+const UUID = '123e4567-e89b-42d3-a456-426614174000';
 
 beforeEach(() => {
   locale.set('en');
+  getVaultRuntime().adapter.registerNoteRef({ id: UUID, path: 'notes/Doc.md' });
   globalThis.fetch = vi.fn(async () => ({
     ok: true,
     status: 200,
     async json() { return {}; },
+    async text() { return '{}'; },
   }));
 });
 

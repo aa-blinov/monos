@@ -23,8 +23,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `vault/contract.test.js` | Vocabulary freeze, error codes, UUID and path helpers, ref identity, and Local/Cloud ref independence over the same portable path |
 | `vault/runtime.js` | The explicit vault runtime: `configureVaultRuntime` / `getVaultRuntime` (throws `vault_runtime_missing` when unconfigured, no silent Local default), `hasCapability` / `requireCapability`, `createLocalRuntime` / `createCloudRuntime` |
 | `vault/runtime.test.js` | Unconfigured refusal, Local capability enumeration with bridge gating, Cloud capability filtering, fail-closed before transport, entry-point and test-setup wiring |
-| `vault/local-adapter.js` | The Local `VaultAdapter` over the existing endpoints: the board's persisted sort/tag list payloads, the `/api/file` then `/api/file-info` read sequence, and the current create/update payloads |
-| `vault/local-adapter.test.js` | Local request preservation, DTO mapping, the read sequence, `openRoute` without prefetch, capability fail-closed |
 | `vault/cloud-adapter.js` | The Cloud `VaultAdapter` over `/api/cloud`: UUID-only request URLs, `credentials: 'same-origin'`, 401 invokes `onUnauthorized` once and rethrows, never falls back to Local |
 | `vault/cloud-adapter.test.js` | UUID-only URLs, snapshot mapping from the Task 2 DTO, `note_ref_required` refusals, 401/network isolation, capability gating before transport |
 | `vault/conflict.js` | The Cloud stale-write boundary as pure helpers: `copyPathCandidates(portablePath, limit = 100)`, `isNoteChangedError`, `isNoteExistsError`, plus `isTrashedNameClash` and `clashPath` for Trash name clashes |
@@ -87,27 +85,15 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `wiki-link-decorations.test.js` | Positions across marks, code and inline nodes; found, ambiguous and missing answers; folder and heading in a new note's name |
 | `card-excerpt.js` | `cardExcerpt(markdown)` — the words a note card shows: Markdown removed, a heading followed by a colon, list items by commas |
 | `card-excerpt.test.js` | Lists, headings, tables, code, callouts, links and long text |
-| `word-diff.js` | `wordDiff` — the words that differ between the two versions of a conflicting part, marked in both columns |
-| `word-diff.test.js` | Changed words only, text rebuilt byte for byte, empty side, long passages left unmarked |
 | `conflict-properties.js` | `frontmatterEnd`, `propertyEntries`, `mergeProperties`, `describeProperties` — a conflict inside the properties block: shown as named values, "both" merges by key |
 | `conflict-properties.test.js` | Block end with markers inside, readable values, tag union, two dates refused |
-| `three-way-merge.js` | `mergeThreeWay` — combines an open note's edit with what a sync wrote under it; overlapping parts become conflict markers |
-| `three-way-merge.test.js` | Separate edits merge, same edit taken once, overlapping edits give a readable conflict |
 | `strings-coverage.test.js` | Every `$localizedText` key a component asks for exists in every language: a missing one renders as "undefined" |
-| `terminal.js` | `terminalBridge`, `terminalOpen`, `toggleTerminal`, `terminalTheme`, `clampTerminalHeight` — the agent terminal: present only in the desktop app, coloured by the theme |
 | `agents.js` | `AGENTS`, `agentForCommand`, `agentLabel`, `askStyle`, `agentCommand`, `installedCommands`, `detectInstalledAgents` — the coding agents Monos knows by name (command, how a first question is given), the one chosen in Settings, and which of them this computer has |
 | `agents.test.js` | Catalogue without repeats, an agent known by the first word of a command, labels, how each agent takes a question, found agents in the catalogue's order |
 | `agent-icons.js` | `AGENT_ICONS`, `agentIcon` — a coloured mark drawn by hand for each agent (no remote assets) |
 | `agent-icons.test.js` | A mark for every agent and no extra, hex colours, a glyph that stands out from its colour, markup without scripts or links |
-| `terminal.test.js` | Theme colours with fallbacks, selection colour xterm can parse, panel height limits |
 | `notes-events.js` | `listenForNoteChanges` — files changed outside Monos (an agent) arrive over `/api/events`; the open note rereads, the board and tree refresh |
 | `notes-events.test.js` | Change events reach the app, malformed ones are ignored, no EventSource is harmless |
-| `agent-review.js` | `agentReview`, `agentTouched`, `agentReviewOpen`, `refreshAgentReview`, `ensureAgentCheckpoint`, `agentDiff`, `keepAgentChanges`, `revertAgentChanges` — what the agent changed, waiting for review |
-| `agent-review.test.js` | Review list and note marks, keep and revert send their paths, a server error leaves an empty list |
-| `terminal-links.js` | `findNoteLinks`, `notePathsOf` — note paths in terminal output (spaces and any letters), matched against the notes that exist, made clickable |
-| `terminal-links.test.js` | Paths with spaces, the longest match, quoted, `./` and absolute paths; non-notes and word fragments ignored |
-| `git-conflicts.js` | `conflictedNotes`, `conflictedFiles`, `gitConnected`, `revealConflicts`, `refreshConflicts`, `conflictNotePath` — what is in a sync conflict (notes and other files) and whether a repository is connected |
-| `git-conflicts.test.js` | Server paths to note paths, conflict and clean states, offline |
 | `help-content.js` | `helpSections(locale)` — the in-app Help: sections and topics in Markdown, RU and EN with the same ids, ending with a FAQ |
 | `help-content.test.js` | Same sections and topics in both languages, no empty or repeated topics, common questions are findable |
 | `help-search.js` | `searchHelp(sections, query)`, `plainText` — every word must match, title matches first, ё as е, an excerpt around the match |
@@ -116,8 +102,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `keyboard-state.test.js` | Needs a focused field and a lost keyboard of height; marks and clears the root |
 | `trash-undo.js` | `announceTrashed`, `trashedNote`, `undoTrash`, `trashedNotice` — a note moved to the trash can be brought back (pinned again) from the app's notice for a few seconds |
 | `trash-undo.test.js` | Name and pin remembered, a newer notice wins, undo restores and re-pins |
-| `qr-code.js` | `qrPath(text)` — a QR code as one SVG path with its quiet zone, made locally for the phone-access address |
-| `qr-code.test.js` | Finder patterns in place, size grows with the text |
 | `note-refresh.js` | `flushOpenNote` and `announceNoteLinksUpdated`: window events that save the open note before a rename and reload it when the server rewrote its links |
 | `note-refresh.test.js` | Flush waits for every listener's save; announce stays silent when no links changed |
 | `local-graph.js` | `layoutLocalGraph` places the note in the centre of a small canvas, its neighbours on a ring and the links between them; `truncateLabel` shortens titles to fit |
@@ -165,8 +149,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `editor-save-writer.test.js` | Writer tests with a fake write and fixed clock: guard order and refusals, happy-path ordering and adoption, tab normalisation into the snapshot, typing/note-switch during save not overwritten, failure/rethrow, destroy guards and silent write, image-rename guards/server-rewrote/local branches and failures |
 | `editor-load-lifecycle.js` | The note-opening gauntlet, the reload-after-pull watcher and the metadata save lifted out of `Editor.svelte`: request ids with staleness checks after every await, previous-note save gate, locked-conflict and 423 branches, conflict knowledge before text is shown, only the latest request clearing loading; reload guarded before and after the read (dirty/saving/note-switch/version), 404-while-open goes home; debounced frontmatter metadata save with 409-combine; fetches and state writes arrive as hooks |
 | `editor-load-lifecycle.test.js` | Fake-fetch lifecycle tests: start guards, happy-path adoption, previous-save gate, mid-load note switch, locked conflict, 423 vs generic failure, superseded request not clearing loading, raw-mode/conflict-state/fileInfo pure decisions, metadata debounce/guards/adoption/409 |
-| `editor-conflict-resolve.js` | The editor's conflict fetch/resolve sequencing lifted out of `Editor.svelte`: entry lookup by note path, sides loading gated on the note still being shown, the three resolutions (locked side/merged text, deleted-side keep/remove, per-region merge applied last-part-back with the 409/400 no-git fallthrough) and sendResolution's refresh-then-decide order; HTTP and editor state arrive as hooks |
-| `editor-conflict-resolve.test.js` | Resolver tests with a fake transport: entry find/null cases, sides gating, sendResolution branches (waiting/manual/sent/new-conflict/offline), locked/deleted resolution order and guards, region merge ordering, partial resolution, no-git fallthroughs, server refusal |
 | `property-panels.test.js` | Controller transitions: toggle open/close with focus-restore intent, switch committing the outgoing panel first, outside-press rules, silent reset on note change, subscribe/unsubscribe |
 | `rich-editor-suggestions.js` | Pure cores of the slash and wiki suggestion menus lifted out of `RichEditor.svelte`: slash query matching (substring + subsequence over id/shortcut/localized label), trigger recovery and query reading over the document, the `[[…` context parse, shared menu-placement maths, suggestion stepping, the latest-only suggestions fetch guard, slash-query advance decisions, wiki refresh predicate, picked-suggestion range, active-index clamp, the wiki-link bar's show-decision and position, and the slash/wiki open-close-step state controllers the component mirrors, plus the slash query-refresh sequencing (refreshSlashQuery: trigger recovery, caret-backtrack close, advance with hasMatches) |
 | `rich-editor-suggestions.test.js` | Slash matching incl. Cyrillic labels, trigger walk-back, wiki context validity window, menu placement (below/above/capped/clamped), index stepping wrap, stale-fetch discard and error-to-empty |
@@ -231,7 +213,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `context-menu-position.test.js` | Bottom overflow, left overflow, exact fit |
 | `menu-style.js` | `menuPanelClass`, `menuItemClass`, `menuDangerClass`, `menuSeparatorClass` — one look for every menu the app draws itself (panel, left-aligned sentence-case rows, destructive row, separator), the same as the kit's `Menu` |
 | `menu-style.test.js` | Rows are left aligned and one size, no literal colours, the destructive row changes only colour |
-| `terminal-header-layout.test.js` | The terminal header's structure, read from the source (the page has no terminal): tabs in their own shrinking box, menu and hide at the right, the agent button in a row of its own flush right |
 | `dashboard.js` | `buildDashboardSections(notes, opts)` — what cards appear on the home view, in what order, with what grouping |
 | `dashboard.test.js` | Empty notes, mixed categories, color grouping on/off |
 
@@ -289,12 +270,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `note-export.js` | `exportFileName(title, ext)` makes a safe file name; `markdownToPlainText(md)` drops the markup; `fetchNoteHtml(path)` reads the print view; `downloadFile(name, content, type)` starts the download |
 | `note-export.test.js` | File names from titles, plain text from Markdown (headings, lists, task marks, code, tables), the print view request and its errors |
 | `print.test.js` | Request shapes, desktop-only error, print-view URLs |
-| `clipper.js` | Reads the web-clipper token from the app (app origin only) |
-| `clipper.test.js` | Token fetch, refusal path |
 | `folder-path.js` | `readablePath`: a folder as a person reads it — the last steps of the path, the whole one in the tooltip, never `/var/folders/…` in full |
-| `git-state.js` | `gitState` store and `describeGitState`: `/api/git/status` in one state (none, clean, dirty, conflict) for the note's bar and the sidebar's tooltip |
 | `palette-keywords.js` | Words people search a command by when its label does not contain them — «коммит» finds Sync, «shell» finds the terminal |
-| `git-sync.js` | Background pull: on launch and on a timer, never while a note is unsaved |
 | `design-tokens.test.js` | Design-system guard: control, icon, spacing, radius and stroke scales |
 | `conflict-markers.js` | Detects and resolves git merge-conflict markers inside a note's raw Markdown |
 | `conflict-markers.test.js` | Region parsing, zdiff3 base section, resolution, setext false positive |
@@ -305,8 +282,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `icons.js` | Available `lucide-svelte` icon names for the icon picker: the shared list, the folder-only glyphs, and the note list without them |
 | `attachments.js` | Helpers for the editor's attachment model (sort, dedupe, find by name); `imageNameFor` keeps a picture's own name unless it is a generic one, `markdownLinkPath` escapes spaces and parentheses for a Markdown link; `attachmentKindFromName` and `attachmentExtension` name a kind the way the backend does, `isAttachableFile` takes any file but a note |
-| `local-file-open.js` | `resolveLocalFilePath(notePath, raw)` — a path of the person's own stays as it is, `_attachments/…` resolves from the note; `openLocalPath` asks the shell and answers `{ok, kind}` / `{ok: false, code}`; `openFailureText` turns that answer into a line for the window |
-| `local-file-open.test.js` | The shell's answers passed through, a thrown call, the browser's download fallback, and the text of each refusal |
 | `rich-editor-file-links.js` | `collectLocalFileLinks(doc)`, `localFileLinkAt` and the `LocalFileLinks` extension: paths in the text, in inline code and in links to files of the notes are decorated, and Ctrl/⌘+click opens them; the text is never rewritten |
 | `rich-editor-file-links.test.js` | Positions in the document, a link to a file and one to a web page, inline code with spaces, a code block that is not a path |
 | `open-tabs.js` | Multi-note tab list store (`openTabs`, `openTab`, `closeTab`, `updateTabTitle`, `renameTab`, `clearTabs`) persisted in `sessionStorage` |

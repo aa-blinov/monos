@@ -30,7 +30,7 @@
   import { isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from '../lib/wiki-link-decorations.js';
   import { newNoteForWikiLink } from '../lib/wiki-links.js';
   import { resolveWikiLink, suggestNotesRequest } from '../lib/editor-api.js';
-  import { openFailureText, openLocalPath, resolveLocalFilePath } from '../lib/local-file-open.js';
+  import { attachmentRawUrl, resolveMarkdownImagePath } from '../lib/attachments.js';
 
   // Focus mode leaves the text and nothing else: the rows above it go, and Escape brings them back.
   export let focus = false;
@@ -50,7 +50,6 @@
   // surface. Defaults keep every existing Local usage unchanged.
   export let linksResolve = true;
   export let attachmentsEnabled = true;
-  export let localFilesEnabled = true;
   // Optional real-time Yjs collaboration descriptor ({ doc, provider, user, roomKey }).
   export let collab = null;
   // Open comment quotes to highlight directly in the document body: [{ id, quote }].
@@ -473,32 +472,16 @@
     }
   }
 
-  // A path in the note — a film, a folder, a report on the desktop — is opened by the system, which decides
-  // what the path is (electron/open-target.cjs). Words for a refusal come from the shell's answer, so a
-  // path that names nothing says so instead of doing nothing.
   function resolveLocalPath(src) {
-    return resolveLocalFilePath(notePath, src);
+    const value = String(src ?? '').trim();
+    if (!value) return '';
+    return resolveMarkdownImagePath(notePath, value);
   }
 
   async function openLocalFile(appPath) {
-    // Local-file opening is absent without the capability; the wrapper also refuses in Cloud.
-    if (!localFilesEnabled) return;
-    let result;
-    try {
-      result = await openLocalPath(appPath);
-    } catch {
-      return;
-    }
-    if (result?.ok && result.kind === 'script') {
-      dispatch('openFailed', { text: $localizedText.richEditor.fileScriptRevealed, code: 'script' });
-      return;
-    }
-    const text = openFailureText(result, {
-      missing: $localizedText.richEditor.fileMissing,
-      refused: $localizedText.richEditor.fileRefused,
-      unavailable: $localizedText.richEditor.fileUnavailable,
-    });
-    if (text) dispatch('openFailed', { text, code: result?.code || 'failed' });
+    if (!appPath || !String(appPath).replace(/\\/g, '/').startsWith('notes/')) return;
+    const url = attachmentRawUrl(appPath);
+    if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   function openExternal(href) {

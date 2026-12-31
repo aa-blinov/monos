@@ -70,37 +70,33 @@ test('каждая запись таблицы LIB.md указывает на с
   assert.deepEqual(missing, [], `LIB.md описывает отсутствующие файлы: ${missing.join(', ')}`);
 });
 
-test('docs/API.md совпадает с регистрациями роутов бэкенда', () => {
-  const backendDir = join(repoRoot, 'webui', 'backend');
+test('docs/API.md совпадает с регистрациями роутов cloud/api', () => {
+  const apiDir = join(repoRoot, 'cloud', 'api', 'src');
   const registered = new Set();
   const interpolated = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
         if (entry.name !== 'node_modules') walk(join(dir, entry.name));
-      } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.test.js')) {
+      } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.test.js') && entry.name !== 'route-helpers.js') {
         const text = readFileSync(join(dir, entry.name), 'utf8');
-        const file = relative(backendDir, join(dir, entry.name)).split(sep).join('/');
-        // Every quote style: a route registered with double quotes or a plain template literal must
-        // not slip past both this extraction and the comparison (they would agree on the omission).
-        for (const m of text.matchAll(/\bapp\.(get|post|put|patch|delete|all)\(\s*(['"`])([^'"`$]+)\2/g)) {
+        const file = relative(apiDir, join(dir, entry.name)).split(sep).join('/');
+        for (const m of text.matchAll(/\b(?:app|router)\.(get|post|put|patch|delete|all)\(\s*(['"`])([^'"`$]+)\2/g)) {
           registered.add(`${m[1].toUpperCase()} ${m[3]}|${file}`);
         }
-        // An interpolated path cannot be extracted at all: refuse it loudly instead of skipping it.
-        for (const m of text.matchAll(/\bapp\.(get|post|put|patch|delete|all)\(\s*`[^`]*\$\{/g)) {
+        for (const m of text.matchAll(/\b(?:app|router)\.(get|post|put|patch|delete|all)\(\s*`[^`]*\$\{/g)) {
           interpolated.push(`${file}: ${m[0]}`);
         }
       }
     }
   };
-  walk(backendDir);
+  walk(apiDir);
   assert.deepEqual(interpolated, [], 'роут с интерполированным путём в API.md не извлечь: запиши путь литералом');
   const apiDoc = readFileSync(join(repoRoot, 'docs/API.md'), 'utf8');
-  // The registering file is compared too: a route that moved files must move its row, or the map lies.
   const listed = new Set([...apiDoc.matchAll(/\| (GET|POST|PUT|PATCH|DELETE|ALL) \| `([^`]+)` \| `([^`]+)` \|/g)].map((m) => `${m[1]} ${m[2]}|${m[3]}`));
   const unlisted = [...registered].filter((route) => !listed.has(route)).sort();
   const phantom = [...listed].filter((route) => !registered.has(route)).sort();
-  assert.deepEqual({ unlisted, phantom }, { unlisted: [], phantom: [] }, 'docs/API.md расходится с регистрациями в webui/backend');
+  assert.deepEqual({ unlisted, phantom }, { unlisted: [], phantom: [] }, 'docs/API.md расходится с регистрациями в cloud/api/src');
 });
 
 test('docs/STATE.md называет каждый persisted-стор и верный дефолт contentWidth', () => {

@@ -89,32 +89,6 @@ export function noteNameFromPath(path) {
 }
 
 /**
- * A Local NoteRef: the path IS the identity, so id === path. Extra fields
- * override the defaults; undefined values are ignored so a caller cannot
- * accidentally blank a field it did not mean to set.
- */
-export function localNoteRef(path, fields = {}) {
-  const displayPath = displayPathOf(path);
-  const ref = {
-    id: displayPath,
-    path: displayPath,
-    portablePath: portablePathOf(displayPath),
-    name: noteNameFromPath(displayPath),
-    isDir: false,
-    version: null,
-    modified: null,
-    excerpt: '',
-    category: '',
-    tags: [],
-    pinned: false,
-  };
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined) ref[key] = value;
-  }
-  return ref;
-}
-
-/**
  * A Cloud NoteRef from a Task 2 NoteSummary/NoteDetail DTO. The UUID is the
  * identity; the DTO's portable path only builds the display path.
  */

@@ -1,73 +1,39 @@
 /**
- * Note history, served by git in Local mode or by versioned object revisions in Cloud mode.
+ * Note history, served by versioned object revisions in Cloud mode.
  */
-import { cloudRuntimeFor, localPathOf } from './vault/runtime.js';
+import { cloudRuntimeFor } from './vault/runtime.js';
 
 const cloudRuntimeForHistory = () => cloudRuntimeFor('history');
 
-async function readJson(url, options) {
-  const response = await fetch(url, options);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  return data;
-}
-
-/**
- * Every recorded version of one note, newest first.
- * @param {string|object} noteRefOrPath path relative to the notes folder (Local) or ref/UUID (Cloud)
- * @returns {Promise<{revisions: Array, tracked: boolean}>}
- */
 export async function noteHistoryRequest(noteRefOrPath) {
   const cloud = cloudRuntimeForHistory();
-  if (cloud) {
-    const id = cloud.adapter.requireResolvedId(noteRefOrPath);
-    const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history`);
-    const revisions = (Array.isArray(data?.revisions) ? data.revisions : []).map((rev) => ({
-      ...rev,
-      short: rev?.short || String(rev?.sha || rev?.version || '').slice(0, 8),
-    }));
-    return { ...data, revisions };
-  }
-  return readJson(`/api/git/history?path=${encodeURIComponent(localPathOf(noteRefOrPath) || '')}`);
+  const id = cloud.adapter.requireResolvedId(noteRefOrPath);
+  const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history`);
+  const revisions = (Array.isArray(data?.revisions) ? data.revisions : []).map((rev) => ({
+    ...rev,
+    short: rev?.short || String(rev?.sha || rev?.version || '').slice(0, 8),
+  }));
+  return { ...data, revisions };
 }
 
-/**
- * One version's text plus its diff against the note as it stands now.
- * @param {string|object} noteRefOrPath
- * @param {string} sha
- */
 export async function noteRevisionRequest(noteRefOrPath, sha) {
   const cloud = cloudRuntimeForHistory();
-  if (cloud) {
-    const id = cloud.adapter.requireResolvedId(noteRefOrPath);
-    const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history/${encodeURIComponent(sha)}`);
-    return {
-      ...data,
-      content: data?.content ?? '',
-      diff: data?.diff ?? '',
-      changed: typeof data?.changed === 'boolean' ? data.changed : true,
-    };
-  }
-  const query = `path=${encodeURIComponent(localPathOf(noteRefOrPath) || '')}&sha=${encodeURIComponent(sha)}`;
-  return readJson(`/api/git/history/content?${query}`);
+  const id = cloud.adapter.requireResolvedId(noteRefOrPath);
+  const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history/${encodeURIComponent(sha)}`);
+  return {
+    ...data,
+    content: data?.content ?? '',
+    diff: data?.diff ?? '',
+    changed: typeof data?.changed === 'boolean' ? data.changed : true,
+  };
 }
 
-/**
- * Put the note back the way it was at a revision. History is not rewritten.
- */
 export async function restoreNoteRevisionRequest(noteRefOrPath, sha) {
   const cloud = cloudRuntimeForHistory();
-  if (cloud) {
-    const id = cloud.adapter.requireResolvedId(noteRefOrPath);
-    const data = await cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/history/${encodeURIComponent(sha)}/restore`, {});
-    if (data?.note?.id && data?.note?.path) cloud.adapter.registerNoteRef({ id: data.note.id, path: data.note.path });
-    return data;
-  }
-  return readJson('/api/git/history/restore', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: localPathOf(noteRefOrPath), sha }),
-  });
+  const id = cloud.adapter.requireResolvedId(noteRefOrPath);
+  const data = await cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/history/${encodeURIComponent(sha)}/restore`, {});
+  if (data?.note?.id && data?.note?.path) cloud.adapter.registerNoteRef({ id: data.note.id, path: data.note.path });
+  return data;
 }
 /**
  * A version's title in the interface language. Commit messages are written in English on every device (a

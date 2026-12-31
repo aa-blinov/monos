@@ -1,7 +1,5 @@
-// Strictly isolated preload for Monos Cloud mode: exposes ONLY window chrome
-// and explicit mode-switching / menu-sync calls. No terminal, filesystem,
-// Finder reveal, local-path opener, or dropped-note bridge ever reaches a
-// remote HTTPS origin.
+// Strictly isolated preload for Monos Cloud desktop: exposes ONLY window chrome,
+// server URL configuration, retry, and menu-sync calls.
 const { contextBridge, ipcRenderer } = require('electron');
 
 function listen(channel, callback) {
@@ -20,7 +18,6 @@ contextBridge.exposeInMainWorld('monosWindow', {
 contextBridge.exposeInMainWorld('monosDesktop', {
   mode: 'cloud',
   getConfig: () => ipcRenderer.invoke('desktop:get-config'),
-  switchToLocal: () => ipcRenderer.invoke('desktop:switch-to-local'),
   switchToCloud: (url) => ipcRenderer.invoke('desktop:switch-to-cloud', url),
   retryCloud: () => ipcRenderer.invoke('desktop:retry-cloud'),
   onMenuCommand: (callback) => listen('menu:command', callback),

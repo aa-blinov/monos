@@ -3,7 +3,6 @@
   import { isoDate } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { createNoteRequest } from '../lib/sidebar-api.js';
-  import { loadFileContent, restoreNoteRequest } from '../lib/editor-api.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { Button, FieldControl, Modal, Portal } from '@monos/ui';
   import { CalendarDays, LayoutTemplate } from 'lucide-svelte';
@@ -20,7 +19,6 @@
   // carries { detail, code } only, so the recovery UI stays Local and no Local
   // request (loadFileContent, restoreNoteRequest) can fire in Cloud.
   const vault = getVaultRuntime();
-  const localMode = vault.mode === 'local';
   const can = (name) => vault.capabilities.includes(name);
   const caps = { templates: can('templates') };
 
@@ -78,17 +76,7 @@
       onClose();
       onCreated(data, title);
     } catch (err) {
-      if (localMode && isTrashedClash(err)) {
-        // Today's note is in the Trash: the dialog stays and says so, instead of opening a note that is not there.
-        newNoteTitle = title;
-        trashedPath = err.body.path;
-        createError = createFailureText(err);
-      } else if (localMode && err.status === 409 && err.body?.path) {
-        onClose();
-        onCreated({ path: err.body.path, name: `${title}.md`, isDir: false }, title);
-      } else {
-        createError = createFailureText(err);
-      }
+      createError = createFailureText(err);
     } finally {
       isCreating = false;
     }
@@ -124,51 +112,16 @@
       onCreated(data, title);
     } catch (err) {
       createError = createFailureText(err);
-      trashedPath = localMode && typed && isTrashedClash(err) ? err.body.path : '';
-      duplicatePath = localMode && typed && err.status === 409 && err.body?.path && !trashedPath ? err.body.path : '';
+      trashedPath = '';
+      duplicatePath = '';
     } finally {
       isCreating = false;
     }
   }
 
-  // The name is taken: offer the note that has it, or the same name with a number after it.
-  async function openExistingNote() {
-    if (!localMode) return;
-    const title = newNoteTitle.trim();
-    const path = duplicatePath;
-    // A server that still counts a note in the Trash as holding the name answers 409 with its path; opening it
-    // is refused (410). The dialog says what happened and offers the Trash's way out, instead of closing on nothing.
-    try {
-      await loadFileContent(path);
-    } catch (err) {
-      if (err?.status === 410) {
-        trashedPath = path;
-        duplicatePath = '';
-        createError = $localizedText.sidebar.errors.trashedNote;
-        return;
-      }
-    }
-    onClose();
-    onCreated({ path, name: `${title}.md`, isDir: false }, title);
-  }
+  async function openExistingNote() {}
 
-  async function restoreTrashedNote() {
-    if (!localMode || restoring || !trashedPath) return;
-    const path = trashedPath;
-    try {
-      restoring = true;
-      createError = '';
-      const restored = await restoreNoteRequest(path);
-      const restoredPath = restored?.path || path;
-      const name = restoredPath.split('/').pop() || `${newNoteTitle.trim()}.md`;
-      onClose();
-      onCreated({ path: restoredPath, name, isDir: false }, name.replace(/\.md$/i, ''));
-    } catch (err) {
-      createError = $localizedText.sidebar.errors.restoreFailed(err?.message || String(err));
-    } finally {
-      restoring = false;
-    }
-  }
+  async function restoreTrashedNote() {}
 
   async function createNumberedCopy() {
     if (isCreating) return;

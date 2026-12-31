@@ -1,6 +1,6 @@
 # Monos
 
-Monos is a desktop notes app that keeps every note as a plain Markdown file on your own computer. It links notes with `[[wiki links]]`, searches across titles, tags and bodies, and can sync them between your devices through your own Git repository. There is no account and no service in the middle: the folder of files is the product, and the index beside it can be deleted at any moment.
+Monos is a self-hosted Cloud-only notes app with a Svelte 5 frontend, a multi-replica Node.js/Express API (`cloud/api`), PostgreSQL 16 with Drizzle ORM and `pg_trgm` indexes, S3-compatible object storage, Redis pub/sub and rate limiting, and a dedicated BullMQ worker service for OCR, thumbnails, reminders, and garbage collection. The optional Electron desktop shell (`electron/main.cjs`) opens your Monos Cloud server cleanly with no local backend.
 
 ![The Monos board, with recent notes as cards](site/media/monos-dashboard.png)
 

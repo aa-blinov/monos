@@ -2,7 +2,6 @@
 .github
 .data
 node_modules
-webui/backend/node_modules
 webui/frontend/node_modules
 webui/frontend/dist
 webui/frontend/dist-cloud

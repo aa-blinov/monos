@@ -1,6 +1,5 @@
 <script>
   import { onMount, tick } from 'svelte';
-  import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
@@ -11,12 +10,7 @@
   import CloudSessionBar from './CloudSessionBar.svelte';
   import CollabPresenceBar from './CollabPresenceBar.svelte';
 
-  let isCloud = false;
-  try {
-    isCloud = getVaultRuntime().mode === 'cloud';
-  } catch {
-    isCloud = false;
-  }
+  const isCloud = true;
 
   export let editedTitle = '';
   export let currentFile = null;
@@ -161,7 +155,7 @@
     : 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-10 lg:w-10';
   const topIconClass = isCloud ? 'h-5 w-5 lg:h-4 lg:w-4' : 'h-5 w-5';
 
-  $: syncStatus = noteSyncStatus(syncInfo, currentFile?.path);
+  $: syncStatus = null;
   const formatDateTime = (value) => interfaceDateTime(value, $locale);
 
   $: breadcrumbParts = currentFile?.path

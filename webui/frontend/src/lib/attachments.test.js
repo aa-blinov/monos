@@ -184,7 +184,7 @@ test('fetch-обёртки вложений fail closed без capability attach
     restoreAttachmentsRequest,
     fetchAttachmentTrash,
   } = await import('./attachments.js');
-  const { configureVaultRuntime, createCloudRuntime, createLocalRuntime } = await import('./vault/runtime.js');
+  const { configureVaultRuntime, createCloudRuntime } = await import('./vault/runtime.js');
   const realFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = () => { calls += 1; return Promise.resolve({ ok: true, json: async () => ({}) }); };
@@ -201,8 +201,7 @@ test('fetch-обёртки вложений fail closed без capability attach
       await assert.rejects(run(), { code: 'capability_required' });
       assert.equal(calls, 0, 'the wrapper fails closed before any transport');
     }
-    // Local: the capability is present and the request goes out as before.
-    configureVaultRuntime(createLocalRuntime());
+    configureVaultRuntime(createCloudRuntime({ vaultId: 'v1', capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'attachments'] }));
     calls = 0;
     await fetchOrphanAttachments();
     assert.equal(calls, 1);
@@ -212,9 +211,9 @@ test('fetch-обёртки вложений fail closed без capability attach
   }
 });
 
-test('displayImageSrc отдаёт WebP-превью 1600px для растра в Cloud и raw для GIF/SVG/Local', async () => {
+test('displayImageSrc отдаёт WebP-превью 1600px для растра в Cloud и raw для GIF/SVG', async () => {
   const { displayImageSrc, isResizableRasterImagePath } = await import('./attachments.js');
-  const { configureVaultRuntime, createCloudRuntime, createLocalRuntime } = await import('./vault/runtime.js');
+  const { configureVaultRuntime, createCloudRuntime } = await import('./vault/runtime.js');
   try {
     assert.equal(isResizableRasterImagePath('_attachments/a.png'), true);
     assert.equal(isResizableRasterImagePath('_attachments/a.jpeg'), true);
@@ -233,12 +232,6 @@ test('displayImageSrc отдаёт WebP-превью 1600px для растра 
     assert.equal(
       displayImageSrc('notes/Folder/Note.md', '_attachments/logo.svg'),
       '/api/cloud/attachments/raw?path=notes%2FFolder%2F_attachments%2Flogo.svg',
-    );
-
-    configureVaultRuntime(createLocalRuntime());
-    assert.equal(
-      displayImageSrc('notes/Folder/Note.md', '_attachments/photo.png'),
-      '/api/attachments/raw?path=notes%2FFolder%2F_attachments%2Fphoto.png',
     );
   } finally {
     configureVaultRuntime(null);

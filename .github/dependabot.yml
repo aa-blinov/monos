@@ -39,7 +39,7 @@ updates:
         patterns: ['*']
 
   - package-ecosystem: npm
-    directory: /webui/backend
+    directory: /cloud/api
     schedule:
       interval: weekly
     labels: [dependencies, javascript]

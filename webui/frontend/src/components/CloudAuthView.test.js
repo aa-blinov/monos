@@ -251,14 +251,12 @@ test('a boot error renders as a localized alert with a retry action', async () =
   expect(events.retry).toHaveLength(1);
 });
 
-test('desktop Cloud mode renders server footer with change-server validation and local switch', async () => {
+test('desktop Cloud mode renders server footer with change-server validation', async () => {
   const switchToCloud = vi.fn(async () => ({ ok: false }));
-  const switchToLocal = vi.fn(async () => ({ ok: true }));
   window.monosDesktop = {
     mode: 'cloud',
     getConfig: vi.fn(async () => ({ cloudUrl: 'https://monos.blinov.monster' })),
     switchToCloud,
-    switchToLocal,
   };
   installFetch({});
   mount({ path: '/login' });
@@ -274,9 +272,7 @@ test('desktop Cloud mode renders server footer with change-server validation and
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.desktop.connect }));
   await waitFor(() => expect(switchToCloud).toHaveBeenCalledWith('http://bad.example'));
   await waitFor(() => expect(footer.textContent).toContain(uiText.cloud.desktop.invalidUrl));
-
-  await fireEvent.click(screen.getByTestId('cloud-auth-switch-local'));
-  expect(switchToLocal).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId('cloud-auth-switch-local')).toBeNull();
 });
 
 test('the Russian locale renders the same surfaces in Russian', () => {

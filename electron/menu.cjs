@@ -1,16 +1,5 @@
-// The native menu bar of the desktop app.
-//
-// A desktop app keeps its commands where a person looks for them first — the menu bar — and
-// Monos had none of its own there: only the stock Electron menu, with "Reload" and "Toggle
-// Developer Tools" in it and not a single Monos command.
-//
-// The labels live here in both languages: the menu is the shell's own speech, and the page's
-// strings are not reachable from here (the packaged app ships only the built page).
-//
-// The accelerators are the ones the page answers to. A menu accelerator swallows the key, so the
-// page's own handler stops seeing it — that is why every accelerated item here sends a command
-// the page performs. Keys that mean different things depending on the focus (⌘B is bold in a
-// note and hides the sidebar elsewhere) are left without an accelerator: the page decides.
+// The native menu bar of the Monos Cloud desktop app.
+// Labels live here in both languages because the packaged wrapper ships no built frontend strings.
 
 const APP_NAME = 'Monos';
 
@@ -18,8 +7,6 @@ const LABELS = {
   en: {
     about: 'About Monos',
     settings: 'Settings…',
-    switchToCloud: 'Switch to Monos Cloud',
-    switchToLocal: 'Switch to Local Notes',
     services: 'Services',
     hide: 'Hide Monos',
     hideOthers: 'Hide Others',
@@ -31,7 +18,6 @@ const LABELS = {
     recent: 'Open Recent',
     save: 'Save',
     print: 'Print…',
-    reveal: 'Reveal in Finder',
     closeNote: 'Close Note',
     closeWindow: 'Close Window',
     edit: 'Edit',
@@ -59,7 +45,6 @@ const LABELS = {
     outline: 'Outline',
     focus: 'Focus Mode',
     palette: 'Command Palette',
-    terminal: 'Terminal',
     actualSize: 'Actual Size',
     zoomIn: 'Zoom In',
     zoomOut: 'Zoom Out',
@@ -75,8 +60,6 @@ const LABELS = {
   ru: {
     about: 'О Monos',
     settings: 'Настройки…',
-    switchToCloud: 'Перейти в Monos Cloud',
-    switchToLocal: 'Локальные заметки',
     services: 'Службы',
     hide: 'Скрыть Monos',
     hideOthers: 'Скрыть остальные',
@@ -88,7 +71,6 @@ const LABELS = {
     recent: 'Недавние заметки',
     save: 'Сохранить',
     print: 'Печать…',
-    reveal: 'Показать в Finder',
     closeNote: 'Закрыть заметку',
     closeWindow: 'Закрыть окно',
     edit: 'Правка',
@@ -116,7 +98,6 @@ const LABELS = {
     outline: 'Структура',
     focus: 'Режим фокуса',
     palette: 'Палитра команд',
-    terminal: 'Терминал',
     actualSize: 'Реальный размер',
     zoomIn: 'Увеличить',
     zoomOut: 'Уменьшить',
@@ -131,23 +112,13 @@ const LABELS = {
   },
 };
 
-/** The labels for the interface language; anything unknown falls back to English. */
 function menuLabels(locale) {
   return LABELS[locale] || LABELS.en;
 }
 
-/**
- * The menu bar. `send(command)` hands a command to the page, which performs it.
- * `state` is what the window shows right now: the toggles carry a checkmark and the
- * items that need an open note are greyed out without one.
- * The roles do what the system expects of them and carry their own labels, so the menu
- * speaks one language from top to bottom.
- */
 function buildMenuTemplate(locale, send, state = {}) {
   const t = menuLabels(locale);
-  const isCloud = state.mode === 'cloud';
   const hasNote = state.hasNote === true;
-  // Форматировать можно только обычную заметку: в запертой или в конфликте текст не редактируется.
   const canFormat = hasNote && state.editable !== false;
   const recent = Array.isArray(state.recent) ? state.recent : [];
   return [
@@ -157,7 +128,6 @@ function buildMenuTemplate(locale, send, state = {}) {
         { role: 'about', label: t.about },
         { type: 'separator' },
         { label: t.settings, accelerator: 'Cmd+,', click: () => send('settings') },
-        { label: isCloud ? t.switchToLocal : t.switchToCloud, click: () => send(isCloud ? 'switch-to-local' : 'switch-to-cloud') },
         { type: 'separator' },
         { role: 'services', label: t.services },
         { type: 'separator' },
@@ -178,16 +148,14 @@ function buildMenuTemplate(locale, send, state = {}) {
           enabled: recent.length > 0,
           submenu: recent.map((note) => ({
             label: note.label,
-            click: () => send('open-recent', { path: note.path, name: note.name }),
+            click: () => send('open-recent', { id: note.id, path: note.path, name: note.name }),
           })),
         },
         { type: 'separator' },
-        // ⌘W закрывает то, что открыто: заметку, а без заметки — окно, как на macOS.
         { label: hasNote ? t.closeNote : t.closeWindow, accelerator: 'Cmd+W', click: () => send(hasNote ? 'close-note' : 'close-window') },
         { type: 'separator' },
         { label: t.save, accelerator: 'Cmd+S', enabled: hasNote, click: () => send('save') },
         { label: t.print, accelerator: 'Cmd+P', enabled: hasNote, click: () => send('print') },
-        ...(isCloud ? [] : [{ label: t.reveal, enabled: hasNote, click: () => send('reveal-in-finder') }]),
       ],
     },
     {
@@ -200,18 +168,13 @@ function buildMenuTemplate(locale, send, state = {}) {
         { role: 'copy', label: t.copy },
         { role: 'paste', label: t.paste },
         { role: 'pasteAndMatchStyle', label: t.pasteAndMatchStyle },
-        // Не роль браузера: в редакторе она ничего не удаляла.
         { label: t.delete, click: () => send('delete-selection') },
         { label: t.selectAll, click: () => send('select-all') },
         { type: 'separator' },
-        // Клавиша ⌘F без ускорителя: в терминале она ищет по выводу, в заметке — по её тексту.
         { label: t.find, enabled: hasNote, click: () => send('find') },
       ],
     },
     {
-      // Форматирование живёт и в меню — как в любом приложении с текстом на macOS.
-      // Без ускорителей: ⌘B в Monos двусмысленна (в тексте — жирный, вне текста — боковая панель),
-      // и меню забрало бы эту клавишу себе.
       label: t.format,
       submenu: [
         { label: t.bold, enabled: canFormat, click: () => send('format-bold') },
@@ -235,14 +198,11 @@ function buildMenuTemplate(locale, send, state = {}) {
         { label: t.focus, type: 'checkbox', checked: state.focus === true, enabled: hasNote, click: () => send('focus') },
         { type: 'separator' },
         { label: t.palette, accelerator: 'Cmd+K', click: () => send('palette') },
-        ...(isCloud ? [] : [{ label: t.terminal, type: 'checkbox', checked: state.terminal === true, accelerator: 'Cmd+J', click: () => send('terminal') }]),
         { type: 'separator' },
         { role: 'resetZoom', label: t.actualSize },
         { role: 'zoomIn', label: t.zoomIn },
         { role: 'zoomOut', label: t.zoomOut },
         { type: 'separator' },
-        // ⌃⌘F — как на macOS. В заметке эта клавиша ищет по тексту, поэтому страница
-        // отдаёт ⌃⌘F системе, а не ищет.
         { role: 'togglefullscreen', label: t.fullScreen, accelerator: 'Cmd+Ctrl+F' },
       ],
     },
@@ -266,10 +226,6 @@ function buildMenuTemplate(locale, send, state = {}) {
   ];
 }
 
-/**
- * The menu under the Dock icon. macOS apps put their own commands there — a new
- * document and the notes opened last — so the Dock icon is a way in, not a dead end.
- */
 function buildDockTemplate(locale, send, state = {}) {
   const t = menuLabels(locale);
   const recent = Array.isArray(state.recent) ? state.recent : [];
@@ -280,7 +236,7 @@ function buildDockTemplate(locale, send, state = {}) {
       enabled: recent.length > 0,
       submenu: recent.map((note) => ({
         label: note.label,
-        click: () => send('open-recent', { path: note.path, name: note.name }),
+        click: () => send('open-recent', { id: note.id, path: note.path, name: note.name }),
       })),
     },
     { type: 'separator' },
@@ -289,10 +245,6 @@ function buildDockTemplate(locale, send, state = {}) {
   ];
 }
 
-/**
- * The menu that opens on a right-click inside the text. macOS expects its own menu
- * there: the roles act on the field that holds the cursor.
- */
 function buildContextMenuTemplate(locale, send) {
   const t = menuLabels(locale);
   return [
@@ -300,7 +252,6 @@ function buildContextMenuTemplate(locale, send) {
     { role: 'copy', label: t.copy },
     { role: 'paste', label: t.paste },
     { label: t.delete, click: () => send('delete-selection') },
-    // Как и в меню «Правка»: выделяет страница, а не роль браузера (та выделила бы всё окно).
     { label: t.selectAll, click: () => send('select-all') },
   ];
 }

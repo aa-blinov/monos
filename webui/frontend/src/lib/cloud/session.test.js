@@ -459,29 +459,24 @@ test('build: cloud.html mounts the Cloud entry and carries no bootstrap referenc
   assert.match(html, /rel="manifest" href="\/cloud\.webmanifest"/);
 });
 
-test('build: the Vite config resolves cloud mode to cloud.html -> dist-cloud and keeps Local unchanged', async () => {
+test('build: the Vite config resolves to cloud.html -> dist-cloud as the single mode', async () => {
   const module = await import('../../../vite.config.js');
   const resolve = module.default;
-  assert.equal(typeof resolve, 'function', 'the config is mode-aware');
+  assert.equal(typeof resolve, 'function', 'the config is a function');
 
   const cloudBuild = resolve({ mode: 'cloud', command: 'build' });
   assert.equal(cloudBuild.build.outDir, 'dist-cloud');
   assert.match(String(cloudBuild.build.rollupOptions?.input), /cloud\.html$/);
 
-  const localBuild = resolve({ mode: 'production', command: 'build' });
-  assert.equal(localBuild.build.outDir, 'dist');
-  assert.equal(localBuild.build.rollupOptions?.input, undefined, 'the Local build keeps the default index.html input');
+  const defaultBuild = resolve({ mode: 'production', command: 'build' });
+  assert.equal(defaultBuild.build.outDir, 'dist-cloud');
+  assert.match(String(defaultBuild.build.rollupOptions?.input), /cloud\.html$/);
 
   const cloudDev = resolve({ mode: 'cloud', command: 'serve' });
   assert.deepEqual(Object.keys(cloudDev.server.proxy), ['/api/cloud'], 'cloud dev proxies only the Cloud API');
   assert.equal(cloudDev.server.proxy['/api/cloud'].changeOrigin, true);
   assert.equal(cloudDev.server.proxy['/api/cloud'].rewrite, undefined, 'no path rewrite on /api/cloud');
   assert.ok(cloudDev.plugins.some((p) => p.name === 'monos-cloud-history-fallback'), 'cloud dev rewrites history routes to cloud.html');
-
-  const localDev = resolve({ mode: 'development', command: 'serve' });
-  assert.deepEqual(Object.keys(localDev.server.proxy), ['/api'], 'Local dev keeps its own proxy');
-  assert.equal(typeof localDev.server.proxy['/api'].rewrite, 'function');
-  assert.ok(!localDev.plugins.some((p) => p.name === 'monos-cloud-history-fallback'), 'the Local dev server is untouched');
 });
 
 test('build: the bootstrap gate reads import.meta.env.PROD in the components and the entry registers no service worker', () => {
@@ -741,7 +736,7 @@ test('revalidation: with no mounted Cloud runtime it is an idle no-op — no req
 // files Vite copies from public/ are removed from the Cloud output only, while
 // every other public file and the entire Local build stay byte-for-byte.
 
-test('build: the Cloud dev proxy targets the deterministic loopback API and Local is unchanged', async () => {
+test('build: the Cloud dev proxy targets the deterministic loopback API', async () => {
   const module = await import('../../../vite.config.js');
   const resolve = module.default;
   const saved = process.env.VITE_CLOUD_API_URL;
@@ -749,20 +744,18 @@ test('build: the Cloud dev proxy targets the deterministic loopback API and Loca
   try {
     const cloudDev = resolve({ mode: 'cloud', command: 'serve' });
     assert.equal(cloudDev.server.proxy['/api/cloud'].target, 'http://127.0.0.1:8001');
-    const localDev = resolve({ mode: 'development', command: 'serve' });
-    assert.equal(localDev.server.proxy['/api'].target, 'http://127.0.0.1:8000');
-    assert.equal(typeof localDev.server.proxy['/api'].rewrite, 'function');
+    const defaultDev = resolve({ mode: 'development', command: 'serve' });
+    assert.equal(defaultDev.server.proxy['/api/cloud'].target, 'http://127.0.0.1:8001');
   } finally {
     if (saved === undefined) delete process.env.VITE_CLOUD_API_URL;
     else process.env.VITE_CLOUD_API_URL = saved;
   }
-  // An explicit override still wins, and only for the Cloud proxy.
   process.env.VITE_CLOUD_API_URL = 'http://127.0.0.1:9999';
   try {
     const cloudDev = resolve({ mode: 'cloud', command: 'serve' });
     assert.equal(cloudDev.server.proxy['/api/cloud'].target, 'http://127.0.0.1:9999');
-    const localDev = resolve({ mode: 'development', command: 'serve' });
-    assert.equal(localDev.server.proxy['/api'].target, 'http://127.0.0.1:8000');
+    const defaultDev = resolve({ mode: 'development', command: 'serve' });
+    assert.equal(defaultDev.server.proxy['/api/cloud'].target, 'http://127.0.0.1:9999');
   } finally {
     delete process.env.VITE_CLOUD_API_URL;
   }
@@ -801,31 +794,27 @@ test('build: the Cloud artifact cleanup removes only sw.js and manifest.webmanif
     for (const name of publicFonts) {
       assert.deepEqual(readFileSync(join(outDir, 'fonts', name)), readFileSync(join(publicDir, 'fonts', name)), `fonts/${name} survives byte-for-byte`);
     }
-    // The cleanup is idempotent and never touches the source public/ directory.
+    // The cleanup is idempotent and legacy Local PWA files stay absent from public/.
     module.removeCloudPwaArtifacts(outDir);
-    assert.equal(existsSync(join(publicDir, 'sw.js')), true, 'the source public/sw.js is never deleted');
-    assert.equal(existsSync(join(publicDir, 'manifest.webmanifest')), true);
+    assert.equal(existsSync(join(publicDir, 'sw.js')), false);
+    assert.equal(existsSync(join(publicDir, 'manifest.webmanifest')), false);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
 });
 
-test('build: the artifact boundary is wired only into the Cloud build, never into Local', async () => {
+test('build: the artifact boundary is wired into the single Cloud Vite config', async () => {
   const module = await import('../../../vite.config.js');
   const resolve = module.default;
-  const cloudBuild = resolve({ mode: 'cloud', command: 'build' });
-  assert.ok(
-    cloudBuild.plugins.some((plugin) => plugin.name === 'monos-cloud-artifact-boundary'),
-    'the Cloud build carries the artifact boundary plugin',
-  );
   for (const [mode, command] of [
+    ['cloud', 'build'],
     ['production', 'build'],
     ['development', 'serve'],
   ]) {
-    const local = resolve({ mode, command });
+    const config = resolve({ mode, command });
     assert.ok(
-      !local.plugins.some((plugin) => plugin.name === 'monos-cloud-artifact-boundary'),
-      `the Local ${command} config has no Cloud artifact cleanup`,
+      config.plugins.some((plugin) => plugin.name === 'monos-cloud-artifact-boundary'),
+      `the ${mode}/${command} config carries the Cloud artifact boundary plugin`,
     );
   }
 });

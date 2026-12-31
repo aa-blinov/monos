@@ -1,5 +1,4 @@
 <script>
-  import { terminalBridge } from '../lib/terminal.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { Button, SearchField } from '@monos/ui';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
@@ -147,9 +146,8 @@
     const { commands: names, commandDetails: details } = $localizedText.commandPalette;
     const runtime = getVaultRuntime();
     const can = (name) => runtime.capabilities.includes(name);
-    const shell = can('terminal') && Boolean(terminalBridge);
-    // Finder есть только в приложении для компьютера: в браузере такой команды нет.
-    const finder = can('localFiles') && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+    const shell = false;
+    const finder = false;
     const list = [
       { id: 'newNote', shortcut: shortcutLabel('Ctrl+N'), when: can('notes.create') },
       { id: 'syncNow', shortcut: shortcutLabel('Ctrl+Shift+S'), when: can('localGit') },

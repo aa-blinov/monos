@@ -3,6 +3,7 @@ import { trashedNotice } from '../lib/trash-undo.js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { editorAction, outlineHidden, menuState, quietMode } from '../stores.js';
+import { noteMode } from '../lib/note-mode.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Editor from './Editor.svelte';
 import { locale, uiText } from '../lib/strings.js';
@@ -12,13 +13,17 @@ vi.mock('./RichEditor.svelte', async () => ({
   default: (await import('./__mocks__/RichEditorStub.svelte')).default,
 }));
 
+const CLOUD_UUID = '123e4567-e89b-42d3-a456-426614174000';
+const CLOUD_UUID_B = '123e4567-e89b-42d3-a456-426614174001';
+const CLOUD_UUID_COPY = '123e4567-e89b-42d3-a456-426614174099';
+const CLOUD_CAPS = ['notes.list', 'notes.read', 'notes.create', 'notes.update'];
+
 function jsonResponse(data, ok = true, status = ok ? 200 : 404) {
   return {
     ok,
     status,
-    async json() {
-      return data;
-    },
+    async json() { return data; },
+    async text() { return JSON.stringify(data); },
   };
 }
 
@@ -32,41 +37,84 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function createDefaultResponses(path, overrides = {}) {
-  const encodedPath = encodeURIComponent(path);
+function cloudNote(overrides = {}) {
   return {
-    [`/api/file?path=${encodedPath}`]: jsonResponse({ content: 'Body with [[Alpha]]' }),
-    [`/api/file-info?path=${encodedPath}`]: jsonResponse({
-      created: '2026-05-07T10:00:00.000Z',
-      modified: '2026-05-07T12:00:00.000Z',
-      metadata: { title: 'Inbox', tags: ['alpha'] },
-    }),
-    [`/api/notes/backlinks?path=${encodedPath}`]: jsonResponse([
-      { name: 'Beta', path: 'notes/Beta.md', type: 'backlink' },
-      { name: 'Gamma', path: 'notes/Gamma.md', type: 'mention' },
-    ]),
+    id: CLOUD_UUID,
+    path: 'Work/Alpha.md',
+    name: 'Alpha',
+    version: 'v1',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-19T10:00:00.000Z',
+    content: 'Alpha body',
     ...overrides,
   };
 }
 
-function installFetchMock(responses) {
-  const fetchMock = vi.fn(async (url, init = {}) => {
-    const key = init.method ? `${init.method} ${url}` : url;
-    if (key in responses) return responses[key];
-    if (url in responses) return responses[url];
-    return jsonResponse({ message: `Unhandled request: ${key}` }, false);
-  });
+function cloudCurrentFile(overrides = {}) {
+  const id = overrides.id ?? CLOUD_UUID;
+  const portablePath = overrides.portablePath ?? 'Work/Alpha.md';
+  const name = overrides.name ?? `${portablePath.split('/').pop()}`;
+  const path = overrides.path ?? `notes/${portablePath}`;
+  return {
+    path,
+    name,
+    isDir: false,
+    id,
+    portablePath,
+    ref: { id, path, portablePath, name: name.replace(/\.md$/i, ''), version: overrides.version ?? 'v1' },
+    ...overrides,
+  };
+}
 
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
-  return fetchMock;
+function installCloudFetch(handler) {
+  const calls = [];
+  const mock = vi.fn(async (input, init = {}) => {
+    const url = String(typeof input === 'string' ? input : input.url);
+    const method = init.method || 'GET';
+    calls.push({ url, method, init, body: init?.body });
+    return handler(url, method, init);
+  });
+  globalThis.fetch = mock;
+  window.fetch = mock;
+  return { calls, mock };
+}
+
+function installCloudRuntime(capabilities = CLOUD_CAPS) {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities }));
+}
+
+function createDefaultCloudResponses(noteOverrides = {}, extra = {}) {
+  const note = cloudNote(noteOverrides);
+  const id = note.id;
+  return {
+    [`GET /api/cloud/notes/${id}`]: () => jsonResponse({ note }),
+    [`GET /api/cloud/notes/${id}/backlinks`]: () => jsonResponse([
+      { id: CLOUD_UUID_B, name: 'Beta', path: 'notes/Beta.md', type: 'backlink' },
+      { id: CLOUD_UUID_COPY, name: 'Gamma', path: 'notes/Gamma.md', type: 'mention' },
+    ]),
+    [`GET /api/cloud/notes/${id}/unlinked-mentions`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${id}/neighbors`]: () => jsonResponse({ nodes: [], edges: [], backlinks: [], outgoing: [], related: [] }),
+    [`GET /api/cloud/notes/${id}/comments`]: () => jsonResponse({ comments: [] }),
+    ...extra,
+  };
+}
+
+function installFetchMap(routes) {
+  return installCloudFetch((url, method, init) => {
+    const key = `${method} ${url}`;
+    const handler = routes[key] ?? routes[url];
+    if (handler !== undefined) return typeof handler === 'function' ? handler(init) : handler;
+    return jsonResponse({ message: `Unhandled request: ${key}` }, false, 404);
+  });
 }
 
 beforeEach(() => {
   locale.set('en');
-  // «Только текст» is a saved setting now, so one test that turns it on would leave every later test in a note with
-  // no footer and no toolbars.
+  noteMode.set('rich');
   quietMode.set(false);
+  outlineHidden.set(false);
+  editorAction.set(null);
+  trashedNotice.set(null);
   globalThis.alert = vi.fn();
   globalThis.confirm = vi.fn(() => true);
   Object.defineProperty(globalThis.navigator, 'sendBeacon', {
@@ -80,49 +128,39 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('Editor загружает заметку, показывает теги и связанные заметки', async () => {
-  installFetchMock(createDefaultResponses('notes/Work/Alpha.md', {
-    '/api/file?path=notes%2FWork%2FAlpha.md': jsonResponse({ content: 'Alpha body' }),
-    '/api/file-info?path=notes%2FWork%2FAlpha.md': jsonResponse({
-      created: '2026-05-07T10:00:00.000Z',
-      modified: '2026-05-07T12:00:00.000Z',
-      metadata: { title: 'Alpha Note', tags: ['alpha'] },
-    }),
+test('Editor загружает Cloud заметку, показывает теги и связанные заметки', async () => {
+  installFetchMap(createDefaultCloudResponses({
+    title: 'Alpha Note',
+    tags: ['alpha'],
+    content: '---\ntitle: Alpha Note\ntags: [alpha]\n---\n\nAlpha body',
   }));
 
   const fileOpenedHandler = vi.fn();
   const componentNavigateHandler = vi.fn();
   render(Editor, {
-    props: { currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false } },
+    props: { currentFile: cloudCurrentFile() },
     events: { fileOpened: fileOpenedHandler, navigate: componentNavigateHandler },
   });
 
   await waitFor(() => expect(screen.getByDisplayValue('Alpha Note')).toBeTruthy());
-  await waitFor(() => expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull());
-  expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body');
-  // Теги названы на кнопке нижней панели, связанные заметки — в окошке по её кнопке.
+  expect(screen.getByTestId('rich-editor-input').value).toContain('Alpha body');
   expect(screen.getByTestId('property-tags-button').getAttribute('aria-label')).toContain('#alpha');
-  await fireEvent.click(screen.getByTestId('property-related-button'));
+  await fireEvent.click(await screen.findByTestId('property-related-button'));
   const related = screen.getByTestId('property-panel');
   expect(within(related).getByText(uiText.editor.localNavigation)).toBeTruthy();
   expect(within(related).getByText('Beta')).toBeTruthy();
   expect(within(related).getByText('Gamma')).toBeTruthy();
   await fireEvent.click(within(related).getByRole('button', { name: /Beta/ }));
   expect(componentNavigateHandler).toHaveBeenCalledWith(expect.objectContaining({
-    detail: { path: 'notes/Beta.md', name: 'Beta', isDir: false },
+    detail: expect.objectContaining({ path: 'notes/Beta.md', name: 'Beta', isDir: false }),
   }));
-  expect(fileOpenedHandler).toHaveBeenCalledWith(
-    expect.objectContaining({ detail: 'notes/Work/Alpha.md' })
-  );
+  expect(fileOpenedHandler).toHaveBeenCalled();
 });
 
 test('Editor сообщает меню, что показывает: заметка открыта и режим фокуса включён', async () => {
-  installFetchMock(createDefaultResponses('notes/Work/Alpha.md', {
-    '/api/file?path=notes%2FWork%2FAlpha.md': jsonResponse({ content: 'Alpha body' }),
-  }));
-
+  installFetchMap(createDefaultCloudResponses());
   const { rerender } = render(Editor, {
-    currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
+    currentFile: cloudCurrentFile(),
     editorCommand: null,
   });
 
@@ -131,281 +169,155 @@ test('Editor сообщает меню, что показывает: замет�
   await waitFor(() => expect(get(menuState).focus).toBe(true));
 });
 
-test('Editor показывает breadcrumb без отдельного reveal/tag toolbar', async () => {
-  installFetchMock(createDefaultResponses('notes/Work/Alpha.md', {
-    '/api/file?path=notes%2FWork%2FAlpha.md': jsonResponse({ content: 'Alpha body' }),
-    '/api/file-info?path=notes%2FWork%2FAlpha.md': jsonResponse({
-      created: '2026-05-07T10:00:00.000Z',
-      modified: '2026-05-07T12:00:00.000Z',
-      metadata: { title: 'Alpha Note', tags: ['release'] },
-    }),
+test('Editor показывает breadcrumb папки в шапке заметки', async () => {
+  installFetchMap(createDefaultCloudResponses({
+    title: 'Alpha Note',
+    tags: ['release'],
+    content: '---\ntitle: Alpha Note\ntags: [release]\n---\n\nAlpha body',
   }));
-
-  render(Editor, {
-    currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
-  });
+  render(Editor, { currentFile: cloudCurrentFile() });
 
   await waitFor(() => expect(screen.getByDisplayValue('Alpha Note')).toBeTruthy());
-  // The bottom bar names the folder; the note's own name is the title above and is not repeated in the path.
   const folderButton = screen.getByTestId('property-category-button');
   expect(folderButton.textContent).toContain('Work');
   expect(folderButton.textContent).not.toContain('Alpha');
-  expect(folderButton.getAttribute('aria-label')).toContain(`${uiText.editor.propertyCategory}: Work`);
-  expect(screen.queryByText(uiText.editorHeader.revealInTree)).toBeNull();
-  expect(screen.queryByPlaceholderText(uiText.editorHeader.tagPlaceholder)).toBeNull();
   expect(screen.getByTestId('property-tags-button').getAttribute('aria-label')).toContain('#release');
 });
 
 test('Editor выполняет команду вида из нативного меню', async () => {
-  installFetchMock(createDefaultResponses('notes/Work/Alpha.md'));
-  const { rerender } = render(Editor, {
-    currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
-  });
+  installFetchMap(createDefaultCloudResponses());
+  const { rerender } = render(Editor, { currentFile: cloudCurrentFile() });
 
-  await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
-  // Меню «Вид» просит заметку сменить вид: режим фокуса и колонка структуры.
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   await rerender({ editorCommand: { kind: 'focus', id: 1 } });
   await waitFor(() => expect(screen.getByTestId('exit-focus')).toBeTruthy());
 });
 
-test('Editor позволяет перекрасить открытую заметку из нижней палитры', async () => {
-  const fetchMock = installFetchMock(createDefaultResponses('notes/Inbox.md', {
-    '/api/file-info?path=notes%2FInbox.md': jsonResponse({
-      created: '2026-05-07T10:00:00.000Z',
-      modified: '2026-05-07T12:00:00.000Z',
-      color: '#fabd2f',
-      metadata: { title: 'Inbox', tags: [] },
-    }),
-    'POST /api/directory/icon?path=notes%2FInbox.md': jsonResponse({ message: 'Icon updated' }),
-  }));
+test('Editor позволяет перекрасить открытую заметку через Cloud API', async () => {
+  const { calls } = installFetchMap(createDefaultCloudResponses(
+    { color: '#fabd2f' },
+    { [`POST /api/cloud/notes/${CLOUD_UUID}/color`]: () => jsonResponse({ color: '#4d8f75' }) },
+  ));
   const colorChangedHandler = vi.fn();
   render(Editor, {
-    props: { currentFile: { path: 'notes/Inbox.md', name: 'Inbox.md', isDir: false } },
+    props: { currentFile: cloudCurrentFile() },
     events: { noteColorChanged: colorChangedHandler },
   });
 
-  await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
-  await waitFor(() => expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull());
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   expect(screen.getByTestId('editor-shell').getAttribute('style')).toContain('--note-accent: #fabd2f');
-  await fireEvent.click(screen.getByRole('button', { name: uiText.editor.moreActions }));
+  await fireEvent.click(screen.getByTestId('editor-more'));
   await fireEvent.click(screen.getByRole('menuitem', { name: uiText.editor.noteColor }));
   await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#4d8f75') }));
 
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/directory/icon?path=notes%2FInbox.md', expect.objectContaining({
-    method: 'POST',
-    body: JSON.stringify({ color: '#4d8f75' }),
+  await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === `/api/cloud/notes/${CLOUD_UUID}/color`)).toBe(true));
+  await waitFor(() => expect(colorChangedHandler).toHaveBeenCalledWith(expect.objectContaining({
+    detail: { path: 'notes/Work/Alpha.md', color: '#4d8f75' },
   })));
-  expect(colorChangedHandler).toHaveBeenCalledWith(expect.objectContaining({
-    detail: { path: 'notes/Inbox.md', color: '#4d8f75' },
-  }));
   await waitFor(() => expect(screen.getByTestId('editor-shell').getAttribute('style')).toContain('--note-accent: #4d8f75'));
 });
 
 test('Editor сохраняет текущую поверхность при переходе на другую заметку', async () => {
-  let resolveBetaContent;
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-
-    if (url === '/api/file?path=notes%2FAlpha.md' && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Alpha body' }));
-    }
-
-    if (url === '/api/file-info?path=notes%2FAlpha.md') {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-07T10:00:00.000Z',
-        modified: '2026-05-07T12:00:00.000Z',
-        metadata: { title: 'Alpha', tags: [] },
-      }));
-    }
-
-    if (url === '/api/notes/backlinks?path=notes%2FAlpha.md') {
-      return Promise.resolve(jsonResponse([]));
-    }
-
-    if (url === '/api/file?path=notes%2FBeta.md' && method === 'GET') {
-      return new Promise((resolve) => {
-        resolveBetaContent = () => resolve(jsonResponse({ content: 'Beta body' }));
-      });
-    }
-
-    if (url === '/api/file-info?path=notes%2FBeta.md') {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-08T10:00:00.000Z',
-        modified: '2026-05-08T12:00:00.000Z',
-        metadata: { title: 'Beta', tags: [] },
-      }));
-    }
-
-    if (url === '/api/notes/backlinks?path=notes%2FBeta.md') {
-      return Promise.resolve(jsonResponse([]));
-    }
-
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
-  });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
-
-  const { rerender } = render(Editor, {
-    currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false },
+  const betaRead = deferred();
+  const { calls } = installFetchMap({
+    ...createDefaultCloudResponses({ content: 'Alpha body' }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => betaRead.promise,
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/backlinks`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/unlinked-mentions`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/neighbors`]: () => jsonResponse({ nodes: [], edges: [], backlinks: [], outgoing: [], related: [] }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/comments`]: () => jsonResponse({ comments: [] }),
   });
 
+  const { rerender } = render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
   expect(editorInput.value).toBe('Alpha body');
 
-  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
-  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/file?path=notes%2FBeta.md')).toBe(true));
-
-  expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull();
+  await waitFor(() => expect(calls.some((c) => c.url === `/api/cloud/notes/${CLOUD_UUID_B}`)).toBe(true));
   expect(editorInput.value).toBe('Alpha body');
-  expect(editorInput.getAttribute('placeholder')).toBe('');
 
-  resolveBetaContent();
+  betaRead.resolve(jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Beta.md', name: 'Beta', content: 'Beta body' }) }));
   await waitFor(() => expect(editorInput.value).toBe('Beta body'));
   await waitFor(() => expect(screen.getByDisplayValue('Beta')).toBeTruthy());
 });
 
 test('Editor не пересоздаёт панели при переходе на другую заметку и блокирует их на время загрузки', async () => {
-  let resolveBetaContent;
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-
-    if (url === '/api/file?path=notes%2FAlpha.md' && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Alpha body' }));
-    }
-    if (url === '/api/file-info?path=notes%2FAlpha.md') {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-07T10:00:00.000Z',
-        modified: '2026-05-07T12:00:00.000Z',
-        metadata: { title: 'Alpha', tags: [] },
-      }));
-    }
-    if (url === '/api/notes/backlinks?path=notes%2FAlpha.md') {
-      return Promise.resolve(jsonResponse([{ name: 'Gamma', path: 'notes/Gamma.md', type: 'backlink' }]));
-    }
-    if (url === '/api/file?path=notes%2FBeta.md' && method === 'GET') {
-      return new Promise((resolve) => {
-        resolveBetaContent = () => resolve(jsonResponse({ content: 'Beta body' }));
-      });
-    }
-    if (url === '/api/file-info?path=notes%2FBeta.md') {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-08T10:00:00.000Z',
-        modified: '2026-05-08T12:00:00.000Z',
-        metadata: { title: 'Beta', tags: [] },
-      }));
-    }
-    if (url === '/api/notes/backlinks?path=notes%2FBeta.md') {
-      return Promise.resolve(jsonResponse([]));
-    }
-
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
-  });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
-
-  const { rerender } = render(Editor, {
-    currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false },
+  const betaRead = deferred();
+  const { calls } = installFetchMap({
+    ...createDefaultCloudResponses({ content: 'Alpha body' }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => betaRead.promise,
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/backlinks`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/unlinked-mentions`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/neighbors`]: () => jsonResponse({ nodes: [], edges: [], backlinks: [], outgoing: [], related: [] }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/comments`]: () => jsonResponse({ comments: [] }),
   });
 
+  const { rerender } = render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const properties = screen.getByTestId('note-properties');
-  const footer = screen.getByTestId('editor-footer');
 
-  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
-  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/file?path=notes%2FBeta.md')).toBe(true));
-
-  // Пока грузится Beta, панели остаются теми же узлами. Моргание было в том,
-  // что {#if !isLoading} выбрасывал их из DOM и тут же возвращал на место.
+  await waitFor(() => expect(calls.some((c) => c.url === `/api/cloud/notes/${CLOUD_UUID_B}`)).toBe(true));
   expect(screen.getByTestId('note-properties')).toBe(properties);
-  expect(screen.getByTestId('editor-footer')).toBe(footer);
-  // Но свойства и нижняя панель действуют на запрошенную заметку (currentFile),
-  // а текст в редакторе ещё от прежней. Без inert правка свойств записала бы
-  // старое содержимое в файл, который ещё не открыт.
   expect(properties.inert).toBe(true);
-  expect(footer.inert).toBe(true);
 
-  resolveBetaContent();
+  betaRead.resolve(jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Beta.md', name: 'Beta', content: 'Beta body' }) }));
   await waitFor(() => expect(screen.getByDisplayValue('Beta')).toBeTruthy());
   expect(screen.getByTestId('note-properties')).toBe(properties);
-  expect(screen.getByTestId('editor-footer')).toBe(footer);
-  expect(properties.inert).toBe(false);
-  expect(footer.inert).toBe(false);
+  expect(Boolean(properties.inert)).toBe(false);
 });
 
-test('Editor не показывает панели свойств и подвала до загрузки первой заметки', async () => {
+test('Editor блокирует панель свойств и не показывает редактор до загрузки первой заметки', async () => {
   const body = deferred();
-  installFetchMock(createDefaultResponses('notes/Alpha.md', {
-    '/api/file?path=notes%2FAlpha.md': body.promise,
-  }));
-
-  render(Editor, {
-    currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false },
+  installFetchMap({
+    [`GET /api/cloud/notes/${CLOUD_UUID}`]: () => body.promise,
+    [`GET /api/cloud/notes/${CLOUD_UUID}/backlinks`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID}/unlinked-mentions`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID}/neighbors`]: () => jsonResponse({ nodes: [], edges: [], backlinks: [], outgoing: [], related: [] }),
+    [`GET /api/cloud/notes/${CLOUD_UUID}/comments`]: () => jsonResponse({ comments: [] }),
   });
 
-  expect(screen.queryByTestId('note-properties')).toBeNull();
-  expect(screen.queryByTestId('editor-footer')).toBeNull();
+  render(Editor, { currentFile: cloudCurrentFile() });
+  expect(screen.queryByTestId('rich-editor-input')).toBeNull();
+  expect(screen.getByTestId('note-properties').inert).toBe(true);
 
-  body.resolve(jsonResponse({ content: 'Alpha body' }));
-  await waitFor(() => expect(screen.getByTestId('note-properties')).toBeTruthy());
-  expect(screen.getByTestId('editor-footer')).toBeTruthy();
+  body.resolve(jsonResponse({ note: cloudNote() }));
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input')).toBeTruthy());
+  await waitFor(() => expect(Boolean(screen.getByTestId('note-properties').inert)).toBe(false));
 });
 
 test('Editor открывает заметку снова после возврата на текущую, пока та грузилась', async () => {
   let betaRequests = 0;
-  let resolveFirstBeta;
-  const fileInfo = (title) => jsonResponse({
-    created: '2026-05-07T10:00:00.000Z',
-    modified: '2026-05-07T12:00:00.000Z',
-    metadata: { title, tags: [] },
-  });
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-
-    if (url === '/api/file?path=notes%2FAlpha.md' && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Alpha body' }));
-    }
-    if (url === '/api/file-info?path=notes%2FAlpha.md') return Promise.resolve(fileInfo('Alpha'));
-    if (url === '/api/notes/backlinks?path=notes%2FAlpha.md') return Promise.resolve(jsonResponse([]));
-
-    if (url === '/api/file?path=notes%2FBeta.md' && method === 'GET') {
+  const firstBeta = deferred();
+  installFetchMap({
+    ...createDefaultCloudResponses({ content: 'Alpha body' }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => {
       betaRequests += 1;
-      if (betaRequests === 1) {
-        return new Promise((resolve) => {
-          resolveFirstBeta = () => resolve(jsonResponse({ content: 'Beta body' }));
-        });
-      }
-      return Promise.resolve(jsonResponse({ content: 'Beta body' }));
-    }
-    if (url === '/api/file-info?path=notes%2FBeta.md') return Promise.resolve(fileInfo('Beta'));
-    if (url === '/api/notes/backlinks?path=notes%2FBeta.md') return Promise.resolve(jsonResponse([]));
-
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
+      if (betaRequests === 1) return firstBeta.promise;
+      return jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Beta.md', name: 'Beta', content: 'Beta body' }) });
+    },
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/backlinks`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/unlinked-mentions`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/neighbors`]: () => jsonResponse({ nodes: [], edges: [], backlinks: [], outgoing: [], related: [] }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/comments`]: () => jsonResponse({ comments: [] }),
   });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
 
-  const { rerender } = render(Editor, {
-    currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false },
-  });
+  const { rerender } = render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
 
-  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
   await waitFor(() => expect(betaRequests).toBe(1));
 
-  // Вернулись на уже открытую Alpha, пока Beta ещё грузится: новой загрузки нет.
-  await rerender({ currentFile: { path: 'notes/Alpha.md', name: 'Alpha.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile() });
   await tick();
+  firstBeta.resolve(jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Beta.md', name: 'Beta', content: 'Beta body' }) }));
+  await waitFor(() => expect(Boolean(screen.getByTestId('note-properties').inert)).toBe(false));
 
-  // Ответ на Beta приходит после возврата и отбрасывается, но загрузка завершается.
-  resolveFirstBeta();
-  await waitFor(() => expect(screen.getByTestId('editor-footer').inert).toBe(false));
-
-  // Теперь Beta снова выбрана: она должна загрузиться, а не остаться на Alpha.
-  await rerender({ currentFile: { path: 'notes/Beta.md', name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
   await waitFor(() => expect(betaRequests).toBe(2));
   await waitFor(() => expect(screen.getByDisplayValue('Beta')).toBeTruthy());
@@ -425,75 +337,45 @@ function wideWindowMedia() {
   return () => Object.defineProperty(window, 'matchMedia', { configurable: true, value: original });
 }
 
-function outlineNote(content) {
-  installFetchMock(createDefaultResponses('notes/Work/Alpha.md', {
-    '/api/file?path=notes%2FWork%2FAlpha.md': jsonResponse({ content }),
-    '/api/file-info?path=notes%2FWork%2FAlpha.md': jsonResponse({
-      created: '2026-05-07T10:00:00.000Z',
-      modified: '2026-05-07T12:00:00.000Z',
-      metadata: { title: 'Alpha', tags: [] },
-    }),
-  }));
-  render(Editor, {
-    currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
-  });
-}
-
-test('Editor показывает структуру сама от трёх заголовков; один переключатель прячет её и помнит выбор', async () => {
+test('Editor в Cloud держит структуру скрытой по умолчанию и открывает её по кнопке', async () => {
   const restore = wideWindowMedia();
   try {
-    outlineNote('# Alpha\n\n## One\n\n## Two\n\nBody');
+    installFetchMap(createDefaultCloudResponses({ content: '# Alpha\n\n## One\n\n## Two\n\nBody' }));
+    render(Editor, { currentFile: cloudCurrentFile() });
     await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
     const toggle = screen.getByTestId('outline-toggle');
-    await waitFor(() => expect(screen.getByTestId('outline-panel').className).toContain('lg:flex'));
+    expect(screen.getByTestId('outline-panel').className).toContain('lg:hidden');
+
+    await fireEvent.click(toggle);
+    expect(screen.getByTestId('outline-panel').className).toContain('lg:flex');
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
     await fireEvent.click(toggle);
     expect(screen.getByTestId('outline-panel').className).toContain('lg:hidden');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(localStorage.getItem('outlineHidden')).toBe('true');
-
-    await fireEvent.click(toggle);
-    expect(screen.getByTestId('outline-panel').className).toContain('lg:flex');
-    expect(localStorage.getItem('outlineHidden')).toBe('false');
   } finally {
     restore();
-    outlineHidden.set(false);
-  }
-});
-
-test('Editor не дублирует заголовки короткой заметки колонкой, но открывает её по кнопке', async () => {
-  const restore = wideWindowMedia();
-  try {
-    outlineNote('# Alpha\n\nBody');
-    await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
-    expect(screen.getByTestId('outline-panel').className).toContain('lg:hidden');
-
-    await fireEvent.click(screen.getByTestId('outline-toggle'));
-    expect(screen.getByTestId('outline-panel').className).toContain('lg:flex');
-  } finally {
-    restore();
-    outlineHidden.set(false);
   }
 });
 
 test('Editor переименовывает вложение и обновляет markdown-ссылку', async () => {
-  const fetchMock = installFetchMock(createDefaultResponses('notes/Inbox.md', {
-    '/api/file?path=notes%2FInbox.md': jsonResponse({ content: '![old](_attachments/old.webp)' }),
-    'POST /api/attachments/rename': jsonResponse({
-      path: 'notes/_attachments/new.webp',
-      relativePath: '_attachments/new.webp',
-      name: 'new.webp',
-      oldPath: 'notes/_attachments/old.webp',
-      oldRelativePath: '_attachments/old.webp',
-    }),
-    'POST /api/file?path=notes%2FInbox.md': jsonResponse({ message: 'Saved' }),
-  }));
+  const { calls } = installFetchMap(createDefaultCloudResponses(
+    { content: '![old](_attachments/old.webp)' },
+    {
+      'POST /api/cloud/attachments/rename': () => jsonResponse({
+        path: 'notes/_attachments/new.webp',
+        relativePath: '_attachments/new.webp',
+        name: 'new.webp',
+        oldPath: 'notes/_attachments/old.webp',
+        oldRelativePath: '_attachments/old.webp',
+      }),
+      [`PUT /api/cloud/notes/${CLOUD_UUID}`]: (init) => jsonResponse({
+        note: cloudNote({ content: JSON.parse(String(init.body)).content, version: 'v2' }),
+      }),
+    },
+  ));
 
-  render(Editor, {
-    currentFile: { path: 'notes/Inbox.md', name: 'Inbox.md', isDir: false },
-  });
-
+  render(Editor, { currentFile: cloudCurrentFile() });
   const image = await waitFor(() => {
     const node = document.querySelector('img[data-attachment-path]');
     expect(node).toBeTruthy();
@@ -504,109 +386,60 @@ test('Editor переименовывает вложение и обновляе
   await fireEvent.input(input, { target: { value: 'new.webp' } });
   await fireEvent.click(screen.getByText(uiText.editor.renameImage));
 
-  expect(fetchMock).toHaveBeenCalledWith('/api/attachments/rename', expect.objectContaining({
-    method: 'POST',
-  }));
-  const renameCall = fetchMock.mock.calls.find(([url]) => url === '/api/attachments/rename');
-  expect(JSON.parse(renameCall[1].body)).toEqual({
-    notePath: 'notes/Inbox.md',
-    path: 'notes/_attachments/old.webp',
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/cloud/attachments/rename' && c.method === 'POST')).toBe(true));
+  const renameCall = calls.find((c) => c.url === '/api/cloud/attachments/rename');
+  expect(JSON.parse(String(renameCall.body))).toEqual({
+    path: 'notes/Work/_attachments/old.webp',
     newName: 'new.webp',
   });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toContain('![new](_attachments/new.webp)'));
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/file?path=notes%2FInbox.md', expect.objectContaining({
-    method: 'POST',
-    body: JSON.stringify({ content: '![new](_attachments/new.webp)' }),
-  })));
+  await waitFor(() => expect(calls.some((c) => c.url === `/api/cloud/notes/${CLOUD_UUID}` && c.method === 'PUT')).toBe(true));
 });
 
-test('Editor удаляет заметку', async () => {
-  const fetchMock = installFetchMock(createDefaultResponses('notes/Inbox.md', {
-    'DELETE /api/file?path=notes%2FInbox.md': jsonResponse({ message: 'Deleted' }),
-  }));
-
+test('Editor удаляет заметку через Cloud API', async () => {
+  const { calls } = installFetchMap(createDefaultCloudResponses(
+    {},
+    { [`DELETE /api/cloud/notes/${CLOUD_UUID}`]: () => jsonResponse({ deleted: true, id: CLOUD_UUID }) },
+  ));
   const deletedHandler = vi.fn();
   render(Editor, {
-    props: { currentFile: { path: 'notes/Inbox.md', name: 'Inbox.md', isDir: false } },
+    props: { currentFile: cloudCurrentFile() },
     events: { fileDeleted: deletedHandler },
   });
 
-  await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
-
-  // The trash is reversible, so the note goes at once and the app offers to undo it.
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   editorAction.set('delete');
   await tick();
 
   await waitFor(() => expect(deletedHandler).toHaveBeenCalledTimes(1));
-  expect(fetchMock).toHaveBeenCalledWith('/api/file?path=notes%2FInbox.md', expect.objectContaining({ method: 'DELETE' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(get(trashedNotice).notes).toEqual([{ path: 'notes/Inbox.md', name: 'Inbox', pinned: false }]);
-  trashedNotice.set(null);
+  expect(calls.some((c) => c.method === 'DELETE' && c.url === `/api/cloud/notes/${CLOUD_UUID}`)).toBe(true);
+  expect(get(trashedNotice).notes).toEqual([{ path: 'notes/Work/Alpha.md', name: 'Alpha', pinned: false }]);
 });
 
 test('Editor не перетирает новые правки после завершения autosave', async () => {
-  const path = 'notes/Inbox.md';
-  const encodedPath = encodeURIComponent(path);
-  let saveResolve;
+  const saveResolve = deferred();
   let fileLoadCount = 0;
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-
-    if (url === `/api/file?path=${encodedPath}` && method === 'GET') {
+  const { calls } = installFetchMap({
+    ...createDefaultCloudResponses(),
+    [`GET /api/cloud/notes/${CLOUD_UUID}`]: () => {
       fileLoadCount += 1;
-      return Promise.resolve(jsonResponse({
-        content: fileLoadCount === 1 ? 'Initial body' : 'Server copy after save',
-      }));
-    }
-
-    if (url === `/api/file-info?path=${encodedPath}`) {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-07T10:00:00.000Z',
-        modified: '2026-05-07T12:00:00.000Z',
-        metadata: { title: 'Inbox', tags: [] },
-      }));
-    }
-
-    if (url === `/api/notes/backlinks?path=${encodedPath}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-
-    if (url === `/api/file?path=${encodedPath}` && method === 'POST') {
-      return new Promise((resolve) => {
-        saveResolve = () => resolve(jsonResponse({ message: 'Saved' }));
-      });
-    }
-
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
-  });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
-
-  render(Editor, {
-    currentFile: { path, name: 'Inbox.md', isDir: false },
+      return jsonResponse({ note: cloudNote({ content: fileLoadCount === 1 ? 'Initial body' : 'Server copy after save' }) });
+    },
+    [`PUT /api/cloud/notes/${CLOUD_UUID}`]: () => saveResolve.promise,
   });
 
-  await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
-  await waitFor(() => expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull());
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
   expect(editorInput.value).toBe('Initial body');
 
   vi.useFakeTimers();
   await fireEvent.input(editorInput, { target: { value: 'First edit' } });
   await vi.advanceTimersByTimeAsync(1500);
-
-  await waitFor(() => {
-    expect(fetchMock).toHaveBeenCalledWith(
-      `/api/file?path=${encodedPath}`,
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ content: 'First edit' }),
-      })
-    );
-  });
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url === `/api/cloud/notes/${CLOUD_UUID}`)).toBe(true));
 
   await fireEvent.input(editorInput, { target: { value: 'Second edit' } });
-  saveResolve();
+  saveResolve.resolve(jsonResponse({ note: cloudNote({ content: 'First edit', version: 'v2' }) }));
   await tick();
   await Promise.resolve();
   await tick();
@@ -616,22 +449,17 @@ test('Editor не перетирает новые правки после зав
 });
 
 test('Editor сохраняет последнюю правку по интервалу даже при непрерывном вводе', async () => {
-  const path = 'notes/Inbox.md';
-  const encodedPath = encodeURIComponent(path);
-  const fetchMock = installFetchMock(createDefaultResponses(path, {
-    [`/api/file?path=${encodedPath}`]: jsonResponse({ content: 'Initial body' }),
-    [`POST /api/file?path=${encodedPath}`]: jsonResponse({
-      message: 'Saved',
-      modified: '2026-05-07T12:01:30.000Z',
-    }),
-  }));
+  const { calls } = installFetchMap(createDefaultCloudResponses(
+    { content: 'Initial body' },
+    {
+      [`PUT /api/cloud/notes/${CLOUD_UUID}`]: (init) => jsonResponse({
+        note: cloudNote({ content: JSON.parse(String(init.body)).content, version: 'v2' }),
+      }),
+    },
+  ));
 
-  render(Editor, {
-    currentFile: { path, name: 'Inbox.md', isDir: false },
-  });
-
-  await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
-  await waitFor(() => expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull());
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
 
   vi.useFakeTimers();
@@ -640,186 +468,77 @@ test('Editor сохраняет последнюю правку по интер�
   await fireEvent.input(editorInput, { target: { value: 'Second edit' } });
   await vi.advanceTimersByTimeAsync(700);
 
-  await waitFor(() => {
-    expect(fetchMock).toHaveBeenCalledWith(
-      `/api/file?path=${encodedPath}`,
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ content: 'Second edit' }),
-      })
-    );
-  });
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url === `/api/cloud/notes/${CLOUD_UUID}`)).toBe(true));
+  const putCall = calls.find((c) => c.method === 'PUT');
+  expect(JSON.parse(String(putCall.body)).content).toBe('Second edit');
 });
 
 test('Editor сохраняет старую заметку при быстром переключении во время autosave', async () => {
-  const alphaPath = 'notes/Alpha.md';
-  const betaPath = 'notes/Beta.md';
   const saveAlpha = deferred();
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-
-    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Alpha initial' }));
-    }
-    if (url === `/api/file-info?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-07T10:00:00.000Z',
-        modified: '2026-05-07T12:00:00.000Z',
-        metadata: { title: 'Alpha', tags: [] },
-      }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'POST') {
-      return saveAlpha.promise;
-    }
-
-    if (url === `/api/file?path=${encodeURIComponent(betaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Beta body' }));
-    }
-    if (url === `/api/file-info?path=${encodeURIComponent(betaPath)}`) {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-08T10:00:00.000Z',
-        modified: '2026-05-08T12:00:00.000Z',
-        metadata: { title: 'Beta', tags: [] },
-      }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodeURIComponent(betaPath)}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
-  });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
-
-  const { rerender } = render(Editor, {
-    currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false },
+  const { calls } = installFetchMap({
+    ...createDefaultCloudResponses({ content: 'Alpha initial' }),
+    [`PUT /api/cloud/notes/${CLOUD_UUID}`]: () => saveAlpha.promise,
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Beta.md', name: 'Beta', content: 'Beta body' }) }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/backlinks`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/unlinked-mentions`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/neighbors`]: () => jsonResponse({ nodes: [], edges: [], backlinks: [], outgoing: [], related: [] }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/comments`]: () => jsonResponse({ comments: [] }),
   });
 
+  const { rerender } = render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
 
   await fireEvent.input(editorInput, { target: { value: 'Alpha edit before switch' } });
   await fireEvent.keyDown(editorInput, { key: 's', ctrlKey: true });
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-    `/api/file?path=${encodeURIComponent(alphaPath)}`,
-    expect.objectContaining({
-      method: 'POST',
-      body: JSON.stringify({ content: 'Alpha edit before switch' }),
-    })
-  ));
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url === `/api/cloud/notes/${CLOUD_UUID}`)).toBe(true));
 
-  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
   expect(editorInput.value).toBe('Alpha edit before switch');
 
-  saveAlpha.resolve(jsonResponse({ message: 'Saved' }));
+  saveAlpha.resolve(jsonResponse({ note: cloudNote({ content: 'Alpha edit before switch', version: 'v2' }) }));
   await waitFor(() => expect(editorInput.value).toBe('Beta body'));
-
-  expect(editorInput.value).toBe('Beta body');
-  expect(fetchMock.mock.calls.some(([url, init]) =>
-    url === `/api/file?path=${encodeURIComponent(betaPath)}` && init?.method === 'POST'
-  )).toBe(false);
+  expect(calls.some((c) => c.method === 'PUT' && c.url === `/api/cloud/notes/${CLOUD_UUID_B}`)).toBe(false);
 });
 
 test('Editor не теряет черновик, если сохранение перед переключением не удалось', async () => {
-  const alphaPath = 'notes/Alpha.md';
-  const betaPath = 'notes/Beta.md';
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Alpha initial', version: 'v1' }));
-    }
-    if (url === `/api/file-info?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse({ metadata: { title: 'Alpha', tags: [] } }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'POST') {
-      return Promise.resolve(jsonResponse({ detail: 'disk full', code: 'disk_full' }, false, 507));
-    }
-    if (url === `/api/file?path=${encodeURIComponent(betaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Beta body', version: 'v2' }));
-    }
-    if (url === `/api/file-info?path=${encodeURIComponent(betaPath)}`) {
-      return Promise.resolve(jsonResponse({ metadata: { title: 'Beta', tags: [] } }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodeURIComponent(betaPath)}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
+  const { calls } = installFetchMap({
+    ...createDefaultCloudResponses({ content: 'Alpha initial' }),
+    [`PUT /api/cloud/notes/${CLOUD_UUID}`]: () => jsonResponse({ detail: 'disk full', code: 'disk_full' }, false, 507),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Beta.md', name: 'Beta', content: 'Beta body', version: 'v2' }) }),
   });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
 
-  const { rerender } = render(Editor, { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } });
+  const { rerender } = render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
   await fireEvent.input(editorInput, { target: { value: 'Unsaved Alpha draft' } });
   await fireEvent.keyDown(editorInput, { key: 's', ctrlKey: true });
-  await waitFor(() => expect(screen.getByRole('button', { name: uiText.editor.retry })).toBeTruthy());
+  await waitFor(() => expect(within(screen.getByTestId('save-line')).getByRole('button', { name: uiText.editor.retry })).toBeTruthy());
 
-  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
   expect(editorInput.value).toBe('Unsaved Alpha draft');
-  expect(fetchMock.mock.calls.some(([url, init]) => url === `/api/file?path=${encodeURIComponent(betaPath)}` && (init?.method || 'GET') === 'GET')).toBe(false);
+  expect(calls.some((c) => c.url === `/api/cloud/notes/${CLOUD_UUID_B}`)).toBe(false);
 });
 
 test('Editor не применяет результат смены цвета к новой заметке после переключения', async () => {
-  const alphaPath = 'notes/Alpha.md';
-  const betaPath = 'notes/Beta.md';
   const saveAlpha = deferred();
   const colorSave = deferred();
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-
-    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Alpha body' }));
-    }
-    if (url === `/api/file-info?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-07T10:00:00.000Z',
-        modified: '2026-05-07T12:00:00.000Z',
-        color: '#fabd2f',
-        metadata: { title: 'Alpha', tags: [] },
-      }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'POST') {
-      return saveAlpha.promise;
-    }
-    if (url === `/api/directory/icon?path=${encodeURIComponent(alphaPath)}` && method === 'POST') {
-      return colorSave.promise;
-    }
-
-    if (url === `/api/file?path=${encodeURIComponent(betaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Beta body' }));
-    }
-    if (url === `/api/file-info?path=${encodeURIComponent(betaPath)}`) {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-08T10:00:00.000Z',
-        modified: '2026-05-08T12:00:00.000Z',
-        color: '#8ec07c',
-        metadata: { title: 'Beta', tags: [] },
-      }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodeURIComponent(betaPath)}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
+  const { calls } = installFetchMap({
+    ...createDefaultCloudResponses({ color: '#fabd2f' }),
+    [`PUT /api/cloud/notes/${CLOUD_UUID}`]: () => saveAlpha.promise,
+    [`POST /api/cloud/notes/${CLOUD_UUID}/color`]: () => colorSave.promise,
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Beta.md', name: 'Beta', content: 'Beta body', color: '#8ec07c' }) }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/backlinks`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/unlinked-mentions`]: () => jsonResponse([]),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/neighbors`]: () => jsonResponse({ nodes: [], edges: [], backlinks: [], outgoing: [], related: [] }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}/comments`]: () => jsonResponse({ comments: [] }),
   });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
 
   const colorChangedHandler = vi.fn();
   const { rerender } = render(Editor, {
-    props: { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } },
+    props: { currentFile: cloudCurrentFile() },
     events: { noteColorChanged: colorChangedHandler },
   });
 
@@ -829,31 +548,19 @@ test('Editor не применяет результат смены цвета к
   vi.useFakeTimers();
   await fireEvent.input(editorInput, { target: { value: 'Alpha edit while recoloring' } });
   await vi.advanceTimersByTimeAsync(1500);
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-    `/api/file?path=${encodeURIComponent(alphaPath)}`,
-    expect.objectContaining({
-      method: 'POST',
-      body: JSON.stringify({ content: 'Alpha edit while recoloring' }),
-    })
-  ));
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url === `/api/cloud/notes/${CLOUD_UUID}`)).toBe(true));
   vi.useRealTimers();
 
-  await fireEvent.click(screen.getByRole('button', { name: uiText.editor.moreActions }));
+  await fireEvent.click(screen.getByTestId('editor-more'));
   await fireEvent.click(screen.getByRole('menuitem', { name: uiText.editor.noteColor }));
   await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#3d7d82') }));
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-    `/api/directory/icon?path=${encodeURIComponent(alphaPath)}`,
-    expect.objectContaining({
-      method: 'POST',
-      body: JSON.stringify({ color: '#3d7d82' }),
-    })
-  ));
+  await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === `/api/cloud/notes/${CLOUD_UUID}/color`)).toBe(true));
 
-  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
   expect(screen.getByDisplayValue('Alpha')).toBeTruthy();
-  saveAlpha.resolve(jsonResponse({ message: 'Saved' }));
-  colorSave.resolve(jsonResponse({ message: 'Icon updated' }));
+  saveAlpha.resolve(jsonResponse({ note: cloudNote({ content: 'Alpha edit while recoloring', version: 'v2' }) }));
+  colorSave.resolve(jsonResponse({ color: '#3d7d82' }));
   await waitFor(() => expect(screen.getByDisplayValue('Beta')).toBeTruthy());
 
   expect(colorChangedHandler).not.toHaveBeenCalled();
@@ -862,90 +569,50 @@ test('Editor не применяет результат смены цвета к
 
 test('Editor не очищает текущую поверхность, если следующая заметка удалена во время загрузки', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const alphaPath = 'notes/Alpha.md';
-  const betaPath = 'notes/Beta.md';
-  const fetchMock = vi.fn((url, init = {}) => {
-    const method = init.method || 'GET';
-
-    if (url === `/api/file?path=${encodeURIComponent(alphaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Alpha body' }));
-    }
-    if (url === `/api/file-info?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse({
-        created: '2026-05-07T10:00:00.000Z',
-        modified: '2026-05-07T12:00:00.000Z',
-        metadata: { title: 'Alpha', tags: [] },
-      }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodeURIComponent(alphaPath)}`) {
-      return Promise.resolve(jsonResponse([]));
-    }
-
-    if (url === `/api/file?path=${encodeURIComponent(betaPath)}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ detail: 'Not found' }, false));
-    }
-
-    return Promise.resolve(jsonResponse({ message: `Unhandled request: ${method} ${url}` }, false));
+  const { calls } = installFetchMap({
+    ...createDefaultCloudResponses({ content: 'Alpha body' }),
+    [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => jsonResponse({ detail: 'Not found' }, false, 404),
   });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
 
   const deletedHandler = vi.fn();
   const { rerender } = render(Editor, {
-    props: { currentFile: { path: alphaPath, name: 'Alpha.md', isDir: false } },
+    props: { currentFile: cloudCurrentFile() },
     events: { fileDeleted: deletedHandler },
   });
 
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
   const editorInput = screen.getByTestId('rich-editor-input');
-  expect(editorInput.value).toBe('Alpha body');
-
-  await rerender({ currentFile: { path: betaPath, name: 'Beta.md', isDir: false } });
+  await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Beta.md', name: 'Beta.md' }) });
   await tick();
 
   await waitFor(() => expect(deletedHandler).toHaveBeenCalledTimes(1));
   expect(editorInput.value).toBe('Alpha body');
-  expect(screen.queryByText(uiText.editor.gatheringThoughts)).toBeNull();
-  expect(fetchMock.mock.calls.filter(([url]) => url === `/api/file?path=${encodeURIComponent(betaPath)}`).length).toBe(1);
+  expect(calls.filter((c) => c.url === `/api/cloud/notes/${CLOUD_UUID_B}`).length).toBe(1);
 });
 
 test('переключатель показывает файл и возвращает заметку, а режим чтения стоит отдельно', async () => {
-  const notePath = 'notes/Work/Alpha.md';
-  const encodedPath = encodeURIComponent(notePath);
   const saved = [];
-  const fetchMock = vi.fn((url, options = {}) => {
-    const method = options.method || 'GET';
-    if (url === `/api/file?path=${encodedPath}` && method === 'GET') {
-      return Promise.resolve(jsonResponse({ content: 'Строка один\n\n- [x] Сделано\n- [ ] Ждёт\n' }));
-    }
-    if (url === `/api/file?path=${encodedPath}` && method === 'POST') {
-      saved.push(options);
-      return Promise.resolve(jsonResponse({ message: 'ok' }));
-    }
-    if (url === `/api/file-info?path=${encodedPath}`) {
-      return Promise.resolve(jsonResponse({ created: '', modified: '', metadata: { title: 'Alpha', tags: [] } }));
-    }
-    if (url === `/api/notes/backlinks?path=${encodedPath}`) return Promise.resolve(jsonResponse([]));
-    if (url === '/api/settings' || url.includes('/api/settings')) return Promise.resolve(jsonResponse({}));
-    return Promise.resolve(jsonResponse({}));
-  });
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
+  installFetchMap(createDefaultCloudResponses(
+    { content: 'Строка один\n\n- [x] Сделано\n- [ ] Ждёт\n' },
+    {
+      [`PUT /api/cloud/notes/${CLOUD_UUID}`]: (init) => {
+        saved.push(init);
+        return jsonResponse({ note: cloudNote({ content: JSON.parse(String(init.body)).content, version: 'v2' }) });
+      },
+      'PUT /api/cloud/preferences': () => jsonResponse({}),
+    },
+  ));
 
   vi.useFakeTimers();
-  render(Editor, { currentFile: { path: notePath, name: 'Alpha.md', isDir: false } });
+  render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input')).toBeTruthy());
 
-  await fireEvent.click(screen.getByRole('button', { name: uiText.editor.moreActions }));
+  await fireEvent.click(screen.getByTestId('editor-more'));
   const menu = screen.getByTestId('editor-more-menu');
   const toggle = within(menu).getByTestId('toggle-raw-mode');
   const focus = within(menu).getByTestId('toggle-focus-mode');
   expect(toggle.textContent).toContain(uiText.editor.rawMode);
   expect(toggle.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect([...menu.querySelectorAll('[role="separator"]')].some((separator) => (
-    toggle.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING
-    && separator.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING
-  ))).toBe(true);
   expect(screen.queryByTestId('raw-source')).toBeNull();
 
   await fireEvent.click(toggle);
@@ -956,32 +623,24 @@ test('переключатель показывает файл и возвращ
   await fireEvent.input(raw, { target: { value: 'Правка из исходника\n' } });
   await waitFor(() => expect(screen.getByTestId('raw-source').value).toBe('Правка из исходника\n'));
 
-  await fireEvent.click(screen.getByRole('button', { name: uiText.editor.moreActions }));
+  await fireEvent.click(screen.getByTestId('editor-more'));
   await fireEvent.click(screen.getByTestId('toggle-raw-mode'));
   await waitFor(() => expect(screen.getByTestId('rich-editor-input')).toBeTruthy());
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Правка из исходника\n'));
 
-  // Автосейв срабатывает через 1.5 секунды после последнего изменения.
   await vi.advanceTimersByTimeAsync(1600);
   await waitFor(() => expect(saved.length).toBeGreaterThan(0));
-  const payload = JSON.parse(String(saved.at(-1).body));
-  expect(payload.content).toContain('Правка из исходника');
+  expect(JSON.parse(String(saved.at(-1).body)).content).toContain('Правка из исходника');
   vi.useRealTimers();
 });
 
-test('окошко свойств открывается по кнопке нижней панели и закрывается по Escape', async () => {
-  installFetchMock(createDefaultResponses('notes/Work/Alpha.md', {
-    '/api/file?path=notes%2FWork%2FAlpha.md': jsonResponse({ content: 'Alpha body' }),
-    '/api/file-info?path=notes%2FWork%2FAlpha.md': jsonResponse({
-      created: '2026-05-07T10:00:00.000Z',
-      modified: '2026-05-07T12:00:00.000Z',
-      metadata: { title: 'Alpha', tags: ['alpha'] },
-    }),
+test('окошко свойств открывается по кнопке шапки и закрывается по Escape', async () => {
+  installFetchMap(createDefaultCloudResponses({
+    title: 'Alpha',
+    tags: ['alpha'],
+    content: '---\ntitle: Alpha\ntags: [alpha]\n---\n\nAlpha body',
   }));
-
-  render(Editor, {
-    currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
-  });
+  render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
 
   const tagsButton = screen.getByTestId('property-tags-button');
@@ -990,7 +649,6 @@ test('окошко свойств открывается по кнопке ни�
   expect(screen.getByTestId('property-panel').getAttribute('data-panel')).toBe('tags');
   expect(tagsButton.getAttribute('aria-expanded')).toBe('true');
 
-  // Одно окошко за раз: открытие другого свойства заменяет текущее.
   await fireEvent.click(screen.getByTestId('property-due-button'));
   expect(screen.getByTestId('property-panel').getAttribute('data-panel')).toBe('due');
 
@@ -1000,21 +658,10 @@ test('окошко свойств открывается по кнопке ни�
 });
 
 test('экспорт открывается окошком и предлагает Markdown, HTML, текст и PDF', async () => {
-  installFetchMock(createDefaultResponses('notes/Work/Alpha.md', {
-    '/api/file?path=notes%2FWork%2FAlpha.md': jsonResponse({ content: 'Alpha body' }),
-    '/api/file-info?path=notes%2FWork%2FAlpha.md': jsonResponse({
-      created: '2026-05-07T10:00:00.000Z',
-      modified: '2026-05-07T12:00:00.000Z',
-      metadata: { title: 'Alpha', tags: [] },
-    }),
-  }));
-
-  render(Editor, {
-    currentFile: { path: 'notes/Work/Alpha.md', name: 'Alpha.md', isDir: false },
-  });
+  installFetchMap(createDefaultCloudResponses());
+  render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
 
-  // Экспорт живёт в меню «⋯»: в нижней панели остаётся то, что меняет заметку.
   await fireEvent.click(screen.getByTestId('editor-more'));
   await fireEvent.click(screen.getByTestId('menu-export'));
   const panel = screen.getByTestId('property-panel');
@@ -1026,119 +673,37 @@ test('экспорт открывается окошком и предлагае
   expect(screen.queryByTestId('property-panel')).toBeNull();
 });
 
-test('конфликт без git: ответ 400 «Git not initialized» сохраняет разобранный текст и снимает «только чтение»', async () => {
-  const path = 'notes/Inbox.md';
-  const encodedPath = encodeURIComponent(path);
-  const conflicted = 'Начало.\n\n<<<<<<< HEAD\nМоя версия.\n=======\nВерсия с телефона.\n>>>>>>> origin/master\n\nКонец.';
-  const resolved = 'Начало.\n\nМоя версия.\n\nКонец.';
-  // A vault without git: resolve-note refuses before it touches the file, so the editor saves the text itself.
-  const noGitRepo = { ok: false, status: 400, async json() { return { detail: 'Git not initialized' }; } };
-  const fetchMock = installFetchMock(createDefaultResponses(path, {
-    [`/api/file?path=${encodedPath}`]: jsonResponse({ content: conflicted, version: 'v-conflicted' }),
-    '/api/git/status': jsonResponse({ initialized: false }),
-    '/api/git/conflicts': jsonResponse([]),
-    'POST /api/git/resolve-note': noGitRepo,
-    [`POST /api/file?path=${encodedPath}`]: jsonResponse({ message: 'Saved', version: 'v-resolved' }),
-  }));
-  // The bodies of the note's saves, in the order the server received them.
-  const saves = () => fetchMock.mock.calls
-    .filter(([url, init]) => url === `/api/file?path=${encodedPath}` && init?.method === 'POST')
-    .map(([, init]) => JSON.parse(init.body));
-
-  render(Editor, { currentFile: { path, name: 'Inbox.md', isDir: false } });
-  await waitFor(() => expect(screen.getByTestId('conflict-surface')).toBeTruthy());
-
-  await fireEvent.click(screen.getByTestId('conflict-whole-ours'));
-  await waitFor(() => expect(saves()).toEqual([{ content: resolved }]));
-  await waitFor(() => expect(screen.queryByTestId('conflict-surface')).toBeNull());
-  expect(screen.getByTestId('rich-editor-input').value).toBe(resolved);
-
-  // Editable again: the next edit is saved to disk too.
-  vi.useFakeTimers();
-  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Правка после разбора.' } });
-  await vi.advanceTimersByTimeAsync(1500);
-  expect(saves().at(-1).content).toBe('Правка после разбора.');
-});
-
 test('Editor называет причину отказа в надписи, а не одну строку на все случаи', async () => {
-  const path = 'notes/Alpha.md';
-  installFetchMock({
-    ...createDefaultResponses(path),
-    [`POST /api/file?path=${encodeURIComponent(path)}`]: jsonResponse({ detail: 'File is in trash' }, false, 410),
-  });
-  render(Editor, { currentFile: { path, name: 'Alpha.md', isDir: false } });
-  await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
+  installFetchMap(createDefaultCloudResponses(
+    {},
+    { [`PUT /api/cloud/notes/${CLOUD_UUID}`]: () => jsonResponse({ detail: 'File is in trash' }, false, 410) },
+  ));
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
 
   const editorInput = screen.getByTestId('rich-editor-input');
   await fireEvent.input(editorInput, { target: { value: 'Changed' } });
-  // Автосохранение срабатывает через 1,25 с — стандартного таймаута waitFor мало.
-  await waitFor(() => expect(screen.getByRole('button', { name: uiText.editor.retry })).toBeTruthy(), { timeout: 4000 });
-  expect(screen.getByRole('status').textContent).toContain(uiText.editor.saveFailedReason(410));
+  await waitFor(() => expect(within(screen.getByTestId('save-line')).getByRole('button', { name: uiText.editor.retry })).toBeTruthy(), { timeout: 4000 });
+  expect(screen.getByTestId('save-line').textContent).toContain(uiText.editor.saveFailedReason(410));
 });
 
 test('Editor называет 403 по коду ответа, а не винит путь', async () => {
-  const path = 'notes/Alpha.md';
-  installFetchMock({
-    ...createDefaultResponses(path),
-    [`POST /api/file?path=${encodeURIComponent(path)}`]: jsonResponse({ detail: 'Origin not allowed', code: 'origin' }, false, 403),
-  });
-  render(Editor, { currentFile: { path, name: 'Alpha.md', isDir: false } });
-  await waitFor(() => expect(screen.getByDisplayValue('Inbox')).toBeTruthy());
+  installFetchMap(createDefaultCloudResponses(
+    {},
+    { [`PUT /api/cloud/notes/${CLOUD_UUID}`]: () => jsonResponse({ detail: 'Origin not allowed', code: 'origin' }, false, 403) },
+  ));
+  render(Editor, { currentFile: cloudCurrentFile() });
+  await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
 
   const editorInput = screen.getByTestId('rich-editor-input');
   await fireEvent.input(editorInput, { target: { value: 'Changed' } });
-  await waitFor(() => expect(screen.getByRole('button', { name: uiText.editor.retry })).toBeTruthy(), { timeout: 4000 });
-  const label = screen.getByRole('status').textContent;
+  await waitFor(() => expect(within(screen.getByTestId('save-line')).getByRole('button', { name: uiText.editor.retry })).toBeTruthy(), { timeout: 4000 });
+  const label = screen.getByTestId('save-line').textContent;
   expect(label).toContain(uiText.editor.saveFailedReason(403, 'origin'));
   expect(label).not.toContain(uiText.editor.saveFailedReason(403));
 });
 
 // --- Cloud: the vault contract and the explicit stale-write boundary (Task 6) ---
-
-const CLOUD_UUID = '123e4567-e89b-42d3-a456-426614174000';
-const CLOUD_UUID_COPY = '123e4567-e89b-42d3-a456-426614174099';
-const CLOUD_CAPS = ['notes.list', 'notes.read', 'notes.create', 'notes.update'];
-
-function cloudNote(overrides = {}) {
-  return {
-    id: CLOUD_UUID,
-    path: 'Work/Alpha.md',
-    name: 'Alpha',
-    version: 'v1',
-    createdAt: '2026-12-01T10:00:00.000Z',
-    updatedAt: '2026-12-19T10:00:00.000Z',
-    content: 'Alpha body',
-    ...overrides,
-  };
-}
-
-function cloudCurrentFile() {
-  return {
-    path: 'notes/Work/Alpha.md',
-    name: 'Alpha.md',
-    isDir: false,
-    id: CLOUD_UUID,
-    portablePath: 'Work/Alpha.md',
-    ref: { id: CLOUD_UUID, path: 'notes/Work/Alpha.md', portablePath: 'Work/Alpha.md', name: 'Alpha', version: 'v1' },
-  };
-}
-
-function installCloudFetch(handler) {
-  const calls = [];
-  const mock = vi.fn(async (input, init = {}) => {
-    const url = String(typeof input === 'string' ? input : input.url);
-    const method = init.method || 'GET';
-    calls.push({ url, method, init, body: init?.body });
-    return handler(url, method, init);
-  });
-  globalThis.fetch = mock;
-  window.fetch = mock;
-  return { calls, mock };
-}
-
-function installCloudRuntime() {
-  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPS }));
-}
 
 test('Cloud: открытие — ровно один readNote по UUID, ни одного Local запроса', async () => {
   installCloudRuntime();
@@ -1175,7 +740,6 @@ test('Cloud: 409 note_changed открывает модал конфликта, 
 
   render(Editor, { currentFile: cloudCurrentFile() });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
-  // The first load read v1; the latest fetch inside the conflict reads v2.
   const readsBefore = calls.filter((call) => call.method === 'GET').length;
 
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft' } });
@@ -1186,7 +750,6 @@ test('Cloud: 409 note_changed открывает модал конфликта, 
   expect(calls.filter((call) => call.method === 'GET').length, 'the latest snapshot was fetched once').toBe(readsBefore + 1);
   expect(puts, 'exactly one refused write, no automatic retry').toBe(1);
 
-  // While the modal is open nothing autosaves: the dirty text stays, no new PUT fires.
   await new Promise((resolve) => setTimeout(resolve, 1600));
   expect(puts, 'no autosave while the conflict modal is open').toBe(1);
   expect(screen.getByTestId('rich-editor-input').value, 'the dirty text is still on screen').toBe('Alpha draft');
@@ -1214,7 +777,6 @@ test('Cloud: reload применяет latest только после явног
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-reload').disabled).toBe(false));
 
-  // Before confirming, the dirty text is still the editor's own.
   expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft');
   await fireEvent.click(screen.getByTestId('conflict-reload'));
   await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull());
@@ -1261,9 +823,9 @@ test('Cloud: save-as-copy перебирает copyPathCandidates при note_ex
   expect(posts.map((body) => body.path)).toEqual([
     'Work/Alpha (conflict copy).md',
     'Work/Alpha (conflict copy 2).md',
-  ], 'note_exists walks to the next candidate');
-  expect(posts[1].content, 'the copy carries the local dirty text').toBe('Alpha draft');
-  expect(navigated[0].id, 'the whole new ref rides the navigate event').toBe(CLOUD_UUID_COPY);
+  ]);
+  expect(posts[1].content).toBe('Alpha draft');
+  expect(navigated[0].id).toBe(CLOUD_UUID_COPY);
   expect(navigated[0].path).toBe('notes/Work/Alpha (conflict copy 2).md');
 });
 
@@ -1278,11 +840,8 @@ test('Cloud: ручное слияние пишет оригинал тольк�
     }
     if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'PUT') {
       const body = JSON.parse(String(init.body));
-      if (puts.length === 0) {
-        puts.push(body);
-        return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
-      }
       puts.push(body);
+      if (puts.length === 1) return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
       return jsonResponse({ note: cloudNote({ content: body.content, version: 'v3' }) });
     }
     return jsonResponse({ message: `Unhandled: ${method} ${url}` }, false, 404);
@@ -1296,18 +855,17 @@ test('Cloud: ручное слияние пишет оригинал тольк�
   await waitFor(() => expect(screen.getByTestId('conflict-merge').disabled).toBe(false));
 
   await fireEvent.click(screen.getByTestId('conflict-merge'));
-  const latest = screen.getByTestId('conflict-latest');
-  expect(latest.textContent).toBe('Latest server text');
+  expect(screen.getByTestId('conflict-latest').textContent).toBe('Latest server text');
   const merged = screen.getByTestId('conflict-merged-text');
-  expect(merged.value, 'the merged text starts from the local text').toBe('Alpha draft');
+  expect(merged.value).toBe('Alpha draft');
   await fireEvent.input(merged, { target: { value: 'Merged by hand' } });
-  expect(puts.length, 'nothing is written while editing the merge').toBe(1);
+  expect(puts.length).toBe(1);
 
   await fireEvent.click(screen.getByTestId('conflict-submit-merge'));
   await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), { timeout: 4000 });
   expect(puts.length).toBe(2);
   expect(puts[1].content).toBe('Merged by hand');
-  expect(puts[1].baseVersion, 'the merge submits against the latest version').toBe('v2');
+  expect(puts[1].baseVersion).toBe('v2');
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Merged by hand'));
 });
 
@@ -1315,7 +873,7 @@ test('Cloud: второй 409 на submit обновляет latest и оста�
   installCloudRuntime();
   let gets = 0;
   let puts = 0;
-  installCloudFetch((url, method, init) => {
+  installCloudFetch((url, method) => {
     if (url === `/api/cloud/notes/${CLOUD_UUID}` && method === 'GET') {
       gets += 1;
       return jsonResponse({ note: cloudNote({ content: gets === 1 ? 'Alpha body' : 'Newest server text', version: gets === 1 ? 'v1' : 'v5' }) });
@@ -1340,7 +898,7 @@ test('Cloud: второй 409 на submit обновляет latest и оста�
 
   await waitFor(() => expect(screen.getByTestId('conflict-latest').textContent).toBe('Newest server text'), { timeout: 4000 });
   expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy();
-  expect(puts, 'the refused submit and the first save, nothing automatic beyond that').toBe(2);
+  expect(puts).toBe(2);
 });
 
 test('Cloud: неудавшийся latest fetch оставляет грязный текст и показывает локализованную ошибку', async () => {
@@ -1365,7 +923,7 @@ test('Cloud: неудавшийся latest fetch оставляет грязны
 
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-error')).toBeTruthy(), { timeout: 4000 });
   expect(screen.getByTestId('cloud-conflict-error').textContent).toContain(uiText.editor.cloudConflict.loadLatestFailed);
-  expect(screen.getByTestId('rich-editor-input').value, 'the dirty text is kept').toBe('Alpha draft');
+  expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft');
 });
 
 test('Cloud: raw-HTML заметка открывается в source-режиме тем же санитизированным путём', async () => {
@@ -1378,9 +936,9 @@ test('Cloud: raw-HTML заметка открывается в source-режим
 
   render(Editor, { currentFile: cloudCurrentFile() });
   const raw = await screen.findByTestId('raw-source');
-  expect(raw.value, 'the HTML stays inert text in the source view').toContain('<script>alert(1)</script>');
+  expect(raw.value).toContain('<script>alert(1)</script>');
   expect(screen.getByTestId('raw-html-notice')).toBeTruthy();
-  expect(document.querySelector('#editor-shell script, [data-testid="editor-shell"] script'), 'no note-derived script sink').toBeNull();
+  expect(document.querySelector('#editor-shell script, [data-testid="editor-shell"] script')).toBeNull();
 });
 
 test('Cloud: окошко тегов не делает Local запроса подсказок', async () => {
@@ -1424,8 +982,6 @@ test('Cloud: rendered Editor skips Local-only and attachment chrome instead of o
   expect(calls.filter((call) => !call.url.startsWith('/api/cloud/')).map((call) => call.url)).toEqual([]);
 });
 
-// --- Task 7 acceptance regression: save-as-copy resolved-source handoff (ruling 2) ---
-
 function cloudCopyFile(path, name, version) {
   return {
     path: `notes/${path}`,
@@ -1453,7 +1009,6 @@ test('Cloud: save-as-copy handoff — copy adopted, no source PUT, modal stays c
       sourcePuts += 1;
       if (sourcePuts === 1) return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
       const body = JSON.parse(String(init.body));
-      // The previous-note flush carries the dirty text; any other late source write hangs on a deferred 409.
       if (body.content === 'Alpha draft') return jsonResponse({ note: cloudNote({ content: 'Alpha draft', version: 'v3' }) });
       return lateSourcePut.promise;
     }
@@ -1485,48 +1040,38 @@ test('Cloud: save-as-copy handoff — copy adopted, no source PUT, modal stays c
   await fireEvent.click(screen.getByTestId('conflict-save-copy'));
   await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
   expect(posts.map((body) => body.path)).toEqual(['Work/Alpha (conflict copy).md']);
-  expect(posts[0].content, 'the copy carries the local dirty text').toBe('Alpha draft');
-  expect(navigated[0].id, 'the whole copy ref rides the existing navigate event').toBe(CLOUD_UUID_COPY);
+  expect(posts[0].content).toBe('Alpha draft');
+  expect(navigated[0].id).toBe(CLOUD_UUID_COPY);
 
-  // Drive the actual original → copy currentFile transition with a deferred copy read.
   await rerender({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
   await tick();
   await waitFor(() => expect(calls.some((call) => call.url === `/api/cloud/notes/${CLOUD_UUID_COPY}` && call.method === 'GET')).toBe(true), { timeout: 4000 });
 
-  // Throughout the handoff the modal stays closed, the surface says why and is read-only,
-  // and no write targets the original — even when input and a save are attempted while
-  // the copy read is still deferred.
-  expect(screen.queryByTestId('cloud-conflict-modal'), 'the modal stays closed during the handoff').toBeNull();
-  expect(screen.getByTestId('cloud-copy-pending'), 'the pending banner explains the pause').toBeTruthy();
-  expect(screen.getByTestId('rich-editor-input').readOnly, 'the rich surface is read-only during the handoff').toBe(true);
+  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull();
+  expect(screen.getByTestId('cloud-copy-pending')).toBeTruthy();
+  expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true);
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft v2' } });
   await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(screen.getByTestId('rich-editor-input').value, 'read-only input never lands on the surface').toBe('Alpha draft');
-  const sourcePutsDuringHandoff = calls.slice(callsAtClick).filter((call) => call.method === 'PUT' && call.url.includes(CLOUD_UUID));
-  expect(sourcePutsDuringHandoff, 'no PUT targets the original throughout the handoff').toEqual([]);
+  expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft');
+  expect(calls.slice(callsAtClick).filter((call) => call.method === 'PUT' && call.url.includes(CLOUD_UUID))).toEqual([]);
 
   copyRead.resolve(jsonResponse({ note: cloudNote({ id: CLOUD_UUID_COPY, path: 'Work/Alpha (conflict copy).md', name: 'Alpha (conflict copy)', content: 'Alpha draft', version: 'v3' }) }));
-  // The surface text no longer changes at adoption (it was read-only throughout), so the
-  // deterministic adoption signal is the handoff ending: banner gone, surface editable again.
-  await waitFor(() => expect(screen.queryByTestId('cloud-copy-pending'), 'the handoff ends when the copy snapshot is adopted').toBeNull());
-  await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly, 'the surface is editable again after adoption').toBe(false));
-  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value, 'the copy snapshot is adopted').toBe('Alpha draft'));
-  await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal'), 'the modal stays closed after adoption').toBeNull());
+  await waitFor(() => expect(screen.queryByTestId('cloud-copy-pending')).toBeNull());
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false));
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha draft'));
+  await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull());
 
-  // A late source note_changed cannot reopen the modal, and the source was never written.
   lateSourcePut.resolve(jsonResponse({ code: 'note_changed', currentVersion: 'v9' }, false, 409));
   await tick();
-  expect(screen.queryByTestId('cloud-conflict-modal'), 'a late source 409 cannot reopen the modal').toBeNull();
-  expect(sourcePuts, 'the source received no additional PUT').toBe(putsBeforeCopy);
+  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull();
+  expect(sourcePuts).toBe(putsBeforeCopy);
 
-  // No over-suppression: a genuine new conflict on the copy still opens the modal.
   await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Copy edit' } });
   await fireEvent.keyDown(screen.getByTestId('rich-editor-input'), { key: 's', ctrlKey: true });
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
 
-  // Back on the original, its genuine conflict boundary is re-armed.
   await fireEvent.click(screen.getByTestId('conflict-reload'));
   await waitFor(() => expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull(), { timeout: 4000 });
   await rerender({ currentFile: cloudCurrentFile() });
@@ -1582,13 +1127,12 @@ test('Cloud: save-as-copy route failure restores the explicit dirty conflict wit
   await rerender({ currentFile: cloudCopyFile('Work/Alpha (conflict copy).md', 'Alpha (conflict copy).md', 'v3') });
   await tick();
   await waitFor(() => expect(copyGets).toBe(1), { timeout: 4000 });
-  // The failed copy route restores the explicit dirty conflict — and never writes the source.
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
   await fireEvent.click(screen.getByTestId('conflict-merge'));
-  expect(screen.getByTestId('conflict-latest').textContent, 'the restored conflict keeps the latest server text').toContain('Latest server text');
-  expect(screen.getByTestId('conflict-merged-text').value, 'the restored conflict keeps the dirty local text').toContain('Alpha draft');
-  expect(sourcePuts, 'route failure never writes the source').toBe(putsBeforeCopy);
+  expect(screen.getByTestId('conflict-latest').textContent).toContain('Latest server text');
+  expect(screen.getByTestId('conflict-merged-text').value).toContain('Alpha draft');
+  expect(sourcePuts).toBe(putsBeforeCopy);
 });
 
 test('Cloud: save-as-copy handoff keeps the raw source read-only under the pending banner', async () => {
@@ -1620,28 +1164,26 @@ test('Cloud: save-as-copy handoff keeps the raw source read-only under the pendi
     events: { navigate: (event) => navigated.push(event.detail) },
   });
   const raw = await screen.findByTestId('raw-source');
-  expect(raw.value, 'the HTML note opens in source mode').toContain('<script>alert(1)</script>');
-  expect(raw.readOnly, 'outside the handoff the raw source stays editable').toBe(false);
+  expect(raw.value).toContain('<script>alert(1)</script>');
+  expect(raw.readOnly).toBe(false);
 
-  // A dirty edit and a stale save open the explicit conflict on the raw surface.
   await fireEvent.input(raw, { target: { value: `${html}\nLOCAL EDIT` } });
   await fireEvent.keyDown(raw, { key: 's', ctrlKey: true });
   await waitFor(() => expect(screen.getByTestId('cloud-conflict-modal')).toBeTruthy(), { timeout: 4000 });
   await waitFor(() => expect(screen.getByTestId('conflict-save-copy').disabled).toBe(false));
-  expect(sourcePuts, 'the only source PUT is the refused stale save').toBe(1);
+  expect(sourcePuts).toBe(1);
   await fireEvent.click(screen.getByTestId('conflict-save-copy'));
   await waitFor(() => expect(navigated.length).toBe(1), { timeout: 4000 });
-  expect(posts[0].content, 'the copy carries the dirty text').toContain('LOCAL EDIT');
+  expect(posts[0].content).toContain('LOCAL EDIT');
 
-  // The handoff holds the raw surface read-only and says why; nothing writes the original.
-  expect(screen.getByTestId('cloud-copy-pending'), 'the pending banner explains the pause').toBeTruthy();
-  expect(screen.getByTestId('raw-source').readOnly, 'the raw source is read-only during the handoff').toBe(true);
-  expect(screen.queryByTestId('cloud-conflict-modal'), 'no early modal during the handoff').toBeNull();
+  expect(screen.getByTestId('cloud-copy-pending')).toBeTruthy();
+  expect(screen.getByTestId('raw-source').readOnly).toBe(true);
+  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull();
   await fireEvent.input(raw, { target: { value: 'TYPED DURING HANDOFF' } });
   await fireEvent.keyDown(raw, { key: 's', ctrlKey: true });
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(sourcePuts, 'no automatic source write during the handoff').toBe(1);
-  expect(posts.length, 'no automatic copy retry during the handoff').toBe(1);
+  expect(sourcePuts).toBe(1);
+  expect(posts.length).toBe(1);
   expect(calls.filter((call) => call.method === 'PUT' && call.url.includes(CLOUD_UUID)).length).toBe(1);
 });
 

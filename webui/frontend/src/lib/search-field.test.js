@@ -13,7 +13,7 @@ test('поиск выглядит как на доске: фон, рамка, в
 
 test('поля поиска в приложении — одно и то же поле кита, а не свои копии', () => {
   const read = (name) => fs.readFileSync(new URL(`../components/${name}.svelte`, import.meta.url), 'utf-8');
-  for (const name of ['HelpView', 'PropertiesView', 'TemplateManager', 'TagPanel', 'Header', 'CommandPalette', 'TerminalPanel']) {
+  for (const name of ['HelpView', 'PropertiesView', 'TemplateManager', 'TagPanel', 'Header', 'CommandPalette']) {
     assert.match(read(name), /<SearchField\b/, name);
     assert.match(read(name), /from '@monos\/ui'/, `${name}: SearchField приходит из кита`);
     assert.doesNotMatch(read(name), /from '\.\/SearchField\.svelte'/, `${name}: своей обёртки поля нет`);

@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exportFileName, fetchExportBundle, fetchNoteHtml, markdownToPlainText } from './note-export.js';
-import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
+import { configureVaultRuntime, createCloudRuntime } from './vault/runtime.js';
 
-// Local transport is explicit in these Node tests; refusal cases replace it per test.
-test.beforeEach(() => configureVaultRuntime(createLocalRuntime()));
+const UUID = '123e4567-e89b-42d3-a456-426614174000';
+test.beforeEach(() => configureVaultRuntime(createCloudRuntime({
+  vaultId: 'v1',
+  capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'export'],
+})));
 test.afterEach(() => configureVaultRuntime(null));
 
 const withFetch = async (impl, fn) => {
@@ -60,14 +63,14 @@ test('empty Markdown gives an empty text file, not a stray newline run', () => {
   assert.equal(markdownToPlainText(undefined), '\n');
 });
 
-test('fetchNoteHtml asks the print view for the note and returns its document', async () => {
+test('fetchNoteHtml asks the Cloud print view for the note and returns its document', async () => {
   const calls = [];
   const html = await withFetch(async (url) => {
     calls.push(url);
     return { ok: true, async text() { return '<!doctype html><title>Note</title>'; } };
-  }, () => fetchNoteHtml('notes/work/a b.md'));
+  }, () => fetchNoteHtml({ id: UUID, path: 'notes/work/a b.md' }));
 
-  assert.equal(calls[0], '/api/print/note?path=notes%2Fwork%2Fa%20b.md');
+  assert.equal(calls[0], `/api/cloud/print/note?id=${UUID}`);
   assert.match(html, /<title>Note<\/title>/);
 });
 
@@ -77,7 +80,7 @@ test('fetchNoteHtml reports the backend message when the note is missing', async
     status: 404,
     async json() { return { detail: 'Note not found' }; },
   }), async () => {
-    await assert.rejects(() => fetchNoteHtml('notes/missing.md'), /Note not found/);
+    await assert.rejects(() => fetchNoteHtml({ id: UUID, path: 'notes/missing.md' }), /Note not found/);
   });
 });
 
@@ -87,17 +90,17 @@ const installCloudRuntime = () => configureVaultRuntime(createCloudRuntime({
 }));
 const emptyOkResponse = () => ({ ok: true, status: 204, async text() { return ''; } });
 
-test('fetchExportBundle keeps its Local POST shape with explicit runtime', async () => {
+test('fetchExportBundle sends Cloud POST shape', async () => {
   let call;
   const result = await withFetch(async (url, init) => {
     call = { url, init };
     return { ok: true, status: 204 };
-  }, () => fetchExportBundle('notes/a.md', 'a.zip', 'body', 'source'));
+  }, () => fetchExportBundle({ id: UUID, path: 'notes/a.md' }, 'a.zip', 'body'));
   assert.equal(result, null);
-  assert.equal(call.url, '/api/print/bundle');
+  assert.equal(call.url, '/api/cloud/print/bundle');
   assert.equal(call.init.method, 'POST');
   assert.deepEqual(JSON.parse(call.init.body), {
-    path: 'notes/a.md', fileName: 'a.zip', content: 'body', source: 'source',
+    ids: [UUID], fileName: 'a.zip', content: 'body',
   });
 });
 

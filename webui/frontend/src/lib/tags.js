@@ -1,23 +1,20 @@
-import { get, post } from './api/client.js';
 import { cloudRuntimeFor } from './vault/runtime.js';
 
 /** Tags with note counts, busiest first. */
 export async function loadTagStats() {
   const cloud = cloudRuntimeFor('tags.list');
-  const stats = cloud ? await cloud.adapter.cloudGet('/api/cloud/tags/stats') : await get('/api/tags/stats');
+  const stats = await cloud.adapter.cloudGet('/api/cloud/tags/stats');
   return Array.isArray(stats) ? stats : [];
 }
 
 export function renameTag(from, to) {
   const cloud = cloudRuntimeFor('tags.list');
-  if (cloud) return cloud.adapter.cloudPost('/api/cloud/tags/rename', { from, to });
-  return post('/api/tags/rename', { from, to });
+  return cloud.adapter.cloudPost('/api/cloud/tags/rename', { from, to });
 }
 
 export function deleteTag(tag) {
   const cloud = cloudRuntimeFor('tags.list');
-  if (cloud) return cloud.adapter.cloudPost('/api/cloud/tags/delete', { tag });
-  return post('/api/tags/delete', { tag });
+  return cloud.adapter.cloudPost('/api/cloud/tags/delete', { tag });
 }
 
 /**

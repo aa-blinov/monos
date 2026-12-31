@@ -127,10 +127,6 @@
     }
   }
 
-  function handleSwitchLocal() {
-    void desktopBridge?.switchToLocal?.();
-  }
-
   // Switching surfaces clears the previous surface's input and messages.
   $: {
     view;
@@ -601,14 +597,6 @@
             on:click={() => { serverOpen = !serverOpen; serverError = ''; }}
           >
             {serverOpen ? $localizedText.cloud.desktop.cancel : $localizedText.cloud.desktop.changeServer}
-          </button>
-          <button
-            type="button"
-            class="underline hover:text-ink"
-            data-testid="cloud-auth-switch-local"
-            on:click={handleSwitchLocal}
-          >
-            {$localizedText.cloud.desktop.switchToLocal}
           </button>
         </div>
 

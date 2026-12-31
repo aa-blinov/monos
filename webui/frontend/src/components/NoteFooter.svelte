@@ -3,12 +3,8 @@
   // right-hand state buttons (git, agent, terminal) with the "…" menu. The property panels themselves
   // are slots passed by the editor, which owns their state; this row owns only their triggers and layout.
   import { Button, IconButton, Menu } from '@monos/ui';
-  import AgentIcon from './AgentIcon.svelte';
-  import { Folder, Tag, CalendarDays, Link2, Pin, GitBranch, TerminalSquare, MoreHorizontal } from 'lucide-svelte';
+  import { Folder, Tag, CalendarDays, Link2, Pin, MoreHorizontal } from 'lucide-svelte';
   import { localizedText } from '../lib/strings.js';
-  import { terminalBridge, terminalOpen, toggleTerminal } from '../lib/terminal.js';
-  import { agentCommand } from '../lib/agents.js';
-  import { agentReviewOpen } from '../lib/agent-review.js';
 
   export let loading = false;
   export let inConflict = false;
@@ -30,18 +26,10 @@
   export let onRetrySave;
   export let pinnedNow = false;
   export let onTogglePin;
-  export let gitKind = '';
-  export let gitTone = '';
-  export let gitLine = '';
-  export let onGitSync;
-  export let agentChanged = false;
   export let menuItems = [];
   /** Two-way with the editor, which closes the menu from several places (Escape, panel toggles). */
   export let moreOpen = false;
   export let onMenuPick;
-  /** The terminal button is a Local shell surface; the editor hides it without the capability. */
-  export let terminalAvailable = true;
-  /** The folder trigger moves the note between folders — a Local surface (notes.move). */
   export let folderAvailable = true;
 
   // Below sm a footer action is a 44px column: its glyph over one short word, because a phone has no tooltip to
@@ -172,55 +160,6 @@
       <div class="relative" data-panel-anchor="color">
         <slot name="color" />
       </div>
-    {/if}
-
-    <!-- What happened to the note's changes in the repository: said where the note is read, not behind Settings.
-         Quiet when there is no repository yet — then there is nothing to confirm, and the Settings screen says so. -->
-    {#if gitKind === 'clean' || gitKind === 'dirty' || gitKind === 'conflict'}
-      <IconButton
-        bare
-        type="button"
-        data-testid="footer-git-state"
-        data-git-kind={gitKind}
-        on:click={onGitSync}
-        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:!hidden {gitTone} hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
-        label={gitLine}
-      >
-        <GitBranch size="14" strokeWidth="1.7" aria-hidden="true" />
-      </IconButton>
-    {/if}
-
-    <!-- What the agent changed in this note and the person has not reviewed yet: said in the bar where the note's own
-         properties are, and one press from the review. Shown only while there is something to review. -->
-    {#if agentChanged && !inConflict}
-      <IconButton
-        bare
-        type="button"
-        data-testid="footer-agent-changes"
-        on:click={() => agentReviewOpen.set(true)}
-        class="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--blue)] transition max-sm:h-11 max-sm:w-11 hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
-        label={$localizedText.agentReview.badge}
-        tooltipText={$localizedText.agentReview.footerHint}
-      >
-        <AgentIcon agent={$agentCommand} size={16} />
-        <span class="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--blue)]" aria-hidden="true"></span>
-      </IconButton>
-    {/if}
-
-    <!-- The terminal next to the note it works on (⌘J does the same). Desktop app only. -->
-    {#if terminalAvailable && terminalBridge}
-      <IconButton
-        bare
-        type="button"
-        data-testid="footer-terminal"
-        pressed={$terminalOpen}
-        on:click={toggleTerminal}
-        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui transition max-sm:hidden hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {$terminalOpen ? 'ui-selected' : ''}"
-        label={$localizedText.terminal.open}
-        tooltipText={$localizedText.terminal.toggleHint}
-      >
-        <TerminalSquare size="14" strokeWidth="1.7" aria-hidden="true" />
-      </IconButton>
     {/if}
     <!-- The ⋯ button also anchors the password panel: locking a note is an action on the note, not one of its fields. -->
     <div class="relative max-sm:flex max-sm:basis-0 max-sm:flex-1 max-sm:min-w-11" data-footer-more data-panel-anchor="lock">

@@ -19,6 +19,29 @@ jobs:
     name: Check and test
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: monos
+          POSTGRES_PASSWORD: monos
+          POSTGRES_DB: monos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U monos -d monos"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -27,85 +50,61 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            webui/backend/package-lock.json
             webui/frontend/package-lock.json
             cloud/api/package-lock.json
       - run: npm ci
       - run: npm ci
-        working-directory: webui/backend
-      - run: npm ci
         working-directory: webui/frontend
       - run: npm ci
         working-directory: cloud/api
-      - run: npm run check:deps
       - run: npm run check:shared
       - run: npm run test:shared
-      - run: npm run check:backend
       - run: npm run test:electron
       - run: npm run test:docs
       - run: npm run test:release
       - run: npm run check:cloud
+      - name: Install poppler-utils for PDF OCR tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Start SeaweedFS S3 for tests
+        run: |
+          docker rm -f monos-ci-s3 >/dev/null 2>&1 || true
+          docker run -d --name monos-ci-s3 -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:latest server -s3 -s3.port=8333 -dir=/data
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8333 >/dev/null 2>&1 || [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8333)" != "000" ]; then
+              break
+            fi
+            sleep 1
+          done
       - run: npm run test:cloud
-      # Each suite runs once, with its coverage ratchet on (baselines measured 2026-12-18: frontend
-      # lib 84.4/82.8/65.4 lines/branches/functions, backend 92.0/81.0/93.6, components in
-      # vite.config.js) — a plain run plus a coverage repeat doubled both time and flake surface.
-      # App.test.js runs without coverage: the component thresholds were measured on the components
-      # suite alone (see vite.config.js), and its shell is covered by e2e.
+        env:
+          TEST_DATABASE_URL: postgres://monos:monos@127.0.0.1:5432/monos
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+          TEST_S3_ENDPOINT: http://127.0.0.1:8333
+          TEST_S3_ACCESS_KEY_ID: monos
+          TEST_S3_SECRET_ACCESS_KEY: monos-secret
+      - name: Stop SeaweedFS S3
+        if: always()
+        run: docker rm -f monos-ci-s3 >/dev/null 2>&1 || true
       - run: node --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=78 --test-coverage-functions=60 --test 'webui/frontend/src/lib/**/*.test.js' 'webui/frontend/src/stores.test.js'
       - run: node scripts/precompile-test-kit.mjs
       - run: npm exec -- vitest run --coverage src/components/*.test.js
         working-directory: webui/frontend
       - run: npm exec -- vitest run src/App.test.js
         working-directory: webui/frontend
-      - run: node --experimental-test-coverage --test-coverage-lines=88 --test-coverage-branches=76 --test-coverage-functions=90 --test webui/backend/*.test.js webui/backend/routes/*.test.js
       - run: npm run check:frontend
-      - run: npm run build:frontend
       - run: npm run build:cloud
-      # The deterministic Cloud artifact boundary, asserted against the real
-      # build output: the Cloud artifact carries no Local PWA files, every other
-      # public root file and the shared fonts survive byte-for-byte, and the
-      # Local build keeps its PWA files byte-identical.
       - run: |
           test ! -e webui/frontend/dist-cloud/sw.js
           test ! -e webui/frontend/dist-cloud/manifest.webmanifest
+          test -f webui/frontend/dist-cloud/cloud-sw.js
+          test -f webui/frontend/dist-cloud/cloud.webmanifest
           for f in apple-touch-icon.png icon-192.png icon-512.png icon-maskable-512.png icon.svg; do
             cmp "webui/frontend/public/$f" "webui/frontend/dist-cloud/$f"
           done
-          test ! -e webui/frontend/dist-cloud/fonts/symbols-nerd-font-mono.ttf
-          diff -qr -x symbols-nerd-font-mono.ttf webui/frontend/public/fonts webui/frontend/dist-cloud/fonts
-          cmp webui/frontend/public/sw.js webui/frontend/dist/sw.js
-          cmp webui/frontend/public/manifest.webmanifest webui/frontend/dist/manifest.webmanifest
-      # High threshold on purpose: the frontend's moderate advisories sit in
-      # dev-only svelte (never shipped); the production trees above must be clean of high and critical.
+          diff -qr webui/frontend/public/fonts webui/frontend/dist-cloud/fonts
       - run: npm audit --omit=dev --audit-level=high
       - run: npm --prefix webui/frontend audit --omit=dev --audit-level=high
-
-  e2e:
-    name: E2E (chromium)
-    # Installed Playwright 1.60.0 officially supports ubuntu-22.04 and ubuntu-24.04 only;
-    # ubuntu-latest is now 26.04, where `playwright install --with-deps chromium` fails before tests.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            webui/backend/package-lock.json
-            webui/frontend/package-lock.json
-            cloud/api/package-lock.json
-      - run: npm ci
-      - run: npm ci
-        working-directory: webui/backend
-      - run: npm ci
-        working-directory: webui/frontend
-      - run: npm ci
-        working-directory: cloud/api
-      - run: npm --prefix webui/frontend exec playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npm --prefix cloud/api audit --omit=dev --audit-level=high
 
   e2e-cloud:
     name: E2E Cloud
@@ -119,17 +118,12 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            webui/backend/package-lock.json
             webui/frontend/package-lock.json
             cloud/api/package-lock.json
       - run: npm ci
-      - run: npm ci
-        working-directory: webui/backend
       - run: npm ci
         working-directory: webui/frontend
       - run: npm ci
         working-directory: cloud/api
       - run: npm --prefix webui/frontend exec playwright install --with-deps chromium
-      # Cloud browser acceptance runs in parallel with Local E2E against the
-      # real loopback stand (root scripts/cloud-dev.mjs).
       - run: npm --prefix webui/frontend run test:e2e:cloud

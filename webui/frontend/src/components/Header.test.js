@@ -11,9 +11,9 @@ import { cloudSession } from '../lib/cloud/session.js';
 function jsonResponse(data, ok = true) {
   return {
     ok,
-    async json() {
-      return data;
-    },
+    status: ok ? 200 : 500,
+    async json() { return data; },
+    async text() { return JSON.stringify(data); },
   };
 }
 
@@ -47,14 +47,16 @@ afterEach(() => {
 
 test('Header показывает поиск, грузит теги и запускает поиск по таймеру', async () => {
   const fetchMock = vi.fn(async (url, init = {}) => {
-    if (url === '/api/tags') {
+    if (url === '/api/cloud/tags') {
       return jsonResponse(['alpha', 'beta']);
     }
 
-    if (url === '/api/search' && init.method === 'POST') {
-      return jsonResponse([
-        { path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'alpha result' },
-      ]);
+    if (url === '/api/cloud/search' && init.method === 'POST') {
+      return jsonResponse({
+        results: [{ id: '1', path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'alpha result' }],
+        total: 1,
+        hasMore: false,
+      });
     }
 
     return jsonResponse({}, false);
@@ -70,33 +72,34 @@ test('Header показывает поиск, грузит теги и запу�
   await waitFor(() => expect(screen.getByText('#alpha')).toBeTruthy());
 
   await fireEvent.click(screen.getByText('#alpha'));
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/search', expect.objectContaining({
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/cloud/search', expect.objectContaining({
     method: 'POST',
   })));
 
-  const searchCall = fetchMock.mock.calls.find(([url]) => url === '/api/search');
+  const searchCall = fetchMock.mock.calls.find(([url]) => url === '/api/cloud/search');
   expect(JSON.parse(searchCall[1].body)).toEqual({
     query: '#alpha',
-    search_content: true,
     limit: 50,
     offset: 0,
   });
   expect(get(searchResults)).toEqual([
-    { path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'alpha result' },
+    { id: '1', path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'alpha result' },
   ]);
   expect(get(isSearching)).toBe(false);
 });
 
 test('Header выполняет обычный поиск по вводу и очищает состояние по Escape', async () => {
   const fetchMock = vi.fn(async (url, init = {}) => {
-    if (url === '/api/tags') {
+    if (url === '/api/cloud/tags') {
       return jsonResponse(['alpha']);
     }
 
-    if (url === '/api/search' && init.method === 'POST') {
-      return jsonResponse([
-        { path: 'notes/Beta.md', name: 'Beta', excerpt: 'beta result' },
-      ]);
+    if (url === '/api/cloud/search' && init.method === 'POST') {
+      return jsonResponse({
+        results: [{ id: '2', path: 'notes/Beta.md', name: 'Beta', excerpt: 'beta result' }],
+        total: 1,
+        hasMore: false,
+      });
     }
 
     return jsonResponse({}, false);
@@ -108,12 +111,11 @@ test('Header выполняет обычный поиск по вводу и о�
 
   const input = screen.getByPlaceholderText(uiText.header.search);
   await fireEvent.input(input, { target: { value: 'beta' } });
-  // Stay calm during debounce so typing does not flash the results spinner before the request fires.
   expect(get(isSearching)).toBe(false);
 
   await vi.advanceTimersByTimeAsync(300);
   await waitFor(() => expect(get(searchResults)).toEqual([
-    { path: 'notes/Beta.md', name: 'Beta', excerpt: 'beta result' },
+    { id: '2', path: 'notes/Beta.md', name: 'Beta', excerpt: 'beta result' },
   ]));
   expect(get(searchQuery)).toBe('beta');
 
@@ -140,33 +142,16 @@ test('Header растягивает поиск и показывает quick not
   const header = screen.getByRole('banner');
   expect(header.className).toContain('window-content-bar');
   expect(header.className).toContain('window-drag-bar');
-  expect(header.className).not.toContain('lg:pr-8');
   const input = screen.getByPlaceholderText(uiText.header.search);
   expect(input.parentElement.className).toContain('flex-1');
-  expect(input.parentElement.className).not.toContain('max-w-xl');
-  expect(screen.queryByText('Quick')).toBeNull();
-
-  await fireEvent.click(screen.getByRole('button', { name: uiText.sidebar.quickNoteFromClipboard }));
-  expect(quickNoteHandler).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard })).toBeNull();
 });
 
-test('Header показывает быструю заметку иконкой, а подпись — подсказкой при наведении', async () => {
-  const quickNoteHandler = vi.fn();
-  render(Header, { events: { createQuickNote: quickNoteHandler } });
-
-  const button = screen.getByRole('button', { name: uiText.sidebar.quickNoteFromClipboard });
-  expect(button.textContent.trim()).toBe('');
-  // A square in the top row: 40px beside the search, the same box the note's back arrow has.
-  expect(button.className).toContain('lg:w-10');
-  expect(button.className).not.toContain('lg:w-auto');
-
-  await fireEvent.mouseEnter(button);
-  expect(screen.queryByRole('tooltip')).toBeNull();
-  await vi.advanceTimersByTimeAsync(HOVER_DELAY);
-  expect(screen.getByRole('tooltip').textContent).toContain(uiText.sidebar.quickNoteFromClipboard);
-
-  await fireEvent.click(button);
-  expect(quickNoteHandler).toHaveBeenCalledTimes(1);
+test('Header показывает меню или кнопку назад согласно props', async () => {
+  const homeHandler = vi.fn();
+  render(Header, { props: { showBack: true, showSearch: true }, events: { goHome: homeHandler } });
+  await fireEvent.click(screen.getByRole('button', { name: uiText.header.back }));
+  expect(homeHandler).toHaveBeenCalledTimes(1);
 });
 
 test('Header не даёт старому поисковому ответу перезаписать новый', async () => {
@@ -174,11 +159,11 @@ test('Header не даёт старому поисковому ответу пе
   const beta = deferred();
 
   const fetchMock = vi.fn((url, init = {}) => {
-    if (url === '/api/tags') {
+    if (url === '/api/cloud/tags') {
       return Promise.resolve(jsonResponse([]));
     }
 
-    if (url === '/api/search' && init.method === 'POST') {
+    if (url === '/api/cloud/search' && init.method === 'POST') {
       const { query } = JSON.parse(init.body);
       if (query === 'alpha') return alpha.promise;
       if (query === 'beta') return beta.promise;
@@ -196,30 +181,26 @@ test('Header не даёт старому поисковому ответу пе
   await fireEvent.input(input, { target: { value: 'alpha' } });
   await vi.advanceTimersByTimeAsync(300);
   await flushPromises();
-  expect(fetchMock.mock.calls.filter(([url]) => url === '/api/search')).toHaveLength(1);
+  expect(fetchMock.mock.calls.filter(([url]) => url === '/api/cloud/search')).toHaveLength(1);
 
   await fireEvent.input(input, { target: { value: 'beta' } });
   await vi.advanceTimersByTimeAsync(300);
   await flushPromises();
-  expect(fetchMock.mock.calls.filter(([url]) => url === '/api/search')).toHaveLength(2);
+  expect(fetchMock.mock.calls.filter(([url]) => url === '/api/cloud/search')).toHaveLength(2);
 
-  beta.resolve(jsonResponse([
-    { path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' },
-  ]));
+  beta.resolve(jsonResponse({ results: [{ id: '2', path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' }], total: 1, hasMore: false }));
   await vi.advanceTimersByTimeAsync(0);
   await flushPromises();
   expect(get(searchResults)).toEqual([
-    { path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' },
+    { id: '2', path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' },
   ]);
 
-  alpha.resolve(jsonResponse([
-    { path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'old result' },
-  ]));
+  alpha.resolve(jsonResponse({ results: [{ id: '1', path: 'notes/Alpha.md', name: 'Alpha', excerpt: 'old result' }], total: 1, hasMore: false }));
   await flushPromises();
 
   expect(get(searchQuery)).toBe('beta');
   expect(get(searchResults)).toEqual([
-    { path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' },
+    { id: '2', path: 'notes/Beta.md', name: 'Beta', excerpt: 'new result' },
   ]);
   expect(get(isSearching)).toBe(false);
 });

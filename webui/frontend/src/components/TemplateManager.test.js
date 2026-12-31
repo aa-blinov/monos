@@ -12,23 +12,25 @@ import TemplateManager from './TemplateManager.svelte';
 beforeEach(() => {
   const fetchMock = vi.fn(async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
-    if (url === '/api/templates' && (!init.method || init.method === 'GET')) {
+    if (url === '/api/cloud/templates' && (!init.method || init.method === 'GET')) {
+      const body = { customTemplates: [], hiddenLibraryTemplateIds: [] };
       return {
         ok: true,
-        async json() {
-          return { customTemplates: [], hiddenLibraryTemplateIds: [] };
-        },
+        status: 200,
+        async json() { return body; },
+        async text() { return JSON.stringify(body); },
       };
     }
-    if (url === '/api/templates' && init.method === 'PUT') {
+    if (url === '/api/cloud/templates' && init.method === 'PUT') {
+      const body = JSON.parse(init.body);
       return {
         ok: true,
-        async json() {
-          return JSON.parse(init.body);
-        },
+        status: 200,
+        async json() { return body; },
+        async text() { return JSON.stringify(body); },
       };
     }
-    return { ok: false, status: 404, async json() { return {}; } };
+    return { ok: false, status: 404, async json() { return {}; }, async text() { return '{}'; } };
   });
   globalThis.fetch = fetchMock;
   window.fetch = fetchMock;
@@ -81,8 +83,8 @@ test('TemplateManager creates custom templates and hides library templates', asy
 
   await fireEvent.click(screen.getAllByRole('button', { name: uiText.templates.hide })[0]);
   expect(get(hiddenLibraryTemplateIds).size).toBe(1);
-  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/templates', expect.objectContaining({ method: 'PUT' })));
-  const putCalls = globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/templates' && init?.method === 'PUT');
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/cloud/templates', expect.objectContaining({ method: 'PUT' })));
+  const putCalls = globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/cloud/templates' && init?.method === 'PUT');
   const latestSaved = JSON.parse(putCalls.at(-1)[1].body);
   expect(latestSaved.customTemplates[0].title).toBe('My Research Template');
   expect(latestSaved.hiddenLibraryTemplateIds).toHaveLength(1);

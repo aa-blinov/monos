@@ -32,7 +32,6 @@
   // context actions, drag-drop, excerpt hydration over /api/file) start only in
   // Local; capability-named features follow their capability.
   const vault = getVaultRuntime();
-  const localMode = vault.mode === 'local';
   const can = (name) => vault.capabilities.includes(name);
   const caps = {
     tags: can('tags.list'),
@@ -41,8 +40,8 @@
     color: can('notes.color'),
     pins: can('notes.pins'),
     move: can('notes.move'),
-    sort: localMode || can('tree.read'),
-    context: localMode || can('notes.color') || can('notes.pins'),
+    sort: can('tree.read'),
+    context: can('notes.color') || can('notes.pins'),
   };
 
   const dispatch = createEventDispatcher();
@@ -100,7 +99,7 @@
   let viewMenuOpen = false;
   let viewMenuRoot = null;
   let boardWidth = !mobile && typeof window !== 'undefined'
-    ? Math.min(1152, Math.max(0, window.innerWidth - (getStore(sidebarOpen) ? getStore(sidebarWidth) : 0) - (localMode ? 102 : 112)))
+    ? Math.min(1152, Math.max(0, window.innerWidth - (getStore(sidebarOpen) ? getStore(sidebarWidth) : 0) - 112))
     : 0;
   const hydratedExcerptPaths = new Set();
 
@@ -227,38 +226,9 @@
     return excerpt && !/^last opened:/i.test(excerpt);
   }
 
-  async function hydrateMissingExcerpts(nextNotes) {
-    // Excerpt hydration reads Local files over /api/file; the Cloud list DTO
-    // already carries the presenter excerpt, so Cloud cards never hydrate.
-    if (!localMode) return;
-    const candidates = nextNotes
-      // A locked note has no text to read until it is opened with its passphrase, and a conflicted one has the
-      // other devices' markers in it: neither is fetched for a card.
-      .filter((note) => noteKey(note) && !note.locked && !note.conflict && !hasRealExcerpt(note) && !hydratedExcerptPaths.has(noteKey(note)))
-      .slice(0, 24);
-
-    for (const note of candidates) {
-      const key = noteKey(note);
-      hydratedExcerptPaths.add(key);
-      try {
-        const data = await loadFileContent(note.path);
-        if (hasConflictMarkers(data.content)) {
-          orderedNotes = orderedNotes.map((item) => noteKey(item) === key ? { ...item, conflict: true } : item);
-          continue;
-        }
-        const excerpt = cardExcerptFromContent(data.content);
-        orderedNotes = orderedNotes.map((item) => noteKey(item) === key ? { ...item, excerpt } : item);
-      } catch (error) {
-        // 423: a locked note answers that way until it is unlocked. That is its state, not a failure to log.
-        if (error?.status === 423) {
-          orderedNotes = orderedNotes.map((item) => noteKey(item) === key ? { ...item, locked: true } : item);
-        } else if (error?.status === 404 || error?.status === 410) {
-          // The note went to the trash or was renamed while the board was reading it: the list reloads, nothing to report.
-        } else {
-          console.error('Failed to hydrate board excerpt:', error);
-        }
-      }
-    }
+  async function hydrateMissingExcerpts(_nextNotes) {
+    // Cloud list DTO already carries the presenter excerpt.
+    return;
   }
 
   function updateLocalNote(note) {
@@ -312,8 +282,7 @@
     await navigator.clipboard?.writeText?.(note.path);
   }
 
-  // «Показать в Finder» есть только в приложении для компьютера: там оболочка умеет открыть папку.
-  const canRevealInFinder = localMode && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+  const canRevealInFinder = false;
 
   function revealInFinder(path) {
     closeContextMenu();
@@ -339,7 +308,7 @@
   // the rebuildable index would not follow the note to another device the way a pin does.
   // Drag-drop is a Local surface: Cloud cards are not draggable.
   function handleCardDragStart(event, note) {
-    if (!(localMode || caps.move) || !noteKey(note)) return;
+    if (!caps.move || !noteKey(note)) return;
     writeNoteDragPayload(event.dataTransfer, [note.path]);
   }
 
@@ -585,7 +554,7 @@
             {query}
             {highlight}
             compact={mobile}
-            draggable={!highlight && (localMode || caps.move)}
+            draggable={!highlight && caps.move}
             on:dragStart={(event) => handleCardDragStart(event.detail.event, event.detail.note)}
             on:open={(event) => openFull(event.detail)}
             on:context={handleCardContext}
@@ -612,7 +581,7 @@
     on:click|stopPropagation
     on:keydown={handleMenuKeys}
   >
-    {#if localMode || caps.pins}
+    {#if caps.pins}
     <Button variant="quiet" size="md" role="menuitem" data-testid="card-pin-toggle" on:click={() => togglePin(contextMenu.note)} class={menuItemClass}>
       <Pin size="14" strokeWidth="1.7" fill={contextMenu.note?.pinned ? 'currentColor' : 'none'} aria-hidden="true" /> {contextMenu.note?.pinned ? $localizedText.sidebar.context.unpin : $localizedText.sidebar.context.pin}
     </Button>
@@ -631,7 +600,7 @@
         <FolderOpen size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.showInFinder}
       </Button>
     {/if}
-    {#if localMode || caps.color}
+    {#if caps.color}
     <div class="mt-1 border-t border-line px-4 py-2">
       <div class="mb-2 flex items-center gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">
         <Palette size="12" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.color}

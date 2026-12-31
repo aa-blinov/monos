@@ -9,17 +9,7 @@
 
 import { themes, normalizeThemeName } from './themes.js';
 import { lineHeightOptions } from './fonts.js';
-import { getVaultRuntime } from './vault/runtime.js';
-import { capabilityRequired } from './vault/contract.js';
-
-// Printing and PDF export are Local-only effects. The guard lives beside the
-// fetch/window.open call so Cloud and unconfigured runtimes fail before either.
-function requireLocalExport() {
-  const runtime = getVaultRuntime();
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes('export')) {
-    throw capabilityRequired('export');
-  }
-}
+import { cloudRuntimeFor } from './vault/runtime.js';
 
 const PRINT_COLOR_KEYS = [
   '--bg-primary', '--bg-secondary', '--bg-tertiary',
@@ -60,58 +50,16 @@ function appearanceQuery(appearance, hasQuery) {
   return appearance ? `${hasQuery ? '&' : '?'}appearance=${encodeURIComponent(JSON.stringify(appearance))}` : '';
 }
 
-async function postPdf({ scope, path = '' }) {
-  requireLocalExport();
-  const appearance = capturePrintAppearance();
-  const response = await fetch('/api/print/pdf', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ scope, path, ...(appearance ? { appearance } : {}) }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  return data;
-}
-
-/**
- * Save one note as PDF.
- * @returns {Promise<{ canceled?: boolean, filePath?: string }>}
- */
-export function printNoteToPdf(notePath) {
-  return postPdf({ scope: 'note', path: notePath });
-}
-
-/**
- * Save a folder — or the whole notes folder when path is empty — as one PDF.
- * @returns {Promise<{ canceled?: boolean, filePath?: string }>}
- */
-export function printTreeToPdf(folderPath = '') {
-  return postPdf({ scope: 'tree', path: folderPath });
-}
-
 /** Open the rendered document in the browser's own print dialog. */
 export function openPrintView({ scope = 'note', path = '', id = '', autoPrint = false } = {}) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability('export');
-    const resolvedId = id || (scope === 'note' ? runtime.adapter.resolveNoteId(path) : null);
-    const hasQuery = scope === 'note' || Boolean(path);
-    const printFlag = autoPrint ? '&autoprint=1' : '';
-    const query = scope === 'note'
-      ? `/api/cloud/print/note?${resolvedId ? `id=${encodeURIComponent(resolvedId)}` : `path=${encodeURIComponent(path)}`}${printFlag}`
-      : `/api/cloud/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
-    const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank');
-    if (opened) opened.opener = null;
-    return Boolean(opened) || 'monosMenu' in window;
-  }
-  requireLocalExport();
+  const runtime = cloudRuntimeFor('export');
+  const resolvedId = id || (scope === 'note' ? runtime.adapter.resolveNoteId(path) : null);
   const hasQuery = scope === 'note' || Boolean(path);
+  const printFlag = autoPrint ? '&autoprint=1' : '';
   const query = scope === 'note'
-    ? `/api/print/note?path=${encodeURIComponent(path)}`
-    : `/api/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
+    ? `/api/cloud/print/note?${resolvedId ? `id=${encodeURIComponent(resolvedId)}` : `path=${encodeURIComponent(path)}`}${printFlag}`
+    : `/api/cloud/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
   const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank');
   if (opened) opened.opener = null;
-  // In the desktop app the shell creates this window itself and denies `window.open`, so the handle
-  // is null although the window opened; a null in a plain browser still means "blocked".
   return Boolean(opened) || 'monosMenu' in window;
 }

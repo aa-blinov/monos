@@ -4,18 +4,20 @@ The exact HTTP contract of the Cloud service (`cloud/api`): the identity foundat
 personal-vault parity (25 capabilities: notes CRUD/metadata/properties/color/rename/move/duplicate/delete,
 folder tree with cursor paging, search, tags/categories/bulk-tag, links/backlinks/unlinked-mentions/
 neighbors/broken-links/graph, attachments CRUD/raw/thumb/trash/restore, templates, saved searches,
-preferences, opt-in locks with logout revocation, version history with restore, HTML-safe print, and
-versioned ZIP export/preview/import via `monos-transfer.json`). Hardware/OS-local surfaces (`settings.sync`, `localGit`, `terminal`, `nativeMenu`, `localFiles`, `localPublish`,
-`lan`) stay strictly Local-only. Cloud exposes its own stateless Streamable HTTP MCP server at `/mcp` with per-account Bearer tokens
-(including named tokens and an activity audit log) managed in Cloud Settings → MCP.
-Cloud also includes live cross-device/MCP updates over SSE (`GET /api/cloud/events`), SQLite FTS5 trigram
-search indexing, disk garbage collection for pruned versions and orphans, HTTP Range streaming for
-attachments, resized WebP/PDF thumbnails, async streaming ZIP exports, and an isolated offline shell
-(`cloud-sw.js`) with a user-scoped IndexedDB mirror and offline write queue. For production self-hosting with the
-built-in zero-dependency adapters (SQLite via `node:sqlite`, atomic filesystem object store, SMTP/webhook
-mailers, static Cloud SPA serving with CSP/HSTS, Docker/Caddy), see [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md).
-Any `/api` route not listed here answers `404 not_found`. For local startup, the loopback dev stand,
-adapter boundaries, and startup refusal codes, see [cloud/api/README.md](../cloud/api/README.md).
+preferences, opt-in locks with logout revocation, version history with restore, HTML-safe print,
+vault health maintenance report, and versioned ZIP export/preview/import via `monos-transfer.json`).
+Cloud is the sole architecture of Monos. It runs as stateless horizontally scalable API replicas
+(`cloud/api/src/server.js`, readiness probe `GET /api/cloud/ready`) backed by PostgreSQL 16 with
+Drizzle ORM and `pg_trgm` GIN indexes, S3-compatible object storage (`@aws-sdk/client-s3`), Redis
+pub/sub (SSE + Yjs collab across replicas), distributed lock sessions, atomic Lua rate limiting, and
+a dedicated BullMQ worker (`cloud/api/src/worker.js`) for OCR, WebP/PDF thumbnails, due-date Web Push
+reminders, and orphan/trash GC. It also exposes its own stateless Streamable HTTP MCP server at `/mcp`
+with per-account Bearer tokens (including named tokens and an activity audit log) managed in Cloud
+Settings → MCP, HTTP Range streaming for attachments, async streaming ZIP exports, and an isolated
+offline shell (`cloud-sw.js`) with a user-scoped IndexedDB mirror and offline write queue. For
+production deployment see [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md). Any `/api` route not listed here answers
+`404 not_found`. For local startup, the loopback dev stand, adapter boundaries, and startup refusal
+codes, see [cloud/api/README.md](../cloud/api/README.md).
 
 Every error answer has the same JSON shape: `{ "detail": string, "code": string }` (the 409 `note_changed`
 answer additionally carries `currentVersion`). Unexpected failures never expose stacks, secrets, or local

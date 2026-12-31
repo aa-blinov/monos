@@ -1121,17 +1121,6 @@
     }
   }
 
-  async function switchDesktopToLocal() {
-    if (!desktopBridge || desktopBusy) return;
-    desktopBusy = true;
-    desktopError = '';
-    try {
-      await desktopBridge.switchToLocal();
-    } finally {
-      desktopBusy = false;
-    }
-  }
-
   onMount(async () => {
     void loadMcp();
     void loadMcpTokensAndAudit();
@@ -2228,11 +2217,6 @@
                 {#if desktopError}
                   <Notice tone="danger">{desktopError}</Notice>
                 {/if}
-                <div class="flex justify-end">
-                  <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" type="button" disabled={desktopBusy} data-testid="cloud-desktop-switch-local" on:click={switchDesktopToLocal}>
-                    {$localizedText.cloud.desktop.switchToLocal}
-                  </Button>
-                </div>
               </div>
             {/if}
           </Card>

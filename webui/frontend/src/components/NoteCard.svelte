@@ -5,9 +5,6 @@
   import { highlightExcerpt, searchSnippet } from '../lib/search.js';
   import { cardExcerpt } from '../lib/card-excerpt.js';
   import { relativeDay } from '../lib/date-format.js';
-  import { conflictedNotes } from '../lib/git-conflicts.js';
-  import { hasConflictMarkers } from '../lib/conflict-markers.js';
-  import { agentTouched } from '../lib/agent-review.js';
   import { noteKey } from '../lib/dashboard.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { longPress } from '../lib/mobile-gestures.js';
@@ -77,7 +74,7 @@
   // The list says it (`conflict`), the sync's own list says it, and an excerpt that still carries the markers says it:
   // raw `<<<<<<<` lines are never shown as the note's text. The stores key by the
   // note identity (the ref id; in Local that is the path itself).
-  $: inConflict = (Boolean(noteKey(note)) && $conflictedNotes.has(noteKey(note))) || note?.conflict === true || hasConflictMarkers(note?.excerpt);
+  $: inConflict = note?.conflict === true;
   $: hasCustomColor = Boolean(note?.color);
   $: accent = note?.color || 'var(--border-subtle)';
   $: tags = Array.isArray(note?.tags) ? note.tags : [];
@@ -213,7 +210,7 @@
           {/if}
         </span>
       {/if}
-      {#if openedDate || $agentTouched.has(noteKey(note)) || inConflict}
+      {#if openedDate || inConflict}
         <!-- The day and the marks sit on one line: a mark above the day would take a row of its own and push
              the text around whenever the agent touched a note. -->
         <span class="flex min-h-4 min-w-0 items-center justify-between gap-2">
@@ -229,10 +226,6 @@
             <span class="min-w-0"></span>
           {/if}
           <span class="flex shrink-0 items-center gap-2">
-            {#if $agentTouched.has(noteKey(note))}
-              <!-- Changed by the agent and not reviewed yet: kept or reverted in the terminal's Agent changes. -->
-              <span class="text-[length:var(--text-whisper)] uppercase text-[var(--blue)] tracking-[0.12em]" data-testid="card-agent" title={$localizedText.agentReview.badgeHint}>{$localizedText.agentReview.badge}</span>
-            {/if}
             {#if inConflict}
               <!-- A note that changed on two devices says so on the board, not only once it is opened. -->
               <span class="text-[length:var(--text-whisper)] uppercase text-[var(--red-text)] tracking-[0.12em]" data-testid="card-conflict" title={$localizedText.app.board.conflictHint}>{$localizedText.app.board.conflict}</span>

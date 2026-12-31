@@ -1,5 +1,5 @@
 import { writable, get } from 'svelte/store';
-import { ApiError, get as apiGet } from './api/client.js';
+import { ApiError } from './api/client.js';
 import { persisted } from './stores/persisted.js';
 import { getVaultRuntime, hasCapability } from './vault/runtime.js';
 
@@ -38,9 +38,8 @@ export async function loadHomeTags() {
   const reqId = ++tagsRequestId;
   try {
     const runtime = getVaultRuntime();
-    const stats = runtime.mode === 'cloud'
-      ? await runtime.adapter.cloudGet('/api/cloud/tags/stats')
-      : await apiGet('/api/tags/stats');
+    if (runtime.mode !== 'cloud') return;
+    const stats = await runtime.adapter.cloudGet('/api/cloud/tags/stats');
     if (reqId !== tagsRequestId) return;
     const list = Array.isArray(stats) ? stats : stats?.tags;
     homeTags.set(Array.isArray(list) ? list : []);

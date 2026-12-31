@@ -2,22 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, expect, test, vi } from 'vitest';
 import NotePage, { getFileFromCleanPath, openNoteRoute } from './NotePage.svelte';
-import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from '../lib/vault/runtime.js';
+import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
 import { createCloudAdapter } from '../lib/vault/cloud-adapter.js';
-import { createLocalAdapter } from '../lib/vault/local-adapter.js';
 import { locale, uiText } from '../lib/strings.js';
-import { tabsToSpaces } from '../lib/tabs.js';
 
-// The Local shell bridge, installed before module evaluation so terminalBridge
-// (a module-level const in lib/terminal.js) sees it, like the desktop shell
-// provides. The Cloud tests below prove a rendered Cloud editor still makes
-// zero Local requests with the bridge present.
-vi.hoisted(() => {
-  window.monosTerminal = { send: () => {}, onData: () => () => {} };
-});
-
-// The real Editor renders here (Task 6 owns its Cloud data load, so the
-// rendered flows below are Local); only its rich-text surface is stubbed, the
+// The real Editor renders here; only its rich-text surface is stubbed, the
 // same seam Editor.test.js uses.
 vi.mock('./RichEditor.svelte', async () => ({
   default: (await import('./__mocks__/RichEditorStub.svelte')).default,
@@ -108,70 +97,7 @@ test('Cloud: path-only ключ отклоняется с note_ref_required до
   expect(calls, 'a path-only Cloud key fails before any transport').toBe(0);
 });
 
-test('Local: openNoteRoute не делает prefetch и сохраняет установленное имя файла', async () => {
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return jsonResponse(200, {});
-  };
-  const runtime = { mode: 'local', adapter: createLocalAdapter({ capabilities: ['notes.read'] }) };
-
-  const opened = await openNoteRoute(runtime, 'Work/My Note.md');
-
-  expect(calls, 'Local openRoute answers the ref without a request').toBe(0);
-  expect(opened.currentFile).toMatchObject({
-    path: 'notes/Work/My Note.md',
-    name: 'My Note.md',
-    isDir: false,
-    id: 'notes/Work/My Note.md',
-    portablePath: 'Work/My Note.md',
-  });
-  expect(opened.initialSnapshot).toBeNull();
-});
-
 // --- The rendered page ---------------------------------------------------------
-
-// Local load routes for the real Editor (the same seam Editor.test.js mocks).
-// Routes are keyed by "METHOD /url" (or bare url); every call is recorded.
-function installEditorFetch(routes) {
-  const calls = [];
-  const mock = vi.fn(async (input, init = {}) => {
-    const url = String(typeof input === 'string' ? input : input.url);
-    const method = init.method || 'GET';
-    calls.push({ url, method, init });
-    const route = routes[`${method} ${url}`] ?? routes[url];
-    if (route === undefined) return jsonResponse(404, { message: `Unhandled: ${method} ${url}` });
-    return typeof route === 'function' ? route(init) : route;
-  });
-  globalThis.fetch = mock;
-  window.fetch = mock;
-  return { calls, mock };
-}
-
-function editorRoutes(path, { content = 'Alpha body', title = 'Alpha' } = {}) {
-  const encoded = encodeURIComponent(path);
-  return {
-    [`GET /api/file?path=${encoded}`]: jsonResponse(200, { content, version: 'v1' }),
-    [`GET /api/file-info?path=${encoded}`]: jsonResponse(200, { metadata: { title, tags: [] } }),
-    [`GET /api/notes/backlinks?path=${encoded}`]: jsonResponse(200, []),
-    [`GET /api/notes/unlinked-mentions?path=${encoded}`]: jsonResponse(200, []),
-    [`GET /api/notes/neighbors?path=${encoded}`]: jsonResponse(200, { nodes: [], edges: [] }),
-  };
-}
-
-test('NotePage рендерит real Editor после успешного Local openRoute, и Editor грузит заметку сам', async () => {
-  configureVaultRuntime(createLocalRuntime());
-  const alphaPath = 'notes/Alpha.md';
-  const { calls } = installEditorFetch(editorRoutes(alphaPath));
-
-  render(NotePage, { path: 'Alpha.md' });
-
-  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
-  const urls = calls.map((call) => `${call.method} ${call.url}`);
-  expect(urls, 'the Editor loads the note itself, as before').toContain(`GET /api/file?path=${encodeURIComponent(alphaPath)}`);
-  expect(urls.some((url) => url.includes('/api/cloud/'))).toBe(false);
-  expect(screen.queryByTestId('note-route-unavailable')).toBeNull();
-});
 
 test('NotePage показывает правдивое недоступное состояние на path-only адресе в Cloud и не делает запросов', async () => {
   configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
@@ -189,110 +115,14 @@ test('NotePage показывает правдивое недоступное с
   expect(screen.queryByTestId('rich-editor-input'), 'the editor never mounts on a refused route').toBeNull();
 });
 
-test('NotePage: переход A→B держит тот же Editor, сохраняет A нормализованно и только потом грузит B', async () => {
-  configureVaultRuntime(createLocalRuntime());
-  tabsToSpaces.set('2');
-  const alphaPath = 'notes/Alpha.md';
-  const betaPath = 'notes/Beta.md';
-  let resolveSave;
-  const savePending = new Promise((resolve) => { resolveSave = resolve; });
-  try {
-    const { calls } = installEditorFetch({
-      ...editorRoutes(alphaPath, { content: 'Alpha body', title: 'Alpha' }),
-      ...editorRoutes(betaPath, { content: 'Beta body', title: 'Beta' }),
-      [`POST /api/file?path=${encodeURIComponent(alphaPath)}`]: () => savePending.then(() => jsonResponse(200, { message: 'Saved', version: 'v2' })),
-    });
-
-    const { rerender } = render(NotePage, { path: 'Alpha.md' });
-    await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
-    const editorNodeBefore = screen.getByTestId('rich-editor-input');
-
-    // A dirty draft carrying a tab: the in-place save normalises tabs, the
-    // destroy-time save would write them raw.
-    await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Alpha draft\tindented' } });
-    await rerender({ path: 'Beta.md' });
-
-    // The switch waits for A's save: the editor still shows A's draft and B is
-    // not requested while the save is in flight.
-    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url === `/api/file?path=${encodeURIComponent(alphaPath)}`)).toBe(true));
-    expect(screen.getByTestId('rich-editor-input').value, 'the switch is held while A saves').toContain('Alpha draft');
-    expect(calls.some((call) => call.method === 'GET' && call.url === `/api/file?path=${encodeURIComponent(betaPath)}`), 'B is not requested before A’s save settles').toBe(false);
-
-    const saveCall = calls.find((call) => call.method === 'POST' && call.url === `/api/file?path=${encodeURIComponent(alphaPath)}`);
-    const savedBody = JSON.parse(saveCall.init.body);
-    expect(savedBody.content, 'the saved content is not the raw draft').not.toBe('Alpha draft\tindented');
-    expect(savedBody.content, 'tab normalisation runs on the in-place save').not.toContain('\t');
-    expect(savedBody.content).toContain('Alpha draft');
-
-    resolveSave();
-    await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Beta body'));
-
-    // Component continuity: the very same editor DOM node survived the switch.
-    expect(screen.getByTestId('rich-editor-input')).toBe(editorNodeBefore);
-    // Order: A's save was requested before B's load.
-    const postIndex = calls.findIndex((call) => call.method === 'POST');
-    const getBIndex = calls.findIndex((call) => call.method === 'GET' && call.url === `/api/file?path=${encodeURIComponent(betaPath)}`);
-    expect(postIndex).toBeGreaterThanOrEqual(0);
-    expect(getBIndex).toBeGreaterThan(postIndex);
-  } finally {
-    tabsToSpaces.set('off');
-  }
-});
-
-test('NotePage: неудавшееся сохранение A при переходе A→B показывается в редакторе и не грузит B', async () => {
-  configureVaultRuntime(createLocalRuntime());
-  const alphaPath = 'notes/Alpha.md';
-  const betaPath = 'notes/Beta.md';
-  const { calls } = installEditorFetch({
-    ...editorRoutes(alphaPath, { content: 'Alpha body', title: 'Alpha' }),
-    ...editorRoutes(betaPath, { content: 'Beta body', title: 'Beta' }),
-    [`POST /api/file?path=${encodeURIComponent(alphaPath)}`]: jsonResponse(507, { detail: 'disk full', code: 'disk_full' }),
-  });
-
-  const { rerender } = render(NotePage, { path: 'Alpha.md' });
-  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
-  await fireEvent.input(screen.getByTestId('rich-editor-input'), { target: { value: 'Unsaved Alpha draft' } });
-  await rerender({ path: 'Beta.md' });
-
-  // The in-place save fails and surfaces the failure in the editor UI (the
-  // destroy-time save would only log to console), and the switch is held.
-  await waitFor(() => expect(screen.getByRole('button', { name: uiText.editor.retry })).toBeTruthy());
-  expect(screen.getByTestId('rich-editor-input').value, 'the draft stays on screen').toBe('Unsaved Alpha draft');
-  expect(calls.some((call) => call.method === 'GET' && call.url === `/api/file?path=${encodeURIComponent(betaPath)}`), 'B is not loaded while A’s save failed').toBe(false);
-});
-
-test('NotePage: ошибка маршрута не уничтожает предыдущий Editor, а показывает недоступное состояние рядом', async () => {
-  configureVaultRuntime(createLocalRuntime());
-  const alphaPath = 'notes/Alpha.md';
-  const { calls } = installEditorFetch(editorRoutes(alphaPath));
-
-  const { rerender } = render(NotePage, { path: 'Alpha.md' });
-  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
-  const editorNodeBefore = screen.getByTestId('rich-editor-input');
-
-  // The next route fails to open (here: the runtime no longer grants notes.read).
-  configureVaultRuntime({
-    mode: 'local',
-    user: null,
-    vaultId: 'local',
-    adapter: createLocalAdapter({ capabilities: [] }),
-    capabilities: [],
-    onUnauthorized: null,
-  });
-  await rerender({ path: 'Beta.md' });
-
-  await waitFor(() => expect(screen.getByTestId('note-route-unavailable')).toBeTruthy());
-  expect(screen.getByTestId('note-route-unavailable').textContent).toContain(uiText.app.unavailable.noteText);
-  expect(screen.getByTestId('rich-editor-input'), 'the previous editor stays mounted on a route error').toBe(editorNodeBefore);
-  expect(calls.some((call) => call.url.includes(encodeURIComponent('notes/Beta.md'))), 'the failed route made no request').toBe(false);
-});
-
 test('NotePage: пустой путь по-прежнему намеренно размонтирует Editor', async () => {
-  configureVaultRuntime(createLocalRuntime());
-  const alphaPath = 'notes/Alpha.md';
-  installEditorFetch(editorRoutes(alphaPath));
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_CAPABILITIES }));
+  installCloudFetch((url) => {
+    if (url === `/api/cloud/notes/${UUID}`) return jsonResponse(200, { note: cloudDetail({ content: 'Alpha body' }) });
+    return jsonResponse(404, { message: `Unhandled: ${url}` });
+  });
 
-  const { rerender } = render(NotePage, { path: 'Alpha.md' });
+  const { rerender } = render(NotePage, { path: UUID });
   await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
 
   await rerender({ path: '' });
@@ -303,14 +133,6 @@ test('NotePage: пустой путь по-прежнему намеренно �
 // --- Rendered Cloud flows (Task 6: the Editor adopts the openRoute snapshot) ---
 
 const UUID_B = '123e4567-e89b-42d3-a456-426614174001';
-
-test('Local: с установленным monosTerminal кнопка терминала видна — мост действительно установлен', async () => {
-  configureVaultRuntime(createLocalRuntime());
-  installEditorFetch(editorRoutes('notes/Alpha.md'));
-  render(NotePage, { path: 'Alpha.md' });
-  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
-  expect(screen.getByTestId('footer-terminal')).toBeTruthy('the hoisted monosTerminal bridge is really installed file-wide');
-});
 
 function installCloudFetch(handler) {
   const calls = [];

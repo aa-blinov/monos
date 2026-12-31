@@ -6,46 +6,26 @@ import FirstRunWelcome from './FirstRunWelcome.svelte';
 
 const text = translations.en.app.welcome;
 
-test('первый запуск: три пути, и каждый ведёт туда, где это делается', async () => {
-  const events = {};
-  for (const name of ['newNote', 'chooseFolder', 'importArchive', 'connectSync', 'openHelp']) {
-    events[name] = vi.fn();
-  }
-  render(FirstRunWelcome, { props: { terminal: true }, events });
+test('Cloud: пустая доска предлагает создание заметки и справку при наличии права help', async () => {
+  const events = { newNote: vi.fn(), openHelp: vi.fn() };
+  render(FirstRunWelcome, { props: { terminal: false }, events });
   expect(screen.getByRole('heading', { name: text.title })).toBeTruthy();
+  expect(screen.getByText(text.cloudLead)).toBeTruthy();
+  expect(screen.getByText(text.cloudWriteText)).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: text.writeAction }));
-  await fireEvent.click(screen.getByRole('button', { name: text.folderAction }));
-  await fireEvent.click(screen.getByRole('button', { name: text.importAction }));
-  await fireEvent.click(screen.getByRole('button', { name: text.syncAction }));
   await fireEvent.click(screen.getByRole('button', { name: text.help }));
-  for (const fn of Object.values(events)) expect(fn).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(text.tipAgent)).toBeTruthy();
+  expect(events.newNote).toHaveBeenCalledTimes(1);
+  expect(events.openHelp).toHaveBeenCalledTimes(1);
 });
 
-test('телефон, открывший заметки компьютера: только «начать писать», без папки, GitHub и терминала', () => {
-  render(FirstRunWelcome, { thisComputer: false, mobile: true });
-  expect(screen.getByRole('button', { name: text.writeAction })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: text.folderAction })).toBeNull();
-  expect(screen.queryByRole('button', { name: text.syncAction })).toBeNull();
-  expect(screen.queryByText(text.tipAgent)).toBeNull();
-});
-
-test('Cloud: пустая доска предлагает только создание заметки и никогда Local-фолбэк', () => {
+test('Cloud: без прав search/help подсказки скрываются', () => {
   configureVaultRuntime(createCloudRuntime({
     user: { id: 'user-1' },
     vaultId: 'vault-1',
     capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
   }));
-
-  render(FirstRunWelcome, { thisComputer: true, terminal: false });
-
+  render(FirstRunWelcome, { mobile: true, terminal: false });
   expect(screen.getByRole('button', { name: text.writeAction })).toBeTruthy();
-  expect(screen.getByText(text.cloudLead), 'the Cloud lead names the vault, not the disk').toBeTruthy();
-  expect(screen.queryByText(text.lead), 'the Local lead (files on this computer, GitHub) is not shown').toBeNull();
-  expect(screen.getByText(text.cloudWriteText)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: text.folderAction })).toBeNull();
-  expect(screen.queryByRole('button', { name: text.importAction })).toBeNull();
-  expect(screen.queryByRole('button', { name: text.syncAction })).toBeNull();
-  expect(screen.queryByRole('button', { name: text.help }), 'no help screen in the Cloud capability set').toBeNull();
-  expect(screen.queryByText(text.tipSearch), 'no search tip without the search capability').toBeNull();
+  expect(screen.queryByRole('button', { name: text.help })).toBeNull();
+  expect(screen.queryByText(text.tipSearch)).toBeNull();
 });

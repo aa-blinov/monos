@@ -204,8 +204,8 @@ test('RichEditor renders attachment image caption without file extension', () =>
   expect(html[3]).toEqual(['span', { class: 'editor-image-caption' }, 'image']);
 });
 
-test('RichEditor: wiki resolve/suggest не уходят в Local без links.resolve (Cloud runtime)', async () => {
-  const { configureVaultRuntime, createCloudRuntime, createLocalRuntime } = await import('../lib/vault/runtime.js');
+test('RichEditor: wiki resolve/suggest не уходят без links.resolve (Cloud runtime)', async () => {
+  const { configureVaultRuntime, createCloudRuntime } = await import('../lib/vault/runtime.js');
   const realFetch = globalThis.fetch;
   const calls = [];
   const mock = vi.fn(async (url) => {
@@ -224,52 +224,28 @@ test('RichEditor: wiki resolve/suggest не уходят в Local без links.r
   }
 
   try {
-    // Control: the Local runtime grants links.resolve, so the wiki machinery is live.
-    configureVaultRuntime(createLocalRuntime());
-    const control = render(RichEditor, { content, onUpdate: () => {} });
+    configureVaultRuntime(createCloudRuntime({ user: { id: 'u' }, vaultId: 'v', capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'links.resolve'] }));
+    const control = render(RichEditor, { content, onUpdate: () => {}, linksResolve: true });
     await drive();
     const controlCalls = [...calls];
     control.unmount();
 
-    // Cloud: no links.resolve — no resolve-link or suggest request may fire.
     calls.length = 0;
     configureVaultRuntime(createCloudRuntime({ user: { id: 'u' }, vaultId: 'v', capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'] }));
     render(RichEditor, { content, onUpdate: () => {}, linksResolve: false });
     await drive();
-    expect(calls.filter((url) => url.includes('/api/notes/resolve-link'))).toEqual([]);
-    expect(calls.filter((url) => url.includes('/api/notes/suggest'))).toEqual([]);
-    // The test is only meaningful if the control actually exercised the live resolve path.
-    expect(controlCalls.some((url) => url.includes('/api/notes/resolve-link'))).toBe(true);
+    expect(calls.filter((url) => url.includes('/api/cloud/notes/resolve-link'))).toEqual([]);
+    expect(calls.filter((url) => url.includes('/api/cloud/notes/suggest'))).toEqual([]);
+    expect(controlCalls.some((url) => url.includes('/api/cloud/notes/resolve-link'))).toBe(true);
   } finally {
     globalThis.fetch = realFetch;
     window.fetch = realFetch;
-    configureVaultRuntime(createLocalRuntime());
   }
 });
 
-test('RichEditor: Cloud attachment activation and paste/drop have zero Local effects (live Local control)', async () => {
-  const { configureVaultRuntime, createCloudRuntime, createLocalRuntime } = await import('../lib/vault/runtime.js');
-  const realFetch = globalThis.fetch;
-  const realWindowFetch = window.fetch;
-  const previousMenu = window.monosMenu;
-  const previousOpen = window.open;
-  const effects = {
-    fetch: [], shell: [], window: [], pathForFile: [],
-    image: [], document: [], imageClick: [],
-  };
-  const clearEffects = () => Object.values(effects).forEach((calls) => { calls.length = 0; });
-  const fetchMock = async (input, init = {}) => {
-    effects.fetch.push({ url: String(input), method: init.method || 'GET' });
-    return { ok: true, status: 200, json: async () => ({}), text: async () => '{}' };
-  };
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
-  window.monosMenu = {
-    openPath: async (path) => { effects.shell.push(path); return { ok: true, kind: 'file' }; },
-    pathForFile: (file) => { effects.pathForFile.push(file.name); return `/tmp/${file.name}`; },
-  };
-  window.open = (...args) => { effects.window.push(args); return {}; };
-
+test('RichEditor: attachment activation and paste/drop stay disabled without attachments capability', async () => {
+  const { configureVaultRuntime, createCloudRuntime } = await import('../lib/vault/runtime.js');
+  const effects = { image: [], document: [], imageClick: [] };
   const props = {
     content: '![diagram](_attachments/diagram.png)\n\n![[Trip.mp4]]',
     notePath: 'notes/Work/Alpha.md',
@@ -277,81 +253,34 @@ test('RichEditor: Cloud attachment activation and paste/drop have zero Local eff
     onUpdate: () => {},
     resolveImageSrc: (src) => `/raw/${src}`,
     resolveImagePath: (src) => `notes/Work/${src}`,
-    onImageFile: async (file) => {
-      effects.image.push(file.name);
-      await fetchMock('/api/attachments/image', { method: 'POST' });
-      return { name: file.name, relativePath: `_attachments/${file.name}` };
-    },
-    onDocumentFile: async (file) => {
-      effects.document.push(file.name);
-      await fetchMock('/api/attachments/document', { method: 'POST' });
-      return { name: file.name, relativePath: `_attachments/${file.name}` };
-    },
+    onImageFile: async (file) => { effects.image.push(file.name); return { name: file.name, relativePath: `_attachments/${file.name}` }; },
+    onDocumentFile: async (file) => { effects.document.push(file.name); return { name: file.name, relativePath: `_attachments/${file.name}` }; },
   };
 
   async function drive() {
     const input = screen.getByTestId('rich-editor-input');
     await waitFor(() => expect(document.querySelector('.file-attachment')).toBeTruthy());
-    const image = document.querySelector('img[data-attachment-path]');
-    expect(image).toBeTruthy();
-    await fireEvent.click(image);
-    await fireEvent.click(document.querySelector('.file-attachment'));
-
-    const imageFile = new File(['image'], 'pixel.png', { type: 'image/png' });
+    await fireEvent.click(document.querySelector('img[data-attachment-path]'));
     await fireEvent.paste(input, {
-      clipboardData: { files: [imageFile], types: ['Files'], getData: () => '' },
+      clipboardData: { files: [new File(['image'], 'pixel.png', { type: 'image/png' })], types: ['Files'], getData: () => '' },
     });
-    const videoFile = new File(['video'], 'movie.mp4', { type: 'video/mp4' });
     await fireEvent.drop(input, {
-      dataTransfer: { files: [videoFile], types: ['Files'], getData: () => '' },
+      dataTransfer: { files: [new File(['video'], 'movie.mp4', { type: 'video/mp4' })], types: ['Files'], getData: () => '' },
     });
   }
 
-  try {
-    // Live control: the same DOM events really reach uploads, image activation and the Local shell.
-    configureVaultRuntime(createLocalRuntime());
-    const control = render(RichEditor, {
-      props: { ...props, attachmentsEnabled: true, localFilesEnabled: true },
-      events: { imageClick: () => effects.imageClick.push('local') },
-    });
-    await drive();
-    await waitFor(() => {
-      expect(effects.image).toEqual(['pixel.png']);
-      expect(effects.document).toEqual(['movie.mp4']);
-      expect(effects.imageClick).toEqual(['local']);
-      expect(effects.shell.length).toBe(1);
-      expect(effects.fetch.map((call) => call.url)).toEqual([
-        '/api/attachments/image', '/api/attachments/document',
-      ]);
-    });
-    control.unmount();
+  configureVaultRuntime(createCloudRuntime({
+    user: { id: 'u' }, vaultId: 'v',
+    capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
+  }));
+  render(RichEditor, {
+    props: { ...props, attachmentsEnabled: false },
+    events: { imageClick: () => effects.imageClick.push('cloud') },
+  });
+  await drive();
+  await new Promise((resolve) => setTimeout(resolve, 30));
 
-    // Cloud keeps the note content rendered, but no attachment/local-file action may cause an effect.
-    clearEffects();
-    configureVaultRuntime(createCloudRuntime({
-      user: { id: 'u' }, vaultId: 'v',
-      capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update'],
-    }));
-    render(RichEditor, {
-      props: { ...props, attachmentsEnabled: false, localFilesEnabled: false },
-      events: { imageClick: () => effects.imageClick.push('cloud') },
-    });
-    await drive();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-
-    expect(effects.imageClick, 'image activation does not emit the attachment rename action').toEqual([]);
-    expect(effects.image, 'paste cannot upload an image').toEqual([]);
-    expect(effects.document, 'drop cannot upload a document').toEqual([]);
-    expect(effects.shell, 'file-card activation cannot reach the Local shell').toEqual([]);
-    expect(effects.pathForFile, 'drop cannot ask the Local shell for a path').toEqual([]);
-    expect(effects.window, 'activation cannot use the browser window fallback').toEqual([]);
-    expect(effects.fetch, 'no Local request fires').toEqual([]);
-  } finally {
-    globalThis.fetch = realFetch;
-    window.fetch = realWindowFetch;
-    if (previousMenu === undefined) delete window.monosMenu;
-    else window.monosMenu = previousMenu;
-    window.open = previousOpen;
-    configureVaultRuntime(createLocalRuntime());
-  }
+  expect(effects.imageClick).toEqual([]);
+  expect(effects.image).toEqual([]);
+  expect(effects.document).toEqual([]);
 });

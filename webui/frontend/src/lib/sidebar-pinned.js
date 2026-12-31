@@ -13,12 +13,8 @@
  */
 
 import { writable, get } from 'svelte/store';
-import { put } from './api/client.js';
 import { basename, displayNoteName } from './sidebar-utils.js';
-import { getVaultRuntime } from './vault/runtime.js';
-
-/** Where pins used to live. Read once for migration, then cleared. */
-const LEGACY_KEY = 'pinnedNotes';
+import { cloudRuntimeFor, getVaultRuntime } from './vault/runtime.js';
 
 export const pinnedNotes = writable([]);
 /** False until the tree has loaded once: before that the list is empty because nothing is known, not because nothing is pinned. */
@@ -98,17 +94,9 @@ function setPinnedInStore(path, pinned, name, id) {
 }
 
 async function writePin(refOrPath, pinned) {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability('notes.pins');
-    const id = runtime.adapter.requireResolvedId(refOrPath);
-    await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(id)}/metadata`, { pinned });
-    return;
-  }
-  // `put` разбирает ответ и бросает ApiError на неуспехе — проверять `.ok`
-  // здесь нечего, успех это отсутствие исключения.
-  const path = typeof refOrPath === 'string' ? refOrPath : String(refOrPath?.path ?? refOrPath?.id ?? '');
-  await put('/api/file/metadata', { pinned }, { query: { path } });
+  const runtime = cloudRuntimeFor('notes.pins');
+  const id = runtime.adapter.requireResolvedId(refOrPath);
+  await runtime.adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(id)}/metadata`, { pinned });
 }
 
 async function writeChange(path, pinned, name, id = null) {
@@ -149,45 +137,6 @@ export async function unpinNote(path, name) {
   await writeChange(path, false, name);
 }
 
-/** Pins that predate the move into frontmatter, still sitting in localStorage. */
-function readLegacyPins() {
-  if (typeof localStorage === 'undefined') return [];
-  try {
-    const parsed = JSON.parse(localStorage.getItem(LEGACY_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed.filter((note) => note?.path) : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Move browser-only pins into the notes themselves.
- *
- * Runs once, writes every pin it finds, and only then clears the old key — so
- * an interrupted migration keeps what it has not yet written, and the next
- * start finishes the job. Notes that no longer exist are dropped silently:
- * there is nothing to pin them to.
- *
- * @returns {Promise<{ migrated: string[], skipped: number }>}
- */
 export async function migrateLegacyPins() {
-  if (getVaultRuntime().mode === 'cloud') return { migrated: [], skipped: 0 };
-  const legacy = readLegacyPins();
-  if (legacy.length === 0) return { migrated: [], skipped: 0 };
-
-  const migrated = [];
-  let skipped = 0;
-  for (const note of legacy) {
-    try {
-      await writePin(note.path, true);
-      migrated.push(note.path);
-    } catch {
-      skipped += 1;
-    }
-  }
-
-  if (skipped === 0 && typeof localStorage !== 'undefined') {
-    localStorage.removeItem(LEGACY_KEY);
-  }
-  return { migrated, skipped };
+  return { migrated: [], skipped: 0 };
 }

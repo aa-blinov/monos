@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadShellSettings } from './shell-settings.js';
+import { configureVaultRuntime, createCloudRuntime } from './vault/runtime.js';
+
+test.beforeEach(() => configureVaultRuntime(createCloudRuntime({ user: { id: 'u1' }, vaultId: 'v1', capabilities: ['notes.list'] })));
+test.afterEach(() => configureVaultRuntime(null));
 
 function jsonResponse(status, body) {
   return {

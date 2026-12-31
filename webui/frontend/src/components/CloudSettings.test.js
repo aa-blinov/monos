@@ -199,12 +199,10 @@ test('MCP settings enable shows one-time token, reload masks it, renew rotates, 
 
 test('renders Desktop switcher card when running in desktop Cloud mode', async () => {
   const switchToCloud = vi.fn(async () => ({ ok: false }));
-  const switchToLocal = vi.fn(async () => ({ ok: true }));
   window.monosDesktop = {
     mode: 'cloud',
     getConfig: vi.fn(async () => ({ cloudUrl: 'https://monos.blinov.monster' })),
     switchToCloud,
-    switchToLocal,
   };
   globalThis.fetch = vi.fn(async (url) => {
     if (String(url) === '/api/cloud/mcp') {
@@ -222,9 +220,7 @@ test('renders Desktop switcher card when running in desktop Cloud mode', async (
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.desktop.connect }));
   await waitFor(() => expect(switchToCloud).toHaveBeenCalledWith('http://insecure.example'));
   await waitFor(() => expect(screen.getByTestId('cloud-desktop-section').textContent).toContain(uiText.cloud.desktop.invalidUrl));
-
-  await fireEvent.click(screen.getByTestId('cloud-desktop-switch-local'));
-  expect(switchToLocal).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId('cloud-desktop-switch-local')).toBeNull();
 });
 
 test('scroll-spy marks the section filling the viewport as active on scroll', async () => {

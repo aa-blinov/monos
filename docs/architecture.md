@@ -1,6 +1,22 @@
 # Architecture
 
-Monos is a local-first desktop application built from a web frontend, a local HTTP API, and a filesystem-backed note store.
+Monos is a Cloud-only multi-replica notes platform built from a Svelte 5 web frontend (`webui/frontend`), a horizontally scalable Express API (`cloud/api`), a dedicated BullMQ background worker (`cloud/api/src/worker.js`), PostgreSQL 16 with Drizzle ORM, S3-compatible object storage, and Redis for pub/sub, distributed lock sessions, and atomic rate limiting. An optional lean Electron desktop shell (`electron/main.cjs`) wraps the remote Cloud HTTPS origin.
+
+## Cloud Architecture (current)
+
+| Layer | Responsibility |
+| --- | --- |
+| `cloud/api/src/server.js` | Stateless API replicas (`replicas >= 2`): Express HTTP, `/api/cloud/*`, `/api/cloud/ready`, `/mcp`, SSE, Yjs WebSocket collab, static SPA (`dist-cloud`). |
+| `cloud/api/src/worker.js` | Dedicated BullMQ worker (`monos-ocr`, `monos-thumb`, `monos-maintenance`): OCR (`pdftotext`/`tesseract`), WebP/PDF thumbnails, due-date reminders, orphan/trash GC, Redis heartbeat on `:8002/health`. |
+| `cloud/api/src/db/` | Drizzle ORM 27-table schema, versioned migrations (`0000_initial.sql`, `0001_trgm_indexes.sql`), advisory lock `742910421`, PostgreSQL repositories. |
+| `cloud/api/src/adapters/s3-note-object-store.js` | Vendor-neutral S3-compatible object store (`@aws-sdk/client-s3`) for note versions, blobs, and thumbnails. |
+| `cloud/api/src/adapters/redis-*.js` | Redis client, pub/sub (SSE + Yjs collab across replicas), lock session store, atomic Lua rate-limit store. |
+| `webui/frontend/` | Svelte 5 + Vite (`dist-cloud`) Cloud-only SPA, `cloud-sw.js` offline shell, `@monos/ui` kit. |
+| `electron/` | Lean Cloud-only desktop wrapper (no bundled backend, no local filesystem/terminal IPC). |
+
+## Legacy Local Architecture (retired)
+
+The former Local filesystem backend (`webui/backend/`), local-only Electron IPC (`terminal`, `reveal-in-finder`, `open-dropped-note`, `mcp-stdio`), and local E2E/scripts were retired after verifying full portable feature parity in Cloud.
 
 ## The shape
 

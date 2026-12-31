@@ -8,7 +8,7 @@ import {
   renameSavedSearch,
   savedSearches,
 } from './saved-searches.js';
-import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
+import { configureVaultRuntime, createCloudRuntime } from './vault/runtime.js';
 
 const realFetch = globalThis.fetch;
 
@@ -18,7 +18,7 @@ let failWrites;
 let writes;
 
 beforeEach(() => {
-  configureVaultRuntime(createLocalRuntime());
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'u1' }, vaultId: 'v1', capabilities: ['savedSearches'] }));
   saved = [];
   failWrites = false;
   writes = [];

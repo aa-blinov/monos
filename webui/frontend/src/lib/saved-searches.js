@@ -6,24 +6,9 @@
  */
 
 import { writable, get } from 'svelte/store';
-import { get as apiGet, put } from './api/client.js';
-import { getVaultRuntime } from './vault/runtime.js';
-import { capabilityRequired } from './vault/contract.js';
+import { cloudRuntimeFor } from './vault/runtime.js';
 
-const ENDPOINT = '/api/saved-searches';
 const CLOUD_ENDPOINT = '/api/cloud/saved-searches';
-
-function cloudRuntimeOrLocal() {
-  const runtime = getVaultRuntime();
-  if (runtime.mode === 'cloud') {
-    runtime.adapter.requireCapability('savedSearches');
-    return runtime;
-  }
-  if (runtime.mode !== 'local' || !runtime.capabilities.includes('savedSearches')) {
-    throw capabilityRequired('savedSearches');
-  }
-  return null;
-}
 
 export const savedSearches = writable([]);
 export const savedSearchesReady = writable(false);
@@ -34,11 +19,10 @@ export async function loadSavedSearches() {
   if (loading) return loading;
   loading = (async () => {
     try {
-      const cloud = cloudRuntimeOrLocal();
-      const data = cloud ? await cloud.adapter.cloudGet(CLOUD_ENDPOINT) : await apiGet(ENDPOINT);
+      const cloud = cloudRuntimeFor('savedSearches');
+      const data = await cloud.adapter.cloudGet(CLOUD_ENDPOINT);
       savedSearches.set(Array.isArray(data) ? data : []);
     } catch {
-      // Панель покажет то, что есть, и даст сохранить заново.
       savedSearches.set([]);
     } finally {
       savedSearchesReady.set(true);
@@ -52,12 +36,10 @@ async function persist(next) {
   const previous = get(savedSearches);
   savedSearches.set(next);
   try {
-    const cloud = cloudRuntimeOrLocal();
-    if (cloud) await cloud.adapter.cloudPut(CLOUD_ENDPOINT, next);
-    else await put(ENDPOINT, { searches: next });
+    const cloud = cloudRuntimeFor('savedSearches');
+    await cloud.adapter.cloudPut(CLOUD_ENDPOINT, next);
     return true;
   } catch (error) {
-    // Диск не принял — возвращаем то, что было, чтобы список не врал.
     savedSearches.set(previous);
     throw error;
   }

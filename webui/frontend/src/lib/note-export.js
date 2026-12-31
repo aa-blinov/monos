@@ -7,9 +7,10 @@
  * print.js, because only the desktop shell can render it.
  */
 import { marked } from 'marked';
-import { cloudRuntimeFor, localPathOf } from './vault/runtime.js';
+import { cloudRuntimeFor } from './vault/runtime.js';
 
 const cloudRuntimeForExport = () => cloudRuntimeFor('export');
+const pathOf = (refOrPath) => (typeof refOrPath === 'string' ? refOrPath : String(refOrPath?.path ?? refOrPath?.id ?? ''));
 
 // Символы, запрещённые в именах файлов хотя бы одной из систем.
 const UNSAFE_FILE_CHARS = /[\\/?%*:|"<>\u0000-\u001f]/g;
@@ -85,19 +86,11 @@ export function markdownToPlainText(markdown) {
 /** The note as the print view renders it: one standalone HTML document. */
 export async function fetchNoteHtml(noteRefOrPath) {
   const cloud = cloudRuntimeForExport();
-  if (cloud) {
-    const id = cloud.adapter.resolveNoteId(noteRefOrPath);
-    const query = id
-      ? `id=${encodeURIComponent(id)}`
-      : `path=${encodeURIComponent(localPathOf(noteRefOrPath))}`;
-    const response = await cloud.adapter.cloudFetchRaw(`/api/cloud/print/note?${query}`);
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(data.detail || `HTTP ${response.status}`);
-    }
-    return response.text();
-  }
-  const response = await fetch(`/api/print/note?path=${encodeURIComponent(localPathOf(noteRefOrPath))}`);
+  const id = cloud.adapter.resolveNoteId(noteRefOrPath);
+  const query = id
+    ? `id=${encodeURIComponent(id)}`
+    : `path=${encodeURIComponent(pathOf(noteRefOrPath))}`;
+  const response = await cloud.adapter.cloudFetchRaw(`/api/cloud/print/note?${query}`);
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.detail || `HTTP ${response.status}`);
@@ -105,40 +98,23 @@ export async function fetchNoteHtml(noteRefOrPath) {
   return response.text();
 }
 
-/**
- * The exported file with the note's attached files: a zip that unpacks into one folder, or null when the
- * note has none (then the plain file is enough).
- */
-export async function fetchExportBundle(noteRefOrPath, fileName, content, source = content) {
+export async function fetchExportBundle(noteRefOrPath, fileName, content) {
   const cloud = cloudRuntimeForExport();
-  if (cloud) {
-    const id = cloud.adapter.resolveNoteId(noteRefOrPath);
-    const response = await cloud.adapter.cloudFetchRaw('/api/cloud/print/bundle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(id ? { ids: [id], fileName, content } : { path: localPathOf(noteRefOrPath), fileName, content }),
-    });
-    if (response.status === 204) return null;
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(data.detail || `HTTP ${response.status}`);
-    }
-    return {
-      blob: await response.blob(),
-      fileName: decodeURIComponent(response.headers.get('X-Bundle-Name') || '') || exportFileName(fileName || 'note', 'zip'),
-    };
-  }
-  const response = await fetch('/api/print/bundle', {
+  const id = cloud.adapter.resolveNoteId(noteRefOrPath);
+  const response = await cloud.adapter.cloudFetchRaw('/api/cloud/print/bundle', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: localPathOf(noteRefOrPath), fileName, content, source }),
+    body: JSON.stringify(id ? { ids: [id], fileName, content } : { path: pathOf(noteRefOrPath), fileName, content }),
   });
   if (response.status === 204) return null;
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.detail || `HTTP ${response.status}`);
   }
-  return { blob: await response.blob(), fileName: decodeURIComponent(response.headers.get('X-Bundle-Name') || '') || exportFileName('note', 'zip') };
+  return {
+    blob: await response.blob(),
+    fileName: decodeURIComponent(response.headers.get('X-Bundle-Name') || '') || exportFileName(fileName || 'note', 'zip'),
+  };
 }
 
 /** Start a browser download of text content, the same way the backup export does. */

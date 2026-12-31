@@ -593,7 +593,6 @@ test('component style blocks keep margin, padding, and gap on the 4px spacing sc
 
 test('top-level page views share the desktop page gutter (lg:px-12 lg:py-8)', () => {
   const PAGE_VIEWS = [
-    'Settings.svelte',
     'CloudSettings.svelte',
     'PropertiesView.svelte',
     'AttachmentsView.svelte',

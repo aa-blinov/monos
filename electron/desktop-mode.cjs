@@ -31,44 +31,36 @@ function normalizeCloudUrl(raw) {
 }
 
 /**
- * Read the saved desktop mode (defaults to Cloud on monos.blinov.monster).
- * CLI flags (--local / --cloud) and env overrides (MONOS_DESKTOP_MODE, MONOS_CLOUD_URL)
- * win over disk without mutating the saved preference.
+ * Read the saved Cloud server URL (defaults to monos.blinov.monster).
+ * MONOS_CLOUD_URL wins over disk without mutating the saved preference.
  */
-function readDesktopMode(userDataDir, { env = process.env, argv = process.argv } = {}) {
-  let mode = DEFAULT_MODE;
+function readDesktopMode(userDataDir, { env = process.env } = {}) {
   let cloudUrl = DEFAULT_CLOUD_URL;
 
   try {
     const saved = JSON.parse(fs.readFileSync(desktopModePath(userDataDir), 'utf8'));
-    if (saved?.mode === 'local' || saved?.mode === 'cloud') mode = saved.mode;
     const savedUrl = normalizeCloudUrl(saved?.cloudUrl);
     if (savedUrl) cloudUrl = savedUrl;
   } catch {
-    // Missing or invalid config falls back cleanly to the Cloud default.
+    // Missing or invalid config falls back cleanly to the default Cloud URL.
   }
-
-  const args = Array.isArray(argv) ? argv : [];
-  if (args.includes('--local') || env?.MONOS_DESKTOP_MODE === 'local') mode = 'local';
-  else if (args.includes('--cloud') || env?.MONOS_DESKTOP_MODE === 'cloud') mode = 'cloud';
 
   const envUrl = normalizeCloudUrl(env?.MONOS_CLOUD_URL);
   if (envUrl) cloudUrl = envUrl;
 
-  return { mode, cloudUrl };
+  return { mode: DEFAULT_MODE, cloudUrl };
 }
 
-/** Persist desktop mode and normalized Cloud URL inside Electron's userData directory. */
+/** Persist the normalized Cloud server URL inside Electron's userData directory. */
 function writeDesktopMode(userDataDir, next = {}) {
-  const mode = next.mode === 'local' ? 'local' : 'cloud';
   const cloudUrl = normalizeCloudUrl(next.cloudUrl) || DEFAULT_CLOUD_URL;
   try {
     fs.mkdirSync(userDataDir, { recursive: true });
-    fs.writeFileSync(desktopModePath(userDataDir), JSON.stringify({ mode, cloudUrl }, null, 2));
+    fs.writeFileSync(desktopModePath(userDataDir), JSON.stringify({ mode: DEFAULT_MODE, cloudUrl }, null, 2));
   } catch {
     // Persistence failure should not prevent switching in the current session.
   }
-  return { mode, cloudUrl };
+  return { mode: DEFAULT_MODE, cloudUrl };
 }
 
 module.exports = {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replaceTabs, normalizeTabsSetting } from './tabs.js';
-import { configureVaultRuntime, createLocalRuntime } from './vault/runtime.js';
+import { configureVaultRuntime, createCloudRuntime } from './vault/runtime.js';
 
 test('replaceTabs: выключено — текст не меняется', () => {
   assert.equal(replaceTabs('\t- a', 'off'), '\t- a');
@@ -26,20 +26,21 @@ test('normalizeTabsSetting: неизвестное значение — выкл
 });
 
 test('saveFileContent: при включённой настройке в файл уходят пробелы', async () => {
-  configureVaultRuntime(createLocalRuntime());
+  const UUID = '123e4567-e89b-42d3-a456-426614174000';
+  configureVaultRuntime(createCloudRuntime({ vaultId: 'v1', capabilities: ['notes.read', 'notes.update'] }));
   const { saveFileContent } = await import('./editor-api.js');
   const { tabsToSpaces } = await import('./tabs.js');
   const realFetch = globalThis.fetch;
   const bodies = [];
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (_url, options) => {
     bodies.push(JSON.parse(options.body));
-    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ note: { id: UUID, path: 'a.md', version: 'v2' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   try {
     tabsToSpaces.set('4');
-    await saveFileContent('a.md', '\t- x');
+    await saveFileContent({ id: UUID, path: 'a.md' }, '\t- x', 'v1');
     tabsToSpaces.set('off');
-    await saveFileContent('a.md', '\t- x');
+    await saveFileContent({ id: UUID, path: 'a.md' }, '\t- x', 'v2');
   } finally {
     globalThis.fetch = realFetch;
     configureVaultRuntime(null);

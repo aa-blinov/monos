@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noteHistoryRequest, noteRevisionRequest, restoreNoteRevisionRequest, revisionTitle, groupRevisionsByDay, relativeDay } from './git-history.js';
-import { configureVaultRuntime, createCloudRuntime, createLocalRuntime } from './vault/runtime.js';
+import { configureVaultRuntime, createCloudRuntime } from './vault/runtime.js';
 
 const realFetch = globalThis.fetch;
 const UUID = '123e4567-e89b-42d3-a456-426614174000';
@@ -17,7 +17,7 @@ function stubFetch(body, status = 200) {
 }
 
 beforeEach(() => {
-  configureVaultRuntime(createLocalRuntime());
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'u1' }, vaultId: 'v1', capabilities: ['notes.read', 'history'] }));
 });
 
 afterEach(() => {
@@ -25,28 +25,28 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-test('история заметки кодирует путь в query-строке', async () => {
+test('история заметки идёт в /api/cloud/notes/:id/history', async () => {
   const calls = stubFetch({ revisions: [], tracked: true });
-  await noteHistoryRequest('notes/Work & Play/Alpha.md');
-  assert.equal(calls[0].url, '/api/git/history?path=notes%2FWork%20%26%20Play%2FAlpha.md');
+  await noteHistoryRequest({ id: UUID, path: 'notes/Work & Play/Alpha.md' });
+  assert.equal(calls[0].url, `/api/cloud/notes/${UUID}/history`);
 });
 
-test('версия заметки передаёт путь и sha коммита', async () => {
+test('версия заметки запрашивает /api/cloud/notes/:id/history/:sha', async () => {
   const calls = stubFetch({ content: '', diff: '' });
-  await noteRevisionRequest('notes/A.md', 'abc123');
-  assert.equal(calls[0].url, '/api/git/history/content?path=notes%2FA.md&sha=abc123');
+  await noteRevisionRequest({ id: UUID, path: 'notes/A.md' }, 'abc123');
+  assert.equal(calls[0].url, `/api/cloud/notes/${UUID}/history/abc123`);
 });
 
-test('восстановление версии отправляет POST с путём и sha в JSON', async () => {
+test('восстановление версии отправляет POST на /api/cloud/notes/:id/history/:sha/restore', async () => {
   const calls = stubFetch({ message: 'Restored' });
-  await restoreNoteRevisionRequest('notes/A.md', 'abc123');
+  await restoreNoteRevisionRequest({ id: UUID, path: 'notes/A.md' }, 'abc123');
   assert.equal(calls[0].options.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[0].options.body), { path: 'notes/A.md', sha: 'abc123' });
+  assert.equal(calls[0].url, `/api/cloud/notes/${UUID}/history/abc123/restore`);
 });
 
-test('ошибка сервера становится исключением с текстом detail', async () => {
+test('ошибка сервера становится ApiError с текстом detail', async () => {
   stubFetch({ detail: 'Нет истории' }, 404);
-  await assert.rejects(noteHistoryRequest('notes/A.md'), /Нет истории/);
+  await assert.rejects(noteHistoryRequest({ id: UUID, path: 'notes/A.md' }), (err) => err?.status === 404 && err?.body?.detail === 'Нет истории');
 });
 
 test('заголовки версий на языке интерфейса', () => {

@@ -5,7 +5,7 @@
     "node": ">=22"
   },
   "private": true,
-  "description": "Monos desktop notes app",
+  "description": "Monos Cloud desktop notes app",
   "author": {
     "name": "aa-blinov",
     "email": "aa-blinov@users.noreply.github.com"
@@ -13,39 +13,32 @@
   "main": "electron/main.cjs",
   "desktopName": "app.monos.notes.desktop",
   "scripts": {
-    "build:frontend": "npm --prefix webui/frontend run build",
+    "build:frontend": "npm --prefix webui/frontend run build:cloud",
     "build:cloud": "npm --prefix webui/frontend run build:cloud",
     "dev:cloud": "node scripts/cloud-dev.mjs",
     "test:frontend": "npm --prefix webui/frontend test",
-    "test:backend": "npm --prefix webui/backend test",
     "test:shared": "node --test 'shared/**/*.test.js'",
     "test:cloud": "node --test scripts/cloud-dev.test.mjs && npm --prefix cloud/api test",
     "test:electron": "node --test electron/*.test.cjs",
     "test:docs": "node --test docs/docs-freshness.test.js",
     "test:release": "node --test scripts/release-notes.test.mjs",
-    "test:e2e": "npm --prefix webui/frontend run test:e2e",
-    "acceptance": "node scripts/acceptance.mjs",
-    "test:scale": "npm --prefix webui/frontend run test:e2e -- e2e/04-scale-boundaries.spec.js",
+    "test:e2e:cloud": "npm --prefix webui/frontend run test:e2e:cloud",
     "check:frontend": "npm --prefix webui/frontend run check",
-    "check:backend": "node scripts/check-backend.mjs",
     "check:shared": "for f in shared/*.js; do node --check \"$f\" || exit 1; done",
     "check:cloud": "node --check scripts/cloud-dev.mjs && npm --prefix cloud/api run check",
-    "check:deps": "node scripts/check-backend-deps.mjs",
     "icons": "node scripts/generate-app-icons.mjs",
     "site:screenshots": "node scripts/capture-site-screenshots.mjs",
-    "electron:dev": "npm run build:frontend && electron .",
-    "dist": "npm run build:frontend && electron-builder --publish never",
-    "dist:win": "npm run build:frontend && electron-builder --win --publish never",
-    "dist:mac": "npm run build:frontend && electron-builder --mac --publish never",
-    "dist:mac:arm64": "npm run build:frontend && electron-builder --mac --arm64 --publish never",
-    "dist:mac:x64": "npm run build:frontend && electron-builder --mac --x64 --publish never",
-    "dist:linux": "npm run build:frontend && electron-builder --linux --publish never",
-    "postinstall": "node scripts/fix-node-pty.mjs"
+    "electron:dev": "electron .",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:mac:arm64": "electron-builder --mac --arm64 --publish never",
+    "dist:mac:x64": "electron-builder --mac --x64 --publish never",
+    "dist:linux": "electron-builder --linux --publish never"
   },
   "build": {
     "appId": "app.monos.notes",
     "productName": "Monos",
-    "afterPack": "scripts/prune-prebuilds.cjs",
     "afterSign": "scripts/adhoc-sign.cjs",
     "directories": {
       "output": "release"
@@ -53,21 +46,8 @@
     "files": [
       "build/icon.*",
       "electron/**",
-      "shared/**",
-      "!shared/**/*.test.js",
-      "webui/backend/**",
-      "webui/frontend/dist/**",
       "package.json",
-      "!webui/backend/node_modules/**",
-      "!webui/frontend/node_modules/**",
-      "!webui/frontend/e2e/**",
-      "!webui/backend/**/*.test.js",
-      "!webui/backend/support/**",
       "!electron/**/*.test.cjs"
-    ],
-    "asarUnpack": [
-      "node_modules/better-sqlite3/**",
-      "node_modules/node-pty/**"
     ],
     "win": {
       "icon": "build/icon.ico",
@@ -103,8 +83,8 @@
         "deb"
       ],
       "category": "Office",
-      "synopsis": "Desktop notes app",
-      "description": "Monos desktop notes app",
+      "synopsis": "Monos Cloud desktop notes app",
+      "description": "Monos Cloud desktop notes app",
       "maintainer": "aa-blinov <aa-blinov@users.noreply.github.com>",
       "syncDesktopName": true
     },
@@ -114,27 +94,8 @@
       "allowToChangeInstallationDirectory": true
     }
   },
-  "dependencies": {
-    "@modelcontextprotocol/node": "^2.1.2",
-    "@modelcontextprotocol/server": "^2.4.0",
-    "adm-zip": "^0.6.1",
-    "better-sqlite3": "^13.0.3",
-    "cors": "^2.8.6",
-    "express": "^5.3.0",
-    "lowlight": "^3.3.0",
-    "marked": "^18.4.2",
-    "multer": "^2.1.1",
-    "node-pty": "^1.1.0",
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
     "electron": "^44.9.0",
     "electron-builder": "^26.15.3"
-  },
-  "overrides": {
-    "qs": "6.17.1"
-  },
-  "allowScripts": {
-    "node-pty@1.1.0": true
   }
 }

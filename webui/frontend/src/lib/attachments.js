@@ -338,25 +338,19 @@ export function formatAttachmentSize(bytes, locale = 'en') {
   return `${scaled >= 10 ? Math.round(scaled) : Math.round(scaled * 10) / 10} ${units[unit]}`;
 }
 
-/** Files under `_attachments` that no note points at. */
 export async function fetchOrphanAttachments() {
   const cloud = cloudRuntimeFor('attachments');
-  const response = cloud
-    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/orphans')
-    : await fetch('/api/attachments/orphans');
+  const response = await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/orphans');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
 
-/** Every picture and PDF in the notes with the notes that use it: `{ items, lockedNotes }`. */
 export async function fetchAllAttachments() {
   const cloud = cloudRuntimeFor('attachments');
-  const response = cloud
-    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/all')
-    : await fetch('/api/attachments/all');
+  const response = await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/all');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
-  if (cloud && Array.isArray(data?.items)) {
+  if (Array.isArray(data?.items)) {
     const items = data.items.map((item) => {
       const usedBy = (Array.isArray(item.usedBy) ? item.usedBy : []).map((note) => {
         if (note?.id && note?.path) cloud.adapter.registerNoteRef({ id: note.id, path: note.path });
@@ -462,51 +456,38 @@ export async function deleteAttachmentsRequest(paths) {
   const init = {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths }),
   };
-  const response = cloud
-    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/delete', init)
-    : await fetch('/api/attachments/delete', init);
+  const response = await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/delete', init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  if (cloud) {
-    const trashed = Array.isArray(data?.trashed)
-      ? data.trashed
-      : (Array.isArray(data?.deleted) ? data.deleted : []);
-    return {
-      ...data,
-      batch: data?.batch || data?.batchId || null,
-      trashed,
-      bytes: typeof data?.bytes === 'number' ? data.bytes : null,
-    };
-  }
-  return data;
+  const trashed = Array.isArray(data?.trashed)
+    ? data.trashed
+    : (Array.isArray(data?.deleted) ? data.deleted : []);
+  return {
+    ...data,
+    batch: data?.batch || data?.batchId || null,
+    trashed,
+    bytes: typeof data?.bytes === 'number' ? data.bytes : null,
+  };
 }
 
-/** Brings a batch back from the trash, or only some of its files (`paths`, as listed by the trash). */
 export async function restoreAttachmentsRequest(batch, paths) {
   const cloud = cloudRuntimeFor('attachments');
-  const payload = cloud
-    ? (paths ? { batchId: batch, paths } : { batchId: batch })
-    : (paths ? { batch, paths } : { batch });
+  const payload = paths ? { batchId: batch, paths } : { batchId: batch };
   const init = {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   };
-  const response = cloud
-    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/restore', init)
-    : await fetch('/api/attachments/restore', init);
+  const response = await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/restore', init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
   return data;
 }
 
-/** What the attachment trash holds: `{ batches: [{ batch, at, files: [{ path, name, size }] }], days }`. */
 export async function fetchAttachmentTrash() {
   const cloud = cloudRuntimeFor('attachments');
-  const response = cloud
-    ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/trash')
-    : await fetch('/api/attachments/trash');
+  const response = await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/trash');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
-  if (cloud && Array.isArray(data)) {
+  if (Array.isArray(data)) {
     return {
       batches: data.map((b) => ({
         batch: b.batch || b.batchId,

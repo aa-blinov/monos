@@ -25,39 +25,40 @@ test('normalizeCloudUrl accepts HTTPS origins and loopback HTTP only', () => {
   assert.equal(normalizeCloudUrl('not a url'), null);
 });
 
-test('readDesktopMode defaults to Cloud on monos.blinov.monster and persists choices', () => {
+test('readDesktopMode always uses Cloud mode and persists normalized cloudUrl', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monos-desktop-mode-'));
   try {
-    assert.deepEqual(readDesktopMode(dir, { env: {}, argv: [] }), {
+    assert.deepEqual(readDesktopMode(dir, { env: {} }), {
       mode: DEFAULT_MODE,
       cloudUrl: DEFAULT_CLOUD_URL,
     });
     assert.equal(DEFAULT_MODE, 'cloud');
     assert.equal(DEFAULT_CLOUD_URL, 'https://monos.blinov.monster');
 
-    writeDesktopMode(dir, { mode: 'local', cloudUrl: 'https://notes.example.org/app' });
-    assert.deepEqual(readDesktopMode(dir, { env: {}, argv: [] }), {
-      mode: 'local',
-      cloudUrl: 'https://notes.example.org',
-    });
-
-    // CLI and env overrides win over disk
-    assert.deepEqual(readDesktopMode(dir, { env: {}, argv: ['--cloud'] }), {
+    // Legacy saved local mode upgrades cleanly to cloud.
+    fs.writeFileSync(path.join(dir, 'desktop-mode.json'), JSON.stringify({ mode: 'local', cloudUrl: 'https://notes.example.org/app' }));
+    assert.deepEqual(readDesktopMode(dir, { env: {} }), {
       mode: 'cloud',
       cloudUrl: 'https://notes.example.org',
     });
-    assert.deepEqual(readDesktopMode(dir, { env: { MONOS_DESKTOP_MODE: 'cloud', MONOS_CLOUD_URL: 'http://127.0.0.1:8001' }, argv: [] }), {
+
+    writeDesktopMode(dir, { cloudUrl: 'https://team.example.org/sub' });
+    assert.deepEqual(readDesktopMode(dir, { env: {} }), {
+      mode: 'cloud',
+      cloudUrl: 'https://team.example.org',
+    });
+
+    assert.deepEqual(readDesktopMode(dir, { env: { MONOS_CLOUD_URL: 'http://127.0.0.1:8001' } }), {
       mode: 'cloud',
       cloudUrl: 'http://127.0.0.1:8001',
     });
-    assert.deepEqual(readDesktopMode(dir, { env: { MONOS_CLOUD_URL: 'http://insecure.example.com' }, argv: ['--local'] }), {
-      mode: 'local',
-      cloudUrl: 'https://notes.example.org',
+    assert.deepEqual(readDesktopMode(dir, { env: { MONOS_CLOUD_URL: 'http://insecure.example.com' } }), {
+      mode: 'cloud',
+      cloudUrl: 'https://team.example.org',
     });
 
-    // Corrupt file falls back cleanly
     fs.writeFileSync(path.join(dir, 'desktop-mode.json'), '{broken');
-    assert.deepEqual(readDesktopMode(dir, { env: {}, argv: [] }), {
+    assert.deepEqual(readDesktopMode(dir, { env: {} }), {
       mode: 'cloud',
       cloudUrl: DEFAULT_CLOUD_URL,
     });

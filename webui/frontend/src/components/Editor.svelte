@@ -14,7 +14,6 @@
   import { createSaveLifecycleController } from '../lib/editor-save-lifecycle.js';
   import { createSaveWriter } from '../lib/editor-save-writer.js';
   import { createLoadLifecycle, createMetadataSaver, createReloadAfterPull, conflictStateFrom } from '../lib/editor-load-lifecycle.js';
-  import { createConflictResolver } from '../lib/editor-conflict-resolve.js';
   import RelatedPanel from './RelatedPanel.svelte';
   import NoteTagsPanel from './NoteTagsPanel.svelte';
   import CategoryPanel from './CategoryPanel.svelte';
@@ -35,17 +34,15 @@
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
   import { announceNoteContentChanged, announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTE_LINKS_UPDATED_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
-  import { mergeThreeWay } from '../lib/three-way-merge.js';
   import { markPinned, pinEvents } from '../lib/sidebar-pinned.js';
-  import { syncState } from '../lib/git-conflicts.js';
-  import { askAgentAboutNote, terminalBridge, terminalOpen, toggleTerminal } from '../lib/terminal.js';
+
   import { agentCommand, loadAgentCommand } from '../lib/agents.js';
-  import AgentIcon from './AgentIcon.svelte';
+
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { capabilityRequired, localNoteRef, portablePathOf } from '../lib/vault/contract.js';
+  import { capabilityRequired, portablePathOf } from '../lib/vault/contract.js';
   import { copyPathCandidates, isNoteChangedError, isNoteExistsError } from '../lib/vault/conflict.js';
   import CloudNoteConflictModal from './CloudNoteConflictModal.svelte';
-  import { agentReviewOpen, agentTouched } from '../lib/agent-review.js';
+
   import { layoutLocalGraph } from '../lib/local-graph.js';
   import { dueLabel, dueStatus, parseFrontmatter, parseNoteExtras, replaceFrontmatterBody, setFrontmatterKey, splitFrontmatter } from '../lib/frontmatter.js';
   import { parseDueInput, formatDueInput } from '../lib/due-input.js';
@@ -55,7 +52,7 @@
   import { relatedRows } from '../lib/related-notes.js';
   import { notifyDue } from '../lib/reminders.js';
   import { downloadFile, exportFileName, fetchExportBundle, fetchNoteHtml, markdownToPlainText } from '../lib/note-export.js';
-  import { openPrintView, printNoteToPdf } from '../lib/print.js';
+  import { openPrintView } from '../lib/print.js';
   import {
     deleteFileRequest,
     linkMentionRequest,
@@ -79,8 +76,7 @@
   import { isTrashedNameClash } from '../lib/vault/conflict.js';
   import { createFolderRequest, createNoteRequest, loadDirectoriesRequest, loadTagsRequest, moveItemRequest, renameItemRequest } from '../lib/sidebar-api.js';
   import { announceTrashed, trashedNote } from '../lib/trash-undo.js';
-  import { conflictedFiles, conflictedNotes, refreshConflicts } from '../lib/git-conflicts.js';
-  import { uploadsChanges } from '../lib/git-sync.js';
+
   import {
     convertImageToWebp,
     imageNameFor,
@@ -91,11 +87,9 @@
   import { displayFolderName, localizedText, locale } from '../lib/strings.js';
   import { taskProgress as taskProgressOf, wordStats } from '../lib/note-stats.js';
   import { summarizeConflicts } from '../lib/conflict-markers.js';
-  import ConflictNoteView from './ConflictNoteView.svelte';
-  import ConflictDeletedView from './ConflictDeletedView.svelte';
-  import LockedConflictView from './LockedConflictView.svelte';
+
   import { ALargeSmall, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
-  import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
+
   import { interfaceDateTime } from '../lib/date-format.js';
   import LockedNote from './LockedNote.svelte';
 
@@ -121,14 +115,8 @@
   // verification), so one snapshot per editor is the truth: Local keeps every
   // existing behavior, Cloud holds only the four note capabilities.
   const vault = getVaultRuntime();
-  const localMode = vault.mode === 'local';
+  const localMode = false;
   const can = (name) => vault.capabilities.includes(name);
-  // The agent command is a Local shell setting; the module-scope load moved
-  // here so a Cloud editor never reads /api/settings, even with monosTerminal present.
-  onMount(() => {
-    if (localMode && terminalBridge) void loadAgentCommand();
-    return undefined;
-  });
 
   // Transport always receives the whole ref; display and equality state keeps
   // comparing paths. A Cloud path-only ref fails closed (note_ref_required)
@@ -142,7 +130,7 @@
     if (loadedRef && (loadedRef.path === path || loadedRef.id === path)) return loadedRef;
     const current = currentFile?.ref ?? currentFile;
     if (current && (current.path === path || current.id === path || currentFile?.path === path)) return current;
-    return localMode ? localNoteRef(path) : { path };
+    return { path };
   }
 
   // The one-time adoption of the openRoute snapshot: consumed only for the note
@@ -356,7 +344,7 @@
     propertiesTitle: $localizedText.properties.title,
     terminalLabel: $localizedText.terminal.open,
     askAgentLabel: $localizedText.terminal.askAboutNote,
-    icons: { Pin, Star, SlidersHorizontal, Palette, Lock, Share2, History, Download, FileText, Columns2, Copy, FolderOpen, Link2, TerminalSquare, AgentIcon, Focus, Trash2 },
+    icons: { Pin, Star, SlidersHorizontal, Palette, Lock, Share2, History, Download, FileText, Columns2, Copy, FolderOpen, Link2, TerminalSquare, Focus, Trash2 },
     pinned: pinnedNow,
     favorite: favoriteNow,
     locked: Boolean(fileInfo?.locked),
@@ -366,12 +354,12 @@
     splitMode,
     focusMode,
     phone: footerPhone,
-    cloudMode: !localMode,
-    canReveal: localMode && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal),
+    cloudMode: true,
+    canReveal: false,
     relatedCount,
-    hasTerminal: localMode && Boolean(terminalBridge),
+    hasTerminal: false,
     agentCommand: $agentCommand,
-  }).filter((item) => (localMode ? true : cloudMenuAllowed(item))));
+  }).filter(cloudMenuAllowed));
 
   async function copyFilePath() {
     if (!loadedFilePath) return;
@@ -390,8 +378,8 @@
       closeMenu: () => { footerMoreOpen = false; },
       togglePinned,
       toggleFavorite,
-      toggleTerminal: () => { if (localMode && terminalBridge) toggleTerminal(); },
-      askAgent: () => { if (localMode && terminalBridge) askAgentAboutNote(loadedFilePath); },
+      toggleTerminal: () => {},
+      askAgent: () => {},
       anchorPanel: (name) => { propertyTriggers[name] = document.querySelector('[data-testid="editor-more"]'); },
       togglePanel: togglePropertyPanel,
       toggleFocus: () => setFocusMode(!focusMode),
@@ -444,33 +432,7 @@
     { id: 'txt', label: $localizedText.editor.exportText, extension: 'txt' },
     { id: 'pdf', label: $localizedText.editor.exportPdf, extension: 'pdf' },
   ];
-  // Подтверждение, что правка ушла в репозиторий, нужно в самой заметке, а не в настройках.
-  // Git — Local-поверхность: в Cloud её нет, и строка не должна врать о репозитории.
-  $: gitLine = can('localGit') ? gitStateTooltip($gitState, $localizedText.settings, (value) => interfaceDateTime(new Date(value), $locale)) : '';
-  $: gitKind = can('localGit') ? $gitState.kind : '';
-  $: gitTone = gitKind === 'conflict'
-    ? 'text-[var(--red-text)]'
-    : gitKind === 'dirty'
-      ? 'text-[var(--yellow-text)]'
-      : 'text-[var(--text-secondary)]';
-  let gitSyncing = false;
-  async function syncFromFooter() {
-    if (!can('localGit')) return;
-    if (gitSyncing) return;
-    gitSyncing = true;
-    try {
-      const response = await fetch('/api/git/sync', { method: 'POST' });
-      const answer = await response.json().catch(() => ({}));
-      if (!response.ok) showToast(answer.detail || $localizedText.sidebar.errors.syncFailed, 7000);
-      else showToast($localizedText.editor.syncedNow, 3000);
-    } catch (error) {
-      showToast($localizedText.sidebar.errors.syncFailed, 7000);
-    } finally {
-      gitSyncing = false;
-      void refreshGitState();
-    }
-  }
-  onMount(() => { if (can('localGit')) void refreshGitState(); });
+  function syncFromFooter() {}
   $: headingCount = extractOutline(splitFrontmatter(editedContent).body).length;
   // Asked for on this note with the button: shown even with few headings, until the next note opens.
   // In Cloud mode the outline stays hidden by default to keep the reading canvas calm.
@@ -516,17 +478,7 @@
   // save-as-copy handoff (nothing targets the original until the copy snapshot is adopted).
   $: inConflict = conflictCount > 0 || Boolean(deletedConflict) || Boolean(lockedConflictEntry) || Boolean(cloudConflict) || Boolean(cloudCopyHandoff);
 
-  // The conflict list loads after the app starts and after every sync; a note opened before it arrived
-  // (straight from a link, or just as a sync finished) is read again once it names that note, so a locked
-  // or deleted note in conflict gets its conflict screen instead of an ordinary one.
-  // The list is a Local git surface: Cloud never reads it.
-  $: if (can('localGit')) {
-    const openPath = loadedFilePath || lockedFilePath;
-    if (openPath && $conflictedNotes.has(openPath) && conflictCheckedFor !== openPath && !isLoading && !isSaving && !hasUnsavedChanges()) {
-      conflictCheckedFor = openPath;
-      void loadFile();
-    }
-  }
+
   let conflictNotice = '';
   let showHistory = false;
   let historyNote = null;
@@ -645,7 +597,7 @@
   const loadLifecycle = createLoadLifecycle({
     getCurrentFile: () => currentFile,
     getLoadedFilePath: () => loadedFilePath,
-    isConflicted: (p) => can('localGit') && $conflictedNotes.has(p),
+    isConflicted: () => false,
     peekSyncSnapshot: localMode ? undefined : (noteRef) => {
       const snapshot = initialSnapshot;
       if (!snapshot || snapshot === consumedSnapshot) return null;
@@ -685,7 +637,7 @@
       const changed = Boolean(p && p !== loadedFilePath);
       loadedFilePath = p;
       lastRichEmittedContent = null;
-      if (localMode) loadedRef = p ? localNoteRef(p) : null;
+      if (false) loadedRef = null;
       if (changed) void tick().then(() => richEditor?.resetScroll?.());
     },
     setDisplayedFile: (f) => { displayedFile = f; },
@@ -769,49 +721,14 @@
     markFileSaved: (path, saved) => markFileSaved(refForPath(path), saved),
     logError: (message, error) => console.error(message, error),
   });
-  // Conflict fetch/resolve sequencing (entry lookup, the three resolutions, send-out) lives in the
-  // tested module (lib/editor-conflict-resolve.js); HTTP and editor state stay here as hooks.
-  const conflictResolver = createConflictResolver({
-    getFilePath: () => loadedFilePath || currentFile?.path,
-    sameNote: (p) => (loadedFilePath || currentFile?.path) === p,
-    applyEntry: applyConflictEntry,
-    isResolving: () => resolvingDeleted,
-    setResolving: (value) => { resolvingDeleted = value; },
-    setLockedConflictEntry: (e) => { lockedConflictEntry = e; },
-    setDeletedConflict: (v) => { deletedConflict = v; },
-    // Every hook below serves the Local sync-conflict surface. In Cloud they
-    // fail closed with capability_required instead of reaching a Local URL.
-    fetchJson: (url) => (can('localGit') ? fetch(url).then((response) => response.json()) : Promise.reject(capabilityRequired('localGit'))),
-    postJson: async (url, payload) => {
-      if (!can('localGit')) throw capabilityRequired('localGit');
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return { ok: response.ok, status: response.status, body: await response.json().catch(() => ({})) };
-    },
-    syncNow: async () => {
-      if (!can('localGit')) throw capabilityRequired('localGit');
-      const response = await fetch('/api/git/sync', { method: 'POST' });
-      return { ok: response.ok, body: await response.json().catch(() => ({})) };
-    },
-    refreshConflicts: () => (can('localGit') ? refreshConflicts() : Promise.resolve()),
-    conflictsLeft: () => $conflictedNotes.size + $conflictedFiles.size,
-    uploadsChanges: (...args) => (can('localGit') ? uploadsChanges(...args) : Promise.resolve(false)),
-    reloadAfterPull,
-    reloadNote: loadFile,
-    saveText: (p, t) => (can('localGit') ? saveFileContent(refForPath(p), t) : Promise.reject(capabilityRequired('localGit'))),
-    getEditedContent: () => editedContent,
-    setEditedContent: (t) => { editedContent = t; },
-    setContent: (t) => { content = t; },
-    setConflictCount: (n) => { conflictCount = n; },
-    setNotice: (m) => { conflictNotice = m; },
-    toast: (message, ms) => showToast(message, ms),
-    goHome: () => dispatch('goHome'),
-    texts: () => $localizedText.editor,
-    failToast: (error) => showToast($localizedText.editor.conflictFailed(error?.message || String(error)), 7000),
-  });
+  const conflictResolver = {
+    fetchConflictEntry: async () => null,
+    loadConflictSides: async () => null,
+    resolveLocked: async () => {},
+    resolveDeleted: async () => {},
+    sendResolution: async () => {},
+    applyResolution: async () => {},
+  };
   // Reloading the open note after a sync pulled changes (guarded before and after the read) lives
   // in the same tested module as the load lifecycle.
   const reloadAfterPullCtl = createReloadAfterPull({
@@ -837,7 +754,7 @@
     setEditedContent: (t) => { editedContent = t; },
     setDiskVersion: (v) => { diskVersion = v; },
     setConflictCount: (n) => { conflictCount = n; },
-    isConflicted: (p) => can('localGit') && $conflictedNotes.has(p),
+    isConflicted: () => false,
     fetchConflictEntry,
     applyEntry: applyConflictEntry,
     loadFileInfo: (path) => loadFileInfo(refForPath(path)),
@@ -850,7 +767,7 @@
   });
   // The review names notes as `notes/…`; the open note may be named with or without that prefix.
   // Agent review is a Local shell surface: Cloud never reads its store.
-  $: agentChangedHere = localMode && Boolean(currentFile?.path) && $agentTouched.has(`notes/${String(currentFile.path).replace(/^notes\//, '')}`);
+  $: agentChangedHere = false;
   let loadingFilePath = null;
   let displayedFile = null;
   let visibleFile = null;
@@ -2215,7 +2132,7 @@
     bind:editedTitle
     currentFile={visibleFile}
     {fileInfo}
-    syncInfo={can('localGit') ? $syncState : null}
+    syncInfo={null}
     {wordCharStats}
     {taskProgress}
     outlineOpen={wideWindow ? outlineColumnShown : outlineOpen}
@@ -2462,51 +2379,7 @@
   {:else}
     <div class="flex-1 flex min-w-0 min-h-0">
       <div class="flex-1 flex flex-col min-w-0 min-h-0">
-        {#if lockedConflictEntry}
-          <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-12 lg:py-8" data-testid="conflict-surface">
-            <div class="mx-auto max-w-[var(--content-width,56rem)]">
-              <LockedConflictView
-                filePath={loadedFilePath}
-                sides={lockedConflictEntry.sides}
-                busy={resolvingDeleted}
-                on:keep={(event) => resolveLockedConflict({ keep: event.detail.side })}
-                on:resolveText={(event) => resolveLockedConflict({ content: event.detail.content })}
-              />
-            </div>
-          </div>
-        {:else if deletedConflict}
-          <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-12 lg:py-8" data-testid="conflict-surface">
-            <div class="mx-auto max-w-[var(--content-width,56rem)]">
-              <ConflictDeletedView
-                content={editedContent}
-                deletedHere={deletedConflict.deletedHere}
-                otherDevice={conflictSides?.theirs?.device || ''}
-                busy={resolvingDeleted}
-                on:keep={resolveDeletedConflict}
-              />
-            </div>
-          </div>
-        {:else if conflictCount > 0}
-          <!-- The conflict sits in the same column as the text: the banner says what happened and the parts
-               below are where it is resolved, right here. -->
-          <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-12 lg:py-8" data-testid="conflict-surface">
-            <div class="mx-auto max-w-[var(--content-width,56rem)] space-y-4">
-              <div class="rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-4 py-3">
-                <p class="text-sm font-bold text-[var(--red-text)]">{$localizedText.editor.conflictTitle}</p>
-                <p class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {$localizedText.editor.conflictHint}
-                </p>
-                <p class="mt-1 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">
-                  {$localizedText.editor.conflictCount(conflictCount)}
-                </p>
-                {#if conflictNotice}
-                  <p class="mt-1 text-[length:var(--text-whisper)] text-[var(--text-primary)]">{conflictNotice}</p>
-                {/if}
-              </div>
-              <ConflictNoteView content={editedContent} sides={conflictSides} on:resolve={applyConflictResolution} />
-            </div>
-          </div>
-        {:else if splitMode}
+        {#if splitMode}
           <div class="grid h-full min-h-0 grid-cols-1 md:grid-cols-2 md:divide-x md:divide-[var(--border-subtle)]">
             <div class="flex h-full min-h-0 flex-col">
               <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1 text-xs text-[var(--text-tertiary)]">
@@ -2578,7 +2451,6 @@
           notePath={visibleFile?.path}
           linksResolve={can('links.resolve')}
           attachmentsEnabled={can('attachments')}
-          localFilesEnabled={localMode}
           onImageFile={handleImageFile}
           onDocumentFile={handleDocumentFile}
           resolveImageSrc={resolveEditorImageSrc}
@@ -2642,15 +2514,9 @@
       onRetrySave={saveContent}
       pinnedNow={pinnedNow}
       onTogglePin={togglePinned}
-      gitKind={gitKind}
-      gitTone={gitTone}
-      gitLine={gitLine}
-      onGitSync={syncFromFooter}
-      agentChanged={agentChangedHere}
       menuItems={footerMenuItems}
       bind:moreOpen={footerMoreOpen}
       onMenuPick={footerMenuPick}
-      terminalAvailable={localMode && Boolean(terminalBridge)}
       folderAvailable={can('notes.move')}
     >
       <svelte:fragment slot="category">

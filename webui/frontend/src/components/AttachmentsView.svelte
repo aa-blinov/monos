@@ -17,7 +17,6 @@
   import { attachmentExtension } from '../lib/attachments.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
-  import { openLocalPath } from '../lib/local-file-open.js';
   import EmptyState from './EmptyState.svelte';
   import PageLoader from './PageLoader.svelte';
   import { Button, FieldControl, FilterChip, IconButton, SearchField, Modal, Portal } from '@monos/ui';
@@ -189,19 +188,9 @@
   // application the system has for them, and the card says which kind it is.
   const isPicture = (item) => item?.kind === 'image' || item?.kind === 'pdf';
 
-  const isCloud = (() => {
-    try { return getVaultRuntime().mode === 'cloud'; } catch { return false; }
-  })();
-
   async function openFile(item) {
-    if (isCloud) {
-      const url = attachmentRawUrl(item.path);
-      if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    const result = await openLocalPath(item.path);
-    if (result?.ok) return;
-    showNotice($localizedText.attachments.openFailed);
+    const url = attachmentRawUrl(item.path);
+    if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   function stopSelecting() {
@@ -335,7 +324,7 @@
     <div class="space-y-2">
       <div class="mb-6">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.attachments.title}</h1>
-        <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{isCloud ? ($localizedText.attachments.cloudHint || $localizedText.attachments.hint) : $localizedText.attachments.hint}</p>
+        <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.attachments.cloudHint || $localizedText.attachments.hint}</p>
       </div>
       <SearchField bind:value={query} bind:inputEl={queryEl} on:input={narrowed} on:clear={() => { narrowed(); queryEl?.focus(); }} placeholder={$localizedText.attachments.search} label={$localizedText.attachments.search} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" data-testid="attachments-query" />
     </div>

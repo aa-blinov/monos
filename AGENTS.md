@@ -1,67 +1,47 @@
 # Инструкции для AI-агентов (Monos)
 
-Этот файл содержит правила и контекст для AI-агентов, работающих с данной базой знаний.
+Этот файл содержит правила и контекст для AI-агентов, работающих с Monos (Cloud-only архитектура).
 
 ## Стек
 
-- **Backend:** Node.js + Express + better-sqlite3 (`webui/backend/`)
-- **Frontend:** Svelte 5 + Vite + Tailwind + TipTap (`webui/frontend/`)
-- **БД:** SQLite (файл `webui/.data/notes.db`)
-- **Заметки:** `notes/` — Markdown с wiki-links `[[...]]`
-- **Cloud (в разработке):** Node.js + Express + argon2 + zod (`cloud/api/`) и отдельный Vite-режим `cloud` (`cloud.html` → `dist-cloud/`), только loopback dev-срез
+- **Cloud API (`cloud/api/`):** Node.js + Express + Drizzle ORM (PostgreSQL 16 + `pg_trgm`) + S3 (`@aws-sdk/client-s3`) + Redis (pub/sub, lock sessions, rate limit Lua) + BullMQ (`src/worker.js` для OCR, превью, напоминаний и GC)
+- **Frontend (`webui/frontend/`):** Svelte 5 + Vite + Tailwind + TipTap (`cloud.html` → `dist-cloud/`)
+- **Desktop (`electron/`):** тонкая Cloud-обёртка над удалённым `https://monos.blinov.monster` (без локального бэкенда)
+- **Docker:** multi-stage `Dockerfile` (lean `api` и heavy `worker` с `poppler-utils`/`tesseract-ocr`), `docker-compose.dokploy.yml` (2 реплики `api`, 1 `worker`, `postgres`, `redis`, `seaweedfs`)
 
 ## Запуск
 
 ```bash
-# Backend (сначала корень: бэкенд берёт зависимости из корневого node_modules)
-npm install
-cd webui/backend && npm install && node index.js
-
-# Frontend (dev)
-cd webui/frontend && npm install && npm run dev
-
 # Cloud dev-стенд (loopback-only: web 5174, API 8001, dev outbox 8002)
 npm --prefix cloud/api install
 npm run dev:cloud
+
+# Frontend dev (Cloud mode)
+cd webui/frontend && npm install && npm run dev
 ```
-
-Бэкенд на порту 8000, фронтенд на 5173.
-
-Фронтенд на другом порту — запусти бэкенд с `ALLOWED_ORIGINS=http://localhost:<порт>`. Иначе бэкенд отобьёт каждый
-запрос страницы как чужой источник (403), и надпись о сохранении обвинит путь вместо настоящей причины.
-
-Связка ключей спрашивает пароль системным диалогом и ждёт, а запрос держит тот поток, который его задал. `safeStorage`
-есть только в главном процессе Electron, поэтому обращение к связке останавливает бэкенд, пока открыт диалог, и обойти
-это из приложения нельзя: в `utilityProcess` `safeStorage` недоступен. Ожидание снимает ответ «Разрешить всегда» — после
-него ключ открывается без вопроса. Живое приложение проверяют на копии данных (`--user-data-dir`).
 
 ## Проверка кода (обязательно)
 
 Перед коммитом:
 
 ```bash
+# Shared & Electron
+npm run check:shared && npm run test:shared
+npm run test:electron
+
 # Frontend
 cd webui/frontend && npm test
 cd webui/frontend && npm run check
-cd webui/frontend && npm run build
+cd webui/frontend && npm run build:cloud
 
-# Backend
-cd webui/backend && npm test
-cd webui/backend && node --check index.js search.js database.js
-npm run check:deps  # из корня: бэкенд тестируется на тех же версиях, что уезжают в сборку
-
-# Electron (главный процесс)
-npm run test:electron  # из корня: тесты меню на node:test
-
-# Cloud (dev-срез)
+# Cloud API & Worker (с TEST_DATABASE_URL, TEST_REDIS_URL, TEST_S3_ENDPOINT)
 npm run check:cloud
 npm run test:cloud
-npm run build:cloud
-npm --prefix webui/frontend run test:e2e:cloud
+npm run test:e2e:cloud
 
 # Документация и release-контракт
-npm run test:docs  # из корня: docs-freshness сверяет код с документацией
-npm run test:release  # из корня: changelog-driven release notes и branch/tag workflow
+npm run test:docs
+npm run test:release
 
 # Домашний стиль (house style) — тот же чек и тот же пин, что в CI (.github/workflows/house-style.yml)
 gh api "repos/aa-blinov/golden-repo/contents/scripts/housecheck.py?ref=6673454f1e903c7bb7fd0254dea3d98272156834" --jq .content | base64 -d > /tmp/housecheck.py

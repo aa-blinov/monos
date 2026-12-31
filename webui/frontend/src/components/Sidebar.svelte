@@ -4,10 +4,6 @@
   import { announceTrashed, trashedNote } from '../lib/trash-undo.js';
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { loadSavedSearches, savedSearches } from '../lib/saved-searches.js';
-  import { gitFailureText } from '../lib/git-sync.js';
-  import { conflictedFiles, conflictedNotes, refreshConflicts, revealConflicts } from '../lib/git-conflicts.js';
-  import { terminalBridge, terminalOpen, toggleTerminal } from '../lib/terminal.js';
-  import { agentReviewOpen, syncBlockedByReview } from '../lib/agent-review.js';
   import { loadPropertyTableRequest } from '../lib/editor-api.js';
   import RenameModal from './RenameModal.svelte';
   import IconPickerModal from './IconPickerModal.svelte';
@@ -28,7 +24,7 @@
     fileExtension,
     replacePathPrefix,
   } from '../lib/sidebar-utils.js';
-  import { pinnedNotes, isPinned, pinNote, unpinNote, forgetPin, pinSyncMark, setPinnedFromList, migrateLegacyPins } from '../lib/sidebar-pinned.js';
+  import { pinnedNotes, isPinned, pinNote, unpinNote, forgetPin, pinSyncMark, setPinnedFromList } from '../lib/sidebar-pinned.js';
   import { isFavoriteProperties, setFavoriteRequest } from '../lib/favorites.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import ConfirmModal from './ConfirmModal.svelte';
@@ -100,8 +96,6 @@
     moveItemRequest,
     renameItemRequest,
     setItemIconRequest,
-    syncRequest,
-    checkGitStatus,
   } from '../lib/sidebar-api.js';
   import { bulkTagRequest, duplicateNoteRequest, loadFileContent, loadFileInfo, restoreNoteRequest, saveFileContent, uploadAttachment } from '../lib/editor-api.js';
   import { clashPath, isTrashedNameClash } from '../lib/vault/conflict.js';
@@ -116,7 +110,6 @@
   import { editorState, activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
   import { DEFAULT_ICON_COLOR, getNoteColorOptions } from '../lib/note-colors.js';
   import { interfaceDateTime, isoStamp } from '../lib/date-format.js';
-  import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { Icon } from '../lib/tree-icons.js';
   import { buildSidebarTree } from '../lib/sidebar-tree-builder.js';
@@ -755,14 +748,15 @@
     });
 
     const converted = await convertImageToWebp(file, { name: imageNameFor(file) });
-    const uploaded = await uploadAttachment(data.path, converted, converted.name);
-    const created = await loadFileContent(data.path);
+    const noteRef = data?.id || data?.path;
+    const uploaded = await uploadAttachment(noteRef, converted, converted.name);
+    const created = await loadFileContent(noteRef);
     const nextContent = `${created.content.trim()}\n\n${markdownImage(uploaded.name, uploaded.relativePath)}\n`;
-    await saveFileContent(data.path, nextContent);
+    await saveFileContent(noteRef, nextContent, created.version);
 
     await loadTree();
     await loadDirectories();
-    dispatch('quickNoteSaved', { path: data.path, name: title, isDir: false });
+    dispatch('quickNoteSaved', { id: data?.id, path: data.path, name: title, isDir: false });
   }
 
   export async function createQuickNoteFromClipboard() {
@@ -1031,16 +1025,7 @@
     if (paths?.length) deleteItems(paths);
   }
 
-  // A note is resolved in the note itself; a file that is not a note (an attachment) in Settings.
-  function openFirstConflict() {
-    const [path] = [...$conflictedNotes].sort();
-    if (!path) {
-      revealConflicts.set(true);
-      dispatch('openSettings');
-      return;
-    }
-    dispatch('navigate', { path, name: path.split('/').pop(), isDir: false });
-  }
+  function openFirstConflict() {}
 
   async function deleteItems(paths) {
     const uniquePaths = [...new Set(paths.filter(Boolean))];
@@ -1167,44 +1152,9 @@
       : $localizedText.sidebar.syncWithGit;
   // Подсказка строки говорит, что сейчас с репозиторием: ветка, неотправленное, когда синхронизировались.
   // Без подключённого репозитория это одно предложение, и оно отвечает на вопрос «а файлы куда уходят».
-  $: syncRowTooltip = autoPullState?.error
-    ? gitFailureText(autoPullState.error, $localizedText.settings, '')
-    : gitStateTooltip($gitState, $localizedText.settings, (value) => interfaceDateTime(new Date(value), $locale));
+  $: syncRowTooltip = '';
 
-  async function handleSync() {    if (isSyncing) return;
-    if ($editorState.saving || $editorState.dirty) {
-      syncError = $editorState.saving
-        ? $localizedText.sidebar.waitForSaveBeforeSync
-        : $localizedText.sidebar.saveBeforeSync;
-      return;
-    }
-    isSyncing = true;
-    syncError = '';
-    try {
-      await syncRequest();
-      syncBlockedByReview.set([]);
-      await loadTree();
-      void refreshConflicts();
-      announceNotesPulled();
-      await loadDirectories();
-      gitConfigured = true;
-      // The sync worked: an earlier failure no longer tells the truth.
-      dispatch('syncOk');
-      void refreshGitState();
-    } catch (e) {
-      if (e?.body?.reason === 'agent-review') {
-        // Not a failure to retry: the agent's edits here wait for review and changed elsewhere too.
-        const files = Array.isArray(e.body.files) ? e.body.files : [];
-        syncBlockedByReview.set(files);
-        syncError = $localizedText.agentReview.syncBlocked(files);
-      } else {
-        syncError = e?.body?.detail || e.message || $localizedText.sidebar.errors.syncFailed;
-      }
-      dispatch('syncError', syncError);
-    } finally {
-      isSyncing = false;
-    }
-  }
+  async function handleSync() {}
 
   function resetDragOver() { isDragOverRoot = false; }
 
@@ -1252,8 +1202,6 @@
   $: treeSelectedPath = (currentPlace || isDashboard || settingsOpen) ? null : selectedPath;
 
   onMount(() => {
-    // Пины из прежнего localStorage переезжают в файлы один раз.
-    migrateLegacyPins().catch(() => {});
     const treePromise = loadTree();
     loadDirectories();
     if (!isCloudSidebar) loadTags();
@@ -1887,17 +1835,6 @@
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
           on:openTrash={() => dispatch('openTrash')}
         />
-        {#if terminalBridge}
-          <SidebarItem
-            data-testid="phone-terminal"
-            aria-pressed={$terminalOpen}
-            label={$localizedText.terminal.open}
-            on:click={() => { toggleTerminal(); dispatch('toggleSidebar'); }}
-            class="min-h-11 gap-4"
-          >
-            <svelte:fragment slot="icon"><Icon.TerminalSquare size="20" strokeWidth="1.7" /></svelte:fragment>
-          </SidebarItem>
-        {/if}
         <SidebarItem
           label={$localizedText.sidebar.settings}
           active={settingsOpen}
@@ -1912,33 +1849,6 @@
         {selectedNoteCount > 0 ? $localizedText.sidebar.selectedNotes(selectedNoteCount) : $localizedText.sidebar.notes(tree ? totalNotes : 0)}
       </span>
       <div class="flex flex-col gap-0.5">
-        {#if $syncBlockedByReview.length}
-          <!-- The sync waits for the agent's edits to be reviewed (they changed on another device too). -->
-          <Button
-            variant="text"
-            size="sm"
-            data-testid="sync-blocked-review"
-            on:click={() => agentReviewOpen.set(true)}
-            class="min-h-8 w-full justify-start gap-2 px-2 text-sm normal-case tracking-normal text-[var(--blue)] hover:bg-[color-mix(in_srgb,var(--blue)_10%,transparent)]"
-            title={$localizedText.agentReview.syncBlocked($syncBlockedByReview)}
-          >
-            <span class="h-2 w-2 shrink-0 rounded-full bg-[var(--blue)]" aria-hidden="true"></span>
-            <span class="truncate">{$localizedText.agentReview.syncWaits}</span>
-          </Button>
-        {/if}
-        {#if $conflictedNotes.size + $conflictedFiles.size > 0}
-          <!-- A conflict is resolved inside its note: this opens the first one. -->
-          <Button
-            variant="text"
-            size="sm"
-            data-testid="open-conflict"
-            on:click={openFirstConflict}
-            class="min-h-8 w-full justify-start gap-2 px-2 text-sm normal-case tracking-normal text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)]"
-          >
-            <span class="h-2 w-2 shrink-0 rounded-full bg-[var(--red)]" aria-hidden="true"></span>
-            <span class="truncate">{$conflictedNotes.size > 0 ? $localizedText.sidebar.conflictNotice($conflictedNotes.size) : $localizedText.sidebar.conflictFilesNotice($conflictedFiles.size)}</span>
-          </Button>
-        {/if}
         <!-- These rows show their names, so they carry no tooltip that repeats it; only a row whose name needs
              explaining (the notes table) has one. -->
         {#if gitConfigured}
@@ -1976,20 +1886,6 @@
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
           on:openTrash={() => dispatch('openTrash')}
         />
-        {#if terminalBridge}
-          <!-- The panel docks at the bottom of the content column; its switch stays at the bottom edge too. -->
-          <SidebarItem
-            data-testid="sidebar-terminal"
-            aria-pressed={$terminalOpen}
-            active={$terminalOpen}
-            on:click={toggleTerminal}
-            label={$localizedText.terminal.open}
-          >
-            <svelte:fragment slot="icon">
-              <Icon.TerminalSquare class="h-4 w-4 shrink-0" strokeWidth="1.7" aria-hidden="true" />
-            </svelte:fragment>
-          </SidebarItem>
-        {/if}
         <SidebarItem
           on:click={() => dispatch('openSettings')}
           active={settingsOpen}

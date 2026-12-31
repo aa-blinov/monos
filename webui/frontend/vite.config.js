@@ -104,7 +104,7 @@ const BASE_CLOUD_SHELL_URLS = [
   "/fonts/golos-text-cyrillic.woff2",
 ];
 
-const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|CloudSettings|CreateNoteModal|CommandPalette|SearchResults|TasksView|InboxView|SharedFoldersView|TrashView|FavoritesView|AttachmentsView|PropertiesView|NoteMap|HelpView|RichEditor|CommentsPanel|collab|collab-identity|EmptyState|Checkbox|motion|note-mode|sidebar-utils|search|properties|chevron-left|minus|local-file-open|preview-html)-.+\.(js|css)$/;
+const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|CloudSettings|CreateNoteModal|CommandPalette|SearchResults|TasksView|InboxView|SharedFoldersView|TrashView|FavoritesView|AttachmentsView|PropertiesView|NoteMap|HelpView|RichEditor|CommentsPanel|collab|collab-identity|EmptyState|Checkbox|motion|note-mode|sidebar-utils|search|properties|chevron-left|minus|preview-html)-.+\.(js|css)$/;
 
 export function buildCloudServiceWorker(outDir = null) {
   const urls = new Set(BASE_CLOUD_SHELL_URLS);
@@ -389,11 +389,9 @@ function cloudArtifactBoundary() {
 // serves cloud.html and proxies only /api/cloud to the Cloud API;
 // `vite build --mode cloud` emits cloud.html -> dist-cloud. Every other mode
 // keeps the Local entry (index.html -> dist) exactly as it was.
-export default defineConfig(({ mode }) => {
-  const isCloud = mode === "cloud";
-
+export default defineConfig(() => {
   return {
-    plugins: [svelte(), ...(process.env.VITEST ? [svelteTesting({ autoCleanup: false })] : []), contentSecurityPolicy(), ...(isCloud ? [cloudHistoryFallback(), cloudArtifactBoundary()] : [])],
+    plugins: [svelte(), ...(process.env.VITEST ? [svelteTesting({ autoCleanup: false })] : []), contentSecurityPolicy(), cloudHistoryFallback(), cloudArtifactBoundary()],
     // Under vitest, Svelte would resolve to its server build, where onMount never runs.
     // Components in jsdom must get the browser build, as they do in the app.
     resolve: process.env.VITEST
@@ -448,10 +446,6 @@ export default defineConfig(({ mode }) => {
     // which Vite does not include in that hash.
     optimizeDeps: {
       include: [
-        '@xterm/xterm',
-        '@xterm/addon-fit',
-        '@xterm/addon-search',
-        '@xterm/addon-web-links',
         'd3-force',
         'yjs',
         'y-protocols/sync',
@@ -477,7 +471,6 @@ export default defineConfig(({ mode }) => {
         'mermaid',
         'prosemirror-markdown',
         'prosemirror-search',
-        'qrcode-generator',
         'tiptap-markdown',
       ],
       // The kit ships Svelte source; the Svelte plugin compiles it, so Vite must
@@ -488,39 +481,18 @@ export default defineConfig(({ mode }) => {
       // Loopback only: the API has no authentication, so the dev server must not be
       // reachable from other machines. Pass --host to share it on purpose.
       host: "localhost",
-      proxy: isCloud
-        ? {
-            // The Cloud API is its own loopback service. The dev stand
-            // (scripts/cloud-dev.mjs) pins it to http://127.0.0.1:8001 by default
-            // and passes VITE_CLOUD_API_URL to point here at it; the fallback
-            // target is that same deterministic loopback URL, not a temporary
-            // port. The path crosses intact — no rewrite — so the page stays
-            // same-origin with the API it talks to. Local /api is deliberately
-            // NOT proxied in this mode: a Cloud page must never reach the Local
-            // backend.
-            "/api/cloud": {
-              target: process.env.VITE_CLOUD_API_URL || "http://127.0.0.1:8001",
-              changeOrigin: true,
-              ws: true,
-            },
-          }
-        : {
-            "/api": {
-              target: process.env.VITE_API_URL || "http://127.0.0.1:8000",
-              changeOrigin: true,
-              rewrite: (path) => path,
-            },
-          },
-    },
-    build: isCloud
-      ? {
-          outDir: "dist-cloud",
-          sourcemap: false,
-          rollupOptions: { input: fileURLToPath(new URL("./cloud.html", import.meta.url)) },
-        }
-      : {
-          outDir: "dist",
-          sourcemap: false,
+      proxy: {
+        "/api/cloud": {
+          target: process.env.VITE_CLOUD_API_URL || "http://127.0.0.1:8001",
+          changeOrigin: true,
+          ws: true,
         },
+      },
+    },
+    build: {
+      outDir: "dist-cloud",
+      sourcemap: false,
+      rollupOptions: { input: fileURLToPath(new URL("./cloud.html", import.meta.url)) },
+    },
   };
 });

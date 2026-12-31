@@ -132,11 +132,10 @@
     <div class="drag-bar" aria-hidden="true"></div>
     <main class="card">
       <h1 id="title">Could not reach Monos Cloud</h1>
-      <p id="hint">Check your connection and try again, switch to another server, or open your local notes</p>
+      <p id="hint">Check your connection and try again, or connect to another Monos Cloud server</p>
       <div class="url-box" id="target-url">https://monos.blinov.monster</div>
       <div class="actions">
         <button class="primary" id="retry-btn" type="button">Try again</button>
-        <button id="local-btn" type="button">Switch to Local Notes</button>
       </div>
       <div class="divider"></div>
       <form id="server-form">
@@ -155,9 +154,8 @@
       document.documentElement.lang = isRu ? 'ru' : 'en';
       if (isRu) {
         document.getElementById('title').textContent = 'Не удалось подключиться к Monos Cloud';
-        document.getElementById('hint').textContent = 'Проверьте интернет и повторите попытку, укажите другой сервер или перейдите к локальным заметкам';
+        document.getElementById('hint').textContent = 'Проверьте интернет и повторите попытку или укажите другой сервер Monos Cloud';
         document.getElementById('retry-btn').textContent = 'Повторить';
-        document.getElementById('local-btn').textContent = 'Локальные заметки';
         document.getElementById('server-label').textContent = 'Адрес сервера Cloud';
         document.getElementById('connect-btn').textContent = 'Подключиться';
       }
@@ -171,9 +169,6 @@
 
       document.getElementById('retry-btn').addEventListener('click', () => {
         bridge?.retryCloud?.();
-      });
-      document.getElementById('local-btn').addEventListener('click', () => {
-        bridge?.switchToLocal?.();
       });
       document.getElementById('server-form').addEventListener('submit', async (event) => {
         event.preventDefault();

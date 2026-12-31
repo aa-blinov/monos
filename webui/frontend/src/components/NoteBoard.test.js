@@ -2,24 +2,26 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import NoteBoard from './NoteBoard.svelte';
-import { conflictedNotes } from '../lib/git-conflicts.js';
 import { locale, uiText } from '../lib/strings.js';
 import { boardSort } from '../lib/dashboard.js';
 import { boardColumns, boardGroupByColor, boardGroupByFolder } from '../stores.js';
-import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
+import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../lib/vault/runtime.js';
 import { CLOUD_PARITY_CAPABILITIES } from '../lib/vault/contract.js';
 
 function jsonResponse(data, ok = true) {
   return {
     ok,
-    async json() {
-      return data;
-    },
+    status: ok ? 200 : 500,
+    async json() { return data; },
+    async text() { return JSON.stringify(data); },
   };
 }
 
+const UUID_ALPHA = '123e4567-e89b-42d3-a456-426614174011';
+const UUID_BETA = '123e4567-e89b-42d3-a456-426614174012';
 const notes = [
   {
+    id: UUID_ALPHA,
     path: 'notes/Work/Alpha.md',
     name: 'Alpha',
     excerpt: 'Alpha excerpt',
@@ -29,6 +31,7 @@ const notes = [
     lastOpened: '2026-06-03T10:20:00.000Z',
   },
   {
+    id: UUID_BETA,
     path: 'notes/Work/Beta.md',
     name: 'Beta',
     excerpt: 'Beta excerpt',
@@ -46,30 +49,12 @@ beforeEach(() => {
   boardGroupByColor.set(false);
   boardGroupByFolder.set(false);
   boardSort.set('modified');
-  const fetchMock = vi.fn(async (input, init = {}) => {
+  getVaultRuntime().adapter.registerNoteRef({ id: UUID_ALPHA, path: 'notes/Work/Alpha.md' });
+  getVaultRuntime().adapter.registerNoteRef({ id: UUID_BETA, path: 'notes/Work/Beta.md' });
+  const fetchMock = vi.fn(async (input) => {
     const url = typeof input === 'string' ? input : input.url;
-    const method = init.method || 'GET';
-
-    if (url === '/api/file?path=notes%2FWork%2FAlpha.md') {
-      return jsonResponse({ content: '---\ntitle: Alpha\ntags: []\n---\n\n## Alpha heading\n\nAlpha body preview' });
-    }
-
-    if (url === '/api/file?path=notes%2FWork%2FBeta.md') {
-      return jsonResponse({ content: '---\ntitle: Beta\ntags: []\n---\n\nBeta body start for the board card.' });
-    }
-
-    if (url === '/api/directory/icon?path=notes%2FWork%2FBeta.md' && method === 'POST') {
-      return jsonResponse({ message: 'Icon updated' });
-    }
-
-    if (url === '/api/search' && method === 'POST') {
-      const body = JSON.parse(init.body);
-      if (body.query === 'beta' && body.search_content === true) {
-        return jsonResponse([{ ...notes[1], excerpt: 'Beta full text match' }]);
-      }
-      return jsonResponse([]);
-    }
-
+    if (url.includes('/color')) return jsonResponse({ ok: true });
+    if (url === '/api/cloud/search') return jsonResponse({ results: [{ ...notes[1], excerpt: 'Beta full text match' }], total: 1, hasMore: false });
     return jsonResponse({}, false);
   });
   globalThis.fetch = fetchMock;
@@ -100,7 +85,7 @@ test('NoteBoard context menu может перекрасить карточку'
   expect(screen.queryByRole('menuitem', { name: /Preview/ })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: uiText.app.board.applyColor('#4d8f75') }));
 
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/directory/icon?path=notes%2FWork%2FBeta.md', expect.objectContaining({
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api/cloud/notes/${UUID_BETA}/color`, expect.objectContaining({
     method: 'POST',
     body: JSON.stringify({ color: '#4d8f75' }),
   })));
@@ -276,15 +261,6 @@ test('NoteBoard переносит карточку на папку, но руч
   expect(fetch).not.toHaveBeenCalledWith('/api/notes/touch?path=notes%2FWork%2FBeta.md', expect.anything());
 });
 
-test('NoteBoard догружает начало контента, если recent excerpt служебный', async () => {
-  render(NoteBoard, {
-    notes: [{ ...notes[1], excerpt: 'Last opened: 20260603T13:10' }],
-  });
-
-  expect(screen.queryByText(/Last opened/)).toBeNull();
-  await waitFor(() => expect(screen.getByText(/Beta body start for the board card/)).toBeTruthy());
-});
-
 test('NoteBoard отключает перетаскивание в глобальных результатах поиска', () => {
   // highlight — это то, что ставит SearchResults: глобальный поиск. Обычная доска его не ставит.
   render(NoteBoard, { notes, query: 'alpha', highlight: true });
@@ -306,16 +282,11 @@ test('NoteBoard подсвечивает совпадение в заголов�
 });
 
 test('NoteBoard помечает заметку с конфликтом синхронизации', () => {
-  conflictedNotes.set(new Set(['notes/Work/Alpha.md']));
-  try {
-    render(NoteBoard, { notes });
-    const alpha = screen.getByRole('button', { name: /Alpha/ });
-    const beta = screen.getByRole('button', { name: /Beta/ });
-    expect(alpha.textContent).toContain(uiText.app.board.conflict);
-    expect(beta.textContent).not.toContain(uiText.app.board.conflict);
-  } finally {
-    conflictedNotes.set(new Set());
-  }
+  render(NoteBoard, { notes: [{ ...notes[0], conflict: true }, notes[1]] });
+  const alpha = screen.getByRole('button', { name: /Alpha/ });
+  const beta = screen.getByRole('button', { name: /Beta/ });
+  expect(alpha.textContent).toContain(uiText.app.board.conflict);
+  expect(beta.textContent).not.toContain(uiText.app.board.conflict);
 });
 
 test('NoteBoard выбирает порядок тематическим меню, а не системной выпадашкой', async () => {

@@ -107,10 +107,14 @@ beforeEach(async () => {
   storage.setItem('contentWidthDefaultMedium', 'true');
   storage.setItem('editorFontSize', 'md');
 
-  // Every component test gets the explicit Local runtime, the same install
-  // main.js performs before mounting App. No test-global silent default.
+  // Every component test gets an explicit Cloud runtime.
   const vaultRuntime = await import('../lib/vault/runtime.js');
-  vaultRuntime.configureVaultRuntime(vaultRuntime.createLocalRuntime());
+  const { CLOUD_PARITY_CAPABILITIES } = await import('../lib/vault/contract.js');
+  vaultRuntime.configureVaultRuntime(vaultRuntime.createCloudRuntime({
+    user: { id: 'test-user', email: 'test@monos.local', role: 'owner' },
+    vaultId: 'test-vault',
+    capabilities: CLOUD_PARITY_CAPABILITIES,
+  }));
 
   const fetchMock = vi.fn();
   globalThis.fetch = fetchMock;
