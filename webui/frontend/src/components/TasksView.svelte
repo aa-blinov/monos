@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
-  import { Button, Spinner } from '@monos/ui';
+  import { Spinner } from '@monos/ui';
   import { CheckSquare, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { localizedText, locale } from '../lib/strings.js';
@@ -121,7 +121,7 @@
         {counts.openChecklists} {labels.openChecklists}
       </p>
     </div>
-    <div class="flex flex-wrap items-center gap-1">
+    <div class="inline-flex flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
       {#each [
         { id: 'all', label: labels.all, count: items.length },
         { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
@@ -129,14 +129,16 @@
         { id: 'upcoming', label: labels.upcoming, count: upcomingItemsCount },
         { id: 'completed', label: labels.completed, count: completedItemsCount },
       ] as tab (tab.id)}
-        <Button
-          variant={filter === tab.id ? 'secondary' : 'text'}
-          size="sm"
-          class="normal-case {filter === tab.id ? 'ui-selected font-semibold' : ''}"
+        <button
+          type="button"
+          role="tab"
+          aria-selected={filter === tab.id}
+          class="inline-flex h-7 items-center justify-center gap-1 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = tab.id; }}
         >
-          {tab.label} <span class="ml-1 tabular-nums text-[var(--text-tertiary)]">{tab.count}</span>
-        </Button>
+          <span>{tab.label}</span>
+          <span class="tabular-nums text-[var(--text-tertiary)]">{tab.count}</span>
+        </button>
       {/each}
     </div>
   </div>
@@ -152,50 +154,40 @@
   {:else}
     <div class="space-y-3">
       {#each filtered as item (item.id)}
-        <article class="rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4">
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex min-w-0 items-start gap-2.5">
-              {#if item.todo}
-                <button
-                  type="button"
-                  class="mt-0.5 shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  aria-label={item.todoCompleted ? 'Mark incomplete' : 'Mark complete'}
-                  on:click={() => toggleTodoDone(item)}
-                >
-                  {#if item.todoCompleted}
-                    <CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" />
-                  {:else}
-                    <Square size="16" strokeWidth="1.7" />
-                  {/if}
-                </button>
-              {/if}
-              <div class="min-w-0">
-                <button
-                  type="button"
-                  class="text-left font-serif text-base font-semibold text-[var(--text-primary)] hover:underline {item.todoCompleted ? 'line-through opacity-60' : ''}"
-                  on:click={() => dispatch('openNote', { id: item.id, path: item.path, name: item.title })}
-                >
-                  {item.title}
-                </button>
-                <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]">
-                  {#if item.category}<span>{item.category}</span>{/if}
-                  {#if item.due}
-                    <span class="inline-flex items-center gap-1 rounded-ui px-1.5 py-0.5 {item.dueStatus === 'overdue' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : item.dueStatus === 'today' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : ''}">
-                      {#if item.dueStatus === 'overdue' && !item.todoCompleted}<AlertCircle size="12" strokeWidth="1.7" />{:else}<CalendarDays size="12" strokeWidth="1.7" />{/if}
-                      {formatDue(item.due)}
-                    </span>
-                  {/if}
-                </div>
+        <article class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4">
+          <div class="flex min-w-0 items-start gap-2.5">
+            {#if item.todo}
+              <button
+                type="button"
+                class="mt-0.5 shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                aria-label={item.todoCompleted ? 'Mark incomplete' : 'Mark complete'}
+                on:click={() => toggleTodoDone(item)}
+              >
+                {#if item.todoCompleted}
+                  <CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" />
+                {:else}
+                  <Square size="16" strokeWidth="1.7" />
+                {/if}
+              </button>
+            {/if}
+            <div class="min-w-0 flex-1">
+              <button
+                type="button"
+                class="text-left font-serif text-base font-semibold text-[var(--text-primary)] hover:underline {item.todoCompleted ? 'line-through opacity-60' : ''}"
+                on:click={() => dispatch('openNote', { id: item.id, path: item.path, name: item.title })}
+              >
+                {item.title}
+              </button>
+              <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]">
+                {#if item.category}<span>{item.category}</span>{/if}
+                {#if item.due}
+                  <span class="inline-flex items-center gap-1 rounded-ui px-1.5 py-0.5 {item.dueStatus === 'overdue' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : item.dueStatus === 'today' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : ''}">
+                    {#if item.dueStatus === 'overdue' && !item.todoCompleted}<AlertCircle size="12" strokeWidth="1.7" />{:else}<CalendarDays size="12" strokeWidth="1.7" />{/if}
+                    {formatDue(item.due)}
+                  </span>
+                {/if}
               </div>
             </div>
-            <Button
-              variant="text"
-              size="sm"
-              class="shrink-0 normal-case"
-              on:click={() => dispatch('openNote', { id: item.id, path: item.path, name: item.title })}
-            >
-              {labels.openNote}
-            </Button>
           </div>
           {#if item.tasks.length > 0}
             <ul class="mt-3 space-y-1.5 border-t border-[var(--border-subtle)] pt-3">

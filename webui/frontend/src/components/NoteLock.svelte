@@ -63,19 +63,29 @@
   }
 </script>
 
-<section class="space-y-2 border-t border-[var(--border-subtle)] pt-3" data-testid="note-lock">
+<section class="space-y-2.5" data-testid="note-lock">
   <p class="mb-2 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.lock.title}</p>
   {#if !locked}
-    <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.lock.lockHint}</p>
-    <FieldControl type="password" bind:value={passphrase} disabled={busy} autocomplete="new-password" placeholder={$localizedText.lock.passphrase} aria-label={$localizedText.lock.passphrase} class="w-full" />
-    <FieldControl type="password" bind:value={repeat} disabled={busy} autocomplete="new-password" placeholder={$localizedText.lock.repeatPassphrase} aria-label={$localizedText.lock.repeatPassphrase} class="w-full" />
-    <Button variant="secondary" size="sm" disabled={busy} on:click={lock}>{$localizedText.lock.lockButton}</Button>
+    <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.lock.lockHint}</p>
+    <div class="space-y-1.5">
+      <FieldControl variant="boxed" size="sm" type="password" bind:value={passphrase} disabled={busy} autocomplete="new-password" placeholder={$localizedText.lock.passphrase} aria-label={$localizedText.lock.passphrase} class="w-full" />
+      <FieldControl variant="boxed" size="sm" type="password" bind:value={repeat} disabled={busy} autocomplete="new-password" placeholder={$localizedText.lock.repeatPassphrase} aria-label={$localizedText.lock.repeatPassphrase} class="w-full" />
+    </div>
+    <div class="flex justify-end pt-1">
+      <Button variant="secondary" size="sm" disabled={busy} class="h-7 px-3 text-xs font-medium normal-case tracking-normal" on:click={lock}>{$localizedText.lock.lockButton}</Button>
+    </div>
   {:else if unlocked}
-    <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.lock.openForSession}</p>
-    <Button variant="secondary" size="sm" disabled={busy} on:click={relock}>{$localizedText.lock.relock}</Button>
-    <FieldControl type="password" bind:value={passphrase} disabled={busy} autocomplete="off" placeholder={$localizedText.lock.passphrase} aria-label={$localizedText.lock.passphrase} class="w-full" />
-    <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.lock.removeLockHint}</p>
-    <Button variant="secondary" size="sm" disabled={busy} on:click={removeLock}>{$localizedText.lock.removeLock}</Button>
+    <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.lock.openForSession}</p>
+    <div class="flex justify-end">
+      <Button variant="secondary" size="sm" disabled={busy} class="h-7 px-3 text-xs font-medium normal-case tracking-normal" on:click={relock}>{$localizedText.lock.relock}</Button>
+    </div>
+    <div class="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+      <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.lock.removeLockHint}</p>
+      <FieldControl variant="boxed" size="sm" type="password" bind:value={passphrase} disabled={busy} autocomplete="off" placeholder={$localizedText.lock.passphrase} aria-label={$localizedText.lock.passphrase} class="w-full" />
+      <div class="flex justify-end pt-1">
+        <Button variant="secondary" size="sm" disabled={busy} class="h-7 px-3 text-xs font-medium normal-case tracking-normal" on:click={removeLock}>{$localizedText.lock.removeLock}</Button>
+      </div>
+    </div>
   {/if}
   {#if error}
     <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>

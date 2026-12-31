@@ -52,32 +52,32 @@
   widthClass="w-96"
   on:close={() => dispatch('close')}
 >
-  <div class="space-y-8">
-    <div>
-      <label for="rename-input" class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.newName}</label>
-      <FieldControl
-        id="rename-input"
-        type="text"
-        bind:value={newName}
-        placeholder={$localizedText.sidebar.modals.newNamePlaceholder}
-        on:keydown={onKeydown}
-      />
-      {#if nameProblem && nameProblem !== 'empty'}
-        <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(nameProblem)}</p>
+  <div>
+    <label for="rename-input" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.modals.newName}</label>
+    <FieldControl
+      id="rename-input"
+      variant="boxed"
+      size="md"
+      type="text"
+      bind:value={newName}
+      placeholder={$localizedText.sidebar.modals.newNamePlaceholder}
+      on:keydown={onKeydown}
+    />
+    {#if nameProblem && nameProblem !== 'empty'}
+      <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(nameProblem)}</p>
+    {/if}
+    {#if serverProblem && !staleProblem}
+      <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]" data-testid="rename-problem">{serverProblem}</p>
+      {#if canRestore}
+        <div class="mt-2">
+          <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={() => dispatch('restore')} disabled={busy} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
+        </div>
       {/if}
-      {#if serverProblem && !staleProblem}
-        <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]" data-testid="rename-problem">{serverProblem}</p>
-        {#if canRestore}
-          <div class="mt-3">
-            <Button variant="secondary" size="md" on:click={() => dispatch('restore')} disabled={busy} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
-          </div>
-        {/if}
-      {/if}
-    </div>
+    {/if}
   </div>
-  <div class="flex gap-6 mt-8">
-    <Button variant="secondary" size="md" class="flex-1" on:click={() => dispatch('close')}>{$localizedText.sidebar.modals.cancel}</Button>
-    <Button variant="primary" size="md" class="flex-1" on:click={submit} disabled={busy || !newName.trim() || newName === currentName || Boolean(nameProblem)}>
+  <div class="mt-6 flex items-center justify-end gap-2">
+    <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal" on:click={() => dispatch('close')}>{$localizedText.sidebar.modals.cancel}</Button>
+    <Button variant="primary" size="sm" class="h-8 px-3 text-xs font-semibold normal-case tracking-normal" on:click={submit} disabled={busy || !newName.trim() || newName === currentName || Boolean(nameProblem)}>
       {busy ? $localizedText.sidebar.modals.renaming : $localizedText.sidebar.modals.rename}
     </Button>
   </div>

@@ -17,18 +17,18 @@
 
 <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
   title={$localizedText.sidebar.modals.iconColor}
-  widthClass="w-[28rem]"
+  widthClass="w-[min(92vw,24rem)]"
   on:close={() => dispatch('close')}
 >
-  <div class="mb-6">
+  <div class="mb-4">
     <fieldset>
-      <legend class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.color}</legend>
-      <div class="flex gap-2 flex-wrap">
+      <legend class="mb-2 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.modals.color}</legend>
+      <div class="flex flex-wrap gap-1.5">
         {#each colorOptions as c}
           <IconButton
             bare
             on:click={() => dispatch('color', c)}
-            class="w-7 h-7 rounded-ui border-2 transition-[border-color,transform] max-sm:w-11 max-sm:h-11 {selectedColor === c ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:scale-105'}"
+            class="h-7 w-7 rounded-ui border-2 transition-[border-color,transform] max-sm:h-11 max-sm:w-11 {selectedColor === c ? 'border-[var(--text-primary)] scale-110' : 'border-transparent hover:scale-105'}"
             style="background: {c}"
             label={$localizedText.app.board.applyColor(c)}
           />
@@ -36,27 +36,27 @@
       </div>
     </fieldset>
   </div>
-  <div class="grid grid-cols-6 gap-3">
+  <div class="grid grid-cols-6 gap-1.5">
     <IconButton
       bare
       on:click={() => dispatch('icon', null)}
-      class="rounded-ui w-full aspect-square flex items-center justify-center border border-[var(--border-subtle)] hover:bg-[var(--border-subtle)] transition text-[length:var(--text-whisper)] uppercase opacity-50 tracking-[0.12em]"
+      class="flex aspect-square w-full items-center justify-center rounded-ui border border-[var(--border-subtle)] text-[length:var(--text-whisper)] text-[var(--text-tertiary)] transition hover:bg-[var(--border-subtle)] hover:text-[var(--text-primary)]"
       label={noneLabel}
     >{noneLabel}</IconButton>
     {#each iconOptions as icon}
       <IconButton
         bare
         on:click={() => dispatch('icon', icon)}
-        class="w-full aspect-square flex items-center justify-center hover:bg-[var(--border-subtle)] transition rounded-ui border border-transparent hover:border-[var(--border-subtle)]"
+        class="flex aspect-square w-full items-center justify-center rounded-ui border border-transparent transition hover:border-[var(--border-subtle)] hover:bg-[var(--border-subtle)]"
         label={iconLabel(icon)}
       >
         {#if iconMap[icon]}
-          <svelte:component this={iconMap[icon]} size="20" aria-hidden="true" />
+          <svelte:component this={iconMap[icon]} size="16" strokeWidth="1.7" aria-hidden="true" />
         {/if}
       </IconButton>
     {/each}
   </div>
-  <div class="mt-8">
-    <Button variant="text" size="sm" on:click={() => dispatch('close')} class="w-full text-sm font-medium uppercase hover:opacity-60 transition">{$localizedText.sidebar.modals.cancel}</Button>
+  <div class="mt-4 flex justify-end">
+    <Button variant="secondary" size="sm" on:click={() => dispatch('close')} class="h-8 px-3 text-xs font-medium normal-case tracking-normal">{$localizedText.sidebar.modals.cancel}</Button>
   </div>
 </Modal></Portal>

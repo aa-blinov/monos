@@ -15,6 +15,8 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, SearchField } from '@monos/ui';
+  import { Check, SlidersHorizontal } from 'lucide-svelte';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { localizedText, locale } from '../lib/strings.js';
   import { loadPropertyTableRequest, setPropertyRequest } from '../lib/editor-api.js';
   import { isoDate } from '../lib/date-format.js';
@@ -23,6 +25,13 @@
   // The notes as a table of their custom properties. The query uses the search syntax, so
   // `prop:status=done` filters the rows; a click on a row opens its note.
   const dispatch = createEventDispatcher();
+  const isCloud = (() => {
+    try {
+      return getVaultRuntime().mode === 'cloud';
+    } catch {
+      return false;
+    }
+  })();
 
   const saved = savedView();
   let query = session.query;
@@ -34,6 +43,8 @@
   let total = 0;
   let showAllKeys = false;
   let keyQuery = '';
+  let columnsMenuOpen = false;
+  let columnsMenuRoot = null;
   const WELL_KNOWN = ['status', 'priority', 'due', 'project', 'type', 'author', 'rating', 'date', 'category'];
   const COLLAPSED_KEYS = 8;
   function rememberView() {
@@ -107,6 +118,22 @@
   function toggleColumn(key) {
     columns = columns.includes(key) ? columns.filter((item) => item !== key) : [...columns, key];
     rememberView();
+  }
+
+  $: popoverKeys = chosenFirst.filter((item) => !keyQuery.trim() || String(item.key).toLowerCase().includes(keyQuery.trim().toLowerCase()));
+
+  function handleWindowClick(event) {
+    if (columnsMenuOpen && columnsMenuRoot && !columnsMenuRoot.contains(event.target)) {
+      columnsMenuOpen = false;
+    }
+  }
+
+  function handleWindowKeydown(event) {
+    if (columnsMenuOpen && event.key === 'Escape') {
+      event.stopPropagation();
+      columnsMenuOpen = false;
+      columnsMenuRoot?.querySelector('[data-testid="properties-columns-trigger"]')?.focus();
+    }
   }
 
   // The due date is the app's own field: it reads as "Due", not as the key it is stored under.
@@ -257,6 +284,8 @@
   }
 </script>
 
+<svelte:window on:click={handleWindowClick} on:keydown={handleWindowKeydown} />
+
 <section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="properties-view">
   <div class="mx-auto max-w-6xl space-y-6">
     <div class="space-y-2">
@@ -264,36 +293,122 @@
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.properties.tableTitle}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.properties.tableHint}</p>
       </div>
-      <!-- The suggestions float over what follows: taking room in the flow moved the table when the field lost focus, and the click that caused it landed on the wrong place. -->
-      <div class="relative" on:focusin={() => { searchFocused = true; }} on:focusout={() => { searchFocused = false; }}>
-        <SearchField
-          bind:value={query}
-          bind:inputEl={searchInput}
-          on:input={onQueryInput}
-          placeholder={$localizedText.properties.tableSearch}
-          label={$localizedText.properties.tableSearch}
-          clearLabel={$localizedText.header.closeSearch}
-          class="monos-search-field"
-          data-testid="properties-query"
-        />
-        {#if suggestions.length > 0 && searchFocused}
-          <ul class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
-            {#each suggestions as item (item.text)}
-              <li>
-                <span role="presentation" on:mousedown|preventDefault><Button variant="secondary" size="sm" data-testid="properties-suggestion" class="normal-case" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-      <p class="text-xs text-[var(--text-tertiary)] max-sm:hidden">{$localizedText.properties.syntaxHint}</p>
-      <details class="text-xs text-[var(--text-tertiary)] sm:hidden">
-        <summary class="min-h-11 cursor-pointer py-2">{$localizedText.properties.syntaxTitle}</summary>
-        <p class="pb-2">{$localizedText.properties.syntaxHint}</p>
-      </details>
+      {#if isCloud}
+        <div class="flex items-center gap-2">
+          <!-- The suggestions float over what follows: taking room in the flow moved the table when the field lost focus, and the click that caused it landed on the wrong place. -->
+          <div class="relative min-w-0 flex-1" on:focusin={() => { searchFocused = true; }} on:focusout={() => { searchFocused = false; }}>
+            <SearchField
+              bind:value={query}
+              bind:inputEl={searchInput}
+              on:input={onQueryInput}
+              placeholder={$localizedText.properties.tableSearch}
+              label={$localizedText.properties.tableSearch}
+              clearLabel={$localizedText.header.closeSearch}
+              class="monos-search-field"
+              data-testid="properties-query"
+            />
+            {#if searchFocused && (suggestions.length > 0 || $localizedText.properties.syntaxHint)}
+              <div class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
+                {#if suggestions.length > 0}
+                  <ul class="flex flex-wrap gap-1.5">
+                    {#each suggestions as item (item.text)}
+                      <li>
+                        <span role="presentation" on:mousedown|preventDefault><Button variant="secondary" size="sm" data-testid="properties-suggestion" class="h-7 px-2 text-xs font-medium normal-case tracking-normal" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+                <p class="{suggestions.length > 0 ? 'border-t border-[var(--border-subtle)] pt-2' : ''} px-1 text-xs text-[var(--text-tertiary)]">{$localizedText.properties.syntaxHint}</p>
+              </div>
+            {/if}
+          </div>
+          {#if keys.length > 0}
+            <div class="relative shrink-0" bind:this={columnsMenuRoot}>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="properties-columns-trigger"
+                aria-haspopup="true"
+                aria-expanded={columnsMenuOpen}
+                class="h-9 px-3 text-xs font-medium normal-case tracking-normal"
+                on:click={() => { columnsMenuOpen = !columnsMenuOpen; if (columnsMenuOpen) keyQuery = ''; }}
+              >
+                <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
+                <span>{$localizedText.properties.columns} ({columns?.length || 0})</span>
+              </Button>
+              {#if columnsMenuOpen}
+                <div class="rounded-ui absolute right-0 top-full z-30 mt-1.5 w-64 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-2xl" role="dialog" aria-label={$localizedText.properties.columns}>
+                  {#if keys.length > 6}
+                    <div class="mb-2">
+                      <SearchField
+                        data-testid="properties-column-search"
+                        bind:value={keyQuery}
+                        label={$localizedText.properties.findColumn}
+                        placeholder={$localizedText.properties.findColumn}
+                        clearLabel={$localizedText.header.closeSearch}
+                        size="sm"
+                        class="w-full monos-search-field"
+                      />
+                    </div>
+                  {/if}
+                  <ul class="max-h-64 space-y-0.5 overflow-y-auto">
+                    {#each popoverKeys as item (item.key)}
+                      {@const selected = columns?.includes(item.key)}
+                      <li>
+                        <button
+                          type="button"
+                          aria-pressed={selected}
+                          class="flex h-8 w-full items-center gap-2 rounded-ui px-2 text-left text-xs transition hover:bg-[var(--bg-secondary)] {selected ? 'font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+                          on:click={() => toggleColumn(item.key)}
+                        >
+                          <span class="flex h-4 w-4 shrink-0 items-center justify-center">
+                            {#if selected}
+                              <Check size="14" strokeWidth="1.7" aria-hidden="true" />
+                            {/if}
+                          </span>
+                          <span class="min-w-0 flex-1 truncate">{columnLabel(item.key)}</span>
+                          <span class="shrink-0 tabular-nums text-[var(--text-tertiary)]">{item.count}</span>
+                        </button>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {:else}
+        <!-- The suggestions float over what follows: taking room in the flow moved the table when the field lost focus, and the click that caused it landed on the wrong place. -->
+        <div class="relative" on:focusin={() => { searchFocused = true; }} on:focusout={() => { searchFocused = false; }}>
+          <SearchField
+            bind:value={query}
+            bind:inputEl={searchInput}
+            on:input={onQueryInput}
+            placeholder={$localizedText.properties.tableSearch}
+            label={$localizedText.properties.tableSearch}
+            clearLabel={$localizedText.header.closeSearch}
+            class="monos-search-field"
+            data-testid="properties-query"
+          />
+          {#if suggestions.length > 0 && searchFocused}
+            <ul class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
+              {#each suggestions as item (item.text)}
+                <li>
+                  <span role="presentation" on:mousedown|preventDefault><Button variant="secondary" size="sm" data-testid="properties-suggestion" class="normal-case" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+        <p class="text-xs text-[var(--text-tertiary)] max-sm:hidden">{$localizedText.properties.syntaxHint}</p>
+        <details class="text-xs text-[var(--text-tertiary)] sm:hidden">
+          <summary class="min-h-11 cursor-pointer py-2">{$localizedText.properties.syntaxTitle}</summary>
+          <p class="pb-2">{$localizedText.properties.syntaxHint}</p>
+        </details>
+      {/if}
     </div>
 
-    {#if keys.length > 0}
+    {#if !isCloud && keys.length > 0}
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={$localizedText.properties.columns}>
         <span class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.properties.columns}</span>
         {#each visibleKeys as item (item.key)}

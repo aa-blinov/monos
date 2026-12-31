@@ -207,6 +207,13 @@
 
   // --- Extended Cloud Integrations State ---
   let cssOpen = false;
+  let typographyAdvancedOpen = false;
+  let folderExportOpen = false;
+  let offlineOcrOpen = false;
+  let clipperOpen = false;
+  let emailOpen = false;
+  let pushOpen = false;
+  let e2eeOpen = false;
   let folderList = [];
   let selectedExportFolder = '';
   let offlineBusy = false;
@@ -1111,34 +1118,51 @@
                 value={$editorFontSize}
                 on:change={bindPrefSelect(editorFontSize, 'editorFontSize')}
               />
-              <SelectField
-                id="cloud-pref-tabs"
-                label={$localizedText.settings.tabsToSpaces}
-                options={tabsSelectOptions}
-                value={$tabsToSpaces}
-                on:change={bindPrefSelect(tabsToSpaces, 'tabsToSpaces')}
-              />
-              <SelectField
-                id="cloud-pref-note-mode"
-                label={$localizedText.settings.noteMode}
-                options={noteModeSelectOptions}
-                value={$noteMode}
-                on:change={bindPrefSelect(noteMode, 'noteMode')}
-              />
-              <SelectField
-                id="cloud-pref-content-width"
-                label={$localizedText.richEditor.contentWidth}
-                options={contentWidthSelectOptions}
-                value={$contentWidth}
-                on:change={bindPrefSelect(contentWidth, 'contentWidth')}
-              />
-              <SelectField
-                id="cloud-pref-line-height"
-                label={$localizedText.richEditor.lineHeight}
-                options={lineHeightSelectOptions}
-                value={$lineHeight}
-                on:change={bindPrefSelect(lineHeight, 'lineHeight')}
-              />
+            </div>
+
+            <div class="border-t border-[var(--monos-hairline)] pt-2">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-typography-advanced"
+                aria-expanded={typographyAdvancedOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                on:click={() => { typographyAdvancedOpen = !typographyAdvancedOpen; }}
+              >
+                <span>{$locale === 'ru' ? 'Дополнительные настройки редактора' : 'Advanced editor settings'}</span>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {typographyAdvancedOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if typographyAdvancedOpen}
+                <div class="grid grid-cols-1 gap-4 pb-2 pt-2 sm:grid-cols-2 sm:gap-6">
+                  <SelectField
+                    id="cloud-pref-tabs"
+                    label={$localizedText.settings.tabsToSpaces}
+                    options={tabsSelectOptions}
+                    value={$tabsToSpaces}
+                    on:change={bindPrefSelect(tabsToSpaces, 'tabsToSpaces')}
+                  />
+                  <SelectField
+                    id="cloud-pref-note-mode"
+                    label={$localizedText.settings.noteMode}
+                    options={noteModeSelectOptions}
+                    value={$noteMode}
+                    on:change={bindPrefSelect(noteMode, 'noteMode')}
+                  />
+                  <SelectField
+                    id="cloud-pref-content-width"
+                    label={$localizedText.richEditor.contentWidth}
+                    options={contentWidthSelectOptions}
+                    value={$contentWidth}
+                    on:change={bindPrefSelect(contentWidth, 'contentWidth')}
+                  />
+                  <SelectField
+                    id="cloud-pref-line-height"
+                    label={$localizedText.richEditor.lineHeight}
+                    options={lineHeightSelectOptions}
+                    value={$lineHeight}
+                    on:change={bindPrefSelect(lineHeight, 'lineHeight')}
+                  />
+                </div>
+              {/if}
             </div>
 
             <div class="border-t border-[var(--monos-hairline)] pt-2">
@@ -1149,7 +1173,7 @@
                 on:click={() => { cssOpen = !cssOpen; }}
               >
                 <span>{$locale === 'ru' ? 'Пользовательский CSS (userstyle)' : 'Custom CSS (userstyle)'}</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="transition-transform {cssOpen ? 'rotate-90' : ''}" />
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {cssOpen ? 'rotate-90' : ''}" aria-hidden="true" />
               </button>
               {#if cssOpen}
                 <div class="space-y-2 pb-2 pt-2">
@@ -1202,38 +1226,68 @@
             </p>
 
             {#if folderList.length > 0}
-              <div class="flex flex-wrap items-center gap-2 border-t border-[var(--monos-hairline)] pt-3">
-                <select
-                  class="h-8 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-2 text-xs text-ink"
-                  bind:value={selectedExportFolder}
-                  aria-label={$locale === 'ru' ? 'Папка для экспорта' : 'Folder to export'}
+              <div class="border-t border-[var(--monos-hairline)] pt-2">
+                <button
+                  type="button"
+                  data-testid="cloud-disclosure-folder-export"
+                  aria-expanded={folderExportOpen}
+                  class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                  on:click={() => { folderExportOpen = !folderExportOpen; }}
                 >
-                  {#each folderList as f (f)}<option value={f}>{f}</option>{/each}
-                </select>
-                <Button variant="secondary" size="sm" disabled={exportBusy} on:click={exportSelectedFolder}>
-                  {$locale === 'ru' ? 'Экспорт папки (.zip)' : 'Export folder (.zip)'}
-                </Button>
+                  <span>{$locale === 'ru' ? 'Экспорт отдельной папки' : 'Export single folder'}</span>
+                  <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {folderExportOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+                </button>
+                {#if folderExportOpen}
+                  <div class="flex flex-wrap items-center gap-2 pb-2 pt-2">
+                    <SelectField
+                      variant="boxed"
+                      size="sm"
+                      bind:value={selectedExportFolder}
+                      aria-label={$locale === 'ru' ? 'Папка для экспорта' : 'Folder to export'}
+                      options={folderList.map((f) => ({ value: f, label: f }))}
+                      class="w-48"
+                    />
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={exportBusy} on:click={exportSelectedFolder}>
+                      {$locale === 'ru' ? 'Экспорт папки (.zip)' : 'Export folder (.zip)'}
+                    </Button>
+                  </div>
+                {/if}
               </div>
             {/if}
 
-            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
-              <div class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Офлайн-хранилище и OCR' : 'Offline Vault & OCR'}</div>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button variant="secondary" size="sm" disabled={offlineBusy} loading={offlineBusy} on:click={runOfflineSync}>
-                  {$locale === 'ru' ? 'Сохранить для офлайна' : 'Cache vault offline'}
-                </Button>
-                <Button variant="quiet" size="sm" disabled={offlineBusy} on:click={clearOfflineData}>
-                  {$locale === 'ru' ? 'Очистить кэш' : 'Clear offline cache'}
-                </Button>
-                <Button variant="secondary" size="sm" disabled={ocrBusy} loading={ocrBusy} on:click={runOcrReindex}>
-                  {$locale === 'ru' ? 'Переиндексировать OCR' : 'Reindex OCR'}
-                </Button>
-              </div>
-              {#if offlineStatus}<p class="text-xs text-ink-soft">{offlineStatus}</p>{/if}
-              {#if ocrStatus}
-                <p class="text-xs text-ink-soft">
-                  OCR: PDF {ocrStatus.available?.pdf ? '✓' : 'no'}, Images {ocrStatus.available?.image ? '✓' : 'no'} ({ocrStatus.indexedCount || 0} indexed, {ocrStatus.pendingCount || 0} pending)
-                </p>
+            <div class="border-t border-[var(--monos-hairline)] pt-2">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-offline-ocr"
+                aria-expanded={offlineOcrOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                on:click={() => { offlineOcrOpen = !offlineOcrOpen; }}
+              >
+                <span>{$locale === 'ru' ? 'Офлайн-хранилище и OCR' : 'Offline vault and OCR'}</span>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {offlineOcrOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if offlineOcrOpen}
+                <div class="space-y-2 pb-2 pt-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={offlineBusy} loading={offlineBusy} on:click={runOfflineSync}>
+                      {$locale === 'ru' ? 'Сохранить для офлайна' : 'Cache vault offline'}
+                    </Button>
+                    <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={offlineBusy} on:click={clearOfflineData}>
+                      {$locale === 'ru' ? 'Очистить кэш' : 'Clear offline cache'}
+                    </Button>
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={ocrBusy} loading={ocrBusy} on:click={runOcrReindex}>
+                      {$locale === 'ru' ? 'Переиндексировать OCR' : 'Reindex OCR'}
+                    </Button>
+                  </div>
+                  {#if offlineStatus}<p class="text-xs text-ink-soft">{offlineStatus}</p>{/if}
+                  {#if ocrStatus}
+                    <p class="text-xs text-ink-soft">
+                      {$locale === 'ru'
+                        ? `OCR: PDF (${ocrStatus.available?.pdf ? 'да' : 'нет'}), изображения (${ocrStatus.available?.image ? 'да' : 'нет'}), в индексе: ${ocrStatus.indexedCount || 0}, в очереди: ${ocrStatus.pendingCount || 0}`
+                        : `OCR: PDF (${ocrStatus.available?.pdf ? 'yes' : 'no'}), images (${ocrStatus.available?.image ? 'yes' : 'no'}), indexed: ${ocrStatus.indexedCount || 0}, pending: ${ocrStatus.pendingCount || 0}`}
+                    </p>
+                  {/if}
+                </div>
               {/if}
             </div>
 
@@ -1516,47 +1570,73 @@
               />
             {/if}
 
-            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-clipper-section">
-              <h3 class="text-xs font-semibold text-ink">Web Clipper</h3>
-              <p class="text-xs text-ink-soft">
-                {$locale === 'ru'
-                  ? `Установите расширение из папки clipper/ и укажите адрес ${typeof window !== 'undefined' ? window.location.origin : ''} и токен ниже.`
-                  : `Load the clipper/ browser extension and paste ${typeof window !== 'undefined' ? window.location.origin : ''} plus a token below.`}
-              </p>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button variant="secondary" size="sm" disabled={clipperBusy} loading={clipperBusy} on:click={createClipperToken}>
-                  {$locale === 'ru' ? 'Создать токен Web Clipper' : 'Create Web Clipper token'}
-                </Button>
-              </div>
-              {#if clipperToken}
-                <FieldControl type="text" readonly value={clipperToken} aria-label="Web Clipper token" class="font-mono text-xs" />
+            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-clipper-section">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-clipper"
+                aria-expanded={clipperOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                on:click={() => { clipperOpen = !clipperOpen; }}
+              >
+                <span class="text-xs font-semibold text-ink">Web Clipper</span>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {clipperOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if clipperOpen}
+                <div class="space-y-2 pb-2 pt-2">
+                  <p class="text-xs text-ink-soft">
+                    {$locale === 'ru'
+                      ? `Установите расширение из папки clipper/ и укажите адрес ${typeof window !== 'undefined' ? window.location.origin : ''} и токен ниже`
+                      : `Load the clipper/ browser extension and paste ${typeof window !== 'undefined' ? window.location.origin : ''} plus a token below`}
+                  </p>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={clipperBusy} loading={clipperBusy} on:click={createClipperToken}>
+                      {$locale === 'ru' ? 'Создать токен Web Clipper' : 'Create Web Clipper token'}
+                    </Button>
+                  </div>
+                  {#if clipperToken}
+                    <FieldControl variant="boxed" size="sm" type="text" readonly value={clipperToken} aria-label="Web Clipper token" class="font-mono text-xs" />
+                  {/if}
+                  {#if clipperError}<Notice tone="danger">{clipperError}</Notice>{/if}
+                </div>
               {/if}
-              {#if clipperError}<Notice tone="danger">{clipperError}</Notice>{/if}
             </div>
 
-            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-email-section">
-              <h3 class="text-xs font-semibold text-ink">Email-to-Note</h3>
-              <div class="flex flex-wrap items-center gap-2">
-                {#key emailCheckboxNonce}
-                  <Checkbox id="cloud-email-enabled" checked={emailCfg.enabled} disabled={emailBusy} on:change={(e) => saveEmailConfig(e.target.checked)}>
-                    {$locale === 'ru' ? 'Принимать входящие письма' : 'Accept inbound emails'}
-                  </Checkbox>
-                {/key}
-                <FieldControl type="text" bind:value={emailCfg.folder} placeholder="Inbox" class="h-8 w-36 text-xs" />
-                <Button variant="secondary" size="sm" disabled={emailBusy} on:click={() => saveEmailConfig(emailCfg.enabled)}>
-                  {$locale === 'ru' ? 'Сохранить' : 'Save'}
-                </Button>
-                <Button variant="quiet" size="sm" disabled={emailBusy} on:click={rotateEmailToken}>
-                  {$locale === 'ru' ? 'Новый токен' : 'Rotate webhook'}
-                </Button>
-              </div>
-              {#if emailCfg.webhookUrl}
-                <FieldControl type="text" readonly value={emailCfg.webhookUrl} aria-label="Inbound email webhook URL" class="font-mono text-xs" />
-              {:else if emailCfg.tokenPrefix}
-                <p class="font-mono text-xs text-ink-soft">Token: {emailCfg.tokenPrefix}… ({emailCfg.webhookBase}/&lt;token&gt;)</p>
+            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-email-section">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-email"
+                aria-expanded={emailOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                on:click={() => { emailOpen = !emailOpen; }}
+              >
+                <span class="text-xs font-semibold text-ink">Email-to-Note</span>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {emailOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if emailOpen}
+                <div class="space-y-2 pb-2 pt-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    {#key emailCheckboxNonce}
+                      <Checkbox id="cloud-email-enabled" checked={emailCfg.enabled} disabled={emailBusy} on:change={(e) => saveEmailConfig(e.target.checked)}>
+                        {$locale === 'ru' ? 'Принимать входящие письма' : 'Accept inbound emails'}
+                      </Checkbox>
+                    {/key}
+                    <FieldControl variant="boxed" size="sm" type="text" bind:value={emailCfg.folder} placeholder="Inbox" class="w-36 text-xs" />
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={emailBusy} on:click={() => saveEmailConfig(emailCfg.enabled)}>
+                      {$locale === 'ru' ? 'Сохранить' : 'Save'}
+                    </Button>
+                    <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={emailBusy} on:click={rotateEmailToken}>
+                      {$locale === 'ru' ? 'Новый токен' : 'Rotate webhook'}
+                    </Button>
+                  </div>
+                  {#if emailCfg.webhookUrl}
+                    <FieldControl variant="boxed" size="sm" type="text" readonly value={emailCfg.webhookUrl} aria-label="Inbound email webhook URL" class="font-mono text-xs" />
+                  {:else if emailCfg.tokenPrefix}
+                    <p class="font-mono text-xs text-ink-soft">Token: {emailCfg.tokenPrefix}… ({emailCfg.webhookBase}/&lt;token&gt;)</p>
+                  {/if}
+                  {#if emailStatus}<p class="text-xs text-ink-soft">{emailStatus}</p>{/if}
+                  {#if emailError}<Notice tone="danger">{emailError}</Notice>{/if}
+                </div>
               {/if}
-              {#if emailStatus}<p class="text-xs text-ink-soft">{emailStatus}</p>{/if}
-              {#if emailError}<Notice tone="danger">{emailError}</Notice>{/if}
             </div>
           </Card>
         </section>
@@ -1795,57 +1875,88 @@
               </div>
             {/if}
 
-            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-push-section">
-              <h3 class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Push-уведомления о сроках' : 'Web Push Reminders'}</h3>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button variant="secondary" size="sm" disabled={pushBusy} loading={pushBusy} on:click={togglePushSubscription}>
-                  {pushSubscribed
-                    ? ($locale === 'ru' ? 'Отключить уведомления' : 'Disable notifications')
-                    : ($locale === 'ru' ? 'Включить уведомления' : 'Enable notifications')}
-                </Button>
-                {#if pushSubscribed}
-                  <Button variant="quiet" size="sm" disabled={pushBusy} on:click={sendPushTest}>
-                    {$locale === 'ru' ? 'Тестовое уведомление' : 'Send test'}
-                  </Button>
-                {/if}
-              </div>
-              {#if pushStatus}<p class="text-xs text-ink-soft">{pushStatus}</p>{/if}
-              {#if pushError}<Notice tone="danger">{pushError}</Notice>{/if}
+            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-push-section">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-push"
+                aria-expanded={pushOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                on:click={() => { pushOpen = !pushOpen; }}
+              >
+                <span class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Push-уведомления о сроках' : 'Web Push Reminders'}</span>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {pushOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if pushOpen}
+                <div class="space-y-2 pb-2 pt-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={pushBusy} loading={pushBusy} on:click={togglePushSubscription}>
+                      {pushSubscribed
+                        ? ($locale === 'ru' ? 'Отключить уведомления' : 'Disable notifications')
+                        : ($locale === 'ru' ? 'Включить уведомления' : 'Enable notifications')}
+                    </Button>
+                    {#if pushSubscribed}
+                      <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={pushBusy} on:click={sendPushTest}>
+                        {$locale === 'ru' ? 'Тестовое уведомление' : 'Send test'}
+                      </Button>
+                    {/if}
+                  </div>
+                  {#if pushStatus}<p class="text-xs text-ink-soft">{pushStatus}</p>{/if}
+                  {#if pushError}<Notice tone="danger">{pushError}</Notice>{/if}
+                </div>
+              {/if}
             </div>
 
-            <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-e2ee-section">
-              <h3 class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Сквозное шифрование (E2EE)' : 'Zero-Knowledge E2EE'}</h3>
-              <p class="text-xs text-ink-soft">
-                {$locale === 'ru'
-                  ? 'Шифрует содержимое заметок прямо в браузере (PBKDF2 + AES-256-GCM). Мастер-ключ живёт только в оперативной памяти.'
-                  : 'Encrypts note bodies in your browser (PBKDF2 + AES-256-GCM). The master key lives only in browser memory.'}
-              </p>
-              {#if $e2eeSession.unlocked}
-                <div class="flex flex-wrap items-center gap-2">
-                  <Badge tone="accent">Unlocked ({$e2eeSession.fingerprint})</Badge>
-                  <Checkbox id="cloud-e2ee-auto" checked={$e2eeSession.autoEncrypt} on:change={(e) => setE2eeAutoEncrypt(e.target.checked)}>
-                    {$locale === 'ru' ? 'Шифровать новые заметки' : 'Auto-encrypt new notes'}
-                  </Checkbox>
-                  <Button variant="secondary" size="sm" disabled={e2eeBusy} on:click={batchEncryptAllE2ee}>
-                    {$locale === 'ru' ? 'Зашифровать все' : 'Encrypt all notes'}
-                  </Button>
-                  <Button variant="quiet" size="sm" disabled={e2eeBusy} on:click={batchDecryptAllE2ee}>
-                    {$locale === 'ru' ? 'Расшифровать все' : 'Decrypt all notes'}
-                  </Button>
-                  <Button variant="quiet" size="sm" on:click={() => { lockE2eeSession(); e2eeStatus = ''; }}>
-                    {$locale === 'ru' ? 'Заблокировать' : 'Lock key'}
-                  </Button>
+            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-e2ee-section">
+              <button
+                type="button"
+                data-testid="cloud-disclosure-e2ee"
+                aria-expanded={e2eeOpen}
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                on:click={() => { e2eeOpen = !e2eeOpen; }}
+              >
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Сквозное шифрование (E2EE)' : 'Zero-Knowledge E2EE'}</span>
+                  {#if $e2eeSession.unlocked}
+                    <Badge tone="accent">{$locale === 'ru' ? 'Разблокирован' : 'Unlocked'}</Badge>
+                  {/if}
                 </div>
-              {:else}
-                <form class="flex flex-wrap items-center gap-2" on:submit|preventDefault={handleUnlockE2ee}>
-                  <FieldControl type="password" bind:value={e2eePassphrase} placeholder={$locale === 'ru' ? 'Мастер-пароль E2EE' : 'E2EE master passphrase'} class="h-8 w-56 text-xs" />
-                  <Button variant="primary" size="sm" type="submit" disabled={e2eeBusy || !e2eePassphrase}>
-                    {$locale === 'ru' ? 'Разблокировать ключ' : 'Unlock master key'}
-                  </Button>
-                </form>
+                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {e2eeOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+              </button>
+              {#if e2eeOpen}
+                <div class="space-y-2 pb-2 pt-2">
+                  <p class="text-xs text-ink-soft">
+                    {$locale === 'ru'
+                      ? 'Шифрует содержимое заметок прямо в браузере (PBKDF2 + AES-256-GCM). Мастер-ключ живёт только в оперативной памяти'
+                      : 'Encrypts note bodies in your browser (PBKDF2 + AES-256-GCM). The master key lives only in browser memory'}
+                  </p>
+                  {#if $e2eeSession.unlocked}
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Badge tone="accent">{$locale === 'ru' ? 'Разблокирован' : 'Unlocked'} ({$e2eeSession.fingerprint})</Badge>
+                      <Checkbox id="cloud-e2ee-auto" checked={$e2eeSession.autoEncrypt} on:change={(e) => setE2eeAutoEncrypt(e.target.checked)}>
+                        {$locale === 'ru' ? 'Шифровать новые заметки' : 'Auto-encrypt new notes'}
+                      </Checkbox>
+                      <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={batchEncryptAllE2ee}>
+                        {$locale === 'ru' ? 'Зашифровать все' : 'Encrypt all notes'}
+                      </Button>
+                      <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={batchDecryptAllE2ee}>
+                        {$locale === 'ru' ? 'Расшифровать все' : 'Decrypt all notes'}
+                      </Button>
+                      <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" on:click={() => { lockE2eeSession(); e2eeStatus = ''; }}>
+                        {$locale === 'ru' ? 'Заблокировать' : 'Lock key'}
+                      </Button>
+                    </div>
+                  {:else}
+                    <form class="flex flex-wrap items-center gap-2" on:submit|preventDefault={handleUnlockE2ee}>
+                      <FieldControl variant="boxed" size="sm" type="password" bind:value={e2eePassphrase} placeholder={$locale === 'ru' ? 'Мастер-пароль E2EE' : 'E2EE master passphrase'} class="w-56 text-xs" />
+                      <Button variant="primary" size="sm" class="normal-case tracking-normal font-medium" type="submit" disabled={e2eeBusy || !e2eePassphrase}>
+                        {$locale === 'ru' ? 'Разблокировать ключ' : 'Unlock master key'}
+                      </Button>
+                    </form>
+                  {/if}
+                  {#if e2eeStatus}<p class="text-xs text-ink-soft">{e2eeStatus}</p>{/if}
+                  {#if e2eeError}<Notice tone="danger">{e2eeError}</Notice>{/if}
+                </div>
               {/if}
-              {#if e2eeStatus}<p class="text-xs text-ink-soft">{e2eeStatus}</p>{/if}
-              {#if e2eeError}<Notice tone="danger">{e2eeError}</Notice>{/if}
             </div>
 
             {#if desktopBridge}

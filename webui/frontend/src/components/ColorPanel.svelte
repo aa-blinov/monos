@@ -18,21 +18,23 @@
 </script>
 
 <div use:focusAction role="group" aria-label={$localizedText.editor.noteColor} data-testid="property-panel" data-panel="color" class="{panelClass} sm:left-auto sm:right-0">
-  <p class={labelClass}>{$localizedText.editor.noteColor}</p>
-  <div class="flex flex-wrap items-center gap-2">
+  <div class="mb-2 flex items-center justify-between gap-2">
+    <p class="{labelClass} !mb-0">{$localizedText.editor.noteColor}</p>
     <Button
-      variant={value === '' ? 'secondary' : 'text'}
+      variant={value === '' ? 'secondary' : 'quiet'}
       size="sm"
       aria-pressed={value === ''}
       disabled={saving}
-      class="{value === '' ? 'ui-selected' : ''}"
+      class="h-6 px-2 text-xs font-medium normal-case tracking-normal {value === '' ? 'ui-selected' : ''}"
       on:click={() => dispatch('pick', '')}
     >{$localizedText.editor.noColor}</Button>
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5">
     {#each options as color}
       <IconButton
         bare
         tooltipText=""
-        class="h-8 w-8 shrink-0 rounded-ui border-2 transition hover:scale-105 max-sm:h-11 max-sm:w-11 {value === color ? 'border-accent-text' : 'border-transparent'}"
+        class="h-7 w-7 shrink-0 rounded-ui border-2 transition hover:scale-105 max-sm:h-11 max-sm:w-11 {value === color ? 'border-accent-text' : 'border-transparent'}"
         style="background: {color};"
         disabled={saving}
         label={$localizedText.app.board.applyColor(color)}

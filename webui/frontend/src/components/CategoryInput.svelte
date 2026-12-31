@@ -129,7 +129,7 @@
       id={listId}
       role="listbox"
       aria-label={listLabel}
-      class="mt-1 max-h-48 w-full overflow-y-auto rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] py-1"
+      class="mt-1.5 max-h-44 w-full overflow-y-auto border-t border-[var(--border-subtle)] pt-1"
     >
       {#each options as item, index (item.name)}
         <li

@@ -11,6 +11,6 @@
   export let focusAction;
 </script>
 
-<div use:focusAction role="dialog" aria-label={$localizedText.lock.title} data-testid="property-panel" data-panel="lock" class="{panelClass} sm:left-auto sm:right-0 sm:!w-96">
+<div use:focusAction role="dialog" aria-label={$localizedText.lock.title} data-testid="property-panel" data-panel="lock" class="{panelClass} sm:left-auto sm:right-0 sm:!w-80">
   <NoteLock {filePath} {locked} {unlocked} on:changed />
 </div>

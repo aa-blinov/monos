@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, FieldControl, IconButton, SelectField, Spinner } from '@monos/ui';
-  import { Copy, ExternalLink, Globe, Link2, Trash2, UserPlus, Users } from 'lucide-svelte';
+  import { ChevronRight, Copy, ExternalLink, Globe, Link2, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
   import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
@@ -32,6 +32,7 @@
   let expiresInDays = '';
   let shareLang = 'ru';
   let copied = false;
+  let optionsOpen = false;
 
   $: isOwner = $cloudSession.user?.role === 'owner';
   $: isRu = $locale === 'ru';
@@ -59,6 +60,8 @@
         langLabel: 'Язык страницы',
         protected: 'Защищена паролем',
         publishFolder: 'Опубликовать или открыть весь раздел',
+        publicLinkHint: 'Создаст публичную ссылку только для чтения',
+        moreOptions: 'Дополнительные параметры',
       }
     : {
         title: 'Share note',
@@ -83,6 +86,8 @@
         langLabel: 'Page language',
         protected: 'Password protected',
         publishFolder: 'Share or publish entire section',
+        publicLinkHint: 'Creates a read-only public link',
+        moreOptions: 'More options',
       };
 
   $: permissionOptions = [
@@ -244,7 +249,7 @@
   $: void loadShare(noteId);
 </script>
 
-<div use:focusAction role="dialog" aria-label={labels.title} data-testid="property-panel" data-panel="share" class="{panelClass} w-96 max-sm:w-auto sm:left-auto sm:right-0">
+<div use:focusAction role="dialog" aria-label={labels.title} data-testid="property-panel" data-panel="share" class="{panelClass} w-80 max-sm:w-auto sm:left-auto sm:right-0">
   <p class={labelClass}><Link2 size="12" strokeWidth="1.7" class="mr-1 inline" aria-hidden="true" />{labels.title}</p>
 
   <div class="mb-3 grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
@@ -359,23 +364,40 @@
       </div>
     </div>
   {:else}
-    <form class="space-y-2" on:submit|preventDefault={createShare}>
-      <FieldControl variant="boxed" size="sm" type="password" bind:value={password} placeholder={labels.passwordPlaceholder} class="w-full" />
-      <div class="grid grid-cols-2 gap-2">
-        <FieldControl variant="boxed" size="sm" type="number" min="1" max="3650" bind:value={expiresInDays} placeholder={labels.daysPlaceholder} class="w-full" />
-        <SelectField
-          variant="boxed"
-          size="sm"
-          aria-label={labels.langLabel}
-          bind:value={shareLang}
-          options={[
-            { value: 'ru', label: 'Русский' },
-            { value: 'en', label: 'English' },
-          ]}
-          class="w-full"
-        />
+    <form class="space-y-2.5" on:submit|preventDefault={createShare}>
+      <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{labels.publicLinkHint}</p>
+      <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 w-full font-medium normal-case tracking-normal">{labels.create}</Button>
+      <div class="border-t border-[var(--border-subtle)] pt-1.5">
+        <button
+          type="button"
+          data-testid="share-link-options-toggle"
+          aria-expanded={optionsOpen}
+          class="flex h-7 w-full items-center justify-between gap-2 rounded-ui px-1 text-left text-xs text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+          on:click={() => { optionsOpen = !optionsOpen; }}
+        >
+          <span>{labels.moreOptions}</span>
+          <ChevronRight size="14" strokeWidth="1.7" class="shrink-0 transition-transform {optionsOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+        </button>
+        {#if optionsOpen}
+          <div class="mt-2 space-y-2">
+            <FieldControl variant="boxed" size="sm" type="password" bind:value={password} placeholder={labels.passwordPlaceholder} class="w-full" />
+            <div class="grid grid-cols-2 gap-2">
+              <FieldControl variant="boxed" size="sm" type="number" min="1" max="3650" bind:value={expiresInDays} placeholder={labels.daysPlaceholder} class="w-full" />
+              <SelectField
+                variant="boxed"
+                size="sm"
+                aria-label={labels.langLabel}
+                bind:value={shareLang}
+                options={[
+                  { value: 'ru', label: 'Русский' },
+                  { value: 'en', label: 'English' },
+                ]}
+                class="w-full"
+              />
+            </div>
+          </div>
+        {/if}
       </div>
-      <Button variant="primary" size="sm" type="submit" disabled={busy} class="w-full font-medium normal-case tracking-normal">{labels.create}</Button>
     </form>
   {/if}
 

@@ -24,5 +24,5 @@
     on:open
     on:commit
   />
-  <p class="mt-2 max-w-[16rem] text-[length:var(--text-whisper)] leading-relaxed text-[var(--text-tertiary)]">{$localizedText.editor.folderHint}</p>
+  <p class="mt-2 text-[length:var(--text-whisper)] leading-relaxed text-[var(--text-tertiary)]">{$localizedText.editor.folderHint}</p>
 </div>

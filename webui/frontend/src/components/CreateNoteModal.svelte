@@ -5,7 +5,8 @@
   import { createNoteRequest } from '../lib/sidebar-api.js';
   import { loadFileContent, restoreNoteRequest } from '../lib/editor-api.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { Button, Card, FieldControl, Modal, Portal } from '@monos/ui';
+  import { Button, FieldControl, Modal, Portal } from '@monos/ui';
+  import { CalendarDays, LayoutTemplate } from 'lucide-svelte';
 
   export let open = false;
   export let category = '';
@@ -209,97 +210,72 @@
 {#if open}
   <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
     title={$localizedText.sidebar.modals.newNote}
-    widthClass="w-[min(92vw,40rem)]"
+    widthClass="w-[min(92vw,28rem)]"
     closeOnEscape={true}
     on:close={onClose}
   >
-    <div class="space-y-6">
-      <section>
-        <div class="mb-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
-          {$localizedText.sidebar.modals.createStart}
-        </div>
-        <div class="grid gap-2 sm:grid-cols-3">
-          <Card
-            as="button"
+    <div>
+      <label for="create-note-title" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.modals.title}</label>
+      <FieldControl
+        id="create-note-title"
+        variant="boxed"
+        size="md"
+        bind:inputEl={titleInput}
+        type="text"
+        bind:value={newNoteTitle}
+        on:input={() => { createError = ''; duplicatePath = ''; trashedPath = ''; }}
+        placeholder={$localizedText.sidebar.modals.noteTitlePlaceholder}
+      />
+      <p class="mt-2 text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.titleHint}</p>
+      {#if titleProblem && titleProblem !== 'empty'}
+        <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(titleProblem)}</p>
+      {/if}
+      {#if createError}
+        <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{createError}</p>
+        {#if trashedPath}
+          <div class="mt-2 flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={restoreTrashedNote} disabled={restoring} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
+            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={createNumberedCopy} data-testid="create-another-name">{$localizedText.sidebar.modals.createAnotherName(`${newNoteTitle.trim()} 2`)}</Button>
+          </div>
+        {:else if duplicatePath}
+          <div class="mt-2 flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={openExistingNote}>{$localizedText.sidebar.modals.openExisting}</Button>
+            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
+          </div>
+        {/if}
+      {/if}
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal"
+          on:click={createToday}
+          disabled={isCreating}
+        >
+          <CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span>{$localizedText.sidebar.modals.todayNote}</span>
+        </Button>
+        {#if caps.templates}
+          <Button
             type="button"
-            interactive
-            padding="none"
-            class="w-full min-h-24 flex flex-col items-start justify-start gap-0 p-4 normal-case rounded-ui border border-[var(--text-primary)] bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] p-4 text-left transition hover:border-[var(--text-primary)]"
-            on:click={() => titleInput?.focus()}
-          >
-            <span class="block text-sm font-semibold">{$localizedText.sidebar.modals.blankNote}</span>
-            <span class="mt-2 block text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.blankNoteHint}</span>
-            <!-- The card the «Создать» button makes. Without the mark, three cards of one weight left a person guessing
-                 what would appear after the press. On its own line: beside the title it wrapped the title in two. -->
-            <span class="mt-auto block pt-2">
-              <span class="inline-block rounded-ui bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] normal-case text-[var(--text-secondary)]" data-testid="create-default-badge">{ $localizedText.sidebar.modals.createDefault }</span>
-            </span>
-          </Card>
-          <Card
-            as="button"
-            type="button"
-            interactive
-            padding="none"
-            class="w-full min-h-24 flex flex-col items-start justify-start gap-0 p-4 normal-case rounded-ui border border-[var(--border-subtle)] p-4 text-left transition hover:border-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] disabled:opacity-40"
-            on:click={createToday}
-            disabled={isCreating}
-          >
-            <span class="block text-sm font-semibold">{$localizedText.sidebar.modals.todayNote}</span>
-            <span class="mt-2 block text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.todayNoteHint}</span>
-          </Card>
-          {#if caps.templates}
-          <Card
-            as="button"
-            type="button"
-            interactive
-            padding="none"
-            class="w-full min-h-24 flex flex-col items-start justify-start gap-0 p-4 normal-case rounded-ui border border-[var(--border-subtle)] p-4 text-left transition hover:border-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+            variant="secondary"
+            size="sm"
+            class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal"
             on:click={pickTemplate}
           >
-            <span class="block text-sm font-semibold">{$localizedText.sidebar.modals.fromTemplate}</span>
-            <span class="mt-2 block text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.fromTemplateHint}</span>
-          </Card>
-          {/if}
-        </div>
-      </section>
-      <div>
-        <label for="create-note-title" class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.title}</label>
-        <FieldControl
-          id="create-note-title"
-          bind:inputEl={titleInput}
-          type="text"
-          bind:value={newNoteTitle}
-          on:input={() => { createError = ''; duplicatePath = ''; trashedPath = ''; }}
-          placeholder={$localizedText.sidebar.modals.noteTitlePlaceholder}
-        />
-        <p class="mt-3 max-w-lg text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.titleHint}</p>
-        <p class="mt-1 max-w-lg text-xs leading-relaxed text-[var(--text-tertiary)]" data-testid="create-default-hint">{$localizedText.sidebar.modals.createDefaultHint}</p>
-        {#if titleProblem && titleProblem !== 'empty'}
-          <p role="alert" class="mt-3 max-w-lg text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(titleProblem)}</p>
-        {/if}
-        {#if createError}
-          <p role="alert" class="mt-3 max-w-lg text-xs leading-relaxed text-[var(--red-text)]">{createError}</p>
-          {#if trashedPath}
-            <div class="mt-3 flex flex-wrap gap-3">
-              <Button variant="secondary" size="md" on:click={restoreTrashedNote} disabled={restoring} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
-              <Button variant="secondary" size="md" on:click={createNumberedCopy} data-testid="create-another-name">{$localizedText.sidebar.modals.createAnotherName(`${newNoteTitle.trim()} 2`)}</Button>
-            </div>
-          {:else if duplicatePath}
-            <div class="mt-3 flex flex-wrap gap-3">
-              <Button variant="secondary" size="sm" on:click={openExistingNote}>{$localizedText.sidebar.modals.openExisting}</Button>
-              <Button variant="secondary" size="sm" on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
-            </div>
-          {/if}
+            <LayoutTemplate size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.sidebar.modals.fromTemplate}</span>
+          </Button>
         {/if}
       </div>
     </div>
-    <!-- The pair sits at the right edge, where the eye looks for the end of a form, and the words keep air inside their
-         frames: `!px-0` was left from the days of the modal footer's own look, and «ОТМЕНА» ran into its border. -->
-    <div class="mt-8 flex flex-wrap items-center justify-end gap-3">
-      <Button variant="secondary" size="lg" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
+    <div class="mt-6 flex items-center justify-end gap-2">
+      <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
       <Button
         variant="primary"
-        size="lg"
+        size="sm"
+        class="h-8 px-3 text-xs font-semibold normal-case tracking-normal"
         on:click={submitCreateNote}
         disabled={isCreating || blockedName}
       >

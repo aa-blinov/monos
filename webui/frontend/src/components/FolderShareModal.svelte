@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, FieldControl, IconButton, Modal, Portal, SelectField, Spinner } from '@monos/ui';
-  import { Copy, ExternalLink, Globe, Trash2, UserPlus, Users } from 'lucide-svelte';
+  import { ChevronRight, Copy, ExternalLink, Globe, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
   import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
@@ -33,6 +33,7 @@
   let pubAllowCopy = true;
   let pubLang = 'ru';
   let pubCustomDomain = '';
+  let publishOptionsOpen = false;
 
   $: cleanFolder = String(folderPath || '').replace(/^notes\/?/, '').replace(/\/+$/, '');
   $: isOwner = $cloudSession.user?.role === 'owner';
@@ -66,6 +67,7 @@
         copied: 'Скопировано',
         open: 'Открыть',
         protected: 'Под паролем',
+        moreOptions: 'Дополнительные параметры',
       }
     : {
         title: cleanFolder ? `Share "${cleanFolder}"` : 'Share folder',
@@ -95,6 +97,7 @@
         copied: 'Copied',
         open: 'Open',
         protected: 'Password protected',
+        moreOptions: 'More options',
       };
 
   async function loadFolderShares() {
@@ -306,7 +309,7 @@
         <form class="space-y-2" on:submit|preventDefault={createShare}>
           <FieldControl
             variant="boxed"
-            size="md"
+            size="sm"
             type="email"
             bind:value={shareEmail}
             placeholder="name@example.com"
@@ -316,7 +319,7 @@
           <div class="flex items-center gap-2">
             <SelectField
               variant="boxed"
-              size="md"
+              size="sm"
               bind:value={sharePermission}
               options={[
                 { value: 'write', label: labels.readWrite },
@@ -327,10 +330,10 @@
             />
             <Button
               variant="primary"
-              size="md"
+              size="sm"
               type="submit"
               disabled={busy || !shareEmail.trim()}
-              class="shrink-0 font-medium normal-case tracking-normal"
+              class="h-7 shrink-0 px-3 text-xs font-medium normal-case tracking-normal"
             >{labels.shareBtn}</Button>
           </div>
         </form>
@@ -402,31 +405,47 @@
         </div>
       {:else}
         <form class="space-y-3" on:submit|preventDefault={publishSection}>
-          <FieldControl variant="boxed" size="md" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <FieldControl variant="boxed" size="md" type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="w-full" />
-            <FieldControl variant="boxed" size="md" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="w-full" />
+          <FieldControl variant="boxed" size="sm" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
+          <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 w-full font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
+          <div class="border-t border-[var(--border-subtle)] pt-1.5">
+            <button
+              type="button"
+              data-testid="folder-publish-options-toggle"
+              aria-expanded={publishOptionsOpen}
+              class="flex h-7 w-full items-center justify-between gap-2 rounded-ui px-1 text-left text-xs text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+              on:click={() => { publishOptionsOpen = !publishOptionsOpen; }}
+            >
+              <span>{labels.moreOptions}</span>
+              <ChevronRight size="14" strokeWidth="1.7" class="shrink-0 transition-transform {publishOptionsOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+            </button>
+            {#if publishOptionsOpen}
+              <div class="mt-2 space-y-2.5">
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <FieldControl variant="boxed" size="sm" type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="w-full" />
+                  <FieldControl variant="boxed" size="sm" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="w-full" />
+                </div>
+                <SelectField
+                  variant="boxed"
+                  size="sm"
+                  aria-label={labels.publishLang}
+                  bind:value={pubLang}
+                  options={[
+                    { value: 'ru', label: 'Русский' },
+                    { value: 'en', label: 'English' },
+                  ]}
+                  class="w-full"
+                />
+                <div class="space-y-1">
+                  <FieldControl variant="boxed" size="sm" type="text" bind:value={pubCustomDomain} placeholder={labels.publishDomain} class="w-full" data-testid="folder-publish-domain" />
+                  <p class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{labels.publishDomainHint}</p>
+                </div>
+                <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <input type="checkbox" bind:checked={pubAllowCopy} />
+                  <span>{labels.publishAllowCopy}</span>
+                </label>
+              </div>
+            {/if}
           </div>
-          <SelectField
-            variant="boxed"
-            size="md"
-            aria-label={labels.publishLang}
-            bind:value={pubLang}
-            options={[
-              { value: 'ru', label: 'Русский' },
-              { value: 'en', label: 'English' },
-            ]}
-            class="w-full"
-          />
-          <div class="space-y-1">
-            <FieldControl variant="boxed" size="md" type="text" bind:value={pubCustomDomain} placeholder={labels.publishDomain} class="w-full" data-testid="folder-publish-domain" />
-            <p class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{labels.publishDomainHint}</p>
-          </div>
-          <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-            <input type="checkbox" bind:checked={pubAllowCopy} />
-            <span>{labels.publishAllowCopy}</span>
-          </label>
-          <Button variant="primary" size="md" type="submit" disabled={busy} class="w-full font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
         </form>
       {/if}
     </div>

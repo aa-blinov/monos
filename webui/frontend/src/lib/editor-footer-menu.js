@@ -73,14 +73,16 @@ export function buildFooterMenuItems({
     !locked
       ? { value: 'favorite', label: favorite ? text.favoriteRemove : text.favoriteAdd, icon: Star, iconProps: { fill: favorite ? 'currentColor' : 'none' }, testid: 'menu-favorite' }
       : null,
-    { separator: true, value: 'sep-state' },
-    // The note itself: its fields, its colour, its lock. The footer row has none of these on a phone,
-    // so they are named here.
-    { value: 'fields', label: propertiesTitle, icon: SlidersHorizontal, testid: 'menu-fields' },
-    { value: 'color', label: text.noteColor, icon: Palette, testid: 'toggle-note-color' },
     cloudMode && !locked && hasPath && Share2
       ? { value: 'share', label: text.shareNote || 'Share link', icon: Share2, testid: 'menu-share' }
       : null,
+    { separator: true, value: 'sep-state' },
+    // The note itself: its fields, its colour, its lock. In Cloud mode fields and related already
+    // live directly in the properties table under the title, so they are omitted here.
+    !cloudMode
+      ? { value: 'fields', label: propertiesTitle, icon: SlidersHorizontal, testid: 'menu-fields' }
+      : null,
+    { value: 'color', label: text.noteColor, icon: Palette, testid: 'toggle-note-color' },
     { value: 'lock', label: text.lockMenu, icon: Lock, testid: 'menu-lock' },
     { separator: true, value: 'sep-note' },
     hasPath && !inConflict
@@ -102,7 +104,7 @@ export function buildFooterMenuItems({
     hasPath && !phone && canReveal
       ? { value: 'reveal-file', label: text.showFileInFinder, icon: FolderOpen, testid: 'menu-reveal-file' }
       : null,
-    relatedCount > 0
+    !cloudMode && relatedCount > 0
       ? { value: 'related', label: text.localNavigation, icon: Link2, testid: 'menu-related' }
       : null,
     // The terminal stays wherever the shell is: a narrowed desktop window still runs commands, and

@@ -30,6 +30,14 @@
 </div>
 
 <style>
+  :global([data-panel="tags"] label:empty) {
+    display: none;
+  }
+  @media (min-width: 640px) {
+    :global([data-panel="tags"] [role="group"]) {
+      min-height: 2rem;
+    }
+  }
   @media (max-width: 639px) {
     :global([data-panel="tags"] [role="group"] button) {
       min-width: 2.25rem;

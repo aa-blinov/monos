@@ -2432,20 +2432,22 @@
     on:close={() => showBulkTagPrompt = false}
   >
     <div class="space-y-3">
-      <p class="text-sm text-[var(--text-secondary)]">{$localizedText.sidebar.modals.tagHint}</p>
+      <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.modals.tagHint}</p>
       <FieldControl
         data-testid="bulk-tag-input"
+        variant="boxed"
+        size="md"
         type="text"
         placeholder={$localizedText.sidebar.modals.tagPlaceholder}
         bind:value={bulkTagValue}
         on:keydown={(e) => { if (e.key === 'Enter') applyBulkTag(); }}
       />
       {#if bulkError}
-        <p class="text-sm text-[var(--red-text)]">{bulkError}</p>
+        <p class="text-xs text-[var(--red-text)]">{bulkError}</p>
       {/if}
-      <div class="flex gap-2">
-        <Button variant="primary" size="md" data-testid="bulk-tag-apply" disabled={bulkBusy || !bulkTagValue.trim()} class="flex-1" on:click={applyBulkTag}>{$localizedText.sidebar.context.addTag}</Button>
-        <Button variant="secondary" size="md" class="flex-1" on:click={() => showBulkTagPrompt = false}>{$localizedText.editor.cancel}</Button>
+      <div class="mt-6 flex items-center justify-end gap-2 pt-2">
+        <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal" on:click={() => showBulkTagPrompt = false}>{$localizedText.editor.cancel}</Button>
+        <Button variant="primary" size="sm" data-testid="bulk-tag-apply" disabled={bulkBusy || !bulkTagValue.trim()} class="h-8 px-3 text-xs font-semibold normal-case tracking-normal" on:click={applyBulkTag}>{$localizedText.sidebar.context.addTag}</Button>
       </div>
     </div>
   </Modal></Portal>
@@ -2485,17 +2487,17 @@
 {#if showCreateFolderModal}
   <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.modals.newSection} closeOnEscape={true} on:close={() => showCreateFolderModal = false}>
       <div>
-        <label for="folder-name" class="block text-xs uppercase text-[var(--text-secondary)] mb-2 tracking-[0.12em]">{$localizedText.sidebar.modals.folderName}</label>
-        <FieldControl id="folder-name" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { if (e.key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showCreateFolderModal = false; } }} />
+        <label for="folder-name" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.modals.folderName}</label>
+        <FieldControl id="folder-name" variant="boxed" size="md" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { if (e.key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showCreateFolderModal = false; } }} />
         {#if folderNameProblem && folderNameProblem !== 'empty'}
-          <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(folderNameProblem)}</p>
+          <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(folderNameProblem)}</p>
         {:else if folderError}
-          <p role="alert" class="mt-3 text-xs leading-relaxed text-[var(--red-text)]">{folderError}</p>
+          <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{folderError}</p>
         {/if}
       </div>
-      <div class="flex gap-6 mt-8">
-        <Button variant="secondary" size="md" class="flex-1" on:click={() => showCreateFolderModal = false}>{$localizedText.sidebar.modals.cancel}</Button>
-        <Button variant="primary" size="md" class="flex-1" on:click={createFolder} disabled={isCreating || !newFolderNameInput.trim() || Boolean(folderNameProblem)}>
+      <div class="mt-6 flex items-center justify-end gap-2">
+        <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal" on:click={() => showCreateFolderModal = false}>{$localizedText.sidebar.modals.cancel}</Button>
+        <Button variant="primary" size="sm" class="h-8 px-3 text-xs font-semibold normal-case tracking-normal" on:click={createFolder} disabled={isCreating || !newFolderNameInput.trim() || Boolean(folderNameProblem)}>
           {isCreating ? $localizedText.sidebar.modals.creating : $localizedText.sidebar.modals.create}
         </Button>
       </div>

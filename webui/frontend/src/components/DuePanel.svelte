@@ -1,8 +1,8 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
-  import { CalendarDays, Clock, X } from 'lucide-svelte';
-  import { localizedText } from '../lib/strings.js';
+  import { CalendarDays, X } from 'lucide-svelte';
+  import { locale, localizedText } from '../lib/strings.js';
   import { combineDueValue, splitDueValue } from '../lib/due-input.js';
 
   /** The due text as typed, two-way: the editor commits it on blur/Enter. */
@@ -27,6 +27,7 @@
   // The calendar is the system's own date picker; the text field stays for any other date.
   const DUE_QUICK_DAYS = [0, 1, 7];
   let dateInputEl;
+  let timeOpen = false;
   function isoDayFromToday(days) {
     const day = new Date();
     day.setDate(day.getDate() + days);
@@ -55,8 +56,10 @@
 <div use:focusAction role="dialog" aria-label={$localizedText.editor.propertyDue} data-testid="property-panel" data-panel="due" class="{panelClass} sm:left-auto sm:right-0">
   <p class={labelClass}>{$localizedText.editor.propertyDue}</p>
   <div class="flex items-center gap-2">
-    <div class="relative flex items-center">
+    <div class="relative flex min-w-0 flex-1 items-center">
       <FieldControl
+        variant="boxed"
+        size="sm"
         type="text"
         inputmode="numeric"
         data-testid="property-due"
@@ -65,7 +68,7 @@
         placeholder={$localizedText.editor.dueFormat}
         bind:value
         bind:inputEl
-        class="h-8 w-36 pr-8 text-xs max-sm:pr-12 {invalid ? '!border-[var(--red)] text-[var(--red-text)]' : ''}"
+        class="w-full pr-8 text-xs max-sm:pr-12 {invalid ? '!border-[var(--red)] text-[var(--red-text)]' : ''}"
       />
       {#if value}
         <IconButton
@@ -73,7 +76,7 @@
           tooltipText=""
           data-testid="clear-due"
           label={$localizedText.editor.dueClear}
-          class="absolute right-1 h-8 w-8 text-[var(--text-secondary)] hover:text-[var(--text-primary)] max-sm:h-11 max-sm:w-11"
+          class="absolute right-1 h-6 w-6 text-[var(--text-secondary)] hover:text-[var(--text-primary)] max-sm:h-11 max-sm:w-11"
           on:click={() => dispatch('clear')}
         >
           <X size="12" strokeWidth="1.7" aria-hidden="true" />
@@ -84,33 +87,34 @@
       <span
         data-testid="due-label"
         data-status={status}
-        class="shrink-0 whitespace-nowrap rounded-ui px-2.5 py-1 text-[length:var(--text-whisper-lg)] uppercase {status === 'overdue' ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : status === 'today' ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : 'text-[var(--text-tertiary)]'} tracking-[0.12em]"
+        class="shrink-0 whitespace-nowrap rounded-ui px-2 py-0.5 text-xs font-medium normal-case tracking-normal {status === 'overdue' ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : status === 'today' ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : 'bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)]'}"
       >
         {label}
       </span>
     {/if}
   </div>
   <!-- Two by two: in a row the popover's width left "Через неделю" alone on a line. -->
-  <div class="mt-2 grid grid-cols-2 items-center justify-items-start gap-1.5">
+  <div class="mt-2 grid grid-cols-2 gap-1.5">
     {#each DUE_QUICK_DAYS as days}
       <Button
         type="button"
         data-testid="due-quick"
         aria-pressed={parsedDue.date === isoDayFromToday(days)}
-        variant={parsedDue.date === isoDayFromToday(days) ? 'secondary' : 'text'}
+        variant={parsedDue.date === isoDayFromToday(days) ? 'secondary' : 'quiet'}
         size="sm"
-        class="{parsedDue.date === isoDayFromToday(days) ? 'ui-selected' : ''}"
+        class="h-7 w-full justify-start px-2 text-xs font-medium normal-case tracking-normal {parsedDue.date === isoDayFromToday(days) ? 'ui-selected' : ''}"
         on:click={() => pickDate(isoDayFromToday(days))}
       >{$localizedText.editor.dueQuick[days]}</Button>
     {/each}
-    <span class="relative">
+    <span class="relative block">
       <Button
         type="button"
         data-testid="due-calendar"
-        variant="secondary"
+        variant="quiet"
         size="sm"
+        class="h-7 w-full justify-start px-2 text-xs font-medium normal-case tracking-normal"
         on:click={openCalendar}
-      ><CalendarDays size="12" strokeWidth="1.7" aria-hidden="true" />{$localizedText.editor.dueCalendar}</Button>
+      ><CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.editor.dueCalendar}</Button>
       <FieldControl
         bare
         type="date"
@@ -123,17 +127,29 @@
       />
     </span>
   </div>
-  <div class="mt-2 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2">
-    <Clock size="12" strokeWidth="1.7" aria-hidden="true" class="shrink-0 text-[var(--text-tertiary)]" />
-    <input
-      type="time"
-      data-testid="due-time"
-      value={parsedDue.time}
-      aria-label="Reminder time"
-      class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none"
-      on:change={(event) => pickTime(event.currentTarget.value)}
-    />
-  </div>
+  {#if date || timeOpen}
+    <div class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+      <span class="text-xs text-[var(--text-tertiary)]">{$locale === 'ru' ? 'Время' : 'Time'}</span>
+      <input
+        type="time"
+        data-testid="due-time"
+        value={parsedDue.time}
+        aria-label={$locale === 'ru' ? 'Время напоминания' : 'Reminder time'}
+        class="h-7 w-28 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none"
+        on:change={(event) => pickTime(event.currentTarget.value)}
+      />
+    </div>
+  {:else}
+    <div class="mt-1.5 border-t border-[var(--border-subtle)] pt-1.5">
+      <Button
+        type="button"
+        variant="quiet"
+        size="sm"
+        class="h-7 px-1 text-xs font-medium normal-case tracking-normal"
+        on:click={() => { timeOpen = true; }}
+      >{$locale === 'ru' ? '+ Время' : '+ Time'}</Button>
+    </div>
+  {/if}
   {#if invalid}
     <p role="alert" class="mt-2 text-[length:var(--text-whisper-lg)] text-[var(--red-text)]">{$localizedText.editor.dueInvalid}</p>
   {/if}

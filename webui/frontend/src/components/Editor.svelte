@@ -2696,12 +2696,14 @@
 {/if}
 
 {#if imageRename}
-  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.editor.renameImageTitle} widthClass="w-[90%] lg:w-[30rem]" closeOnEscape={true} on:close={() => imageRename = null}>
-    <div class="space-y-6">
-      <p class="text-sm leading-relaxed text-[var(--text-secondary)]">
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.editor.renameImageTitle} widthClass="w-[min(92vw,28rem)]" closeOnEscape={true} on:close={() => imageRename = null}>
+    <div class="space-y-4">
+      <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
         {$localizedText.editor.renameImageHint}
       </p>
       <FieldControl
+        variant="boxed"
+        size="md"
         type="text"
         bind:value={attachmentNewName}
         on:keydown={(e) => { if (e.key === 'Enter') saveImageRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); imageRename = null; } }}
@@ -2710,11 +2712,11 @@
         <p role="alert" class="text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(attachmentProblem)}</p>
       {/if}
     </div>
-    <div class="mt-8 flex gap-6">
-      <Button variant="secondary" size="sm" on:click={() => imageRename = null} class="flex-1 py-2">
+    <div class="mt-6 flex items-center justify-end gap-2">
+      <Button variant="secondary" size="sm" on:click={() => imageRename = null} class="h-8 px-3 text-xs font-medium normal-case tracking-normal">
         {$localizedText.editor.cancel}
       </Button>
-      <Button variant="primary" size="sm" on:click={saveImageRename} disabled={imageRenameBusy || !attachmentNewName.trim() || Boolean(attachmentProblem)} class="flex-1 py-2">
+      <Button variant="primary" size="sm" on:click={saveImageRename} disabled={imageRenameBusy || !attachmentNewName.trim() || Boolean(attachmentProblem)} class="h-8 px-3 text-xs font-semibold normal-case tracking-normal">
         {$localizedText.editor.renameImage}
       </Button>
     </div>

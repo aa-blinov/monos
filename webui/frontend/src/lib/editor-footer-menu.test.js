@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildFooterMenuItems, pickFooterMenuAction, runFooterMenuPick, saveLineIsError, saveLineText } from './editor-footer-menu.js';
 
 const ICONS = Object.fromEntries(
-  ['Pin', 'Star', 'SlidersHorizontal', 'Palette', 'Lock', 'History', 'Download', 'FileText', 'Columns2', 'Copy', 'FolderOpen', 'Link2', 'TerminalSquare', 'AgentIcon', 'Focus', 'Trash2']
+  ['Pin', 'Star', 'SlidersHorizontal', 'Palette', 'Lock', 'Share2', 'History', 'Download', 'FileText', 'Columns2', 'Copy', 'FolderOpen', 'Link2', 'TerminalSquare', 'AgentIcon', 'Focus', 'Trash2']
     .map((name) => [name, name]),
 );
 
@@ -106,9 +106,12 @@ test('конфликт прячет историю; без файла — ист
   assert.ok(byValue(noPath, 'export'));
 });
 
-test('cloudMode: pin доступен на десктопе, split появляется и переключает подпись', () => {
-  const items = build({ cloudMode: true, hasPath: true, splitMode: false });
+test('cloudMode: pin доступен на десктопе, share сверху, нет дублей fields/related, split работает', () => {
+  const items = build({ cloudMode: true, hasPath: true, splitMode: false, relatedCount: 3 });
   assert.equal(byValue(items, 'pin').class, '');
+  assert.equal(values(items).indexOf('share'), 2);
+  assert.equal(byValue(items, 'fields'), undefined);
+  assert.equal(byValue(items, 'related'), undefined);
   assert.equal(byValue(items, 'split').label, 'Split view');
   assert.equal(byValue(items, 'split').icon, 'Columns2');
   assert.equal(byValue(items, 'split').testid, 'toggle-split-mode');

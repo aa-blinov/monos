@@ -333,7 +333,12 @@
       .slice(0, limit);
   }
 
-  $: commandItems = mode === 'notes' ? [] : filterItems(commands(), freeTerm, 24);
+  const PRIMARY_COMMAND_IDS = new Set(['newNote', 'syncNow', 'quickOpen', 'openSettings', 'toggleSidebar', 'toggleTheme', 'continueWork']);
+  $: commandItems = mode === 'notes'
+    ? []
+    : freeTerm
+      ? filterItems(commands(), freeTerm, 24)
+      : commands().filter((item) => PRIMARY_COMMAND_IDS.has(item.id)).slice(0, 6);
   $: visiblePinnedItems = filterFeatured(pinnedItems, 4, parsedQuery, freeTerm);
   $: visibleRecentItems = filterFeatured(
     recentItems.filter((item) => !pinnedItems.some((pinned) => pinned.path === item.path)),
@@ -379,37 +384,21 @@
          Tab stays on it; Esc is heard wherever focus is (the window handler above). -->
     <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
     <div
-      class="relative w-full max-w-2xl overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl"
+      class="relative w-full max-w-xl overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl"
       role="dialog"
       tabindex="-1"
       aria-modal="true"
       aria-label={mode === 'notes' ? $localizedText.commandPalette.quickSwitcher : $localizedText.commandPalette.title}
       on:keydown={keepFocusInDialog}
     >
-      <div class="border-b border-[var(--border-subtle)] px-4 py-4">
-        <div class="mb-3 flex items-center justify-between gap-4">
-          <div>
-            <div class="text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-secondary)] tracking-[0.2em]">
-              {mode === 'notes' ? $localizedText.commandPalette.quickSwitcher : $localizedText.commandPalette.title}
-            </div>
-            <div class="mt-1 text-xs text-[var(--text-secondary)]">
-              {mode === 'notes' ? $localizedText.commandPalette.quickSwitcherHint : $localizedText.commandPalette.commandHint}
-            </div>
-          </div>
-          <div class="hidden items-center gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] sm:flex tracking-[0.12em]">
-            <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">↑↓</span>
-            <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">Enter</span>
-            <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">Esc</span>
-          </div>
-        </div>
-
+      <div class="border-b border-[var(--border-subtle)] px-3 py-3">
         <!-- The kit search field, so the palette and the board read the same. -->
         <SearchField
           bind:value={query}
           bind:inputEl
           label={mode === 'notes' ? $localizedText.commandPalette.quickSwitcherPlaceholder : $localizedText.commandPalette.placeholder}
           placeholder={mode === 'notes' ? $localizedText.commandPalette.quickSwitcherPlaceholder : $localizedText.commandPalette.placeholder}
-          size="lg"
+          size="md"
           clearOnEscape={false}
           clearLabel={$localizedText.header.closeSearch}
           class="monos-search-field"
@@ -423,23 +412,23 @@
         />
       </div>
 
-      <div id="command-palette-results" role="listbox" tabindex="-1" class="max-h-[55vh] overflow-y-auto py-2">
+      <div id="command-palette-results" role="listbox" tabindex="-1" class="max-h-[55vh] overflow-y-auto py-1.5">
         {#if isLoading && !filteredItems.length}
-          <div class="px-4 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
+          <div class="px-3 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
         {:else if filteredItems.length}
           {#if suggestedCommands.length}
             <!-- The absence is said first, then the heading stands on its own rows: the heading «Commands» over three
                  rows read as the answer to the query, and three readers of a review called the palette contradictory. -->
-            <div class="px-4 pb-2 pt-3 text-xs normal-case text-[var(--text-tertiary)]" data-testid="palette-no-commands">
+            <div class="px-3 pb-1.5 pt-2 text-xs normal-case text-[var(--text-tertiary)]" data-testid="palette-no-commands">
               {$localizedText.commandPalette.noCommands(freeTerm)}
             </div>
-            <div class="px-4 pb-1 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]" data-testid="palette-no-commands-section">
+            <div class="px-3 pb-1 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]" data-testid="palette-no-commands-section">
               {$localizedText.commandPalette.suggested}
             </div>
           {/if}
           {#each filteredItems as item, index (item.type + item.id)}
             {#if (index === 0 && !suggestedCommands.length) || (index > 0 && filteredItems[index - 1].section !== item.section)}
-              <div class="px-4 pb-1 pt-3 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
+              <div class="px-3 pb-1 pt-2.5 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">
                 {$localizedText.commandPalette.sections[item.section]}
               </div>
             {/if}
@@ -450,32 +439,43 @@
               <Button variant="text" size="sm"
                 id="command-palette-option-{index}"
                 tabindex="-1"
-                class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition {activeIndex === index ? 'ui-selected' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
+                class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition {activeIndex === index ? 'ui-selected' : 'hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]'}"
                 role="option"
                 aria-selected={activeIndex === index}
                 on:click={() => selectItem(item)}
               >
-                <span class="min-w-0">
-                  <span class="block truncate text-sm font-medium normal-case">{item.label}</span>
-                  <span class="mt-0.5 block truncate text-xs normal-case text-[var(--text-secondary)]">{item.detail}</span>
+                <span class="flex min-w-0 items-baseline gap-2">
+                  <span class="truncate text-sm font-medium normal-case">{item.label}</span>
+                  {#if item.detail}
+                    <span class="max-sm:hidden truncate text-xs font-normal normal-case text-[var(--text-tertiary)]">{item.detail}</span>
+                  {/if}
                 </span>
                 <!-- A key combination is a promise a phone cannot keep: below sm the palette lists names and nothing else. -->
                 {#if item.shortcut}
-                  <span class="max-sm:hidden rounded-ui shrink-0 border border-[var(--border-subtle)] px-2 py-1 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{item.shortcut}</span>
+                  <span class="max-sm:hidden rounded-ui shrink-0 border border-[var(--border-subtle)] px-1.5 py-0.5 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{item.shortcut}</span>
                 {/if}
               </Button>
             </span>
           {/each}
           {#if isLoading}
-            <div class="px-4 py-3 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
+            <div class="px-3 py-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.commandPalette.loading}</div>
           {/if}
         {:else if error}
-          <div class="px-4 py-8 text-sm text-[var(--red-text)]">{error}</div>
+          <div class="px-3 py-8 text-sm text-[var(--red-text)]">{error}</div>
         {:else}
-          <div class="px-4 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
+          <div class="px-3 py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
             {$localizedText.commandPalette.noResults}
           </div>
         {/if}
+      </div>
+
+      <div class="flex items-center justify-between border-t border-[var(--border-subtle)] px-3 py-2 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">
+        <span>{mode === 'notes' ? $localizedText.commandPalette.quickSwitcher : $localizedText.commandPalette.title}</span>
+        <div class="hidden items-center gap-1.5 uppercase tracking-[0.12em] sm:flex">
+          <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">↑↓</span>
+          <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">Enter</span>
+          <span class="rounded-ui border border-[var(--border-subtle)] px-1.5 py-0.5">Esc</span>
+        </div>
       </div>
     </div>
   </div>
