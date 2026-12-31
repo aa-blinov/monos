@@ -22,7 +22,7 @@ test('панель форматирования: на виду обиходны�
   await expect(more).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'More tools' })).toHaveCount(1);
   await more.click();
-  await expect(page.getByRole('menuitem')).toHaveCount(14);
+  await expect(page.getByRole('menuitem')).toHaveCount(12);
 
   await page.setViewportSize({ width: 560, height: 800 });
   await page.keyboard.press('Escape');

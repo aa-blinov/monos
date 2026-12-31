@@ -237,7 +237,8 @@ test('вложения: уведомление с «Вернуть» всегд�
 
 // Look-alike files: the end of the folder shows, the duplicates have a filter, search ignores separators.
 test('вложения: одинаковые имена различимы по папке, фильтр «Одинаковые имена», поиск без учёта _ и -', async ({ page }) => {
-  const mk = (folder, name) => ({ path: `notes/${folder}/_attachments/${name}`, name, kind: 'image', folder, size: 100, modified: new Date().toISOString(), usedBy: [] });
+  const modified = new Date().toISOString();
+  const mk = (folder, name) => ({ path: `notes/${folder}/_attachments/${name}`, name, kind: 'image', folder, size: 100, modified, usedBy: [] });
   await openPage(page, [mk('Work/Alpha/Chapter 1', 'IMG_4021.png'), mk('Work/Beta/Chapter 1', 'IMG_4021.png'), mk('Personal', 'other.png')]);
   await expect(page.getByTestId('attachments-filter-duplicates')).toBeVisible();
   await expect(page.getByTestId('attachment-folder').first()).toContainText('… / Alpha / Chapter 1');

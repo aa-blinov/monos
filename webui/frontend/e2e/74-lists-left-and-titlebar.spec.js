@@ -38,6 +38,5 @@ test('окно с собственной полосой: единый топба
   await openSidebar.click();
   const closeBtn = page.getByTestId('sidebar-shell').getByRole('button', { name: /^(Close sidebar|Закрыть боковую панель)$/ }).first();
   await expect(closeBtn).toBeVisible();
-  const closeBox = await closeBtn.boundingBox();
-  expect(closeBox.x).toBeGreaterThanOrEqual(80);
+  await expect.poll(async () => (await closeBtn.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(80);
 });

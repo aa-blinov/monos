@@ -38,11 +38,11 @@ test('на телефоне папка перед заметкой в шапке
 
   await expect(page.getByTestId('board-storage')).toHaveCount(0);
   const folder = page.getByTestId('header-new-folder');
-  const note = page.getByTestId('header-new-note');
+  const note = page.getByTestId('mobile-fab-new-note');
   await expect(folder).toBeVisible();
   await expect(note).toBeVisible();
   const [folderBox, noteBox] = await Promise.all([folder.boundingBox(), note.boundingBox()]);
-  expect(folderBox.x + folderBox.width).toBeLessThan(noteBox.x);
+  expect(noteBox.y).toBeGreaterThan(folderBox.y + folderBox.height);
   expect(folderBox.height).toBeGreaterThanOrEqual(44);
   expect(noteBox.height).toBeGreaterThanOrEqual(44);
 

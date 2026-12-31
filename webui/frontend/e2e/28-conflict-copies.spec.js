@@ -41,7 +41,7 @@ test('конфликтная копия из облака: видна в обс�
   await expect(row).toContainText(`Conflict copy of ${original}`);
 
   await row.getByTestId('conflict-copy-trash').click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('Move this copy to the trash?');
   await dialog.getByRole('button', { name: 'Move to trash', exact: true }).click();
 

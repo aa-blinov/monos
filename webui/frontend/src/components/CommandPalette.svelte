@@ -240,10 +240,14 @@
     // Escape and a click outside hand focus back to where the user was; without it
     // focus fell to the page body and a keyboard user lost their place.
     const target = returnFocusEl;
+    const ownDialog = dialogEl;
     returnFocusEl = null;
-    if (target?.focus && (typeof document === 'undefined' || !document.querySelector('[aria-modal="true"]'))) {
-      target.focus();
-    }
+    tick().then(() => {
+      if (!target?.focus || !target.isConnected) return;
+      const otherModalOpen = typeof document !== 'undefined'
+        && [...document.querySelectorAll('[aria-modal="true"]')].some((el) => el !== ownDialog);
+      if (!otherModalOpen) target.focus();
+    });
   }
 
   function selectItem(item) {
@@ -302,6 +306,7 @@
   }
 
   let returnFocusEl = null;
+  let dialogEl = null;
 
   function keepFocusInDialog(event) {
     if (event.key !== 'Tab') return;
@@ -425,6 +430,7 @@
          Tab stays on it; Esc is heard wherever focus is (the window handler above). -->
     <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
     <div
+      bind:this={dialogEl}
       class="relative w-full max-w-xl overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl"
       role="dialog"
       tabindex="-1"

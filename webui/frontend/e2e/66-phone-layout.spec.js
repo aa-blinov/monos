@@ -36,6 +36,9 @@ test('на телефоне все нажимаемые элементы не м
   await expect(page.getByTestId('board-tags-more')).toBeVisible();
   small.board = await page.evaluate(SMALL_TARGETS);
   await page.getByTestId('board-tags-more').click();
+  const tagsMenu = page.getByTestId('board-tags-menu');
+  await expect(tagsMenu).toBeVisible();
+  await expect.poll(() => tagsMenu.evaluate((el) => el.getAnimations().length)).toBe(0);
   small.tagsOpen = await page.evaluate(SMALL_TARGETS);
   await page.keyboard.press('Escape');
 

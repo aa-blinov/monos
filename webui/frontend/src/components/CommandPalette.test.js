@@ -120,3 +120,26 @@ test('CommandPalette говорит, что команд по запросу н�
   const suggestion = screen.getAllByRole('option').find((option) => /new note/i.test(option.textContent));
   expect(suggestion).toBeTruthy();
 });
+
+test('CommandPalette возвращает фокус на кнопку открытия после Escape', async () => {
+  const opener = document.createElement('button');
+  opener.textContent = 'Open palette';
+  document.body.appendChild(opener);
+  opener.focus();
+
+  const { rerender } = render(CommandPalette, {
+    props: { open: true, mode: 'commands' },
+    events: {
+      close: () => {
+        rerender({ open: false, mode: 'commands' });
+      },
+    },
+  });
+
+  await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
+  await fireEvent.keyDown(window, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(opener);
+
+  opener.remove();
+});

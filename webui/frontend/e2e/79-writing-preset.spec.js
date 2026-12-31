@@ -14,17 +14,17 @@ test('пресет для письма: одна кнопка над текст�
   await expect(preset).toBeVisible();
   await expect(preset).toHaveAttribute('aria-label', /пресет|preset/i);
 
-  const before = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+  const before = await page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror')).fontFamily);
 
   await preset.click();
 
   // The text itself changes face on the spot, before anything is saved: prose in a mono face reads as a terminal.
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).fontFamily)).not.toBe(before);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror')).fontFamily)).not.toBe(before);
 
   // The press reached the settings, not just the screen: the saved preference is the serif face and the narrow
   // measure. The page sends a choice a moment after it changes, so the answer is polled rather than read once.
   await expect.poll(async () => {
     const saved = await (await page.request.get('/api/settings')).json();
     return `${saved.fontFamily}|${saved.contentWidth}`;
-  }, { timeout: 5000 }).toBe('Georgia|narrow');
+  }, { timeout: 5000 }).toBe('Source Serif 4|narrow');
 });

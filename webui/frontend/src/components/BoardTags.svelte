@@ -117,7 +117,7 @@
                   size="sm"
                   data-testid="board-tag-option"
                   aria-pressed={$boardTag === entry.tag}
-                  class="w-full justify-start normal-case tracking-normal {$boardTag === entry.tag ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : index === activeIndex ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+                  class="w-full justify-start max-sm:min-h-11 normal-case tracking-normal {$boardTag === entry.tag ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : index === activeIndex ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
                   on:click={() => pick($boardTag === entry.tag ? '' : entry.tag)}
                 >
                   <span class="min-w-0 flex-1 truncate text-left">{entry.tag}</span>

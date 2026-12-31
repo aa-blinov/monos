@@ -43,7 +43,7 @@
       aria-current={active === item.id ? 'true' : undefined}
       data-nav-id={item.id}
       on:click={() => dispatch('go', item.id)}
-      class="inline-flex shrink-0 items-center justify-start rounded-ui border-0 px-2.5 py-1.5 text-left text-xs font-medium normal-case tracking-normal transition max-sm:min-h-10 sm:px-3 sm:py-2 sm:text-sm {active === item.id
+      class="inline-flex shrink-0 items-center justify-start rounded-ui border-0 px-2.5 py-1.5 text-left text-xs font-medium normal-case tracking-normal transition max-sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm {active === item.id
         ? 'bg-[color-mix(in_srgb,var(--ui-accent)_14%,transparent)] font-semibold text-[var(--text-primary)]'
         : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)]'}"
     >{item.label}</button>

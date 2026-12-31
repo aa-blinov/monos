@@ -73,7 +73,9 @@ async function verifyBoardCardRecolor(page) {
     await page.getByRole('button', { name: 'Apply Aqua' }).click();
     await colorResponse;
     await expect(page.getByRole('menu')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Group by color' }).click();
+    await page.getByTestId('board-view-toggle').click();
+    await page.getByTestId('board-group-color').click();
+    await page.keyboard.press('Escape');
     await expect(page.getByText('Aqua')).toBeVisible();
   } finally {
     await page.request.post(`/api/directory/icon?path=${encodeURIComponent('notes/Welcome.md')}`, {
