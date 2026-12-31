@@ -17,6 +17,7 @@
 
 <script>
   import { onDestroy, onMount, tick } from 'svelte';
+  import { Plus } from 'lucide-svelte';
 import { get } from 'svelte/store';
   import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
   import { Button, FieldControl, IconButton, Modal } from '@monos/ui';
@@ -1713,13 +1714,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         {#if unavailableRoute}
           <!-- A known address whose screen the current vault does not carry: say so
                instead of mounting a Local screen that would issue Local requests. -->
-          <section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="route-unavailable">
-            <div class="mx-auto flex max-w-5xl flex-wrap items-start justify-between gap-4">
+          <section class="flex h-full flex-col overflow-y-auto px-4 py-4 sm:block sm:py-6 lg:px-12 lg:py-8" data-testid="route-unavailable">
+            <div class="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
               <div class="min-w-0 max-w-xl">
                 <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.app.unavailable.title}</h1>
                 <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.app.unavailable.text}</p>
               </div>
-              <Button variant="primary" size="lg" class="ml-auto shrink-0" on:click={goHome} data-testid="route-unavailable-home">{$localizedText.app.notFound.home}</Button>
+              <Button variant="primary" size="lg" class="shrink-0 max-sm:mt-auto max-sm:mb-[var(--safe-bottom)] max-sm:w-full sm:ml-auto" on:click={goHome} data-testid="route-unavailable-home">{$localizedText.app.notFound.home}</Button>
             </div>
           </section>
         {:else}
@@ -1827,7 +1828,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             />
           {/await}
         {:else if routePath === '/'}
-          <div bind:this={boardScrollContainer} class="safe-bottom-scroll h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
+          <div bind:this={boardScrollContainer} class="safe-bottom-scroll {$homeRecentNotes.length > 0 && isMobile && caps.create ? 'safe-bottom-scroll-fab' : ''} h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
             <div class="mx-auto max-w-6xl">
               {#if $homeRecentNotes.length === 0}
                 {#if $homeRecentError}
@@ -1880,6 +1881,21 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               {/if}
             </div>
           </div>
+          {#if $homeRecentNotes.length > 0 && isMobile && caps.create}
+            <div class="safe-fab-bottom pointer-events-none fixed inset-x-4 z-30 flex justify-end sm:hidden">
+              <Button
+                variant="primary"
+                size="lg"
+                type="button"
+                data-testid="mobile-fab-new-note"
+                class="monos-cta pointer-events-auto h-11 shrink-0 items-center gap-1.5 px-4 font-semibold normal-case tracking-normal shadow-lg"
+                on:click={openNewNoteFlow}
+              >
+                <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+                <span>{$localizedText.app.board.newNoteShort}</span>
+              </Button>
+            </div>
+          {/if}
         {:else}
           <NotFound on:home={goHome} />
         {/if}

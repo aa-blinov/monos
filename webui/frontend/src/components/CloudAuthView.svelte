@@ -373,26 +373,26 @@
 
       {#if view === 'recovery'}
         <div class="flex flex-1 flex-col gap-6 sm:flex-none" data-testid="cloud-recovery-form">
-          <div class="space-y-6">
-            <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.recoveryView.title}</h1>
-            <form class="space-y-4" on:submit|preventDefault={submitRecoveryRequest}>
-              <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.recoveryView.requestTitle}</h2>
-              <TextField
-                id="cloud-recovery-email"
-                type="email"
-                variant="boxed"
-                size="md"
-                label={$localizedText.cloud.recoveryView.email}
-                bind:value={email}
-                disabled={busy}
-                autocomplete="username"
-              />
-              <div class="flex justify-end">
-                <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.recoveryView.requestSubmit}</Button>
-              </div>
-            </form>
-            <Separator />
-            <form class="space-y-4" on:submit|preventDefault={submitRecoveryConfirm}>
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.recoveryView.title}</h1>
+          <form class="space-y-4" on:submit|preventDefault={submitRecoveryRequest}>
+            <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.recoveryView.requestTitle}</h2>
+            <TextField
+              id="cloud-recovery-email"
+              type="email"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.recoveryView.email}
+              bind:value={email}
+              disabled={busy}
+              autocomplete="username"
+            />
+            <div class="flex justify-end">
+              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.recoveryView.requestSubmit}</Button>
+            </div>
+          </form>
+          <Separator />
+          <form class="flex flex-1 flex-col gap-4 sm:flex-none" on:submit|preventDefault={submitRecoveryConfirm}>
+            <div class="space-y-4">
               <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.recoveryView.confirmTitle}</h2>
               <TextField
                 id="cloud-recovery-code"
@@ -416,21 +416,21 @@
                 disabled={busy}
                 autocomplete="new-password"
               />
+              {#if error}
+                <Notice tone="danger">{error}</Notice>
+              {/if}
+              {#if notice}
+                <Notice tone="success">{notice}</Notice>
+              {/if}
+            </div>
+            <div class="mt-auto flex flex-col gap-3 pt-4 sm:mt-0 sm:pt-0">
+              <nav class="flex justify-end text-xs sm:justify-start">
+                <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.recoveryView.toLogin}</Link>
+              </nav>
+              <Separator />
               <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.recoveryView.confirmSubmit}</Button>
-            </form>
-            {#if error}
-              <Notice tone="danger">{error}</Notice>
-            {/if}
-            {#if notice}
-              <Notice tone="success">{notice}</Notice>
-            {/if}
-          </div>
-          <div class="mt-auto flex flex-col gap-3 pt-4 sm:mt-0 sm:pt-0">
-            <Separator />
-            <nav class="flex justify-end text-xs sm:justify-start">
-              <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.recoveryView.toLogin}</Link>
-            </nav>
-          </div>
+            </div>
+          </form>
         </div>
       {/if}
 

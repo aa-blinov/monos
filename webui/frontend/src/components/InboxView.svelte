@@ -154,19 +154,27 @@
     }
   }
 
+  let isPhone = false;
   onMount(() => {
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 639px)') : null;
+    const syncPhone = () => { isPhone = Boolean(mq?.matches); };
+    syncPhone();
+    mq?.addEventListener?.('change', syncPhone);
     void reload();
+    return () => { mq?.removeEventListener?.('change', syncPhone); };
   });
 </script>
 
-<div class="mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="inbox-view">
+<div class="flex h-full w-full flex-col" data-testid="inbox-view">
+  <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
+    <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <h1 class="flex items-center gap-2 font-serif text-3xl font-semibold text-[var(--text-primary)]">
       <Bell size="24" strokeWidth="1.7" aria-hidden="true" />
       <span>{labels.title}</span>
     </h1>
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-      {#if $cloudUnreadCount > 0}
+      {#if $cloudUnreadCount > 0 && !isPhone}
         <Button variant="secondary" size="sm" disabled={busy} data-testid="inbox-mark-all-read" class="font-medium normal-case tracking-normal" on:click={markAllRead}>
           <CheckCheck size="14" strokeWidth="1.7" aria-hidden="true" />
           <span>{labels.markAll}</span>
@@ -263,6 +271,18 @@
           {/if}
         </div>
       {/each}
+    </div>
+  {/if}
+    </div>
+  </div>
+  {#if $cloudUnreadCount > 0 && isPhone}
+    <div class="safe-bottom-bar shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 pt-3">
+      <div class="flex justify-end">
+        <Button variant="secondary" size="lg" disabled={busy} data-testid="inbox-mark-all-read" class="w-full font-medium normal-case tracking-normal" on:click={markAllRead}>
+          <CheckCheck size="16" strokeWidth="1.7" aria-hidden="true" />
+          <span>{labels.markAll}</span>
+        </Button>
+      </div>
     </div>
   {/if}
 </div>

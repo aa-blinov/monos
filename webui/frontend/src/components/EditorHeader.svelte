@@ -88,6 +88,7 @@
   export let moreOpen = false;
   export let onMenuPick = () => {};
   export let loading = false;
+  export let mobileBottomActions = false;
   export let inConflict = false;
   export let triggers = {};
   export let customProperties = [];
@@ -148,22 +149,12 @@
   }
   $: folded = compact && !titleFocused;
   $: editedTitle, folded, tick().then(autoSizeTitle);
-  let isPhone = false;
   onMount(() => {
     void tick().then(autoSizeTitle);
-    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 639px)') : null;
-    const syncPhone = () => { isPhone = Boolean(mq?.matches); };
-    syncPhone();
-    mq?.addEventListener?.('change', syncPhone);
-    let observer;
-    if (typeof ResizeObserver !== 'undefined' && titleWrap) {
-      observer = new ResizeObserver(autoSizeTitle);
-      observer.observe(titleWrap);
-    }
-    return () => {
-      mq?.removeEventListener?.('change', syncPhone);
-      observer?.disconnect();
-    };
+    if (typeof ResizeObserver === 'undefined' || !titleWrap) return undefined;
+    const observer = new ResizeObserver(autoSizeTitle);
+    observer.observe(titleWrap);
+    return () => observer.disconnect();
   });
   export let onTitleInput = () => {};
   export let onCommitTitle = () => {};
@@ -229,41 +220,37 @@
     {#if folded}
       <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>
     {:else if isCloud && folderAvailable && currentFile && !inConflict}
-      {#if isPhone}
-        <div class="min-w-0 flex-1"></div>
-      {:else}
-        <div class="relative ml-2 flex min-w-0 flex-1 items-center" data-panel-anchor="category" inert={loading || undefined}>
-          <button
-            type="button"
-            bind:this={triggers.category}
-            data-testid="property-category-button"
-            aria-haspopup="dialog"
-            aria-expanded={openPanel === 'category'}
-            aria-label={`${$localizedText.editor.propertyCategory}: ${folderLabel || $localizedText.editor.noFolder}`}
-            on:click={() => togglePanel('category')}
-            class="inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-ui px-2 text-sm text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'category' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
-          >
-            {#if breadcrumbParts.length === 0}
-              <Folder size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-              <span class="truncate">{folderLabel || $localizedText.editor.noFolder}</span>
-            {:else}
-              {#if breadcrumbParts.length > 1}
-                <span class="sm:hidden" aria-hidden="true">…&nbsp;/</span>
-              {/if}
-              {#each breadcrumbParts as part, index}
-                {#if index > 0}
-                  <span aria-hidden="true" class="max-sm:hidden">/</span>
-                {/if}
-                <span class="max-w-[12rem] truncate {index < breadcrumbParts.length - 1 ? 'max-sm:hidden' : ''}">{part.name}</span>
-              {/each}
+      <div class="relative ml-2 flex min-w-0 flex-1 items-center" data-panel-anchor="category" inert={loading || undefined}>
+        <button
+          type="button"
+          bind:this={triggers.category}
+          data-testid="property-category-button"
+          aria-haspopup="dialog"
+          aria-expanded={openPanel === 'category'}
+          aria-label={`${$localizedText.editor.propertyCategory}: ${folderLabel || $localizedText.editor.noFolder}`}
+          on:click={() => togglePanel('category')}
+          class="inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-ui px-2 text-sm text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'category' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+        >
+          {#if breadcrumbParts.length === 0}
+            <Folder size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+            <span class="truncate">{folderLabel || $localizedText.editor.noFolder}</span>
+          {:else}
+            {#if breadcrumbParts.length > 1}
+              <span class="sm:hidden" aria-hidden="true">…&nbsp;/</span>
             {/if}
-            <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
-          </button>
-          {#if openPanel === 'category'}
-            <slot name="category" />
+            {#each breadcrumbParts as part, index}
+              {#if index > 0}
+                <span aria-hidden="true" class="max-sm:hidden">/</span>
+              {/if}
+              <span class="max-w-[12rem] truncate {index < breadcrumbParts.length - 1 ? 'max-sm:hidden' : ''}">{part.name}</span>
+            {/each}
           {/if}
-        </div>
-      {/if}
+          <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
+        </button>
+        {#if openPanel === 'category'}
+          <slot name="category" />
+        {/if}
+      </div>
     {:else}
       <div class="ml-2 flex min-w-0 flex-1 items-center gap-1 text-xs normal-case tracking-normal text-[var(--text-tertiary)]">
         <!-- On a phone only the folder the note lies in stays: three parts cut at both ends ("BA… / DIGITAL NOMAD RESID…")
@@ -321,7 +308,7 @@
         on:click={onToggleSource}
       >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
     {/if}
-    {#if isCloud && !focusMode && showFormatToolbarToggle}
+    {#if isCloud && !focusMode && showFormatToolbarToggle && !mobileBottomActions}
       <IconButton
         bare
         on:click={onToggleFormatToolbar}
@@ -336,7 +323,7 @@
     {#if isCloud && !focusMode && collabPeers.length > 0}
       <CollabPresenceBar peers={collabPeers} status={collabStatus} />
     {/if}
-    {#if showCommentsButton && !focusMode}
+    {#if showCommentsButton && !focusMode && !mobileBottomActions}
       <IconButton
         bare
         on:click={onToggleComments}
@@ -351,7 +338,7 @@
         {/if}
       </IconButton>
     {/if}
-    {#if outlineAvailable && !focusMode}
+    {#if outlineAvailable && !focusMode && !mobileBottomActions}
       <IconButton
         bare
         on:click={onToggleOutline}
@@ -367,7 +354,7 @@
         {/if}
       </IconButton>
     {/if}
-    {#if isCloud && !focusMode && menuItems.length > 0}
+    {#if isCloud && !focusMode && menuItems.length > 0 && !mobileBottomActions}
       <div class="relative" data-footer-more data-panel-anchor="lock" inert={loading || undefined}>
         <DropdownMenu
           bind:open={moreOpen}
@@ -419,34 +406,6 @@
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->
   <div class="ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))] flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8" class:hidden={folded}>
     <div class="flex-1 min-w-0" bind:this={titleWrap}>
-      {#if isPhone && isCloud && folderAvailable && currentFile && !inConflict}
-        <div class="relative mb-0.5 flex min-w-0 items-center" data-panel-anchor="category" inert={loading || undefined}>
-          <button
-            type="button"
-            bind:this={triggers.category}
-            data-testid="property-category-button"
-            aria-haspopup="dialog"
-            aria-expanded={openPanel === 'category'}
-            aria-label={`${$localizedText.editor.propertyCategory}: ${folderLabel || $localizedText.editor.noFolder}`}
-            on:click={() => togglePanel('category')}
-            class="-ml-2 inline-flex h-9 max-w-full min-w-0 items-center gap-1.5 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'category' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
-          >
-            <Folder size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-            {#if breadcrumbParts.length === 0}
-              <span class="truncate">{folderLabel || $localizedText.editor.noFolder}</span>
-            {:else}
-              {#if breadcrumbParts.length > 1}
-                <span aria-hidden="true">…&nbsp;/</span>
-              {/if}
-              <span class="truncate">{breadcrumbParts[breadcrumbParts.length - 1].name}</span>
-            {/if}
-            <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
-          </button>
-          {#if openPanel === 'category'}
-            <slot name="category" />
-          {/if}
-        </div>
-      {/if}
       <!-- The note's title is the page's heading; the field below is how it is edited. -->
       <h1 class="sr-only">{editedTitle}</h1>
       <div class="flex items-start gap-2">

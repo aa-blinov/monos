@@ -699,7 +699,12 @@
     }
   }
 
+  let isPhone = false;
   onMount(() => {
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 639px)') : null;
+    const syncPhone = () => { isPhone = Boolean(mq?.matches); };
+    syncPhone();
+    mq?.addEventListener?.('change', syncPhone);
     void loadAll().then(() => {
       lastSyncedRoute = routePath;
       void syncFromRoute(routePath);
@@ -723,7 +728,10 @@
       }
     };
     window.addEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
-    return () => window.removeEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
+    return () => {
+      mq?.removeEventListener?.('change', syncPhone);
+      window.removeEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
+    };
   });
   onDestroy(() => { teardownCollab(); });
 </script>
@@ -762,44 +770,46 @@
       <div class="flex-1"></div>
       {#if activeNote && activeContext}
         <CollabPresenceBar peers={collabPeers} status={collabStatus} />
-        {#if canEditActive}
+        {#if !isPhone}
+          {#if canEditActive}
+            <IconButton
+              bare
+              class="{navButtonClass} {sharedToolbarOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+              label={isRu ? 'Панель форматирования' : 'Formatting toolbar'}
+              aria-pressed={sharedToolbarOpen}
+              data-testid="shared-format-toolbar-toggle"
+              on:click={() => { sharedToolbarOpen = !sharedToolbarOpen; }}
+            >
+              <ALargeSmall class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+          {/if}
           <IconButton
             bare
-            class="{navButtonClass} {sharedToolbarOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
-            label={isRu ? 'Панель форматирования' : 'Formatting toolbar'}
-            aria-pressed={sharedToolbarOpen}
-            data-testid="shared-format-toolbar-toggle"
-            on:click={() => { sharedToolbarOpen = !sharedToolbarOpen; }}
+            class={navButtonClass}
+            label={copiedNoteLink ? labels.linkCopied : labels.copyLink}
+            data-testid="shared-copy-link"
+            on:click={copyActiveNoteLink}
           >
-            <ALargeSmall class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+            {#if copiedNoteLink}
+              <Check class="{topIconClass} text-[var(--green-text)]" strokeWidth="1.7" aria-hidden="true" />
+            {:else}
+              <Link2 class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+            {/if}
+          </IconButton>
+          <IconButton
+            bare
+            class="relative {navButtonClass} {commentsOpen ? 'text-[var(--text-primary)]' : ''}"
+            label={labels.comments}
+            data-testid="shared-comments-toggle"
+            aria-expanded={commentsOpen}
+            on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}
+          >
+            <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+            {#if commentsCount > 0}
+              <span class="absolute right-0.5 top-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
+            {/if}
           </IconButton>
         {/if}
-        <IconButton
-          bare
-          class={navButtonClass}
-          label={copiedNoteLink ? labels.linkCopied : labels.copyLink}
-          data-testid="shared-copy-link"
-          on:click={copyActiveNoteLink}
-        >
-          {#if copiedNoteLink}
-            <Check class="{topIconClass} text-[var(--green-text)]" strokeWidth="1.7" aria-hidden="true" />
-          {:else}
-            <Link2 class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-          {/if}
-        </IconButton>
-        <IconButton
-          bare
-          class="relative {navButtonClass} {commentsOpen ? 'text-[var(--text-primary)]' : ''}"
-          label={labels.comments}
-          data-testid="shared-comments-toggle"
-          aria-expanded={commentsOpen}
-          on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}
-        >
-          <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-          {#if commentsCount > 0}
-            <span class="absolute right-0.5 top-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
-          {/if}
-        </IconButton>
       {/if}
       {#if showCloudAccount && $cloudSession.user}
         <CloudSessionBar
@@ -913,6 +923,59 @@
           />
         {/if}
       </div>
+      {#if isPhone}
+        <footer
+          class="safe-footer-bar relative flex shrink-0 items-center justify-around gap-1 border-t border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-2"
+          data-testid="shared-mobile-footer"
+        >
+          {#if canEditActive}
+            <IconButton
+              bare
+              type="button"
+              class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {sharedToolbarOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+              label={isRu ? 'Панель форматирования' : 'Formatting toolbar'}
+              aria-pressed={sharedToolbarOpen}
+              data-testid="shared-format-toolbar-toggle"
+              on:click={() => { sharedToolbarOpen = !sharedToolbarOpen; }}
+            >
+              <ALargeSmall size="16" strokeWidth="1.7" aria-hidden="true" />
+              <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{isRu ? 'Формат' : 'Format'}</span>
+            </IconButton>
+          {/if}
+          <IconButton
+            bare
+            type="button"
+            class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+            label={copiedNoteLink ? labels.linkCopied : labels.copyLink}
+            data-testid="shared-copy-link"
+            on:click={copyActiveNoteLink}
+          >
+            {#if copiedNoteLink}
+              <Check size="16" strokeWidth="1.7" class="text-[var(--green-text)]" aria-hidden="true" />
+            {:else}
+              <Link2 size="16" strokeWidth="1.7" aria-hidden="true" />
+            {/if}
+            <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{copiedNoteLink ? labels.linkCopied : (isRu ? 'Ссылка' : 'Link')}</span>
+          </IconButton>
+          <IconButton
+            bare
+            type="button"
+            class="relative inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {commentsOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+            label={labels.comments}
+            data-testid="shared-comments-toggle"
+            aria-expanded={commentsOpen}
+            on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}
+          >
+            <span class="relative inline-flex">
+              <MessageSquare size="16" strokeWidth="1.7" aria-hidden="true" />
+              {#if commentsCount > 0}
+                <span class="absolute -right-2 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
+              {/if}
+            </span>
+            <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{labels.comments}</span>
+          </IconButton>
+        </footer>
+      {/if}
     {:else if error}
       <div class="flex flex-1 items-start justify-center p-4 lg:p-8">
         <p role="alert" class="w-full max-w-lg rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>

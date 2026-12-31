@@ -27,7 +27,7 @@
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
   import { createCollabSession } from '../lib/cloud/collab.js';
   import { cloudSession } from '../lib/cloud/session.js';
-  import { Button, FieldControl, Modal, Portal } from '@monos/ui';
+  import { Button, FieldControl, IconButton, Menu as DropdownMenu, Modal, Portal } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
@@ -92,7 +92,7 @@
   import ConflictNoteView from './ConflictNoteView.svelte';
   import ConflictDeletedView from './ConflictDeletedView.svelte';
   import LockedConflictView from './LockedConflictView.svelte';
-  import { Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, Palette, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
+  import { ALargeSmall, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
   import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import LockedNote from './LockedNote.svelte';
@@ -2175,6 +2175,7 @@
     triggers={propertyTriggers}
     {customProperties}
     propertiesAvailable={can('notes.properties')}
+    mobileBottomActions={!localMode && footerPhone && !focusMode}
   >
     <svelte:fragment slot="category">
       {#if !localMode && can('notes.move')}
@@ -2678,6 +2679,141 @@
         {/if}
       </svelte:fragment>
     </NoteFooter>
+  {:else if !localMode && footerPhone && displayedFile && !displayedFile.isDir && !focusMode}
+    <footer
+      class="safe-footer-bar relative flex shrink-0 items-center justify-around gap-1 border-t border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel)] px-2"
+      data-testid="cloud-mobile-footer"
+      inert={isLoading}
+    >
+      {#if !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
+        <IconButton
+          bare
+          type="button"
+          data-testid="format-toolbar-toggle"
+          aria-pressed={formatToolbarOpen}
+          label={$locale === 'ru' ? 'Панель форматирования' : 'Formatting toolbar'}
+          class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {formatToolbarOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+          on:click={() => { formatToolbarOpen = !formatToolbarOpen; }}
+        >
+          <ALargeSmall size="16" strokeWidth="1.7" aria-hidden="true" />
+          <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$locale === 'ru' ? 'Формат' : 'Format'}</span>
+        </IconButton>
+      {/if}
+      {#if showCommentsButton}
+        <IconButton
+          bare
+          type="button"
+          data-testid="comments-toggle"
+          aria-expanded={commentsOpen}
+          label={$locale === 'ru' ? 'Комментарии' : 'Comments'}
+          class="relative inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {commentsOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+          on:click={() => {
+            commentsQuote = richEditor?.getSelectedText?.() || '';
+            commentsOpen = !commentsOpen;
+          }}
+        >
+          <span class="relative inline-flex">
+            <MessageSquare size="16" strokeWidth="1.7" aria-hidden="true" />
+            {#if commentsCount > 0}
+              <span class="absolute -right-2 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
+            {/if}
+          </span>
+          <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$locale === 'ru' ? 'Комментарии' : 'Comments'}</span>
+        </IconButton>
+      {/if}
+      {#if !inConflict}
+        <IconButton
+          bare
+          type="button"
+          data-testid="outline-toggle"
+          aria-expanded={wideWindow ? outlineColumnShown : outlineOpen}
+          label={$localizedText.editor.outline}
+          class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+          on:click={toggleOutline}
+        >
+          {#if wideWindow ? outlineColumnShown : outlineOpen}
+            <PanelRightClose size="16" strokeWidth="1.7" aria-hidden="true" />
+          {:else}
+            <PanelRightOpen size="16" strokeWidth="1.7" aria-hidden="true" />
+          {/if}
+          <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$localizedText.editor.outline}</span>
+        </IconButton>
+      {/if}
+      {#if footerMenuItems.length > 0}
+        <div class="relative flex min-w-11 flex-1 basis-0 justify-center" data-footer-more data-panel-anchor="lock" inert={isLoading || undefined}>
+          <DropdownMenu
+            bind:open={footerMoreOpen}
+            items={footerMenuItems}
+            label={$localizedText.editor.moreActions}
+            placement="top"
+            align="end"
+            width="auto"
+            menuTestid="editor-more-menu"
+            on:select={(event) => footerMenuPick(event.detail.value)}
+          >
+            <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
+              <IconButton
+                bare
+                {...triggerProps}
+                type="button"
+                data-testid="editor-more"
+                class="inline-flex h-11 w-full flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {open ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+                label={$localizedText.editor.moreActions}
+                on:click={toggle}
+              >
+                <MoreHorizontal size="16" strokeWidth="1.7" aria-hidden="true" />
+                <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$locale === 'ru' ? 'Ещё' : 'More'}</span>
+              </IconButton>
+            </svelte:fragment>
+          </DropdownMenu>
+          {#if propertyPanel === 'lock' && can('locks')}
+            <LockPanel
+              filePath={loadedFilePath}
+              locked={Boolean(fileInfo?.locked)}
+              unlocked={Boolean(fileInfo?.unlocked)}
+              panelClass={panelClass}
+              focusAction={focusFirstControl}
+              on:changed={() => loadFile()}
+            />
+          {/if}
+          {#if propertyPanel === 'share' && !fileInfo?.locked}
+            <SharePanel
+              noteId={currentFile?.id || loadedRef?.id || ''}
+              folderPath={currentFolder}
+              panelClass={panelClass}
+              labelClass={panelLabelClass}
+              focusAction={focusFirstControl}
+              on:openFolderShare={(e) => {
+                propertyPanels.reset();
+                dispatch('openFolderShare', e.detail);
+              }}
+            />
+          {/if}
+          {#if propertyPanel === 'export' && can('export')}
+            <ExportPanel
+              formats={exportFormats}
+              exporting={exporting}
+              error={exportError}
+              panelClass={panelClass}
+              labelClass={panelLabelClass}
+              focusAction={focusFirstControl}
+              on:pick={(event) => exportNote(event.detail)}
+            />
+          {/if}
+          {#if propertyPanel === 'color' && can('notes.color')}
+            <ColorPanel
+              value={currentNoteColor}
+              options={colorOptions}
+              saving={isColorSaving}
+              panelClass={panelClass}
+              labelClass={panelLabelClass}
+              focusAction={focusFirstControl}
+              on:pick={(event) => setNoteColor(event.detail)}
+            />
+          {/if}
+        </div>
+      {/if}
+    </footer>
   {/if}
 </div>
 

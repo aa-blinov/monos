@@ -127,25 +127,34 @@
     else await hideLibraryTemplate(template.id);
   }
 
+  let isPhone = false;
   onMount(() => {
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 639px)') : null;
+    const syncPhone = () => { isPhone = Boolean(mq?.matches); };
+    syncPhone();
+    mq?.addEventListener?.('change', syncPhone);
     void loadTemplateSettings();
+    return () => { mq?.removeEventListener?.('change', syncPhone); };
   });
 </script>
 
-<div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
-  <div class="mx-auto max-w-5xl">
-    <div class="mb-6 flex flex-wrap items-start justify-between gap-4">
-      <div class="min-w-[14rem] flex-1">
-        <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.templates.title}</h1>
-        <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
-          {$localizedText.templates.hint}
-        </p>
+<div class="flex h-full flex-col">
+  <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
+    <div class="mx-auto max-w-5xl">
+      <div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div class="min-w-[14rem] flex-1">
+          <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.templates.title}</h1>
+          <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
+            {$localizedText.templates.hint}
+          </p>
+        </div>
+        {#if !isPhone}
+          <Button variant="primary" size="md" class="monos-cta ml-auto shrink-0 font-semibold normal-case tracking-normal" on:click={openNewTemplate}>
+            <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.templates.newTemplate}</span>
+          </Button>
+        {/if}
       </div>
-      <Button variant="primary" size="md" class="monos-cta ml-auto shrink-0 font-semibold normal-case tracking-normal" on:click={openNewTemplate}>
-        <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-        <span>{$localizedText.templates.newTemplate}</span>
-      </Button>
-    </div>
 
     <div class="mb-6">
       <SearchField bind:value={query} placeholder={$localizedText.templates.searchPlaceholder} label={$localizedText.templates.searchPlaceholder} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" />
@@ -248,6 +257,17 @@
       </section>
     </div>
   </div>
+  </div>
+  {#if isPhone}
+    <div class="safe-bottom-bar shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 pt-3">
+      <div class="flex justify-end">
+        <Button variant="primary" size="lg" class="monos-cta w-full font-semibold normal-case tracking-normal" on:click={openNewTemplate}>
+          <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+          <span>{$localizedText.templates.newTemplate}</span>
+        </Button>
+      </div>
+    </div>
+  {/if}
 </div>
 
 {#if showFormModal}

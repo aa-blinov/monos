@@ -1,8 +1,9 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
-  import { Button, FieldControl, IconButton, Spinner } from '@monos/ui';
-  import { Check, MessageSquare, RotateCcw, Send, Trash2, X } from 'lucide-svelte';
+  import { createEventDispatcher, tick } from 'svelte';
+  import { Button, IconButton, Spinner } from '@monos/ui';
+  import { Check, CornerDownRight, MessageSquare, RotateCcw, Send, Trash2, X } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import { locale } from '../lib/strings.js';
 
@@ -39,13 +40,16 @@
         resolvedTab: 'Решённые',
         empty: 'Комментариев пока нет',
         emptyResolved: 'Решённых комментариев нет',
+        emptyHint: 'Напишите комментарий ниже или выделите фрагмент заметки',
         placeholder: 'Добавить комментарий (можно @email)',
         replyPlaceholder: 'Ответить',
         reply: 'Ответить',
+        cancel: 'Отмена',
         resolve: 'Решить',
         reopen: 'Открыть снова',
         delete: 'Удалить',
         send: 'Отправить',
+        sendShortcut: 'Ctrl+Enter',
         close: 'Закрыть',
         clearQuote: 'Убрать цитату',
         mentions: 'Упомянуть',
@@ -57,13 +61,16 @@
         resolvedTab: 'Resolved',
         empty: 'No comments yet',
         emptyResolved: 'No resolved comments',
+        emptyHint: 'Write a comment below or highlight text in the note',
         placeholder: 'Add a comment (supports @email)',
         replyPlaceholder: 'Write a reply',
         reply: 'Reply',
+        cancel: 'Cancel',
         resolve: 'Resolve',
         reopen: 'Reopen',
         delete: 'Delete',
         send: 'Send',
+        sendShortcut: 'Ctrl+Enter',
         close: 'Close',
         clearQuote: 'Clear quote',
         mentions: 'Mention',
@@ -236,6 +243,16 @@
       return '';
     }
   }
+  function openReply(commentId) {
+    replyToId = commentId;
+    replyBody = '';
+    if (typeof document !== 'undefined') {
+      void tick().then(() => {
+        const selector = `[data-comment-reply-form="${CSS.escape ? CSS.escape(commentId) : commentId}"]`;
+        document.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      });
+    }
+  }
   function jumpToQuote(quote) {
     dispatch('jumpQuote', quote);
     if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)')?.matches) {
@@ -249,17 +266,20 @@
   data-testid="comments-panel"
   aria-label={labels.title}
 >
-  <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3">
-    <h2 class="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-      <MessageSquare size="14" strokeWidth="1.7" aria-hidden="true" />
+  <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4">
+    <h2 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+      <MessageSquare size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
       <span>{labels.title}</span>
+      {#if openRoots.length > 0}
+        <span class="rounded-ui bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[length:var(--text-whisper)] font-medium tabular-nums text-[var(--text-secondary)]">{openRoots.length}</span>
+      {/if}
     </h2>
     <IconButton bare class="inline-flex h-10 w-10 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8" label={labels.close} on:click={onClose}>
       <X size="16" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
   </div>
 
-  <div class="shrink-0 border-b border-[var(--border-subtle)] px-3 py-2">
+  <div class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-2.5">
     <div class="grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
       <button
         type="button"
@@ -283,38 +303,45 @@
   </div>
 
   {#if error}
-    <p role="alert" class="mx-3 mt-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-2 py-1.5 text-xs text-[var(--red-text)]">{error}</p>
+    <p role="alert" class="mx-4 mt-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
   {/if}
 
   <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
     {#if loading}
-      <div class="flex justify-center py-6"><Spinner size="sm" /></div>
+      <div class="flex justify-center py-8"><Spinner size="sm" /></div>
     {:else if visibleRoots.length === 0}
-      <p class="py-6 text-center text-xs text-[var(--text-tertiary)]">{filter === 'resolved' ? labels.emptyResolved : labels.empty}</p>
+      <div class="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">
+        <span class="inline-flex h-10 w-10 items-center justify-center rounded-ui bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
+          <MessageSquare size="20" strokeWidth="1.7" aria-hidden="true" />
+        </span>
+        <p class="text-sm font-medium text-[var(--text-secondary)]">{filter === 'resolved' ? labels.emptyResolved : labels.empty}</p>
+        {#if filter === 'open'}
+          <p class="max-w-xs text-xs leading-relaxed text-[var(--text-tertiary)]">{labels.emptyHint}</p>
+        {/if}
+      </div>
     {:else}
       {#each visibleRoots as comment (comment.id)}
+        {@const authorColor = collabColorFor(comment.authorEmail || comment.id)}
+        {@const authorName = collabDisplayName(comment.authorEmail || '?')}
+        {@const threadReplies = repliesByParent[comment.id] || []}
         <div
-          class="space-y-2 rounded-ui border p-3 {highlightCommentId === comment.id ? 'border-[var(--monos-cta)] bg-[color-mix(in_srgb,var(--monos-cta)_8%,transparent)]' : 'border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)]'}"
+          class="space-y-3 rounded-ui border p-3 transition [box-shadow:var(--monos-card-shadow)] {highlightCommentId === comment.id ? 'border-[var(--monos-cta)] bg-[color-mix(in_srgb,var(--monos-cta)_8%,var(--monos-card-bg))]' : 'border-[var(--monos-card-border)] bg-[var(--monos-card-bg)]'}"
           data-testid="comment-thread"
           data-comment-id={comment.id}
         >
-          {#if comment.quote}
-            <button
-              type="button"
-              data-testid="comment-quote-jump"
-              title={labels.jumpToQuote}
-              class="block w-full border-l-2 border-[var(--monos-cta)] pl-2 text-left text-xs italic text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-              on:click={() => jumpToQuote(comment.quote)}
-            >{comment.quote}</button>
-          {/if}
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="truncate text-xs font-medium text-[var(--text-primary)]">{comment.authorEmail}</p>
+          <div class="flex items-center gap-2.5">
+            <span
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-[var(--monos-avatar-ink)]"
+              style="background: {authorColor};"
+              aria-hidden="true"
+            >{authorName.slice(0, 1).toUpperCase()}</span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-xs font-semibold text-[var(--text-primary)]" title={comment.authorEmail}>{authorName}</p>
               <p class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortTime(comment.createdAt)}</p>
             </div>
             <div class="flex shrink-0 items-center gap-0.5">
               {#if effectiveCanWrite || comment.authorUserId === myUserId || isOwner}
-                <IconButton bare class="inline-flex h-7 w-7 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={comment.resolvedAt ? labels.reopen : labels.resolve} on:click={() => toggleResolved(comment)}>
+                <IconButton bare class="inline-flex h-9 w-9 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-7 sm:w-7" label={comment.resolvedAt ? labels.reopen : labels.resolve} on:click={() => toggleResolved(comment)}>
                   {#if comment.resolvedAt}
                     <RotateCcw size="14" strokeWidth="1.7" aria-hidden="true" />
                   {:else}
@@ -323,40 +350,72 @@
                 </IconButton>
               {/if}
               {#if comment.authorUserId === myUserId || isOwner}
-                <IconButton bare class="inline-flex h-7 w-7 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)]" label={labels.delete} on:click={() => removeComment(comment)}>
+                <IconButton bare class="inline-flex h-9 w-9 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)] sm:h-7 sm:w-7" label={labels.delete} on:click={() => removeComment(comment)}>
                   <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
                 </IconButton>
               {/if}
             </div>
           </div>
-          <p class="whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--text-primary)]">{comment.body}</p>
 
-          {#each repliesByParent[comment.id] || [] as reply (reply.id)}
-            <div class="space-y-1 border-l-2 border-[var(--border-subtle)] pl-2">
-              <div class="flex items-center justify-between gap-2">
-                <span class="truncate text-xs font-medium text-[var(--text-primary)]">{reply.authorEmail}</span>
-                {#if reply.authorUserId === myUserId || isOwner}
-                  <button type="button" class="text-[var(--text-tertiary)] hover:text-[var(--red-text)]" aria-label={labels.delete} on:click={() => removeComment(reply)}>
-                    <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
-                  </button>
-                {/if}
-              </div>
-              <p class="whitespace-pre-wrap break-words text-xs text-[var(--text-secondary)]">{reply.body}</p>
+          {#if comment.quote}
+            <button
+              type="button"
+              data-testid="comment-quote-jump"
+              title={labels.jumpToQuote}
+              class="block w-full rounded-ui border-l-2 border-[var(--monos-cta)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] px-2.5 py-1.5 text-left text-xs italic leading-relaxed text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+              on:click={() => jumpToQuote(comment.quote)}
+            >{comment.quote}</button>
+          {/if}
+
+          <p class="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--text-primary)]">{comment.body}</p>
+
+          {#if threadReplies.length > 0}
+            <div class="space-y-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+              {#each threadReplies as reply (reply.id)}
+                {@const replyColor = collabColorFor(reply.authorEmail || reply.id)}
+                {@const replyName = collabDisplayName(reply.authorEmail || '?')}
+                <div class="space-y-1.5 border-l-2 border-[var(--border-subtle)] pl-2.5">
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[length:var(--text-whisper)] font-semibold text-[var(--monos-avatar-ink)]"
+                      style="background: {replyColor};"
+                      aria-hidden="true"
+                    >{replyName.slice(0, 1).toUpperCase()}</span>
+                    <div class="min-w-0 flex-1">
+                      <span class="block truncate text-xs font-semibold text-[var(--text-primary)]" title={reply.authorEmail}>{replyName}</span>
+                      <span class="block text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortTime(reply.createdAt)}</span>
+                    </div>
+                    {#if reply.authorUserId === myUserId || isOwner}
+                      <button type="button" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)] sm:h-6 sm:w-6" aria-label={labels.delete} on:click={() => removeComment(reply)}>
+                        <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
+                      </button>
+                    {/if}
+                  </div>
+                  <p class="whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--text-secondary)]">{reply.body}</p>
+                </div>
+              {/each}
             </div>
-          {/each}
+          {/if}
 
           {#if effectiveCanWrite}
             {#if replyToId === comment.id}
-              <form class="flex items-center gap-1.5 pt-1" on:submit|preventDefault={() => submitReply(comment.id)}>
-                <div class="min-w-0 flex-1">
-                  <FieldControl type="text" bind:value={replyBody} placeholder={labels.replyPlaceholder} class="h-8 text-xs" />
+              <form class="space-y-2 border-t border-[var(--border-subtle)] pt-2.5" data-comment-reply-form={comment.id} on:submit|preventDefault={() => submitReply(comment.id)}>
+                <input
+                  type="text"
+                  bind:value={replyBody}
+                  placeholder={labels.replyPlaceholder}
+                  class="h-9 w-full rounded-ui border border-[var(--monos-card-border)] bg-[var(--bg-primary)] px-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none transition focus:border-[var(--text-primary)] sm:h-8"
+                />
+                <div class="flex items-center justify-end gap-1.5">
+                  <Button variant="quiet" size="sm" type="button" class="font-medium normal-case tracking-normal" on:click={() => { replyToId = ''; replyBody = ''; }}>{labels.cancel}</Button>
+                  <Button variant="primary" size="sm" type="submit" disabled={busy || !replyBody.trim()} class="monos-cta font-medium normal-case tracking-normal">{labels.send}</Button>
                 </div>
-                <Button variant="secondary" size="sm" type="submit" disabled={busy || !replyBody.trim()} class="h-8 shrink-0 px-2">{labels.send}</Button>
               </form>
             {:else}
-              <div class="flex justify-end">
-                <button type="button" class="inline-flex min-h-9 items-center px-2 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] sm:min-h-0 sm:px-0" on:click={() => { replyToId = comment.id; replyBody = ''; }}>
-                  {labels.reply}
+              <div class="flex justify-end border-t border-[var(--border-subtle)] pt-1.5">
+                <button type="button" class="inline-flex h-9 items-center gap-1.5 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-7" on:click={() => openReply(comment.id)}>
+                  <CornerDownRight size="14" strokeWidth="1.7" aria-hidden="true" />
+                  <span>{labels.reply}</span>
                 </button>
               </div>
             {/if}
@@ -367,11 +426,11 @@
   </div>
 
   {#if effectiveCanWrite}
-    <form class="shrink-0 space-y-2 border-t border-[var(--border-subtle)] p-3" on:submit|preventDefault={submitRoot}>
+    <form class="shrink-0 space-y-2 border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3" on:submit|preventDefault={submitRoot}>
       {#if draftQuote}
-        <div class="flex items-start justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2 py-1.5 text-xs italic text-[var(--text-secondary)]">
+        <div class="flex items-start justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2.5 py-1.5 text-xs italic text-[var(--text-secondary)]">
           <span class="line-clamp-2">{draftQuote}</span>
-          <button type="button" class="shrink-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" aria-label={labels.clearQuote} on:click={() => { draftQuote = ''; }}>
+          <button type="button" class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" aria-label={labels.clearQuote} on:click={() => { draftQuote = ''; }}>
             <X size="12" strokeWidth="1.7" aria-hidden="true" />
           </button>
         </div>
@@ -385,19 +444,26 @@
           {/each}
         </div>
       {/if}
-      <FieldControl
-        as="textarea"
-        variant="boxed"
-        rows="2"
-        bind:value={draftBody}
-        placeholder={labels.placeholder}
-        class="w-full resize-none text-xs"
-      />
-      <div class="flex justify-end">
-        <Button variant="primary" size="sm" type="submit" disabled={busy || !draftBody.trim()} class="font-medium normal-case tracking-normal">
-          <Send size="14" strokeWidth="1.7" aria-hidden="true" />
-          <span>{labels.send}</span>
-        </Button>
+      <div class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-2.5 transition focus-within:border-[var(--text-primary)] [box-shadow:var(--monos-card-shadow)]">
+        <textarea
+          rows="2"
+          bind:value={draftBody}
+          placeholder={labels.placeholder}
+          on:keydown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && draftBody.trim() && !busy) {
+              e.preventDefault();
+              submitRoot();
+            }
+          }}
+          class="block min-h-[3.5rem] w-full resize-none bg-transparent px-1 py-0.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+        ></textarea>
+        <div class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+          <span class="hidden text-[length:var(--text-whisper)] text-[var(--text-tertiary)] sm:inline">{labels.sendShortcut}</span>
+          <Button variant="primary" size="sm" type="submit" disabled={busy || !draftBody.trim()} class="monos-cta ml-auto h-9 shrink-0 px-3 font-medium normal-case tracking-normal sm:h-8">
+            <Send size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{labels.send}</span>
+          </Button>
+        </div>
       </div>
     </form>
   {/if}
