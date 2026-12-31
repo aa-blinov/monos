@@ -269,21 +269,3 @@
     </div>
   {/if}
 </div>
-
-<style>
-  /* The surrounding text is ordinary Markdown, rendered by the same safe
-     pipeline the preview uses, so it keeps its headings and lists. */
-  .prose-plain :global(h1) { font-size: 1.15rem; font-weight: 700; line-height: 1.3; margin: 0 0 0.6rem; }
-  .prose-plain :global(h2) { font-size: 1.05rem; font-weight: 700; line-height: 1.3; margin: 0.9rem 0 0.4rem; }
-  .prose-plain :global(h3) { font-size: 0.95rem; font-weight: 700; margin: 0.8rem 0 0.3rem; }
-  .prose-plain :global(p) { margin: 0 0 0.7rem; line-height: 1.65; }
-  .prose-plain :global(ul),
-  .prose-plain :global(ol) { margin: 0 0 0.7rem; padding-left: 1.4em; }
-  .prose-plain :global(ul) { list-style: disc; }
-  .prose-plain :global(ol) { list-style: decimal; }
-  .prose-plain :global(li) { margin-bottom: 0.2rem; line-height: 1.6; }
-  .prose-plain :global(code) { background: var(--bg-secondary); padding: 0.05em 0.3em; border-radius: var(--radius); font-size: 0.9em; }
-  .prose-plain :global(pre) { background: var(--bg-secondary); padding: 0.8rem; border-radius: var(--radius); overflow-x: auto; margin: 0 0 0.7rem; }
-  .prose-plain :global(blockquote) { border-left: 2px solid var(--border-subtle); margin: 0 0 0.7rem; padding-left: 0.9rem; color: var(--text-secondary); }
-  .prose-plain :global(a) { color: var(--blue); }
-</style>

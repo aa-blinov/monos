@@ -311,7 +311,7 @@
         {#each collaborators as c (c.id)}
           <div class="flex items-center gap-2 px-2 py-2" data-testid="note-collaborator-row">
             <span
-              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[length:var(--text-whisper)] font-semibold text-white"
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[length:var(--text-whisper)] font-semibold text-[var(--monos-avatar-ink)]"
               style="background: {collabColorFor(c.targetEmail)};"
               aria-hidden="true"
             >{collabDisplayName(c.targetEmail).slice(0, 1).toUpperCase()}</span>

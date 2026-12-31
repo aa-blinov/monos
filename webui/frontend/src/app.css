@@ -115,13 +115,16 @@
   --monos-cta: color-mix(in srgb, var(--ui-warning) 74%, black);
   --monos-cta-hover: color-mix(in srgb, var(--ui-warning) 66%, black);
   --monos-cta-ink: #ffffff;
+  --monos-avatar-ink: #ffffff;
+  --monos-qr-bg: #ffffff;
+  --monos-qr-ink: #000000;
   --monos-hairline: color-mix(in srgb, var(--border-subtle) 55%, transparent);
   --monos-sidebar-bg: color-mix(in srgb, var(--bg-secondary) 44%, var(--bg-primary));
   --monos-substrate-bg: color-mix(in srgb, var(--bg-secondary) 82%, var(--bg-primary));
-  --monos-sheet-shadow: 0 1px 4px rgba(40, 32, 24, 0.06);
+  --monos-sheet-shadow: 0 1px 4px color-mix(in srgb, var(--ui-ink) 6%, transparent);
   --monos-card-border: color-mix(in srgb, var(--border-subtle) 65%, transparent);
   --monos-card-bg: #ffffff;
-  --monos-card-shadow: 0 1px 2px rgba(40, 32, 24, 0.04), 0 4px 12px rgba(40, 32, 24, 0.03);
+  --monos-card-shadow: 0 1px 2px color-mix(in srgb, var(--ui-ink) 4%, transparent), 0 4px 12px color-mix(in srgb, var(--ui-ink) 3%, transparent);
 }
 
 :root[data-mode="dark"] {
@@ -134,10 +137,10 @@
   --monos-hairline: color-mix(in srgb, var(--border-subtle) 62%, transparent);
   --monos-sidebar-bg: color-mix(in srgb, var(--bg-secondary) 52%, var(--bg-primary));
   --monos-substrate-bg: color-mix(in srgb, black 22%, var(--bg-primary));
-  --monos-sheet-shadow: 0 1px 6px rgba(0, 0, 0, 0.32);
+  --monos-sheet-shadow: 0 1px 6px color-mix(in srgb, var(--ui-media) 32%, transparent);
   --monos-card-border: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --monos-card-bg: color-mix(in srgb, var(--ui-surface) 62%, var(--ui-bg));
-  --monos-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  --monos-card-shadow: 0 1px 3px color-mix(in srgb, var(--ui-media) 22%, transparent);
 }
 
 /* The kit themes set color-scheme at the root; Monos keeps that on form
@@ -329,6 +332,30 @@ button, a, input, select, textarea, summary,
   @apply underline decoration-1 underline-offset-4 hover:decoration-2 transition-all;
 }
 
+.prose-plain {
+  font-family: var(--font-family);
+}
+.prose-plain h1,
+.prose-plain h2,
+.prose-plain h3 {
+  font-family: var(--font-note-heading, var(--font-heading));
+  font-weight: 700;
+  line-height: 1.3;
+}
+.prose-plain h1 { font-size: 1.15rem; margin: 0 0 var(--ui-space-base); }
+.prose-plain h2 { font-size: 1.05rem; margin: var(--ui-space-comfortable) 0 var(--ui-space-snug); }
+.prose-plain h3 { font-size: 0.95rem; margin: var(--ui-space-base) 0 var(--ui-space-tight); }
+.prose-plain p { margin: 0 0 var(--ui-space-base); line-height: 1.65; }
+.prose-plain ul,
+.prose-plain ol { margin: 0 0 var(--ui-space-base); padding-left: 1.5rem; }
+.prose-plain ul { list-style: disc; }
+.prose-plain ol { list-style: decimal; }
+.prose-plain li { margin-bottom: var(--ui-space-tight); line-height: 1.6; }
+.prose-plain code { background: var(--bg-secondary); padding: var(--ui-space-hair) var(--ui-space-tight); border-radius: var(--radius); font-family: var(--font-mono); font-size: 0.875em; }
+.prose-plain pre { background: var(--bg-secondary); padding: var(--ui-space-base); border-radius: var(--radius); overflow-x: auto; margin: 0 0 var(--ui-space-base); font-family: var(--font-mono); }
+.prose-plain blockquote { border-left: 2px solid var(--border-subtle); margin: 0 0 var(--ui-space-base); padding-left: var(--ui-space-comfortable); color: var(--text-secondary); }
+.prose-plain a { color: var(--blue); }
+
 /* Подсветка кода. Токены --code-* выведены в themes.js из акцентов темы со
    сдвигом до AA 4.5:1 на фоне блока: сырые --green/--yellow давали 1.28–2.6:1
    и код оказывался читаем хуже, чем обычный текст.
@@ -366,7 +393,7 @@ button, a, input, select, textarea, summary,
   position: relative;
   margin-left: -1px;
   margin-right: -1px;
-  border-left: 2px solid #b55319;
+  border-left: 2px solid var(--monos-cta);
   pointer-events: none;
   word-break: normal;
 }
@@ -375,13 +402,13 @@ button, a, input, select, textarea, summary,
   top: -1.4em;
   left: -1px;
   border-radius: var(--radius);
-  padding: 0.1rem 0.35rem;
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  font-size: 11px;
+  padding: var(--ui-space-hair) var(--ui-space-field);
+  font-family: var(--ui-font);
+  font-size: var(--text-whisper);
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
-  color: #ffffff;
+  color: var(--monos-avatar-ink);
   pointer-events: none;
   user-select: none;
 }

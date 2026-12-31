@@ -123,7 +123,7 @@
     type="button"
     tabindex="-1"
     aria-label={$localizedText.editor.closeOutline}
-    class="fixed inset-0 z-30 bg-black/20 backdrop-blur-sm lg:hidden"
+    class="fixed inset-0 z-30 bg-scrim backdrop-blur-sm lg:hidden"
     on:click={close}
   ></Button>
 {/if}

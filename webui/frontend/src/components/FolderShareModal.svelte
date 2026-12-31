@@ -347,7 +347,7 @@
               {#each outgoing as s (s.id)}
                 <div class="flex items-center gap-3 px-3 py-2.5">
                   <span
-                    class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                    class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-[var(--monos-avatar-ink)]"
                     style="background: {collabColorFor(s.targetEmail)};"
                     aria-hidden="true"
                   >{collabDisplayName(s.targetEmail).slice(0, 1).toUpperCase()}</span>

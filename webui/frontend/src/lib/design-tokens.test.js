@@ -480,3 +480,137 @@ test('no dash separators in component markup', () => {
   }
   assert.deepEqual(found, []);
 });
+
+test('no raw Tailwind palette colors in components or app.css', () => {
+  const RAW_PALETTE = /\b(?:bg|text|border|ring|fill|stroke|from|to|via|divide|outline|decoration)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?(?:\/\d+)?(?![\w-])/g;
+  const offenders = [];
+  for (const file of files) {
+    const stripped = read(file)
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
+    stripped.split('\n').forEach((line, index) => {
+      for (const m of line.matchAll(RAW_PALETTE)) {
+        offenders.push(`${path.relative(SRC, file)}:${index + 1} ${m[0]}`);
+      }
+    });
+  }
+  assert.deepEqual(offenders, [], `сырые цвета Tailwind вместо токенов темы: ${offenders.join(', ')}`);
+});
+
+test('every referenced CSS custom property is defined', () => {
+  const defined = new Set();
+  const walkAll = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkAll(full));
+      else if (/\.(css|svelte|js)$/.test(entry.name) && !entry.name.endsWith('.test.js')) out.push(full);
+    }
+    return out;
+  };
+  const kitStylesDir = path.join(SRC, '..', 'node_modules', '@monos', 'ui', 'src', 'styles');
+  const kitCss = fs.existsSync(kitStylesDir)
+    ? fs.readdirSync(kitStylesDir).filter((f) => f.endsWith('.css')).map((f) => path.join(kitStylesDir, f))
+    : [];
+  for (const file of [...walkAll(SRC), ...kitCss]) {
+    const source = read(file);
+    for (const m of source.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)) defined.add(m[1]);
+    for (const m of source.matchAll(/setProperty(?:\?\.)?\(\s*['"](--[a-zA-Z0-9-]+)['"]/g)) {
+      defined.add(m[1]);
+    }
+    for (const m of source.matchAll(/style:(--[a-zA-Z0-9-]+)=/g)) defined.add(m[1]);
+    for (const m of source.matchAll(/['"](--[a-zA-Z0-9-]+)['"]\s*:/g)) defined.add(m[1]);
+  }
+  const missing = [];
+  for (const file of files) {
+    const stripped = read(file)
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    stripped.split('\n').forEach((line, index) => {
+      for (const m of line.matchAll(/var\(\s*(--[a-zA-Z0-9-]+)/g)) {
+        if (!defined.has(m[1])) missing.push(`${path.relative(SRC, file)}:${index + 1} ${m[1]}`);
+      }
+    });
+  }
+  assert.deepEqual(missing, [], `ссылки на необъявленные CSS-переменные: ${missing.join(', ')}`);
+});
+
+test('no hardcoded hex or rgb colors in component markup, styles, or non-root app.css', () => {
+  const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\brgba?\([^)]+\)/g;
+  const offenders = [];
+  for (const file of files) {
+    let body = read(file);
+    if (file.endsWith('.svelte')) {
+      body = body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    } else if (path.basename(file) === 'app.css') {
+      body = body
+        .replace(/:root\s*\{[\s\S]*?\}/, '')
+        .replace(/:root\[data-mode="dark"\]\s*\{[\s\S]*?\}/, '');
+    }
+    body = body
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    body.split('\n').forEach((line, index) => {
+      for (const m of line.matchAll(COLOR_LITERAL)) {
+        offenders.push(`${path.relative(SRC, file)}:${index + 1} ${m[0]}`);
+      }
+    });
+  }
+  assert.deepEqual(offenders, [], `жёстко заданные цвета вне root-токенов: ${offenders.join(', ')}`);
+});
+
+test('component style blocks keep margin, padding, and gap on the 4px spacing scale', () => {
+  const ALLOWED_PX = new Set([0, 2, 4, 6, 8, 10, 12, 16, 24, 32]);
+  const SPACING_DECL = /\b(?:margin|padding)(?:-(?:top|right|bottom|left))?\s*:\s*([^;}]+)|\bgap\s*:\s*([^;}]+)/g;
+  const offenders = [];
+  for (const file of files) {
+    if (!file.endsWith('.svelte')) continue;
+    const styleMatch = read(file).match(/<style\b[^>]*>([\s\S]*?)<\/style>/g);
+    if (!styleMatch) continue;
+    for (const block of styleMatch) {
+      const css = block.replace(/<\/?style\b[^>]*>/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+      // Inspect individual rules so checkbox micro-alignment stays scoped.
+      for (const rule of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+        const selector = rule[1].trim();
+        if (selector.includes("input[type='checkbox']")) continue;
+        const decls = rule[2];
+        for (const m of decls.matchAll(SPACING_DECL)) {
+          const val = (m[1] || m[2]).trim();
+          for (const lit of val.matchAll(/(-?\d*\.?\d+)(rem|px)\b/g)) {
+            const num = Math.abs(parseFloat(lit[1]));
+            const px = lit[2] === 'rem' ? Math.round(num * 1600) / 100 : num;
+            if (!ALLOWED_PX.has(px)) {
+              offenders.push(`${path.relative(SRC, file)} (${selector.slice(0, 40)}): ${lit[0]} (${px}px)`);
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `отступы в <style> вне шкалы: ${offenders.join(', ')}`);
+});
+
+test('top-level page views share the desktop page gutter (lg:px-12 lg:py-8)', () => {
+  const PAGE_VIEWS = [
+    'Settings.svelte',
+    'CloudSettings.svelte',
+    'PropertiesView.svelte',
+    'AttachmentsView.svelte',
+    'FavoritesView.svelte',
+    'TemplateManager.svelte',
+    'TrashView.svelte',
+    'InboxView.svelte',
+    'TasksView.svelte',
+    'SharedFoldersView.svelte',
+    'NoteMap.svelte',
+  ];
+  const offenders = [];
+  for (const name of PAGE_VIEWS) {
+    const source = read(path.join(SRC, 'components', name));
+    if (!/\blg:px-12\b/.test(source) || !/\blg:py-8\b/.test(source)) {
+      offenders.push(name);
+    }
+  }
+  assert.deepEqual(offenders, [], `экраны без единого поля lg:px-12 lg:py-8: ${offenders.join(', ')}`);
+});

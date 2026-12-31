@@ -115,11 +115,3 @@
     <ConflictNoteView content={merged.text} sides={opened.sides} requireAll={true} on:resolve={applyChoices} />
   {/if}
 </div>
-
-<style>
-  .prose-plain :global(p) { margin: 0 0 0.7rem; line-height: 1.65; }
-  .prose-plain :global(ul) { list-style: disc; margin: 0 0 0.7rem; padding-left: 1.4em; }
-  .prose-plain :global(ol) { list-style: decimal; margin: 0 0 0.7rem; padding-left: 1.4em; }
-  .prose-plain :global(h1),
-  .prose-plain :global(h2) { font-weight: 700; margin: 0.8rem 0 0.4rem; }
-</style>

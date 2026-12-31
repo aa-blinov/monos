@@ -159,7 +159,7 @@
   });
 </script>
 
-<div class="mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-6 lg:px-8" data-testid="inbox-view">
+<div class="mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="inbox-view">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <h1 class="flex items-center gap-2 font-serif text-3xl font-semibold text-[var(--text-primary)]">
       <Bell size="24" strokeWidth="1.7" aria-hidden="true" />
@@ -219,7 +219,7 @@
           data-unread={item.readAt ? 'false' : 'true'}
         >
           <span
-            class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+            class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-[var(--monos-avatar-ink)]"
             style="background: {avatarColor};"
             aria-hidden="true"
           >{initial}</span>

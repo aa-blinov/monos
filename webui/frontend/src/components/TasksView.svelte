@@ -113,7 +113,7 @@
   onMount(() => { void loadTasks(); });
 </script>
 
-<div class="mx-auto flex h-full w-full max-w-4xl flex-col gap-4 overflow-y-auto px-4 py-6 lg:px-8" data-testid="tasks-view">
+<div class="mx-auto flex h-full w-full max-w-4xl flex-col gap-4 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="tasks-view">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">{labels.title}</h1>

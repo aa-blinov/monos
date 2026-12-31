@@ -333,7 +333,7 @@
       >
         <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
         {#if commentsCount > 0}
-          <span class="absolute {isCloud ? 'right-0.5 top-0.5' : 'right-1 top-1'} inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
+          <span class="absolute {isCloud ? 'right-0.5 top-0.5' : 'right-1 top-1'} inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
         {/if}
       </IconButton>
     {/if}

@@ -1587,7 +1587,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     <div class="flex flex-1 overflow-hidden relative {!localMode ? 'lg:bg-[var(--monos-substrate-bg)]' : ''}">
       {#if caps.tree && isMobile && $sidebarOpen}
         <button
-          class="fixed inset-0 bg-black/40 backdrop-blur-sm z-40 transition-opacity"
+          class="fixed inset-0 bg-scrim backdrop-blur-sm z-40 transition-opacity"
           on:click={toggleSidebar}
           aria-label={$localizedText.app.closeMenu}
         ></button>

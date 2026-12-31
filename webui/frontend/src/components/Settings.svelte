@@ -1812,12 +1812,12 @@
                   <!-- Black on white whatever the theme: some phone cameras do not read an inverted code. -->
                   <svg
                     viewBox="0 0 {shownQr.size} {shownQr.size}"
-                    class="h-40 w-40 shrink-0 rounded-ui bg-white"
+                    class="h-40 w-40 shrink-0 rounded-ui bg-[var(--monos-qr-bg)]"
                     role="img"
                     aria-label={$localizedText.settings.lanQrLabel(shownQrUrl)}
                     shape-rendering="crispEdges"
                     data-testid="lan-qr"
-                  ><path d={shownQr.path} fill="#000" /></svg>
+                  ><path d={shownQr.path} fill="var(--monos-qr-ink)" /></svg>
                   <figcaption class="max-w-xs text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.lanQrHint}</figcaption>
                 </figure>
               {/if}

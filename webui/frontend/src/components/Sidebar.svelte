@@ -1548,7 +1548,7 @@
           <span class="truncate">{$localizedText.sidebar?.inbox || ($locale === 'ru' ? 'Входящие' : 'Inbox')}</span>
           <svelte:fragment slot="trailing">
             {#if $cloudUnreadCount > 0}
-              <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-white" data-testid="sidebar-inbox-count">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
+              <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]" data-testid="sidebar-inbox-count">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
             {/if}
           </svelte:fragment>
         </SidebarItem>
@@ -2654,7 +2654,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
+    gap: var(--ui-space-snug);
   }
 
   :global(.template-preview) {
@@ -2664,7 +2664,7 @@
   }
 
   :global(.template-preview h1) {
-    margin-bottom: 1.25rem;
+    margin-bottom: var(--ui-space-comfortable);
     color: var(--text-primary);
     font-family: var(--font-heading, 'Manrope', 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif);
     font-size: 1.25rem;
@@ -2673,8 +2673,8 @@
   }
 
   :global(.template-preview h2) {
-    margin-top: 1.1rem;
-    margin-bottom: 0.35rem;
+    margin-top: var(--ui-space-comfortable);
+    margin-bottom: var(--ui-space-field);
     color: var(--text-primary);
     font-size: 0.7rem;
     font-weight: 700;
@@ -2687,8 +2687,8 @@
   }
 
   :global(.template-preview h3) {
-    margin-top: 0.5rem;
-    margin-bottom: 0.2rem;
+    margin-top: var(--ui-space-snug);
+    margin-bottom: var(--ui-space-tight);
     color: var(--text-secondary);
     font-size: 0.7rem;
     font-weight: 600;
@@ -2696,7 +2696,7 @@
   }
 
   :global(.template-preview p) {
-    margin: 0 0 0.55rem;
+    margin: 0 0 var(--ui-space-snug);
   }
 
   :global(.template-preview p:last-child) {
@@ -2705,7 +2705,7 @@
 
   :global(.template-preview ul),
   :global(.template-preview ol) {
-    margin: 0.15rem 0 0.55rem 1.1rem;
+    margin: var(--ui-space-hair) 0 var(--ui-space-snug) var(--ui-space-comfortable);
     padding: 0;
   }
 
@@ -2718,7 +2718,7 @@
   }
 
   :global(.template-preview li) {
-    margin-bottom: 0.15rem;
+    margin-bottom: var(--ui-space-hair);
     line-height: 1.4;
   }
 
@@ -2727,7 +2727,7 @@
   :global(.template-preview ul > li:empty),
   :global(.template-preview ul > li > p:only-child:empty) {
     list-style: none;
-    margin-left: -1.1rem;
+    margin-left: calc(var(--ui-space-comfortable) * -1);
     color: var(--text-secondary);
     opacity: 0.5;
     font-style: italic;
@@ -2741,20 +2741,20 @@
   /* Задача рисуется чекбоксом без маркера, как в редакторе. */
   :global(.template-preview li:has(> input[type='checkbox'])) {
     list-style: none;
-    margin-left: -1.1rem;
+    margin-left: calc(var(--ui-space-comfortable) * -1);
   }
 
   :global(.template-preview table) {
     width: 100%;
     border-collapse: collapse;
-    margin: 0.75rem 0 1rem;
+    margin: var(--ui-space-base) 0 var(--ui-space-comfortable);
     font-size: 0.75rem;
   }
 
   :global(.template-preview th),
   :global(.template-preview td) {
     border-bottom: 1px solid var(--border-subtle);
-    padding: 0.45rem 0.55rem;
+    padding: var(--ui-space-field) var(--ui-space-snug);
     text-align: left;
     vertical-align: top;
   }
@@ -2768,7 +2768,7 @@
   }
 
   :global(.template-preview input[type='checkbox']) {
-    margin-right: 0.35rem;
+    margin-right: var(--ui-space-field);
     vertical-align: middle;
   }
 

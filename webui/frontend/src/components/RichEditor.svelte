@@ -1177,20 +1177,20 @@
   /* A footnote: the reference is a small raised label, the definition a smaller paragraph that carries its label in front. */
   :global(.ProseMirror .footnote-ref) { font-size: 0.75em; color: var(--text-secondary); padding: 0 0.1em; user-select: none; }
   :global(.ProseMirror .footnote-ref.ProseMirror-selectednode) { background: color-mix(in srgb, var(--text-primary) 12%, transparent); border-radius: var(--radius); }
-  :global(.ProseMirror .footnote-def) { font-size: 0.875em; color: var(--text-secondary); margin: 0.25rem 0; }
+  :global(.ProseMirror .footnote-def) { font-size: 0.875em; color: var(--text-secondary); margin: var(--ui-space-tight) 0; }
   :global(.ProseMirror .footnote-def::before) { content: attr(data-footnote-def); font-size: 0.8em; vertical-align: super; line-height: 0; margin-right: 0.35em; }
   /* Совпадения поиска по заметке: тем же жёлтым, что и в справке. */
   :global(.ProseMirror-search-match) { background: color-mix(in srgb, var(--yellow) 35%, transparent); }
   :global(.ProseMirror-active-search-match) { background: color-mix(in srgb, var(--yellow) 60%, transparent); }
-  :global(.ProseMirror hr) { border: none; border-top: 1px solid var(--border-subtle); margin: 1.5rem 0; }
+  :global(.ProseMirror hr) { border: none; border-top: 1px solid var(--border-subtle); margin: var(--ui-space-roomy) 0; }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked]) {
     /* TipTap puts data-type on the <ul> and only data-checked on the <li>;
        without this the checkbox and the text stack on separate lines. */
     display: flex;
     align-items: flex-start;
-    gap: 0.5rem;
+    gap: var(--ui-space-snug);
   }
-  :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] > label) { display: flex; align-items: flex-start; gap: 0.5rem; }
+  :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] > label) { display: flex; align-items: flex-start; gap: var(--ui-space-snug); }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] > div) { flex: 1 1 auto; min-width: 0; }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] > div > p:first-child) { margin-top: 0; }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']) {
@@ -1235,8 +1235,8 @@
   :global(.ProseMirror .math-block) {
     display: flex;
     justify-content: center;
-    margin: 1rem 0;
-    padding: 0.5rem 0;
+    margin: var(--ui-space-comfortable) 0;
+    padding: var(--ui-space-snug) 0;
     overflow-x: auto;
   }
   :global(.ProseMirror .math-block .katex-display) { margin: 0; }
@@ -1255,8 +1255,8 @@
     white-space: pre-wrap;
   }
   :global(.ProseMirror .mermaid-block) {
-    margin: 1rem 0;
-    padding: 0.75rem;
+    margin: var(--ui-space-comfortable) 0;
+    padding: var(--ui-space-base);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius);
     background: var(--note-page-panel, var(--bg-primary));
@@ -1270,10 +1270,10 @@
     color: var(--text-secondary);
     white-space: pre;
   }
-  :global(.ProseMirror .editor-image-frame) { display: inline-flex; max-width: 100%; flex-direction: column; align-items: center; gap: 0.4rem; margin: 1.25rem 0; vertical-align: top; }
+  :global(.ProseMirror .editor-image-frame) { display: inline-flex; max-width: 100%; flex-direction: column; align-items: center; gap: var(--ui-space-field); margin: var(--ui-space-comfortable) 0; vertical-align: top; }
   :global(.ProseMirror img.editor-image) { max-width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--border-subtle); }
   :global(.ProseMirror .editor-image-caption) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 0.72em; line-height: 1.35; }
-  :global(.ProseMirror .tableWrapper) { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; margin: 1rem 0; }
+  :global(.ProseMirror .tableWrapper) { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; margin: var(--ui-space-comfortable) 0; }
   @media (max-width: 639px) {
     :global(.ProseMirror table) { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; width: max-content; min-width: 100%; }
     :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']) { width: 1.25rem; height: 1.25rem; margin: 0.1rem 0 0; }

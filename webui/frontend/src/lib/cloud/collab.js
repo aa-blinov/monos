@@ -8,7 +8,7 @@ const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 const MSG_META = 2;
 
-const COLLAB_PALETTE = [
+export const COLLAB_PALETTE = [
   '#b55319',
   '#2f6f4e',
   '#2b5f8c',

@@ -305,23 +305,23 @@
   /* The letter is the note's letter (`--editor-font-size`), because the measure is the note's measure: at 14px inside
      46rem a line held about a hundred characters, and three readers of a review said the text now runs as wide as
      before, only smaller. */
-  .help-body :global(p) { margin: 0 0 0.6rem; font-size: var(--editor-font-size, 1rem); line-height: 1.7; color: var(--text-secondary); }
+  .help-body :global(p) { margin: 0 0 var(--ui-space-input); font-size: var(--editor-font-size, 1rem); line-height: 1.7; color: var(--text-secondary); }
   .help-body :global(ul),
-  .help-body :global(ol) { margin: 0 0 0.6rem; padding-left: 1.5em; font-size: var(--editor-font-size, 1rem); line-height: 1.7; color: var(--text-secondary); }
+  .help-body :global(ol) { margin: 0 0 var(--ui-space-input); padding-left: 1.5rem; font-size: var(--editor-font-size, 1rem); line-height: 1.7; color: var(--text-secondary); }
   .help-body :global(ul) { list-style: disc; }
   .help-body :global(ol) { list-style: decimal; }
   .help-body :global(strong) { color: var(--text-primary); }
-  .help-body :global(code) { background: var(--bg-secondary); padding: 0.05em 0.35em; border-radius: var(--radius); font-size: 0.85em; color: var(--text-primary); }
-  .help-body :global(table) { margin: 0 0 0.6rem; border-collapse: collapse; font-size: 0.8125rem; }
+  .help-body :global(code) { background: var(--bg-secondary); padding: var(--ui-space-hair) var(--ui-space-field); border-radius: var(--radius); font-size: 0.85em; color: var(--text-primary); }
+  .help-body :global(table) { margin: 0 0 var(--ui-space-input); border-collapse: collapse; font-size: 0.8125rem; }
   .help-body :global(th),
-  .help-body :global(td) { border: 1px solid var(--border-subtle); padding: 0.3rem 0.6rem; text-align: left; color: var(--text-secondary); }
+  .help-body :global(td) { border: 1px solid var(--border-subtle); padding: var(--ui-space-tight) var(--ui-space-input); text-align: left; color: var(--text-secondary); }
   .help-body :global(th) { color: var(--text-primary); background: var(--bg-secondary); }
   /* The Keys column reads as keys. */
-  .help-keys :global(td:first-child code) { display: inline-block; margin: 0.1rem 0.15rem 0.1rem 0; padding: 0.1rem 0.45rem; border: 1px solid var(--border-subtle); border-bottom-width: 2px; border-radius: var(--radius); background: var(--bg-secondary); font-size: 0.95em; line-height: 1.35; white-space: nowrap; }
+  .help-keys :global(td:first-child code) { display: inline-block; margin: var(--ui-space-hair) var(--ui-space-hair) var(--ui-space-hair) 0; padding: var(--ui-space-hair) var(--ui-space-field); border: 1px solid var(--border-subtle); border-bottom-width: 2px; border-radius: var(--radius); background: var(--bg-secondary); font-size: 0.95em; line-height: 1.35; white-space: nowrap; }
   .help-keys :global(td:first-child) { white-space: normal; }
-  .help-keys :global(table) { width: 100%; max-width: 40rem; margin-bottom: 1rem; }
+  .help-keys :global(table) { width: 100%; max-width: 40rem; margin-bottom: var(--ui-space-comfortable); }
   @media (min-width: 640px) { .help-keys :global(th:first-child) { width: 13rem; } }
-  .help-keys :global(p) { margin: 1rem 0 0.35rem; color: var(--text-primary); }
+  .help-keys :global(p) { margin: var(--ui-space-comfortable) 0 var(--ui-space-field); color: var(--text-primary); }
   :global(.help-item) { transition: background-color 0.6s ease; }
   :global(.help-item.help-flash) { background: color-mix(in srgb, var(--yellow) 18%, transparent); }
   :global([data-testid="help-results"] mark),

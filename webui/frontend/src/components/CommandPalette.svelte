@@ -377,7 +377,7 @@
 <svelte:window on:keydown={handleWindowKeydown} />
 
 {#if open}
-  <div class="fixed inset-0 z-[300] flex items-start justify-center bg-black/20 px-4 pt-[12vh] backdrop-blur-sm" role="presentation">
+  <div class="fixed inset-0 z-[300] flex items-start justify-center bg-scrim px-4 pt-[12vh] backdrop-blur-sm" role="presentation">
     <Button variant="text" size="sm" class="absolute inset-0 cursor-default" tabindex="-1" aria-label={$localizedText.commandPalette.close} on:click={close}></Button>
 
     <!-- The field is the dialog's only tab stop (the results are chosen with the arrows, by aria-activedescendant), so

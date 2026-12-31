@@ -223,7 +223,7 @@
           <Bell size="14" strokeWidth="1.7" aria-hidden="true" />
           <span class="flex-1 text-left">{$locale === 'ru' ? 'Входящие' : 'Inbox'}</span>
           {#if $cloudUnreadCount > 0}
-            <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-white">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
+            <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
           {/if}
         </Button>
         {#if canInvite}

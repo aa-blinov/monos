@@ -730,7 +730,7 @@
 
 <svelte:window on:keydown={handleKeydown} />
 
-<div class="mx-auto flex h-full w-full {activeNote || routeHasNote ? 'max-w-none gap-0 px-0 py-0' : 'max-w-4xl gap-4 px-4 py-6 lg:px-8'} flex-col overflow-hidden" data-testid="shared-folders-view">
+<div class="mx-auto flex h-full w-full {activeNote || routeHasNote ? 'max-w-none gap-0 px-0 py-0' : 'max-w-4xl gap-4 px-4 py-4 sm:py-6 lg:px-12 lg:py-8'} flex-col overflow-hidden" data-testid="shared-folders-view">
   {#if (activeNote && activeContext) || routeHasNote}
     <header
       class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 shrink-0 items-center gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] sm:gap-2"
@@ -797,7 +797,7 @@
         >
           <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
           {#if commentsCount > 0}
-            <span class="absolute right-0.5 top-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
+            <span class="absolute right-0.5 top-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
           {/if}
         </IconButton>
       {/if}

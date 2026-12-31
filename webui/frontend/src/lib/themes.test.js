@@ -17,6 +17,7 @@ import {
   themeNames,
 } from './themes.js';
 import fs from 'node:fs';
+import { COLLAB_PALETTE } from './cloud/collab.js';
 
 const themeCss = fs.readFileSync(new URL('../themes.css', import.meta.url), 'utf8');
 const appCss = fs.readFileSync(new URL('../app.css', import.meta.url), 'utf8');
@@ -274,4 +275,15 @@ test('подпись тёплой кнопки --monos-cta и акцентные
     const tagRatio = contrast(rgbToHex(vars['accent-text']), rgbToHex(tagBg));
     assert.ok(tagRatio >= 4.5, `${name}.${mode}: акцентный тег ${rgbToHex(vars['accent-text'])} на ${rgbToHex(tagBg)} даёт ${tagRatio.toFixed(2)}:1`);
   }
+});
+
+test('цвета аватаров COLLAB_PALETTE проходят AA 4.5:1 с --monos-avatar-ink и tailwind.config.js без мёртвого gruvbox', () => {
+  const avatarInk = appCss.match(/--monos-avatar-ink:\s*(#[0-9a-fA-F]{6})/)?.[1];
+  assert.ok(avatarInk, '--monos-avatar-ink задан в app.css');
+  for (const colour of COLLAB_PALETTE) {
+    const ratio = contrast(avatarInk, colour);
+    assert.ok(ratio >= 4.5, `COLLAB_PALETTE ${colour} с ${avatarInk} даёт ${ratio.toFixed(2)}:1`);
+  }
+  const twConfig = fs.readFileSync(new URL('../../tailwind.config.js', import.meta.url), 'utf8');
+  assert.ok(!/\bgruvbox\b/.test(twConfig), 'tailwind.config.js не содержит мёртвую палитру gruvbox');
 });
