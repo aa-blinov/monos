@@ -3,10 +3,10 @@ import path from 'path';
 import { Marked } from 'marked';
 import { getDb } from './database.js';
 import { NOTES_DIR } from './config.js';
-import { stripFrontmatter } from './routes/helpers.js';
+import { stripFrontmatter } from './frontmatter.js';
 import { hasHiddenRealSegment, httpError, isRealPathInsideNotes, linkNameCandidates, noteLinkNames, notesRelativePath, readTextFile, replaceOutsideCode, resolveNotesPath, wikiLinkTarget } from './utils.js';
 import { isLockedNote } from './note-lock.js';
-import { sanitizeHtml } from './html-safety.js';
+import { escapeHtml, sanitizeHtml } from './html-safety.js';
 
 // A static copy of the notes in a folder on this computer. Nothing is uploaded: the output is plain
 // HTML and files, and the folder it goes into is named by the person who asks for it. The site lives in
@@ -56,14 +56,6 @@ const PAGE_POLICY = "script-src 'none'; object-src 'none'; base-uri 'none'; form
 // A page is made in one go from the whole note; past this size the renderer runs out of stack, and one such note
 // must not stop the site (it is left out and named in the answer).
 const MAX_NOTE_CHARS = 2_000_000;
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function safeDecode(value) {
   try {

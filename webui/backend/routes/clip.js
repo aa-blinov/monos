@@ -3,7 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { NOTES_DIR, ROOT_DIR } from '../config.js';
 import { assertRealPathInsideNotes, httpError, nowISO, safePathName } from '../utils.js';
-import { requireThisComputer, sendError } from './helpers.js';
+import { requireThisComputer } from './helpers.js';
 
 const TOKEN_BYTES = 32;
 const MAX_TITLE = 200;
@@ -122,10 +122,6 @@ function buildClippedMarkdown({ title, source, selected, content }) {
  * The global Origin filter in index.js exempts this path so a browser extension
  * can reach it at all; origin and token are both re-checked here, and the token
  * is required for every write.
- *
- * There is no global Express error handler, so each handler catches its own
- * errors — otherwise Express would render a thrown httpError as an HTML page
- * containing this module's absolute path.
  */
 export function registerClipRoutes(app, { appOrigins } = {}) {
   const token = ensureToken();
@@ -142,55 +138,46 @@ export function registerClipRoutes(app, { appOrigins } = {}) {
   // other devices does not reach here (the path is exempt from it), and a request that came across the network, or
   // through a proxy, carries no right to read it: without an Origin header it used to be handed to anyone.
   app.get('/api/clip/token', requireThisComputer, (req, res) => {
-    try {
-      const origin = normalizeOrigin(req.get('Origin'));
-      // Reading the token is not gated by it, so it is limited to the app itself.
-      if (origin && !isAppOrigin(origin)) {
-        throw httpError(403, 'Token is only visible inside the app');
-      }
-      res.json({ token });
-    } catch (error) {
-      sendError(res, error);
+    const origin = normalizeOrigin(req.get('Origin'));
+    if (origin && !isAppOrigin(origin)) {
+      throw httpError(403, 'Token is only visible inside the app');
     }
+    res.json({ token });
   });
 
   app.post('/api/clip/notes', (req, res) => {
-    try {
-      const origin = normalizeOrigin(req.get('Origin'));
-      if (origin && !isAppOrigin(origin) && !EXTENSION_ORIGIN.test(origin)) {
-        throw httpError(403, 'Origin not allowed');
-      }
-      if (!tokenMatches(presentedToken(req), token)) {
-        throw httpError(401, 'Invalid clipper token');
-      }
-
-      const rawContent = typeof req.body?.content === 'string'
-        ? req.body.content
-        : (typeof req.body?.markdown === 'string' ? req.body.markdown : '');
-      const body = rawContent.slice(0, MAX_BODY);
-      const title = String(req.body?.title || '').trim().slice(0, MAX_TITLE);
-      const source = String(req.body?.sourceUrl || '').trim().slice(0, 1000);
-      const selected = Array.isArray(req.body?.selectedText)
-        ? req.body.selectedText.slice(0, MAX_SELECTED)
-        : [];
-
-      if (!title && !body) throw httpError(400, 'Nothing to clip');
-
-      const dir = resolveClipFolder(req.body?.folder);
-      fs.mkdirSync(dir, { recursive: true });
-
-      const fileName = uniquePath(slugify(title) || `clip-${Date.now()}`, '.md');
-      const absolute = path.join(dir, fileName);
-      fs.writeFileSync(
-        absolute,
-        `${buildClippedMarkdown({ title, source, selected, content: body })}\n`,
-        'utf8',
-      );
-
-      const relative = path.relative(NOTES_DIR, absolute).split(path.sep).join('/');
-      res.status(201).json({ path: `notes/${relative}`, title: title || safePathName(fileName, '.md') });
-    } catch (error) {
-      sendError(res, error);
+    const origin = normalizeOrigin(req.get('Origin'));
+    if (origin && !isAppOrigin(origin) && !EXTENSION_ORIGIN.test(origin)) {
+      throw httpError(403, 'Origin not allowed');
     }
+    if (!tokenMatches(presentedToken(req), token)) {
+      throw httpError(401, 'Invalid clipper token');
+    }
+
+    const rawContent = typeof req.body?.content === 'string'
+      ? req.body.content
+      : (typeof req.body?.markdown === 'string' ? req.body.markdown : '');
+    const body = rawContent.slice(0, MAX_BODY);
+    const title = String(req.body?.title || '').trim().slice(0, MAX_TITLE);
+    const source = String(req.body?.sourceUrl || '').trim().slice(0, 1000);
+    const selected = Array.isArray(req.body?.selectedText)
+      ? req.body.selectedText.slice(0, MAX_SELECTED)
+      : [];
+
+    if (!title && !body) throw httpError(400, 'Nothing to clip');
+
+    const dir = resolveClipFolder(req.body?.folder);
+    fs.mkdirSync(dir, { recursive: true });
+
+    const fileName = uniquePath(slugify(title) || `clip-${Date.now()}`, '.md');
+    const absolute = path.join(dir, fileName);
+    fs.writeFileSync(
+      absolute,
+      `${buildClippedMarkdown({ title, source, selected, content: body })}\n`,
+      'utf8',
+    );
+
+    const relative = path.relative(NOTES_DIR, absolute).split(path.sep).join('/');
+    res.status(201).json({ path: `notes/${relative}`, title: title || safePathName(fileName, '.md') });
   });
 }

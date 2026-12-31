@@ -21,10 +21,32 @@ function headerMatch(match) {
   return match && yamlLooking(match[1]) ? match : null;
 }
 
+export function matchFrontmatter(content) {
+  const raw = String(content ?? '').replace(/^\uFEFF/, '');
+  return headerMatch(raw.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/));
+}
+
+export function stripFrontmatter(content) {
+  const text = String(content ?? '');
+  const match = headerMatch(/^\uFEFF?---[ \t]*\r?\n((?:[^\r\n]*\r?\n)*?)---[ \t]*(?:\r?\n|$)/.exec(text));
+  return match ? text.slice(match[0].length) : text;
+}
+
+export function readBlockListItems(lines, index, normalizeItem = (s) => s.replace(/^['"]|['"]$/g, '')) {
+  const items = [];
+  let next = index;
+  while (next + 1 < lines.length && /^\s*-\s/.test(lines[next + 1])) {
+    next += 1;
+    const item = normalizeItem(lines[next].trim().replace(/^-\s*/, ''));
+    if (item) items.push(item);
+  }
+  return { items, next };
+}
+
 function splitFrontmatter(content) {
   // The byte order mark is not part of the body: upsertFrontmatter writes it back in front (see fileConventions).
-  const rawContent = String(content || '').replace(/^﻿/, '');
-  const match = headerMatch(rawContent.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/));
+  const rawContent = String(content || '').replace(/^\uFEFF/, '');
+  const match = matchFrontmatter(rawContent);
   if (!match) return { frontmatter: '', body: rawContent };
 
   return {

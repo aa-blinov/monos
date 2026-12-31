@@ -54,36 +54,26 @@ const offlinePageUrl = pathToFileURL(path.join(__dirname, 'cloud-offline.html'))
 let notesDir = '';
 let killTerminals = () => {};
 let menuLocale = 'en';
-// What each window shows, by window. The menu follows the window that is in front.
-const windowStates = new Map();
-
-function emptyMenuState() {
-  return { hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, noteId: '', notePath: '', noteTitle: '', recent: [], printAppearance: null };
-}
-
-/** Show the menu of the window that is in front. */
-function applyWindowState(sender) {
-  if (!sender || sender.isDestroyed()) return;
-  const state = windowStates.get(sender.id);
-  if (!state) return;
-  menuState = { ...menuState, ...state };
-  if (process.platform === 'darwin') applyApplicationMenu();
-}
-
-/**
- * The menu shows the state of the window in front. When the app is in the background and no
- * window is focused, the notes window decides: it is the one the person will come back to.
- */
-function applyMenuState() {
-  const focused = BrowserWindow.getFocusedWindow();
-  applyWindowState(focused || mainWindow);
-}
 // Commands that came while there was no window, or while its page was still loading: they wait for
 // the page of the new one instead of being sent into a webContents nobody is listening on yet.
 const pendingMenuCommands = [];
 const MAX_PENDING_MENU_COMMANDS = 16;
 // What the window shows right now: the menu draws its checkmarks from this.
+const emptyMenuState = () => ({ hasNote: false, editable: true, outline: false, focus: false, sidebar: false, terminal: false, noteId: '', notePath: '', noteTitle: '', recent: [], printAppearance: null });
 let menuState = emptyMenuState();
+
+const canOpenWindow = () => activeMode === 'cloud' || Boolean(backendServer?.address?.());
+
+async function stopBackendBounded(timeoutMs = QUIT_STOP_TIMEOUT_MS) {
+  if (backendStopped || !backendModule?.stopServer) return false;
+  const stopped = backendModule.stopServer().catch(() => {});
+  const budget = new Promise((resolve) => setTimeout(resolve, timeoutMs));
+  await Promise.race([stopped, budget]);
+  backendServer = null;
+  backendStopped = true;
+  killTerminals();
+  return true;
+}
 
 function copyDirectoryIfMissing(source, target) {
   if (!source || !fs.existsSync(source) || fs.existsSync(target)) return;
@@ -130,6 +120,7 @@ function configureApplicationMenu() {
 
 // The menu bar. Every command it carries goes to the page, which owns the actions.
 function applyApplicationMenu() {
+  if (process.platform !== 'darwin') return;
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(menuLocale, sendMenuCommand, { ...menuState, mode: activeMode })));
   applyDockMenu();
 }
@@ -198,7 +189,7 @@ function sendMenuCommand(command, payload) {
     // Bounded: while there is no window (a long first indexing, a dead backend) menu clicks would
     // otherwise queue without limit and replay as a burst of stale actions on the next load.
     while (pendingMenuCommands.length > MAX_PENDING_MENU_COMMANDS) pendingMenuCommands.shift();
-    if ((!win || win.isDestroyed()) && (activeMode === 'cloud' || backendServer?.address?.())) {
+    if ((!win || win.isDestroyed()) && canOpenWindow()) {
       void openActiveWindow();
     }
     return;
@@ -292,18 +283,13 @@ async function ensureLocalBackend() {
 
 async function stopLocalBackend() {
   killTerminals();
-  if (!backendModule?.stopServer || !backendServer) return;
-  const stopped = backendModule.stopServer().catch(() => {});
-  const budget = new Promise((resolve) => setTimeout(resolve, QUIT_STOP_TIMEOUT_MS));
-  await Promise.race([stopped, budget]);
-  backendServer = null;
-  backendStopped = true;
+  if (!backendServer) return;
+  await stopBackendBounded();
 }
 
 function focusMainWindow() {
-  // The window may be closed while the app is still running: then a new one opens.
   if (!mainWindow || mainWindow.isDestroyed()) {
-    if (activeMode === 'cloud' || backendServer?.address?.()) void openActiveWindow();
+    if (canOpenWindow()) void openActiveWindow();
     return;
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -580,14 +566,12 @@ function createWindow({ mode, targetUrl, port } = {}) {
   const thisWindowId = mainWindow.id;
   mainWindow.on('closed', () => {
     killTerminals();
-    windowStates.delete(thisWindowId);
     if (mainWindow && mainWindow.id === thisWindowId) {
       mainWindow = null;
       menuState = emptyMenuState();
-      if (process.platform === 'darwin') applyApplicationMenu();
+      applyApplicationMenu();
     }
   });
-  mainWindow.on('focus', () => applyMenuState());
   mainWindow.once('ready-to-show', () => mainWindow?.show());
   mainWindow.webContents.on('did-finish-load', () => {
     if (!pendingMenuCommands.length) return;
@@ -611,12 +595,12 @@ function createWindow({ mode, targetUrl, port } = {}) {
 
 async function openActiveWindow() {
   if (activeMode === 'cloud') {
-    if (process.platform === 'darwin') applyApplicationMenu();
+    applyApplicationMenu();
     createWindow({ mode: 'cloud', targetUrl: cloudUrl });
     return;
   }
   const port = await ensureLocalBackend();
-  if (process.platform === 'darwin') applyApplicationMenu();
+  applyApplicationMenu();
   createWindow({ mode: 'local', port });
 }
 
@@ -683,7 +667,7 @@ ipcMain.on('menu:locale', (event, locale) => {
   const next = locale === 'ru' ? 'ru' : 'en';
   if (next === menuLocale) return;
   menuLocale = next;
-  if (process.platform === 'darwin') applyApplicationMenu();
+  applyApplicationMenu();
 });
 
 // The page asks to show a note or a folder in Finder (the tree's context menu, Local mode only).
@@ -749,32 +733,23 @@ ipcMain.handle('open-path', async (event, target) => {
   if (activeMode !== 'local' || !trustedSender(event)) return { ok: false, code: 'invalid' };
   const resolved = resolveOpenTarget(notesDir, target);
   if (!resolved.ok) return resolved;
-  if (resolved.kind === 'folder') {
-    const problem = await shell.openPath(resolved.path);
-    return problem ? { ok: false, code: 'failed' } : { ok: true, kind: 'folder' };
-  }
   if (resolved.kind === 'script') {
     shell.showItemInFolder(resolved.path);
     return { ok: true, kind: 'script' };
   }
   const problem = await shell.openPath(resolved.path);
-  return problem ? { ok: false, code: 'failed' } : { ok: true, kind: 'file' };
+  return problem ? { ok: false, code: 'failed' } : { ok: true, kind: resolved.kind === 'folder' ? 'folder' : 'file' };
 });
 
-// The page reports what the window shows: the menu answers with checkmarks and greyed-out items.
-// Every window keeps its own state, and the menu shows the state of the window that is in front.
 ipcMain.on('menu:state', (event, state) => {
   if (!trustedSender(event)) return;
   const sender = BrowserWindow.fromWebContents(event.sender);
+  if (!sender || sender !== mainWindow) return;
   const patch = sanitizeMenuState(state);
-  if (!sender) return;
-  windowStates.set(sender.id, { ...(windowStates.get(sender.id) || {}), ...patch });
-  // The title names the note that is open, and the app when no note is.
-  if (sender === mainWindow) {
-    const title = patch.noteTitle ? `${patch.noteTitle} — ${APP_NAME}` : APP_NAME;
-    if (!sender.isDestroyed() && sender.getTitle() !== title) sender.setTitle(title);
-  }
-  applyMenuState();
+  menuState = { ...menuState, ...patch };
+  const title = patch.noteTitle ? `${patch.noteTitle} — ${APP_NAME}` : APP_NAME;
+  if (!sender.isDestroyed() && sender.getTitle() !== title) sender.setTitle(title);
+  applyApplicationMenu();
 });
 
 if (process.argv.includes('--mcp-stdio')) {
@@ -792,7 +767,7 @@ if (process.argv.includes('--mcp-stdio')) {
 }
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0 && (activeMode === 'cloud' || backendServer?.address?.())) {
+  if (BrowserWindow.getAllWindows().length === 0 && canOpenWindow()) {
     void openActiveWindow();
   }
 });
@@ -850,16 +825,7 @@ const QUIT_STOP_TIMEOUT_MS = 15_000;
 app.on('will-quit', (event) => {
   if (backendStopped || !backendModule?.stopServer) return;
   event.preventDefault();
-  // Bounded: a stop that never settles (a hanging connection, a stuck worker) must not leave closed
-  // windows and a live process behind it — after the budget the exit is forced, terminals included.
-  const stopped = backendModule.stopServer().catch(() => {});
-  const budget = new Promise((resolve) => setTimeout(resolve, QUIT_STOP_TIMEOUT_MS));
-  Promise.race([stopped, budget]).finally(() => {
-    if (backendStopped) return;
-    backendStopped = true;
-    killTerminals();
-    app.exit(0);
-  });
+  void stopBackendBounded().finally(() => app.exit(0));
 });
 
 // A terminal signal (`kill`, Ctrl+C where the app was started) quits the app the way Cmd+Q does: the windows save

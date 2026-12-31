@@ -1,18 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import { NOTES_DIR } from '../config.js';
-import { nowISO } from '../utils.js';
-import { sendError } from './helpers.js';
+import { nowISO, writeFileAtomic } from '../utils.js';
 
 const TEMPLATE_SETTINGS_DIR = path.join(NOTES_DIR, '.monos');
 const TEMPLATE_SETTINGS_PATH = path.join(TEMPLATE_SETTINGS_DIR, 'templates.json');
 
 function normalizeTags(value) {
   if (Array.isArray(value)) return value.map((tag) => String(tag).trim()).filter(Boolean);
-  return String(value || '')
-    .split(',')
-    .map((tag) => tag.trim().replace(/^#/, ''))
-    .filter(Boolean);
+  return String(value || '').split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean);
 }
 
 function normalizeCustomTemplate(template = {}) {
@@ -29,16 +25,7 @@ function normalizeCustomTemplate(template = {}) {
   };
 }
 
-function emptyTemplateSettings() {
-  return {
-    customTemplates: [],
-    hiddenLibraryTemplateIds: [],
-  };
-}
-
-function readTemplateSettings() {
-  if (!fs.existsSync(TEMPLATE_SETTINGS_PATH)) return emptyTemplateSettings();
-  const parsed = JSON.parse(fs.readFileSync(TEMPLATE_SETTINGS_PATH, 'utf-8'));
+function normalizeTemplateSettings(parsed = {}) {
   return {
     customTemplates: Array.isArray(parsed.customTemplates)
       ? parsed.customTemplates.map(normalizeCustomTemplate).filter((template) => template.title)
@@ -49,39 +36,27 @@ function readTemplateSettings() {
   };
 }
 
+function readTemplateSettings() {
+  if (!fs.existsSync(TEMPLATE_SETTINGS_PATH)) return normalizeTemplateSettings();
+  return normalizeTemplateSettings(JSON.parse(fs.readFileSync(TEMPLATE_SETTINGS_PATH, 'utf-8')));
+}
+
 function writeTemplateSettings(settings) {
   fs.mkdirSync(TEMPLATE_SETTINGS_DIR, { recursive: true });
-  const normalized = {
-    customTemplates: Array.isArray(settings.customTemplates)
-      ? settings.customTemplates.map(normalizeCustomTemplate).filter((template) => template.title)
-      : [],
-    hiddenLibraryTemplateIds: Array.isArray(settings.hiddenLibraryTemplateIds)
-      ? [...new Set(settings.hiddenLibraryTemplateIds.map((id) => String(id || '').trim()).filter(Boolean))]
-      : [],
-  };
-  const tempPath = `${TEMPLATE_SETTINGS_PATH}.tmp`;
-  fs.writeFileSync(tempPath, `${JSON.stringify(normalized, null, 2)}\n`, 'utf-8');
-  fs.renameSync(tempPath, TEMPLATE_SETTINGS_PATH);
+  const normalized = normalizeTemplateSettings(settings);
+  writeFileAtomic(TEMPLATE_SETTINGS_PATH, `${JSON.stringify(normalized, null, 2)}\n`, 'utf-8');
   return normalized;
 }
 
 export function registerTemplateRoutes(app) {
-  app.get('/api/templates', (req, res) => {
-    try {
-      res.json(readTemplateSettings());
-    } catch (error) {
-      sendError(res, error);
-    }
+  app.get('/api/templates', (_req, res) => {
+    res.json(readTemplateSettings());
   });
 
   app.put('/api/templates', (req, res) => {
-    try {
-      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
-        return res.status(400).json({ detail: 'Request body must be an object' });
-      }
-      res.json(writeTemplateSettings(req.body));
-    } catch (error) {
-      sendError(res, error);
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ detail: 'Request body must be an object' });
     }
+    res.json(writeTemplateSettings(req.body));
   });
 }

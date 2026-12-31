@@ -8,7 +8,6 @@ import { getDb } from '../database.js';
 import { indexPaths } from '../indexing.js';
 import { relinkImportedNotes } from '../import-links.js';
 import { checkedFolderEntries, folderConfigForExport, setFolderConfig } from '../folder-config.js';
-import { sendError } from './helpers.js';
 import { uploadError } from '../api-errors.js';
 
 const MAX_ARCHIVE_SIZE = 100 * 1024 * 1024;
@@ -336,23 +335,21 @@ export function importZip(buffer) {
 }
 
 export function registerBackupRoutes(app) {
-  app.get('/api/backup/export', (req, res) => {
-    try {
-      const zip = new AdmZip();
-      const manifest = {
-        formatVersion: 1,
-        direction: 'local-export',
-        exportedAt: new Date().toISOString(),
-        notes: [],
-        attachments: [],
-      };
-      const exportedFiles = addDirectoryToArchive(zip, NOTES_DIR, '', { bytes: 0, files: 0 }, manifest);
-      zip.addFile(TRANSFER_MANIFEST_FILE, Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf-8'));
-      // The icons and colours of folders are kept in a hidden file of the app, so they travel in a visible one.
-      const styles = folderConfigForExport(getDb());
-      if (Object.keys(styles).length > 0) {
-        zip.addFile(FOLDER_STYLES_FILE, Buffer.from(`${JSON.stringify({ version: 1, items: styles }, null, 2)}\n`, 'utf-8'));
-      }
+  app.get('/api/backup/export', (_req, res) => {
+    const zip = new AdmZip();
+    const manifest = {
+      formatVersion: 1,
+      direction: 'local-export',
+      exportedAt: new Date().toISOString(),
+      notes: [],
+      attachments: [],
+    };
+    const exportedFiles = addDirectoryToArchive(zip, NOTES_DIR, '', { bytes: 0, files: 0 }, manifest);
+    zip.addFile(TRANSFER_MANIFEST_FILE, Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf-8'));
+    const styles = folderConfigForExport(getDb());
+    if (Object.keys(styles).length > 0) {
+      zip.addFile(FOLDER_STYLES_FILE, Buffer.from(`${JSON.stringify({ version: 1, items: styles }, null, 2)}\n`, 'utf-8'));
+    }
       const today = new Date().toISOString().slice(0, 10);
       res.set({
         'Content-Type': 'application/zip',
@@ -360,25 +357,18 @@ export function registerBackupRoutes(app) {
         'X-Monos-Exported-Files': String(exportedFiles),
       });
       res.send(zip.toBuffer());
-    } catch (error) {
-      sendError(res, error);
-    }
   });
 
   app.post('/api/backup/import', (req, res, next) => {
     upload.single(ARCHIVE_FIELD)(req, res, (error) => {
       if (error) {
-        sendError(res, uploadError(error));
+        next(uploadError(error));
         return;
       }
       next();
     });
   }, (req, res) => {
-    try {
-      if (!req.file) throw httpError(400, 'Archive file required');
-      res.json(importZip(req.file.buffer));
-    } catch (error) {
-      sendError(res, error);
-    }
+    if (!req.file) throw httpError(400, 'Archive file required');
+    res.json(importZip(req.file.buffer));
   });
 }

@@ -276,20 +276,10 @@ function parseFrontmatterTags(rawValue) {
     .filter(Boolean);
 }
 
-// Items of a block YAML list: the `- item` lines that follow a key with no value on its line.
-function readBlockListItems(lines, index) {
-  const items = [];
-  let next = index;
-  while (next + 1 < lines.length && /^\s*-\s/.test(lines[next + 1])) {
-    next += 1;
-    const item = stripWrappingQuotes(lines[next].trim().replace(/^-\s*/, ''));
-    if (item) items.push(item);
-  }
-  return { items, next };
-}
+import { matchFrontmatter, readBlockListItems, stripFrontmatter } from './frontmatter.js';
 
 export function parseFrontmatterMetadata(content) {
-  const match = String(content || '').replace(/^﻿/, '').match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const match = matchFrontmatter(content);
   if (!match) {
     return { title: '', tags: [], category: '', pinned: false, aliases: [] };
   }
@@ -320,7 +310,7 @@ export function parseFrontmatterMetadata(content) {
         // Блочный YAML: список идёт следующими строками. Без этого теги были
         // не видны поиску по тегу и по индексации, а первое же сохранение
         // заметки их стирало.
-        const block = readBlockListItems(lines, index);
+        const block = readBlockListItems(lines, index, stripWrappingQuotes);
         tags = block.items;
         index = block.next;
       }
@@ -335,7 +325,7 @@ export function parseFrontmatterMetadata(content) {
       if (rawValue) {
         aliases = parseFrontmatterTags(rawValue);
       } else {
-        const block = readBlockListItems(lines, index);
+        const block = readBlockListItems(lines, index, stripWrappingQuotes);
         aliases = block.items;
         index = block.next;
       }
@@ -363,9 +353,7 @@ function matchSearchTerms(fields, terms) {
  * on a card is the sentence, not the syntax that produces it.
  */
 function toPlainExcerptText(content) {
-  return String(content || '')
-    // the frontmatter block: its keys are metadata, not the note's text
-    .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')
+  return stripFrontmatter(content)
     // the blank-line marker the editor writes (`&nbsp;`) is a line break, not text
     .replace(/&nbsp;/g, ' ')
     // fenced code blocks, markers and contents: on a card a block of code is noise

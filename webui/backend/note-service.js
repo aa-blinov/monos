@@ -177,7 +177,14 @@ export function updateNote(requestPath, content, { baseVersion, allowUnlockedSes
   const problem = textFileProblem(onDisk);
   if (problem) throw httpError(409, 'The note is not valid UTF-8 text, so it was left unchanged', problem === 'nul-bytes' ? 'nul_bytes' : 'not_utf8');
 
-  const current = noteTextForEdit(fullPath, filePath, { allowUnlockedSession });
+  const storedOnDisk = decodeTextBuffer(onDisk);
+  let current = { text: storedOnDisk, session: null };
+  if (isLockedNote(storedOnDisk)) {
+    if (!allowUnlockedSession) throw lockedNoteError();
+    const session = sessionFor(filePath);
+    if (!session) throw lockedNoteError();
+    current = { text: readWithSession(storedOnDisk, session), session };
+  }
   if (typeof baseVersion === 'string' && baseVersion && textVersion(current.text) !== baseVersion) {
     throw new NoteChangedError(current.text, textVersion(current.text));
   }

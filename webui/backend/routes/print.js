@@ -6,8 +6,10 @@ import { NOTES_DIR } from '../config.js';
 import { httpError, readTextFile, relPath, resolveNotesChildPath, resolveNotesPath } from '../utils.js';
 import { buildExportBundle } from '../export-bundle.js';
 import { isLockedNote, readWithSession, sessionFor } from '../note-lock.js';
-import { noteHtmlHeaders, NOTE_PAGE_POLICY, sanitizeHtml } from '../html-safety.js';
-import { sendError } from './helpers.js';
+import { noteHtmlHeaders, NOTE_PAGE_POLICY, escapeHtml, sanitizeHtml } from '../html-safety.js';
+import { stripFrontmatter } from '../frontmatter.js';
+
+export { stripFrontmatter };
 
 const TEXT_EXTENSIONS = new Set(['.md', '.markdown']);
 const SKIPPED_SEGMENTS = new Set(['.git', '.monos', '__MACOSX']);
@@ -234,14 +236,6 @@ function printStylesheet(appearance) {
 
 marked.setOptions({ mangle: false, headerIds: false, gfm: true, breaks: false });
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 /** Resolve attachment src to a data URI so the printed sheet is self-contained. `budget` counts the
  *  bytes inlined across a whole document (or book): the character cap on the Markdown says nothing about
  *  pictures, and short notes pointing at large PNGs assembled a multi-gigabyte page in memory. */
@@ -276,20 +270,6 @@ function inlineAttachments(html, absoluteDir, budget) {
     }
     return tag.replace(/src="[^"]*"/, `src="data:${mime};base64,${bytes.toString('base64')}"`);
   });
-}
-
-/**
- * The note without its YAML header: tags, dates and colour are properties, not text to print. The header is a
- * `---` on the very first line, lines that look like YAML, and a closing `---`. Anything else (a horizontal
- * rule that opens the note, an unclosed fence) is body text and is kept whole.
- */
-export function stripFrontmatter(markdown) {
-  const text = String(markdown ?? '');
-  const match = /^\uFEFF?---[ \t]*\r?\n((?:[^\r\n]*\r?\n)*?)---[ \t]*(?:\r?\n|$)/.exec(text);
-  if (!match) return text;
-  const first = match[1].split(/\r?\n/).find((line) => line.trim() !== '');
-  const looksLikeYaml = first === undefined || /^#/.test(first) || /^-\s/.test(first) || /^[^\s:][^:]*:(\s|$)/.test(first);
-  return looksLikeYaml ? text.slice(match[0].length) : text;
 }
 
 // A sheet is made in one go from the whole note; past this size the renderer runs out of stack and the answer is
@@ -451,55 +431,38 @@ async function renderPdfWithElectron(html, fileName) {
  */
 export function registerPrintRoutes(app) {
   app.get('/api/print/note', (req, res) => {
-    try {
-      const { html } = buildNoteDocument(req.query.path, req.query.appearance);
-      noteHtmlHeaders(res);
-      res.type('html').send(html);
-    } catch (error) {
-      sendError(res, error);
-    }
+    const { html } = buildNoteDocument(req.query.path, req.query.appearance);
+    noteHtmlHeaders(res);
+    res.type('html').send(html);
   });
 
   app.get('/api/print/tree', (req, res) => {
-    try {
-      const requestPath = typeof req.query.path === 'string' ? req.query.path : '';
-      const { html } = buildTreeDocument(requestPath, req.query.appearance);
-      noteHtmlHeaders(res);
-      res.type('html').send(html);
-    } catch (error) {
-      sendError(res, error);
-    }
+    const requestPath = typeof req.query.path === 'string' ? req.query.path : '';
+    const { html } = buildTreeDocument(requestPath, req.query.appearance);
+    noteHtmlHeaders(res);
+    res.type('html').send(html);
   });
 
-  // Markdown and text exports that carry pictures or PDFs leave as one zip with the files beside the note.
   app.post('/api/print/bundle', (req, res) => {
-    try {
-      const { path: notePath, fileName, content, source } = req.body || {};
-      const bundle = buildExportBundle(notePath, fileName, content, source);
-      if (!bundle) {
-        res.status(204).end();
-        return;
-      }
-      res.type('application/zip').set('X-Bundle-Name', encodeURIComponent(bundle.fileName)).send(bundle.buffer);
-    } catch (error) {
-      sendError(res, error);
+    const { path: notePath, fileName, content, source } = req.body || {};
+    const bundle = buildExportBundle(notePath, fileName, content, source);
+    if (!bundle) {
+      res.status(204).end();
+      return;
     }
+    res.type('application/zip').set('X-Bundle-Name', encodeURIComponent(bundle.fileName)).send(bundle.buffer);
   });
 
   app.post('/api/print/pdf', async (req, res) => {
-    try {
-      const scope = req.body?.scope === 'tree' ? 'tree' : 'note';
-      const requestPath = typeof req.body?.path === 'string' ? req.body.path : '';
-      const document = scope === 'tree'
-        ? buildTreeDocument(requestPath, req.body?.appearance)
-        : buildNoteDocument(requestPath, req.body?.appearance);
-      const result = await renderPdfWithElectron(document.html, document.fileName);
-      if (!result) {
-        throw httpError(501, 'PDF export needs the desktop app — open Notes, then use Print.');
-      }
-      res.json(result);
-    } catch (error) {
-      sendError(res, error);
+    const scope = req.body?.scope === 'tree' ? 'tree' : 'note';
+    const requestPath = typeof req.body?.path === 'string' ? req.body.path : '';
+    const document = scope === 'tree'
+      ? buildTreeDocument(requestPath, req.body?.appearance)
+      : buildNoteDocument(requestPath, req.body?.appearance);
+    const result = await renderPdfWithElectron(document.html, document.fileName);
+    if (!result) {
+      throw httpError(501, 'PDF export needs the desktop app — open Notes, then use Print.');
     }
+    res.json(result);
   });
 }

@@ -1,7 +1,9 @@
 import { isThisComputerRequest } from '../lan-access.js';
 import { withoutConflictMarkers } from '../conflict-markers.js';
+import { stripFrontmatter } from '../frontmatter.js';
 
 export { sendError } from '../api-errors.js';
+export { stripFrontmatter };
 
 // Settings that change this computer's own setup (access from other devices, where the notes live)
 // are answered to this computer only, whatever token a device has.
@@ -20,10 +22,6 @@ export function parseTags(rawTags) {
   } catch {
     return [];
   }
-}
-
-export function stripFrontmatter(content) {
-  return String(content || '').replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
 }
 
 export function noteCardPayload(entry) {

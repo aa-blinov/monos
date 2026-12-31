@@ -5,7 +5,6 @@ import path from 'node:path';
 import { requireThisComputer } from './helpers.js';
 import { ensureCheckpoint, keepChange, reviewDiff, reviewList, revertChange } from '../agent-review.js';
 import { broadcast } from '../watcher.js';
-import { sendError } from './helpers.js';
 
 const pathsOf = (req) => (Array.isArray(req.body?.paths) ? req.body.paths.filter((item) => typeof item === 'string' && /^notes\//.test(item) && !item.includes('..')) : []);
 
@@ -17,34 +16,21 @@ export function registerAgentRoutes(app) {
   });
 
   app.post('/api/agent/rules', requireThisComputer, (_req, res) => {
-    try {
-      const created = ensureAgentRules();
-      res.json({ created, files: agentRulesStatus() });
-    } catch (error) {
-      sendError(res, error);
-    }
+    const created = ensureAgentRules();
+    res.json({ created, files: agentRulesStatus() });
   });
 
-  // The agent is about to start (or the terminal opened): what the notes look like now is the baseline.
   app.post('/api/agent/checkpoint', requireThisComputer, (_req, res) => {
     const state = ensureCheckpoint();
     res.json({ checkpoint: state.checkpoint });
   });
 
   app.get('/api/agent/review', requireThisComputer, (_req, res) => {
-    try {
-      res.json(reviewList());
-    } catch (error) {
-      sendError(res, error);
-    }
+    res.json(reviewList());
   });
 
   app.get('/api/agent/review/diff', requireThisComputer, (req, res) => {
-    try {
-      res.json({ diff: reviewDiff(String(req.query.path || '')) });
-    } catch (error) {
-      sendError(res, error);
-    }
+    res.json({ diff: reviewDiff(String(req.query.path || '')) });
   });
 
   app.post('/api/agent/review/keep', requireThisComputer, (req, res) => {
@@ -54,16 +40,11 @@ export function registerAgentRoutes(app) {
   });
 
   app.post('/api/agent/review/revert', requireThisComputer, (req, res) => {
-    try {
-      const paths = pathsOf(req);
-      revertChange(paths);
-      indexPaths(paths.map((item) => path.join(NOTES_DIR, item.replace(/^notes\//, ''))));
-      // The open pages read the files again: the note on screen shows the old text at once.
-      broadcast({ type: 'files', paths });
-      broadcast({ type: 'agent-review' });
-      res.json(reviewList());
-    } catch (error) {
-      sendError(res, error);
-    }
+    const paths = pathsOf(req);
+    revertChange(paths);
+    indexPaths(paths.map((item) => path.join(NOTES_DIR, item.replace(/^notes\//, ''))));
+    broadcast({ type: 'files', paths });
+    broadcast({ type: 'agent-review' });
+    res.json(reviewList());
   });
 }

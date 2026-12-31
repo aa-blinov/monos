@@ -1,7 +1,7 @@
 import { NOTES_DIR } from '../config.js';
 import { chooseNotesFolder, forgetNotesFolder, notesFolderState } from '../notes-folder.js';
 import { httpError } from '../utils.js';
-import { requireThisComputer, sendError } from './helpers.js';
+import { requireThisComputer } from './helpers.js';
 
 // Where the notes live. Only this computer changes it; a device that got in through the access link
 // reads the state through /api/storage but cannot choose.
@@ -12,16 +12,12 @@ export function registerStorageRoutes(app) {
 
   // Without a path the folder is picked in the app's own window. A path can be sent as well.
   app.post('/api/storage/folder', requireThisComputer, async (req, res) => {
-    try {
-      const folder = typeof req.body?.folder === 'string' ? req.body.folder : await pickFolderInApp();
-      if (folder === null) {
-        res.json({ ...notesFolderState(), canceled: true });
-        return;
-      }
-      res.json({ ...chooseNotesFolder(folder), canceled: false });
-    } catch (error) {
-      sendError(res, error);
+    const folder = typeof req.body?.folder === 'string' ? req.body.folder : await pickFolderInApp();
+    if (folder === null) {
+      res.json({ ...notesFolderState(), canceled: true });
+      return;
     }
+    res.json({ ...chooseNotesFolder(folder), canceled: false });
   });
 
   app.delete('/api/storage/folder', requireThisComputer, (req, res) => {

@@ -306,6 +306,24 @@ export function listAttachments({ limit = 0, offset = 0, folder = '', allowUnloc
   return { items, total, hasMore: limit > 0 && offset + items.length < total, limit, offset, lockedNotes };
 }
 
+export function listOrphanAttachments({ allowUnlockedSession = true } = {}) {
+  const { items, lockedNotes } = listAttachments({ allowUnlockedSession });
+  // A closed locked note may show any picture and its text cannot be read, so until it is unlocked
+  // nothing is listed as unused: a picture it still uses must not be reported as unused.
+  if (lockedNotes > 0) return { orphans: [], totalSize: 0, lockedNotes };
+  const orphans = items
+    .filter((item) => item.usedBy.length === 0)
+    .map(({ path: itemPath, name, folder, size, modified }) => ({
+      path: itemPath,
+      name,
+      folder: folder ? `${folder}/${ATTACHMENTS_DIR}` : ATTACHMENTS_DIR,
+      size,
+      modified,
+    }))
+    .sort((a, b) => b.size - a.size);
+  return { orphans, totalSize: orphans.reduce((sum, item) => sum + item.size, 0), lockedNotes: 0 };
+}
+
 function walkFiles(dir, out = []) {
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }

@@ -145,14 +145,7 @@ function gitExecBuffer(args, options = {}) {
       env: gitEnv(token),
     });
   } catch (error) {
-    const stderr = typeof error.stderr === 'string' ? error.stderr.trim() : error.stderr?.toString?.().trim();
-    const stdout = typeof error.stdout === 'string' ? error.stdout.trim() : error.stdout?.toString?.().trim();
-    const message = [stderr, stdout].filter(Boolean).join('\n') || 'Git command failed';
-    const gitError = new Error(message);
-    gitError.status = error.status;
-    gitError.stderr = stderr || '';
-    gitError.stdout = stdout || '';
-    throw gitError;
+    throw toGitError(error);
   }
 }
 
@@ -205,17 +198,8 @@ function assertSafeGitPath(filePath) {
 
 async function readStoredGitToken() {
   try {
-    const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get('git_token');
-    if (!row) return '';
-
-    let stored = row.value;
-    try {
-      const parsed = JSON.parse(stored);
-      if (typeof parsed === 'string') stored = parsed;
-    } catch {
-      // stored raw, not JSON-quoted
-    }
-    if (!stored) return '';
+    const stored = readSetting('git_token');
+    if (!stored || typeof stored !== 'string') return '';
     const { value } = await revealSecret(stored);
     return typeof value === 'string' ? value : '';
   } catch {
@@ -1497,7 +1481,6 @@ export function registerGitRoutes(app) {
 
       const authToken = await readStoredGitToken();
       const { branch } = readGitSettings();
-      const before = divergenceSummary(branch);
 
       // With a dirty tree git refuses to merge, so park local work in a commit
       // first and pull after it — the same order the full sync uses.
@@ -1541,7 +1524,6 @@ export function registerGitRoutes(app) {
         inSync: after.ahead === 0 && after.behind === 0,
       });
     } catch (error) {
-      if (explainGitError(error)) return gitFailure(res, error);
       gitFailure(res, error);
     }
   }));
@@ -1745,7 +1727,7 @@ export function registerGitRoutes(app) {
       // Without core.quotePath=false git escapes every non-ASCII byte, so a
       // Russian note name arrives as "\320\237\321\200..." in the diff header —
       // unreadable, and the only line a user reads first.
-      const diff = gitExecBuffer(['-c', 'core.quotePath=false', 'diff', '--no-color', '--unified=3', '-M', `${sha}`, '--', ...new Set([thenPath, safePath])])
+      const diff = gitExecBuffer(['diff', '--no-color', '--unified=3', '-M', `${sha}`, '--', ...new Set([thenPath, safePath])])
         ?.toString('utf-8') || '';
 
       res.json({
