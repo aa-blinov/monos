@@ -81,7 +81,7 @@ export function createAttachmentsTransferService(ctx) {
       if (!note) throw noteNotFound();
       dir = noteFolderOf(note.path);
     }
-    const { path: portablePath, name: finalName } = uniqueAttachmentPath(repo, vaultId, dir, name);
+    const { path: portablePath, name: finalName } = await uniqueAttachmentPath(repo, vaultId, dir, name);
     const attachmentId = generateId();
     let blobId;
     if (hasTempFile) {
@@ -95,7 +95,7 @@ export function createAttachmentsTransferService(ctx) {
     }
     const attachment = { id: attachmentId, vaultId, blobId, path: portablePath, name: finalName, size: finalSize, mime: attachmentMimeForPath(finalName), created: now, modified: now };
     await repo.insertAttachment({ vaultId, attachment });
-    enqueueOcr(vaultId, attachment);
+    void enqueueOcr(vaultId, attachment);
     publishChange(userId, { kind: 'attachments_changed' });
     return {
       id: attachment.id,
@@ -384,7 +384,7 @@ export function createAttachmentsTransferService(ctx) {
           const idx = att.path.lastIndexOf('/_attachments/');
           const dir = idx === -1 ? '' : att.path.slice(0, idx);
           const rawName = att.path.split('/').pop();
-          const { path: finalPath, name: finalName } = uniqueAttachmentPath(repo, vaultId, dir, rawName);
+          const { path: finalPath, name: finalName } = await uniqueAttachmentPath(repo, vaultId, dir, rawName);
           if (finalName !== rawName) {
             let list = attRenamesByDir.get(dir);
             if (!list) { list = []; attRenamesByDir.set(dir, list); }
@@ -394,7 +394,7 @@ export function createAttachmentsTransferService(ctx) {
           await objects.putBlob({ vaultId, blobId, data: att.data });
           const attachment = { id: generateId(), vaultId, blobId, path: finalPath, name: finalName, size: att.data.length, mime: attachmentMimeForPath(finalName), created: now, modified: now };
           await repo.insertAttachment({ vaultId, attachment });
-          enqueueOcr(vaultId, attachment);
+          void enqueueOcr(vaultId, attachment);
           attachmentsImported += 1;
         } catch {
           // ignore individual malformed attachment
@@ -402,7 +402,7 @@ export function createAttachmentsTransferService(ctx) {
       }
 
       for (const n of parsed.notes) {
-        const finalPath = uniquePortablePath(repo, vaultId, n.path);
+        const finalPath = await uniquePortablePath(repo, vaultId, n.path);
         if (finalPath !== n.path) {
           renamed.push({ from: n.path, to: finalPath });
           renames.push({ oldPath: n.path, newPath: finalPath });
@@ -421,7 +421,7 @@ export function createAttachmentsTransferService(ctx) {
         }
         await objects.putVersion({ vaultId, noteId, version, content });
         const created = await repo.insertNote({ vaultId, noteId, path: finalPath, currentVersion: version, now, summary: 'imported' });
-        syncNoteIndex(vaultId, created.note, content);
+        await syncNoteIndex(vaultId, created.note, content);
         importedNotes.push({ id: noteId, path: displayPathOf(finalPath) });
       }
 
@@ -451,7 +451,7 @@ export function createAttachmentsTransferService(ctx) {
     async getOcrStatus({ userId }) {
       const vaultId = await ensureVaultId(userId);
       const available = await detectOcrAvailability();
-      const stats = repo.listAttachmentTextStats?.(vaultId) || { indexedCount: 0 };
+      const stats = (await repo.listAttachmentTextStats?.(vaultId)) || { indexedCount: 0 };
       return { available, indexedCount: stats.indexedCount, pendingCount: ocrQueue.filter((j) => j.vaultId === vaultId).length };
     },
 
@@ -462,8 +462,8 @@ export function createAttachmentsTransferService(ctx) {
       const atts = await repo.listAttachments({ vaultId });
       let queued = 0;
       for (const att of atts) {
-        if (!isOcrCandidate(att.name, att.mime) || repo.getAttachmentText?.({ vaultId, blobId: att.blobId })) continue;
-        if (enqueueOcr(vaultId, att)) queued += 1;
+        if (!isOcrCandidate(att.name, att.mime) || await repo.getAttachmentText?.({ vaultId, blobId: att.blobId })) continue;
+        if (await enqueueOcr(vaultId, att)) queued += 1;
       }
       return { queued, pendingCount: ocrQueue.filter((j) => j.vaultId === vaultId).length };
     },
@@ -473,7 +473,7 @@ export function createAttachmentsTransferService(ctx) {
       const expired = typeof repo.purgeExpiredAttachmentTrash === 'function'
         ? (await repo.purgeExpiredAttachmentTrash({ cutoffMs: now - maxTrashAgeMs })) || []
         : [];
-      const refs = typeof repo.listReferencedVersionsAndBlobs === 'function' ? repo.listReferencedVersionsAndBlobs() : null;
+      const refs = typeof repo.listReferencedVersionsAndBlobs === 'function' ? await repo.listReferencedVersionsAndBlobs() : null;
       let removedExpiredBlobs = 0;
       const seenExpired = new Set();
       for (const item of expired) {
@@ -485,7 +485,7 @@ export function createAttachmentsTransferService(ctx) {
         try { await objects.deleteBlob({ vaultId: item.vaultId, blobId: item.blobId }); removedExpiredBlobs += 1; } catch { /* ignore */ }
       }
       const swept = (typeof objects.sweepOrphans === 'function' && refs)
-        ? objects.sweepOrphans({ isVersionReferenced: refs.isVersionReferenced, isBlobReferenced: refs.isBlobReferenced, minAgeMs: orphanMinAgeMs })
+        ? await objects.sweepOrphans({ isVersionReferenced: refs.isVersionReferenced, isBlobReferenced: refs.isBlobReferenced, minAgeMs: orphanMinAgeMs })
         : { removedVersions: 0, removedBlobs: 0 };
       const removedThumbs = thumbCacheDir ? purgeOldThumbnails(thumbCacheDir) : 0;
       return { removedExpiredBlobs, ...swept, removedThumbs };

@@ -58,17 +58,17 @@ export function registerShareAndCollabRoutes(router, { service, session, verifie
   }));
 
   router.get('/push/vapid-public-key', session, verified, asyncRoute(async (_req, res) => {
-    res.json(service.getVapidPublicKey());
+    res.json(await service.getVapidPublicKey());
   }));
 
   router.post('/push/subscribe', session, verified, origin, validateBody(pushSubBody), asyncRoute(async (req, res) => {
     if (!isValidPushEndpoint(req.body.endpoint)) throw new CloudError(400, 'invalid_endpoint', 'Push endpoint must be a public HTTPS URL');
-    const sub = service.subscribePush({ userId: req.auth.user.id, subscription: req.body, userAgent: String(req.get('user-agent') || '').slice(0, 200) || null });
+    const sub = await service.subscribePush({ userId: req.auth.user.id, subscription: req.body, userAgent: String(req.get('user-agent') || '').slice(0, 200) || null });
     res.status(201).json({ id: sub.id, endpoint: sub.endpoint });
   }));
 
   router.delete('/push/subscribe', session, verified, origin, validateBody(pushDeleteBody), asyncRoute(async (req, res) => {
-    res.json(service.unsubscribePush({ userId: req.auth.user.id, endpoint: req.body.endpoint }));
+    res.json(await service.unsubscribePush({ userId: req.auth.user.id, endpoint: req.body.endpoint }));
   }));
 
   router.post('/push/test', session, verified, origin, asyncRoute(async (req, res) => {

@@ -74,7 +74,7 @@ export function createTreeQueryService(ctx) {
 
   async function buildAttachmentHitMap(vaultId, notes, positiveTerms) {
     if (positiveTerms.length === 0 || typeof repo.searchAttachmentFts !== 'function') return null;
-    const attHits = repo.searchAttachmentFts({ vaultId, terms: positiveTerms }) || [];
+    const attHits = (await repo.searchAttachmentFts({ vaultId, terms: positiveTerms })) || [];
     if (attHits.length === 0) return null;
     const allAtts = await repo.listAttachments({ vaultId });
     const snippetByPath = new Map();
@@ -396,7 +396,7 @@ export function createTreeQueryService(ctx) {
       const positiveTerms = tokenizeQuery(query).filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
       if (hasIndex) {
         const all = await loadIndexedNotesForSession(vaultId, sessionKey);
-        const ftsHitIds = positiveTerms.length > 0 ? repo.searchFtsNoteIds({ vaultId, terms: positiveTerms }) : null;
+        const ftsHitIds = positiveTerms.length > 0 ? await repo.searchFtsNoteIds({ vaultId, terms: positiveTerms }) : null;
         const attachmentHitMap = await buildAttachmentHitMap(vaultId, all, positiveTerms);
         return searchIndexedVaultNotes(all, { query, ftsHitIds, attachmentHitMap, limit, offset });
       }

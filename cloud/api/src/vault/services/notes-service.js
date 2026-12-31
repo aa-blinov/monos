@@ -104,7 +104,7 @@ export function createNotesService(ctx) {
       if (openIfExists) return { note: presentNoteDetail(result.note, await readRawContent(vaultId, result.note)), existed: true };
       throw noteExists();
     }
-    syncNoteIndex(vaultId, result.note, storedContent);
+    await syncNoteIndex(vaultId, result.note, storedContent);
     publishChange(userId, { kind: 'note_created', noteId: result.note.id, path: displayPathOf(result.note.path), version: result.note.currentVersion });
     return { note: presentNoteDetail(result.note, await readRawContent(vaultId, result.note)), existed: false };
   }
@@ -138,7 +138,7 @@ export function createNotesService(ctx) {
     const built = transform(raw, record);
     if (built.unchanged) return built.result;
     const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: record.currentVersion, storedContent: built.nextFull, now, summary });
-    publishToNoteParticipants({
+    await publishToNoteParticipants({
       vaultId,
       ownerUserId: userId,
       noteId: updated.id,
@@ -208,11 +208,11 @@ export function createNotesService(ctx) {
         ciphertext: r.e2ee ? r.raw : undefined,
       });
       if (!r.locked && !r.e2ee) {
-        const mergedShared = listMergedSharedUsers({ ownerVaultId: vaultId, noteId: record.id, notePath: record.path });
+        const mergedShared = await listMergedSharedUsers({ ownerVaultId: vaultId, noteId: record.id, notePath: record.path });
         if (mergedShared.length > 0) {
           detail.sharedWith = mergedShared.map((s) => ({ shareId: s.shareId, userId: s.userId, email: s.email, permission: s.permission }));
         }
-        const openCommentsCount = repo.countOpenNoteComments?.({ vaultId, noteId: record.id }) || 0;
+        const openCommentsCount = (await repo.countOpenNoteComments?.({ vaultId, noteId: record.id })) || 0;
         if (openCommentsCount > 0) detail.openCommentsCount = openCommentsCount;
       }
       return detail;
@@ -262,7 +262,7 @@ export function createNotesService(ctx) {
       const r = await readReadableContent(vaultId, existing, sessionKey);
       if (r.e2ee && isClientE2eeNote(content)) {
         const updated = await writeVersionedNote({ vaultId, noteId, baseVersion, storedContent: content, now, summary: 'e2ee_edited' });
-        repo.deleteNoteShareByNoteId?.({ vaultId, noteId });
+        await repo.deleteNoteShareByNoteId?.({ vaultId, noteId });
         publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
         return presentNoteDetail(updated, '', { locked: true, unlocked: false, e2ee: true, ciphertext: content });
       }
@@ -270,7 +270,7 @@ export function createNotesService(ctx) {
       const storedContent = r.locked ? sealWithSession(content, r.lockSession) : content;
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion, storedContent, now, summary: 'edited' });
       const becomingE2ee = isClientE2eeNote(storedContent);
-      if (becomingE2ee) repo.deleteNoteShareByNoteId?.({ vaultId, noteId });
+      if (becomingE2ee) await repo.deleteNoteShareByNoteId?.({ vaultId, noteId });
       publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
       return becomingE2ee
         ? presentNoteDetail(updated, '', { locked: true, unlocked: false, e2ee: true, ciphertext: storedContent })
@@ -407,7 +407,7 @@ export function createNotesService(ctx) {
       if (r.locked && !r.unlocked) throw lockedError();
       const dir = noteFolderOf(existing.path);
       const cleanSuffix = sanitizeSegment(suffix) || 'copy';
-      const targetPath = uniquePortablePath(repo, vaultId, `${dir ? `${dir}/` : ''}${noteStemOf(existing.path)} (${cleanSuffix}).md`);
+      const targetPath = await uniquePortablePath(repo, vaultId, `${dir ? `${dir}/` : ''}${noteStemOf(existing.path)} (${cleanSuffix}).md`);
       const nextStem = noteStemOf(targetPath);
       const fm = parseFrontmatter(r.content);
       const nextPlain = fm.title ? upsertFrontmatter(r.content, { ...fm, title: nextStem }) : r.content;
@@ -415,7 +415,7 @@ export function createNotesService(ctx) {
       const version = generateId();
       await objects.putVersion({ vaultId, noteId: newId, version, content: nextPlain });
       const created = await repo.insertNote({ vaultId, noteId: newId, path: targetPath, currentVersion: version, now, summary: 'duplicated' });
-      syncNoteIndex(vaultId, created.note, nextPlain);
+      await syncNoteIndex(vaultId, created.note, nextPlain);
       publishChange(userId, { kind: 'note_created', noteId: created.note.id, path: displayPathOf(created.note.path), version: created.note.currentVersion });
       return presentNoteDetail(created.note, nextPlain);
     },
@@ -473,7 +473,7 @@ export function createNotesService(ctx) {
       let targetPath = trashed.originalPath;
       if (await repo.findNoteByPath({ vaultId, path: targetPath })) {
         const dir = noteFolderOf(targetPath);
-        targetPath = uniquePortablePath(repo, vaultId, `${dir ? `${dir}/` : ''}${noteStemOf(targetPath)} (restored).md`);
+        targetPath = await uniquePortablePath(repo, vaultId, `${dir ? `${dir}/` : ''}${noteStemOf(targetPath)} (restored).md`);
       }
       const res = await repo.restoreTrashedNote({ vaultId, noteId, targetPath, now });
       if (res.status === 'missing') throw noteNotFound();
@@ -481,7 +481,7 @@ export function createNotesService(ctx) {
       if (hasIndex) {
         try {
           const obj = await objects.getVersion({ vaultId, noteId: res.note.id, version: res.note.currentVersion });
-          if (obj?.content !== undefined) syncNoteIndex(vaultId, res.note, obj.content);
+          if (obj?.content !== undefined) await syncNoteIndex(vaultId, res.note, obj.content);
         } catch { diagnostic('note_index_update_failed'); }
       }
       publishChange(userId, { kind: 'note_restored', noteId: res.note.id, path: displayPathOf(res.note.path) });
@@ -498,7 +498,7 @@ export function createNotesService(ctx) {
       if (isLockedNote(raw)) return { locked: true, unlocked: false, version: existing.currentVersion };
       const { text: sealedText, session } = lockContent(raw, passphrase);
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: existing.currentVersion, storedContent: sealedText, now, summary: 'locked' });
-      repo.deleteNoteShareByNoteId?.({ vaultId, noteId });
+      await repo.deleteNoteShareByNoteId?.({ vaultId, noteId });
       await repo.setLockSession({ userId, sessionKey, vaultId, noteId, lockSession: session });
       publishChange(userId, { kind: 'note_locked', noteId, path: displayPathOf(updated.path) });
       return { locked: true, unlocked: true, version: updated.currentVersion };

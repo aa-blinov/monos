@@ -172,21 +172,21 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       return { id: updated.id, version: updated.currentVersion };
     },
 
-    getVapidPublicKey() {
-      return { publicKey: getOrCreateVapidKeys().publicKey };
+    async getVapidPublicKey() {
+      return { publicKey: (await getOrCreateVapidKeys()).publicKey };
     },
 
-    subscribePush({ userId, subscription, userAgent = null }) {
+    async subscribePush({ userId, subscription, userAgent = null }) {
       return repo.upsertPushSubscription({ id: generateId(), userId, endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth, userAgent, now: readNow() });
     },
 
-    unsubscribePush({ userId, endpoint }) {
-      repo.deletePushSubscription?.({ userId, endpoint });
+    async unsubscribePush({ userId, endpoint }) {
+      await repo.deletePushSubscription?.({ userId, endpoint });
       return { removed: true };
     },
 
     async sendTestPush({ userId }) {
-      const subs = repo.listPushSubscriptionsForUser?.(userId) || [];
+      const subs = (await repo.listPushSubscriptionsForUser?.(userId)) || [];
       return deliverWebPushBatch({
         subs,
         payload: { title: 'Monos Cloud', body: 'Push notifications are active.', url: '/tasks' },
@@ -200,23 +200,23 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       let notified = 0;
       let vapid = null;
 
-      for (const v of repo.listAllVaults()) {
+      for (const v of (await repo.listAllVaults()) || []) {
         if (typeof authRepo?.isUserDisabled === 'function' && await authRepo.isUserDisabled(v.userId)) continue;
         await ensureVaultIndexed(v.id);
-        const list = hasIndex ? repo.listIndexedNotes({ vaultId: v.id }) : [];
-        const prefs = repo.getPreferences?.({ vaultId: v.id }) || {};
+        const list = hasIndex ? ((await repo.listIndexedNotes({ vaultId: v.id })) || []) : [];
+        const prefs = (await repo.getPreferences?.({ vaultId: v.id })) || {};
         const tz = typeof prefs.timeZone === 'string' && prefs.timeZone ? prefs.timeZone : 'UTC';
-        const subs = repo.listPushSubscriptionsForUser?.(v.userId) || [];
+        const subs = (await repo.listPushSubscriptionsForUser?.(v.userId)) || [];
         for (const n of list) {
           if (n.locked || n.todoCompleted || !n.due) continue;
           const triggerAt = zonedToUtcMs(n.due, tz);
           if (!Number.isFinite(triggerAt) || triggerAt > nowMs || nowMs - triggerAt > 30 * 24 * 60 * 60 * 1000) continue;
-          if (repo.hasSentReminder?.({ vaultId: v.id, noteId: n.id, dueValue: n.due })) continue;
-          repo.markReminderSent?.({ vaultId: v.id, noteId: n.id, dueValue: n.due, now: nowMs });
+          if (await repo.hasSentReminder?.({ vaultId: v.id, noteId: n.id, dueValue: n.due })) continue;
+          await repo.markReminderSent?.({ vaultId: v.id, noteId: n.id, dueValue: n.due, now: nowMs });
           publishChange(v.userId, { kind: 'due_reminder', noteId: n.id, path: displayPathOf(n.path), title: n.title, due: n.due });
           notified += 1;
           if (subs.length > 0) {
-            if (!vapid) vapid = getOrCreateVapidKeys();
+            if (!vapid) vapid = await getOrCreateVapidKeys();
             await deliverWebPushBatch({
               subs,
               vapid,
@@ -234,7 +234,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
     async getNoteShare({ userId, noteId }) {
       const vaultId = await ensureVaultId(userId);
       if (!await repo.findNote({ vaultId, noteId })) throw noteNotFound();
-      const share = repo.findNoteShareByNoteId?.({ vaultId, noteId });
+      const share = await repo.findNoteShareByNoteId?.({ vaultId, noteId });
       if (!share || (share.expiresAt && share.expiresAt <= readNow())) return { shared: false };
       return formatPublicNoteShare(share);
     },
@@ -246,7 +246,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       if (!existing) throw noteNotFound();
       if (isLockedNote(await readRawContent(vaultId, existing))) throw lockedError();
       const token = generateId().replace(/-/g, '') + generateId().replace(/-/g, '').slice(0, 8);
-      const saved = repo.upsertNoteShare({
+      const saved = await repo.upsertNoteShare({
         token,
         vaultId,
         noteId,
@@ -259,13 +259,17 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
     },
 
     async deleteNoteShare({ userId, noteId }) {
-      repo.deleteNoteShareByNoteId?.({ vaultId: await ensureVaultId(userId), noteId });
+      await repo.deleteNoteShareByNoteId?.({ vaultId: await ensureVaultId(userId), noteId });
       return { shared: false };
     },
 
     // --- Shared Folders Between Users ---
     async listFolderShares({ userId }) {
-      return { outgoing: repo.listOutgoingFolderShares?.(userId) || [], incoming: repo.listIncomingFolderShares?.(userId) || [] };
+      const [outgoing, incoming] = await Promise.all([
+        repo.listOutgoingFolderShares?.(userId),
+        repo.listIncomingFolderShares?.(userId),
+      ]);
+      return { outgoing: outgoing || [], incoming: incoming || [] };
     },
 
     async createFolderShare({ userId, ownerEmail, folderPath, email, permission = 'read' }) {
@@ -276,15 +280,15 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const targetUser = await resolveVerifiedShareRecipient(email, userId, 'folder');
       const ownerVaultId = await ensureVaultId(userId);
       const safePermission = normalizeSharePermission(permission);
-      const share = repo.upsertFolderShare({ id: generateId(), ownerVaultId, ownerUserId: userId, ownerEmail: ownerEmail || '', folderPath: cleanFolder, targetUserId: targetUser.id, targetEmail: targetUser.email, permission: safePermission, now });
-      emitNotification({ userId: targetUser.id, kind: 'folder_shared', actorEmail: ownerEmail || '', shareId: share.id, folderPath: cleanFolder, excerpt: safePermission, now });
+      const share = await repo.upsertFolderShare({ id: generateId(), ownerVaultId, ownerUserId: userId, ownerEmail: ownerEmail || '', folderPath: cleanFolder, targetUserId: targetUser.id, targetEmail: targetUser.email, permission: safePermission, now });
+      await emitNotification({ userId: targetUser.id, kind: 'folder_shared', actorEmail: ownerEmail || '', shareId: share.id, folderPath: cleanFolder, excerpt: safePermission, now });
       publishChange(userId, { kind: 'shares_changed' });
       publishChange(targetUser.id, { kind: 'shares_changed' });
       return share;
     },
 
     async updateFolderShare({ userId, shareId, permission }) {
-      const updated = repo.updateFolderSharePermission?.({ shareId, ownerUserId: userId, permission: normalizeSharePermission(permission) });
+      const updated = await repo.updateFolderSharePermission?.({ shareId, ownerUserId: userId, permission: normalizeSharePermission(permission) });
       if (!updated) throw new CloudError(404, 'not_found', 'Shared folder not found');
       publishChange(updated.ownerUserId, { kind: 'shares_changed' });
       publishChange(updated.targetUserId, { kind: 'shares_changed' });
@@ -292,8 +296,8 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
     },
 
     async deleteFolderShare({ userId, shareId }) {
-      const existing = repo.findFolderShareById?.(shareId);
-      if (!repo.deleteFolderShare?.({ shareId, userId })) throw new CloudError(404, 'not_found', 'Shared folder not found');
+      const existing = await repo.findFolderShareById?.(shareId);
+      if (!await repo.deleteFolderShare?.({ shareId, userId })) throw new CloudError(404, 'not_found', 'Shared folder not found');
       if (existing) {
         publishChange(existing.ownerUserId, { kind: 'shares_changed' });
         publishChange(existing.targetUserId, { kind: 'shares_changed' });
@@ -306,7 +310,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const vaultId = await ensureVaultId(userId);
       const rec = await repo.findNote({ vaultId, noteId });
       if (!rec) throw noteNotFound();
-      return { collaborators: repo.listNoteUserSharesForNote?.({ ownerVaultId: vaultId, noteId: rec.id }) || [] };
+      return { collaborators: (await repo.listNoteUserSharesForNote?.({ ownerVaultId: vaultId, noteId: rec.id })) || [] };
     },
 
     async createNoteCollaborator({ userId, ownerEmail, noteId, email, permission = 'read' }) {
@@ -319,8 +323,8 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const targetUser = await resolveVerifiedShareRecipient(email, userId, 'note');
       const safePermission = normalizeSharePermission(permission);
       const noteTitle = getNoteTitle(raw, rec.path);
-      const share = repo.upsertNoteUserShare({ id: generateId(), ownerVaultId: vaultId, ownerUserId: userId, ownerEmail: ownerEmail || '', noteId: rec.id, targetUserId: targetUser.id, targetEmail: targetUser.email, permission: safePermission, now });
-      emitNotification({ userId: targetUser.id, kind: 'note_shared', actorEmail: ownerEmail || '', noteId: rec.id, noteTitle, noteShareId: share.id, excerpt: safePermission, now });
+      const share = await repo.upsertNoteUserShare({ id: generateId(), ownerVaultId: vaultId, ownerUserId: userId, ownerEmail: ownerEmail || '', noteId: rec.id, targetUserId: targetUser.id, targetEmail: targetUser.email, permission: safePermission, now });
+      await emitNotification({ userId: targetUser.id, kind: 'note_shared', actorEmail: ownerEmail || '', noteId: rec.id, noteTitle, noteShareId: share.id, excerpt: safePermission, now });
       publishChange(userId, { kind: 'shares_changed' });
       publishChange(targetUser.id, { kind: 'shares_changed' });
       return { ...share, noteTitle, notePath: displayPathOf(rec.path) };
@@ -328,9 +332,9 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
 
     async updateNoteCollaborator({ userId, noteId, shareId, permission }) {
       const vaultId = await ensureVaultId(userId);
-      const existing = repo.findNoteUserShareById?.(shareId);
+      const existing = await repo.findNoteUserShareById?.(shareId);
       if (!existing || existing.ownerVaultId !== vaultId || existing.noteId !== noteId) throw new CloudError(404, 'not_found', 'Shared note access not found');
-      const updated = repo.updateNoteUserSharePermission?.({ shareId, ownerUserId: userId, permission: normalizeSharePermission(permission) });
+      const updated = await repo.updateNoteUserSharePermission?.({ shareId, ownerUserId: userId, permission: normalizeSharePermission(permission) });
       if (!updated) throw new CloudError(404, 'not_found', 'Shared note access not found');
       publishChange(updated.ownerUserId, { kind: 'shares_changed' });
       publishChange(updated.targetUserId, { kind: 'shares_changed' });
@@ -339,17 +343,17 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
 
     async deleteNoteCollaborator({ userId, noteId, shareId }) {
       const vaultId = await ensureVaultId(userId);
-      const existing = repo.findNoteUserShareById?.(shareId);
+      const existing = await repo.findNoteUserShareById?.(shareId);
       if (!existing || existing.ownerVaultId !== vaultId || existing.noteId !== noteId) throw new CloudError(404, 'not_found', 'Shared note access not found');
-      if (!repo.deleteNoteUserShare?.({ shareId, userId })) throw new CloudError(404, 'not_found', 'Shared note access not found');
+      if (!await repo.deleteNoteUserShare?.({ shareId, userId })) throw new CloudError(404, 'not_found', 'Shared note access not found');
       publishChange(existing.ownerUserId, { kind: 'shares_changed' });
       publishChange(existing.targetUserId, { kind: 'shares_changed' });
       return { deleted: true };
     },
 
     async deleteNoteUserShare({ userId, shareId }) {
-      const existing = repo.findNoteUserShareById?.(shareId);
-      if (!repo.deleteNoteUserShare?.({ shareId, userId })) throw new CloudError(404, 'not_found', 'Shared note access not found');
+      const existing = await repo.findNoteUserShareById?.(shareId);
+      if (!await repo.deleteNoteUserShare?.({ shareId, userId })) throw new CloudError(404, 'not_found', 'Shared note access not found');
       if (existing) {
         publishChange(existing.ownerUserId, { kind: 'shares_changed' });
         publishChange(existing.targetUserId, { kind: 'shares_changed' });
@@ -369,9 +373,13 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
         }
         return out;
       };
+      const [rawOut, rawIn] = await Promise.all([
+        repo.listOutgoingNoteUserShares?.(userId),
+        repo.listIncomingNoteUserShares?.(userId),
+      ]);
       const [outgoing, incoming] = await Promise.all([
-        enrich(repo.listOutgoingNoteUserShares?.(userId) || []),
-        enrich(repo.listIncomingNoteUserShares?.(userId) || [], { hideLocked: true }),
+        enrich(rawOut || []),
+        enrich(rawIn || [], { hideLocked: true }),
       ]);
       return { outgoing, incoming };
     },
@@ -379,7 +387,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
     async readSharedNote({ userId, noteShareId }) {
       const { share, vaultId, record, raw } = await resolveNoteAccess({ userId, noteShareId });
       const note = presentNoteDetail(record, raw);
-      note.openCommentsCount = repo.countOpenNoteComments?.({ vaultId, noteId: record.id }) || 0;
+      note.openCommentsCount = (await repo.countOpenNoteComments?.({ vaultId, noteId: record.id })) || 0;
       return { share: { ...share, noteTitle: note.name, notePath: note.path }, note };
     },
 
@@ -388,7 +396,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const { vaultId, ownerUserId, record } = await resolveNoteAccess({ userId, noteShareId, minPermission: 'write' });
       if (isLockedNote(content)) throw new CloudError(400, 'invalid_request', 'Collaborators cannot lock or encrypt a shared note');
       const updated = await writeVersionedNote({ vaultId, noteId: record.id, baseVersion, storedContent: content, now, summary: 'shared_edited' });
-      publishToNoteParticipants({ vaultId, ownerUserId, noteId: updated.id, notePath: updated.path, event: { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion } });
+      await publishToNoteParticipants({ vaultId, ownerUserId, noteId: updated.id, notePath: updated.path, event: { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion } });
       return { note: presentNoteDetail(updated, content) };
     },
 
@@ -401,7 +409,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const item = await repo.findAttachmentByPath({ vaultId, path: clean });
       if (!item) throw new CloudError(404, 'not_found', 'Attachment not found');
       const referenced = extractAttachmentRefs(raw);
-      const tracked = repo.getVaultKv?.({ vaultId, key: `shared_note_atts:${record.id}` }) || [];
+      const tracked = (await repo.getVaultKv?.({ vaultId, key: `shared_note_atts:${record.id}` })) || [];
       if (!referenced.has(item.name) && !(Array.isArray(tracked) && tracked.includes(item.name))) throw new CloudError(404, 'not_found', 'Attachment not found');
       const data = await objects.getBlob({ vaultId, blobId: item.blobId });
       if (!data) throw new CloudError(404, 'not_found', 'Attachment data not found');
@@ -413,8 +421,8 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const uploaded = await attachments.uploadAttachment({ userId: ownerUserId, noteId: record.id, name, data, tempPath, size, sha256 });
       if (uploaded?.name) {
         const key = `shared_note_atts:${record.id}`;
-        const prev = repo.getVaultKv?.({ vaultId, key });
-        repo.setVaultKv?.({ vaultId, key, value: [...new Set([...(Array.isArray(prev) ? prev : []), uploaded.name])].slice(-500) });
+        const prev = await repo.getVaultKv?.({ vaultId, key });
+        await repo.setVaultKv?.({ vaultId, key, value: [...new Set([...(Array.isArray(prev) ? prev : []), uploaded.name])].slice(-500) });
       }
       return uploaded;
     },
@@ -434,7 +442,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
     async readSharedFolderNote({ userId, shareId, noteId }) {
       const { share, vaultId, record, raw } = await resolveNoteAccess({ userId, shareId, noteId });
       const note = presentNoteDetail(record, raw);
-      note.openCommentsCount = repo.countOpenNoteComments?.({ vaultId, noteId: record.id }) || 0;
+      note.openCommentsCount = (await repo.countOpenNoteComments?.({ vaultId, noteId: record.id })) || 0;
       return { share, note };
     },
 
@@ -443,7 +451,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const { vaultId, ownerUserId, record } = await resolveNoteAccess({ userId, shareId, noteId, minPermission: 'write' });
       if (isLockedNote(content)) throw new CloudError(400, 'invalid_request', 'Collaborators cannot lock or encrypt a shared note');
       const updated = await writeVersionedNote({ vaultId, noteId: record.id, baseVersion, storedContent: content, now, summary: 'shared_edited' });
-      publishToNoteParticipants({ vaultId, ownerUserId, noteId: updated.id, notePath: updated.path, event: { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion } });
+      await publishToNoteParticipants({ vaultId, ownerUserId, noteId: updated.id, notePath: updated.path, event: { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion } });
       return { note: presentNoteDetail(updated, content) };
     },
 
@@ -457,7 +465,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       if (isLockedNote(body)) throw new CloudError(400, 'invalid_request', 'Collaborators cannot lock or encrypt a shared note');
       const fullContent = body.startsWith('---') ? body : `---\ntitle: ${JSON.stringify(rawTitle)}\ncategory: ${JSON.stringify(share.folderPath)}\n---\n\n${body}\n`;
       const created = await notes.createNote({ userId: ownerUserId, path: portablePath, content: fullContent });
-      publishToNoteParticipants({ vaultId, ownerUserId, noteId: created.id, notePath: portablePath, event: { kind: 'note_created', noteId: created.id, path: displayPathOf(created.path) } });
+      await publishToNoteParticipants({ vaultId, ownerUserId, noteId: created.id, notePath: portablePath, event: { kind: 'note_created', noteId: created.id, path: displayPathOf(created.path) } });
       return { note: created };
     },
 
@@ -489,21 +497,25 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
 
     // --- Notifications (Inbox) ---
     async listNotifications({ userId, unreadOnly = false, limit = 50 }) {
+      const [notifications, unreadCount] = await Promise.all([
+        repo.listNotifications?.({ userId, unreadOnly: Boolean(unreadOnly), limit }),
+        repo.countUnreadNotifications?.(userId),
+      ]);
       return {
-        notifications: repo.listNotifications?.({ userId, unreadOnly: Boolean(unreadOnly), limit }) || [],
-        unreadCount: repo.countUnreadNotifications?.(userId) || 0,
+        notifications: notifications || [],
+        unreadCount: unreadCount || 0,
       };
     },
 
     async markNotificationRead({ userId, notificationId }) {
-      const notification = repo.markNotificationRead?.({ userId, notificationId, now: readNow() });
+      const notification = await repo.markNotificationRead?.({ userId, notificationId, now: readNow() });
       if (!notification) throw new CloudError(404, 'not_found', 'Notification not found');
       publishChange(userId, { kind: 'notifications_changed', notificationId });
-      return { notification, unreadCount: repo.countUnreadNotifications?.(userId) || 0 };
+      return { notification, unreadCount: (await repo.countUnreadNotifications?.(userId)) || 0 };
     },
 
     async markAllNotificationsRead({ userId }) {
-      const updated = repo.markAllNotificationsRead?.({ userId, now: readNow() }) || 0;
+      const updated = (await repo.markAllNotificationsRead?.({ userId, now: readNow() })) || 0;
       publishChange(userId, { kind: 'notifications_changed' });
       return { updated, unreadCount: 0 };
     },
@@ -514,7 +526,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const ownerEmail = (shareId || noteShareId)
         ? access.ownerEmail
         : ((typeof authRepo?.findUserById === 'function' ? (await authRepo.findUserById(userId))?.email : '') || '');
-      const participants = resolveParticipantRecipients({ ownerVaultId: access.vaultId, ownerUserId: access.ownerUserId, ownerEmail, noteId: access.record.id, notePath: access.record.path });
+      const participants = await resolveParticipantRecipients({ ownerVaultId: access.vaultId, ownerUserId: access.ownerUserId, ownerEmail, noteId: access.record.id, notePath: access.record.path });
       const collaborators = [];
       const seen = new Set();
       for (const c of participants.values()) {
@@ -522,7 +534,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
         seen.add(c.userId);
         collaborators.push({ userId: c.userId, email: c.email });
       }
-      const comments = repo.listNoteComments?.({ vaultId: access.vaultId, noteId: access.record.id }) || [];
+      const comments = (await repo.listNoteComments?.({ vaultId: access.vaultId, noteId: access.record.id })) || [];
       return { comments, collaborators, canWrite: access.canWrite };
     },
 
@@ -538,13 +550,13 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       let normalizedParent = null;
       let parentComment = null;
       if (parentId) {
-        const parent = repo.findNoteCommentById?.({ vaultId, commentId: parentId });
+        const parent = await repo.findNoteCommentById?.({ vaultId, commentId: parentId });
         if (!parent || parent.noteId !== rec.id || parent.parentId) throw new CloudError(400, 'invalid_request', 'Invalid parent comment');
         normalizedParent = parent.id;
         parentComment = parent;
       }
 
-      const comment = repo.createNoteComment({
+      const comment = await repo.createNoteComment({
         id: generateId(),
         vaultId,
         noteId: rec.id,
@@ -557,7 +569,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       });
 
       try { onCommentsChanged?.(vaultId, rec.id); } catch { /* ignore */ }
-      const participants = resolveParticipantRecipients({ ownerVaultId: vaultId, ownerUserId, ownerEmail, noteId: rec.id, notePath: rec.path });
+      const participants = await resolveParticipantRecipients({ ownerVaultId: vaultId, ownerUserId, ownerEmail, noteId: rec.id, notePath: rec.path });
       for (const participantId of participants.keys()) publishChange(participantId, { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) });
 
       const excerpt = cleanBody.slice(0, 140);
@@ -571,11 +583,11 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
           notifiedIds.add(targetId);
           const targetShareId = targetId === ownerUserId ? null : (targetMeta.shareId || null);
           const targetNoteShareId = targetId === ownerUserId ? null : (targetMeta.noteShareId || null);
-          emitNotification({ userId: targetId, kind: 'mention', actorEmail: String(authorEmail || ''), noteId: rec.id, noteTitle, shareId: targetShareId, noteShareId: targetNoteShareId, excerpt, now });
+          await emitNotification({ userId: targetId, kind: 'mention', actorEmail: String(authorEmail || ''), noteId: rec.id, noteTitle, shareId: targetShareId, noteShareId: targetNoteShareId, excerpt, now });
           publishChange(targetId, { kind: 'mention', noteId: rec.id, notePath: displayPathOf(rec.path), noteTitle, shareId: targetShareId || '', noteShareId: targetNoteShareId || '', authorEmail: String(authorEmail || ''), excerpt });
-          const subs = repo.listPushSubscriptionsForUser?.(targetId) || [];
+          const subs = (await repo.listPushSubscriptionsForUser?.(targetId)) || [];
           if (subs.length > 0) {
-            if (!vapid) vapid = getOrCreateVapidKeys();
+            if (!vapid) vapid = await getOrCreateVapidKeys();
             const targetUrl = targetNoteShareId ? `/shared/note/${targetNoteShareId}?comments=1` : (targetShareId ? `/shared/${targetShareId}/${rec.id}?comments=1` : `/notes/${rec.id}?comments=1`);
             void deliverWebPushBatch({
               subs,
@@ -590,7 +602,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const replyTargets = new Set();
       if (parentComment) {
         replyTargets.add(parentComment.authorUserId);
-        for (const c of repo.listNoteComments?.({ vaultId, noteId: rec.id }) || []) {
+        for (const c of (await repo.listNoteComments?.({ vaultId, noteId: rec.id })) || []) {
           if (c.parentId === parentComment.id) replyTargets.add(c.authorUserId);
         }
       } else if (ownerUserId) {
@@ -601,7 +613,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
         const targetMeta = participants.get(targetId);
         if (!targetMeta) continue;
         notifiedIds.add(targetId);
-        emitNotification({
+        await emitNotification({
           userId: targetId,
           kind: 'comment_reply',
           actorEmail: String(authorEmail || ''),
@@ -619,7 +631,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
     async updateComment({ userId, actorEmail, noteId, shareId = '', noteShareId = '', commentId, body, resolved }) {
       const now = readNow();
       const { vaultId, ownerUserId, record: rec, canWrite } = await resolveNoteAccess({ userId, noteId, shareId, noteShareId, allowLocked: true });
-      const existing = repo.findNoteCommentById?.({ vaultId, commentId });
+      const existing = await repo.findNoteCommentById?.({ vaultId, commentId });
       if (!existing || existing.noteId !== rec.id) throw new CloudError(404, 'not_found', 'Comment not found');
       const patch = {};
       if (body !== undefined) {
@@ -633,26 +645,26 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
         patch.resolvedAt = resolved ? now : null;
         patch.resolvedBy = resolved ? String(actorEmail || '') : null;
       }
-      const updated = repo.updateNoteComment({ vaultId, commentId, ...patch, now });
+      const updated = await repo.updateNoteComment({ vaultId, commentId, ...patch, now });
       try { onCommentsChanged?.(vaultId, rec.id); } catch { /* ignore */ }
-      publishToNoteParticipants({ vaultId, ownerUserId, noteId: rec.id, notePath: rec.path, event: { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) } });
+      await publishToNoteParticipants({ vaultId, ownerUserId, noteId: rec.id, notePath: rec.path, event: { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) } });
       return { comment: updated };
     },
 
     async deleteComment({ userId, noteId, shareId = '', noteShareId = '', commentId }) {
       const { vaultId, ownerUserId, record: rec } = await resolveNoteAccess({ userId, noteId, shareId, noteShareId, allowLocked: true });
-      const existing = repo.findNoteCommentById?.({ vaultId, commentId });
+      const existing = await repo.findNoteCommentById?.({ vaultId, commentId });
       if (!existing || existing.noteId !== rec.id) throw new CloudError(404, 'not_found', 'Comment not found');
       if (existing.authorUserId !== userId && ownerUserId !== userId) throw new CloudError(403, 'forbidden', 'Only the author or owner can delete this comment');
-      repo.deleteNoteComment({ vaultId, commentId });
+      await repo.deleteNoteComment({ vaultId, commentId });
       try { onCommentsChanged?.(vaultId, rec.id); } catch { /* ignore */ }
-      publishToNoteParticipants({ vaultId, ownerUserId, noteId: rec.id, notePath: rec.path, event: { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) } });
+      await publishToNoteParticipants({ vaultId, ownerUserId, noteId: rec.id, notePath: rec.path, event: { kind: 'comments_changed', noteId: rec.id, path: displayPathOf(rec.path) } });
       return { deleted: true };
     },
 
     // --- Public Folder Mini-Sites ---
     async listPublicFolderShares({ userId }) {
-      const list = repo.listFolderPublicShares?.(await ensureVaultId(userId)) || [];
+      const list = (await repo.listFolderPublicShares?.(await ensureVaultId(userId))) || [];
       return { shares: list.map(formatPublicFolderShare) };
     },
 
@@ -664,13 +676,13 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const vaultId = await ensureVaultId(userId);
       const normalizedDomain = normalizeCustomDomain(customDomain, reservedHostSet);
       if (normalizedDomain) {
-        const occupied = repo.findFolderPublicShareByDomain?.(normalizedDomain);
+        const occupied = await repo.findFolderPublicShareByDomain?.(normalizedDomain);
         if (occupied && !(occupied.vaultId === vaultId && occupied.folderPath === cleanFolder)) {
           throw new CloudError(409, 'domain_in_use', 'This custom domain is already bound to another section');
         }
       }
       const token = generateId().replace(/-/g, '') + generateId().replace(/-/g, '').slice(0, 8);
-      const saved = repo.upsertFolderPublicShare({
+      const saved = await repo.upsertFolderPublicShare({
         token,
         vaultId,
         folderPath: cleanFolder,
@@ -688,7 +700,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
     async deletePublicFolderShare({ userId, folderPath }) {
       const cleanFolder = stripNotesPrefix(String(folderPath || '').trim()).replace(/\/+$/, '');
       if (!cleanFolder) throw new CloudError(400, 'invalid_path', 'Folder path is required');
-      repo.deleteFolderPublicShareByPath?.({ vaultId: await ensureVaultId(userId), folderPath: cleanFolder });
+      await repo.deleteFolderPublicShareByPath?.({ vaultId: await ensureVaultId(userId), folderPath: cleanFolder });
       return { shared: false, folderPath: cleanFolder };
     },
 
@@ -720,7 +732,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       };
 
       if (kind === 'note') {
-        const share = repo.findNoteShareByToken?.(cleanToken);
+        const share = await repo.findNoteShareByToken?.(cleanToken);
         if (!share || (share.expiresAt && share.expiresAt < now)) throw new CloudError(404, 'not_found', 'Shared note not found');
         if (share.passwordHash && !verifySharePassword(password, share.passwordHash)) throw new CloudError(403, 'wrong_password', 'Password required to copy this note');
         const src = await repo.findNote({ vaultId: share.vaultId, noteId: share.noteId });
@@ -735,7 +747,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       }
 
       if (kind === 'folder') {
-        const share = repo.findFolderPublicShareByToken?.(cleanToken);
+        const share = await repo.findFolderPublicShareByToken?.(cleanToken);
         if (!share || (share.expiresAt && share.expiresAt < now)) throw new CloudError(404, 'not_found', 'Shared section not found');
         if (!share.allowCopy) throw new CloudError(403, 'copy_disabled', 'Copying is disabled for this shared section');
         if (share.passwordHash && !verifySharePassword(password, share.passwordHash)) throw new CloudError(403, 'wrong_password', 'Password required to copy this section');

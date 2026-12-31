@@ -45,7 +45,7 @@ export function registerAttachmentRoutes(router, { service, session, verified, o
       res.set('Content-Length', String(size));
     }
 
-    const stream = info.createStream(range || undefined);
+    const stream = await info.createStream(range || undefined);
     if (stream) {
       stream.on('error', () => { if (!res.headersSent) res.status(404).end(); else res.destroy(); });
       stream.pipe(res);

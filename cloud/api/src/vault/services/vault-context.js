@@ -70,28 +70,28 @@ export function assertPagination(limit, offset) {
   if (!Number.isInteger(offset) || offset < 0) throw invalidPagination();
 }
 
-export function uniquePortablePath(repo, vaultId, desiredPath) {
-  if (!repo.findNoteByPath({ vaultId, path: desiredPath })) return desiredPath;
+export async function uniquePortablePath(repo, vaultId, desiredPath) {
+  if (!await repo.findNoteByPath({ vaultId, path: desiredPath })) return desiredPath;
   const dir = desiredPath.includes('/') ? `${desiredPath.slice(0, desiredPath.lastIndexOf('/'))}/` : '';
   const base = desiredPath.slice(dir.length).replace(/\.md$/i, '');
   for (let idx = 2; idx < 1000; idx += 1) {
     const candidate = `${dir}${base} ${idx}.md`;
-    if (!repo.findNoteByPath({ vaultId, path: candidate })) return candidate;
+    if (!await repo.findNoteByPath({ vaultId, path: candidate })) return candidate;
   }
   throw noteExists();
 }
 
-export function uniqueAttachmentPath(repo, vaultId, dir, rawName) {
+export async function uniqueAttachmentPath(repo, vaultId, dir, rawName) {
   const cleanName = validateAttachmentName(rawName);
   const folderPrefix = dir ? `${dir}/_attachments/` : '_attachments/';
   const first = `${folderPrefix}${cleanName}`;
-  if (!repo.findAttachmentByPath({ vaultId, path: first })) return { path: first, name: cleanName };
+  if (!await repo.findAttachmentByPath({ vaultId, path: first })) return { path: first, name: cleanName };
   const ext = path.extname(cleanName);
   const stem = cleanName.slice(0, cleanName.length - ext.length);
   for (let idx = 2; idx < 1000; idx += 1) {
     const candidateName = `${stem}-${idx}${ext}`;
     const candidatePath = `${folderPrefix}${candidateName}`;
-    if (!repo.findAttachmentByPath({ vaultId, path: candidatePath })) return { path: candidatePath, name: candidateName };
+    if (!await repo.findAttachmentByPath({ vaultId, path: candidatePath })) return { path: candidatePath, name: candidateName };
   }
   throw new CloudError(409, 'attachment_exists', 'Attachment already exists');
 }
@@ -221,11 +221,11 @@ export function createVaultContext({
   const readNow = () => readValidClock(clock, 'invalid_epoch', 'now must be a nonnegative safe-integer epoch milliseconds');
   const ensureVaultId = async (userId) => (await repo.ensureVault({ userId, vaultId: generateId() })).id;
 
-  function enqueueOcr(vaultId, attachment) {
+  async function enqueueOcr(vaultId, attachment) {
     if (stopped || !attachment?.blobId || !isOcrCandidate(attachment.name, attachment.mime)) return false;
     if (typeof repo?.upsertAttachmentText !== 'function') return false;
     const key = `${vaultId}:${attachment.blobId}`;
-    if (ocrSeen.has(key) || repo.getAttachmentText?.({ vaultId, blobId: attachment.blobId })) return false;
+    if (ocrSeen.has(key) || await repo.getAttachmentText?.({ vaultId, blobId: attachment.blobId })) return false;
     ocrSeen.add(key);
     ocrQueue.push({ vaultId, blobId: attachment.blobId, name: attachment.name, mime: attachment.mime });
     void drainOcrQueue();
@@ -240,7 +240,7 @@ export function createVaultContext({
         const job = ocrQueue.shift();
         const key = `${job.vaultId}:${job.blobId}`;
         try {
-          if (repo.getAttachmentText?.({ vaultId: job.vaultId, blobId: job.blobId })) continue;
+          if (await repo.getAttachmentText?.({ vaultId: job.vaultId, blobId: job.blobId })) continue;
           const meta = typeof objects.getBlobMeta === 'function'
             ? await objects.getBlobMeta({ vaultId: job.vaultId, blobId: job.blobId })
             : null;
@@ -260,7 +260,7 @@ export function createVaultContext({
             break;
           }
           if (result.status !== 'skipped' && result.status !== 'unavailable') {
-            repo.upsertAttachmentText({ vaultId: job.vaultId, blobId: job.blobId, text: result.text, status: result.status, now: readNow() });
+            await repo.upsertAttachmentText({ vaultId: job.vaultId, blobId: job.blobId, text: result.text, status: result.status, now: readNow() });
           } else {
             ocrSeen.delete(key);
           }
@@ -273,13 +273,13 @@ export function createVaultContext({
     }
   }
 
-  function getOrCreateVapidKeys() {
-    const existing = repo.getAppKv?.('vapid_keys');
+  async function getOrCreateVapidKeys() {
+    const existing = await repo.getAppKv?.('vapid_keys');
     if (existing?.publicKey && existing?.privateKeyJwk) {
       return { ...existing, subject: vapidSubject };
     }
     const generated = generateVapidKeys();
-    repo.setAppKv?.('vapid_keys', generated);
+    await repo.setAppKv?.('vapid_keys', generated);
     return { ...generated, subject: vapidSubject };
   }
 
@@ -292,7 +292,7 @@ export function createVaultContext({
     }
   }
 
-  function emitNotification({
+  async function emitNotification({
     userId,
     kind,
     actorEmail = '',
@@ -306,7 +306,7 @@ export function createVaultContext({
   }) {
     if (!userId || typeof repo?.createNotification !== 'function') return null;
     try {
-      const created = repo.createNotification({
+      const created = await repo.createNotification({
         id: generateId(),
         userId,
         kind,
@@ -326,9 +326,11 @@ export function createVaultContext({
     }
   }
 
-  function listMergedSharedUsers({ ownerVaultId, noteId, notePath }) {
-    const folderShares = repo.listFolderSharesCoveringPath?.({ ownerVaultId, notePath }) || [];
-    const directShares = repo.listNoteUserSharesForNote?.({ ownerVaultId, noteId }) || [];
+  async function listMergedSharedUsers({ ownerVaultId, noteId, notePath }) {
+    const [folderShares, directShares] = await Promise.all([
+      repo.listFolderSharesCoveringPath?.({ ownerVaultId, notePath }),
+      repo.listNoteUserSharesForNote?.({ ownerVaultId, noteId }),
+    ]);
     const byUser = new Map();
     const upsert = (s, scope) => {
       const existing = byUser.get(s.targetUserId);
@@ -336,29 +338,31 @@ export function createVaultContext({
         byUser.set(s.targetUserId, { shareId: s.id, userId: s.targetUserId, email: s.targetEmail, permission: s.permission, scope });
       }
     };
-    for (const s of folderShares) upsert(s, 'folder');
-    for (const s of directShares) upsert(s, 'note');
+    for (const s of (folderShares || [])) upsert(s, 'folder');
+    for (const s of (directShares || [])) upsert(s, 'note');
     return [...byUser.values()];
   }
 
-  function resolveParticipantRecipients({ ownerVaultId, ownerUserId, ownerEmail = '', noteId, notePath }) {
-    const folderShares = repo.listFolderSharesCoveringPath?.({ ownerVaultId, notePath }) || [];
-    const directShares = repo.listNoteUserSharesForNote?.({ ownerVaultId, noteId }) || [];
+  async function resolveParticipantRecipients({ ownerVaultId, ownerUserId, ownerEmail = '', noteId, notePath }) {
+    const [folderShares, directShares] = await Promise.all([
+      repo.listFolderSharesCoveringPath?.({ ownerVaultId, notePath }),
+      repo.listNoteUserSharesForNote?.({ ownerVaultId, noteId }),
+    ]);
     const participants = new Map();
     if (ownerUserId) participants.set(ownerUserId, { userId: ownerUserId, email: ownerEmail, shareId: null, noteShareId: null });
-    for (const s of folderShares) {
+    for (const s of (folderShares || [])) {
       const cur = participants.get(s.targetUserId);
       participants.set(s.targetUserId, { userId: s.targetUserId, email: s.targetEmail, shareId: s.id, noteShareId: cur?.noteShareId || null });
     }
-    for (const s of directShares) {
+    for (const s of (directShares || [])) {
       const cur = participants.get(s.targetUserId);
       participants.set(s.targetUserId, { userId: s.targetUserId, email: s.targetEmail, shareId: cur?.shareId || null, noteShareId: s.id });
     }
     return participants;
   }
 
-  function publishToNoteParticipants({ vaultId, ownerUserId, noteId, notePath, event, extraUserIds = [] }) {
-    const participants = resolveParticipantRecipients({ ownerVaultId: vaultId, ownerUserId, noteId, notePath });
+  async function publishToNoteParticipants({ vaultId, ownerUserId, noteId, notePath, event, extraUserIds = [] }) {
+    const participants = await resolveParticipantRecipients({ ownerVaultId: vaultId, ownerUserId, noteId, notePath });
     const recipients = new Set([...participants.keys(), ...extraUserIds.filter(Boolean)]);
     for (const recipientId of recipients) publishChange(recipientId, event);
     return participants;
@@ -366,7 +370,7 @@ export function createVaultContext({
 
   async function deliverWebPushBatch({ subs, payload, vapid = null, nowMs = readNow(), fetchImpl = globalThis.fetch }) {
     if (!Array.isArray(subs) || subs.length === 0) return { sent: 0, failed: 0 };
-    const resolvedVapid = vapid || getOrCreateVapidKeys();
+    const resolvedVapid = vapid || await getOrCreateVapidKeys();
     let sent = 0;
     let failed = 0;
     for (const sub of subs) {
@@ -375,7 +379,7 @@ export function createVaultContext({
         if (res.ok) sent += 1;
         else {
           failed += 1;
-          if (res.gone) repo.deletePushSubscription?.({ endpoint: sub.endpoint });
+          if (res.gone) await repo.deletePushSubscription?.({ endpoint: sub.endpoint });
         }
       } catch {
         failed += 1;
@@ -405,10 +409,10 @@ export function createVaultContext({
     return targetUser;
   }
 
-  function syncNoteIndex(vaultId, record, rawContent) {
+  async function syncNoteIndex(vaultId, record, rawContent) {
     if (!hasIndex || !record) return;
     try {
-      repo.upsertNoteIndex({ vaultId, entry: extractNoteIndexEntry(record, rawContent) });
+      await repo.upsertNoteIndex({ vaultId, entry: extractNoteIndexEntry(record, rawContent) });
     } catch {
       diagnostic('note_index_update_failed');
     }
@@ -417,12 +421,12 @@ export function createVaultContext({
   async function ensureVaultIndexed(vaultId) {
     if (!hasIndex) return;
     const isInitial = !indexedVaults.has(vaultId);
-    if (isInitial) repo.pruneOrphanIndexEntries({ vaultId });
-    const stale = repo.listStaleNotes({ vaultId });
+    if (isInitial) await repo.pruneOrphanIndexEntries({ vaultId });
+    const stale = await repo.listStaleNotes({ vaultId });
     for (const rec of stale) {
       try {
         const obj = await objects.getVersion({ vaultId, noteId: rec.id, version: rec.currentVersion });
-        if (obj && typeof obj.content === 'string') syncNoteIndex(vaultId, rec, obj.content);
+        if (obj && typeof obj.content === 'string') await syncNoteIndex(vaultId, rec, obj.content);
       } catch {
         diagnostic('note_index_hydrate_failed');
       }
@@ -452,9 +456,9 @@ export function createVaultContext({
 
   async function loadIndexedNotesForSession(vaultId, sessionKey = '') {
     await ensureVaultIndexed(vaultId);
-    const items = repo.listIndexedNotes({ vaultId });
+    const items = await repo.listIndexedNotes({ vaultId });
     if (!sessionKey || typeof repo.listActiveLockSessionsForVault !== 'function') return items;
-    const activeLocks = repo.listActiveLockSessionsForVault({ sessionKey, vaultId });
+    const activeLocks = await repo.listActiveLockSessionsForVault({ sessionKey, vaultId });
     if (!activeLocks || activeLocks.length === 0) return items;
     const lockByNote = new Map(activeLocks.map((entry) => [entry.noteId, entry.lockSession]));
     const out = [];
@@ -514,7 +518,7 @@ export function createVaultContext({
         await cleanupNewObject({ vaultId, noteId, version: oldVer });
       }
     }
-    syncNoteIndex(vaultId, result.note, storedContent);
+    await syncNoteIndex(vaultId, result.note, storedContent);
     return result.note;
   }
 
@@ -565,7 +569,7 @@ export function createVaultContext({
     let canWrite = true;
 
     if (noteShareId) {
-      share = repo.findNoteUserShareById?.(noteShareId);
+      share = await repo.findNoteUserShareById?.(noteShareId);
       if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
         throw new CloudError(404, 'not_found', 'Shared note not found');
       }
@@ -579,7 +583,7 @@ export function createVaultContext({
       record = await repo.findNote({ vaultId, noteId: share.noteId });
       if (!record) throw noteNotFound();
     } else if (shareId) {
-      share = repo.findFolderShareById?.(shareId);
+      share = await repo.findFolderShareById?.(shareId);
       if (!share || (share.targetUserId !== userId && share.ownerUserId !== userId)) {
         throw new CloudError(404, 'not_found', 'Shared folder not found');
       }
