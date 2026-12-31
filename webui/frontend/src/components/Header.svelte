@@ -269,6 +269,7 @@
       user={$cloudSession.user}
       verified={$cloudSession.status === 'verified'}
       on:openSettings={() => dispatch('openSettings')}
+      on:openInbox={() => dispatch('openInbox')}
     />
   {/if}
 </header>

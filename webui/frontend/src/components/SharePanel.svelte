@@ -1,8 +1,10 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button, FieldControl } from '@monos/ui';
-  import { Copy, ExternalLink, Link2, Trash2 } from 'lucide-svelte';
+  import { Button, FieldControl, IconButton, SelectField, Spinner } from '@monos/ui';
+  import { Copy, ExternalLink, Globe, Link2, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { cloudSession, invite } from '../lib/cloud/session.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
   import { locale } from '../lib/strings.js';
 
   const dispatch = createEventDispatcher();
@@ -13,39 +15,81 @@
   export let labelClass = '';
   export let focusAction;
 
+  let tab = 'collab'; // 'collab' | 'link'
   let loading = true;
   let loadSeq = 0;
   let busy = false;
   let error = '';
+  let status = '';
   let share = { shared: false };
+  let collaborators = [];
+  let collabEmail = '';
+  let collabPermission = 'comment';
+  let inviteCandidateEmail = '';
+  let inviting = false;
+
   let password = '';
   let expiresInDays = '';
+  let shareLang = 'ru';
   let copied = false;
 
+  $: isOwner = $cloudSession.user?.role === 'owner';
   $: isRu = $locale === 'ru';
   $: labels = isRu
     ? {
-        title: 'Публичная ссылка',
+        title: 'Поделиться заметкой',
+        tabCollab: 'Совместный доступ',
+        tabLink: 'Публичная ссылка',
+        emailPlaceholder: 'name@example.com',
+        readOnly: 'Только чтение',
+        commentOnly: 'Комментарии',
+        readWrite: 'Чтение и запись',
+        add: 'Добавить',
+        inviteFallback: (e) => `Пригласить ${e}`,
+        invited: (e) => `Приглашение отправлено на ${e}`,
+        emptyAccess: 'Пока никому не открыта',
+        revoke: 'Отозвать доступ',
         create: 'Создать ссылку',
         copy: 'Копировать',
         copied: 'Скопировано',
         open: 'Открыть',
-        revoke: 'Удалить ссылку',
+        revokeLink: 'Удалить ссылку',
         passwordPlaceholder: 'Пароль (необязательно)',
         daysPlaceholder: 'Дней до истечения',
+        langLabel: 'Язык страницы',
         protected: 'Защищена паролем',
+        publishFolder: 'Опубликовать или открыть весь раздел',
       }
     : {
-        title: 'Public link',
+        title: 'Share note',
+        tabCollab: 'Collaborators',
+        tabLink: 'Public link',
+        emailPlaceholder: 'name@example.com',
+        readOnly: 'Read only',
+        commentOnly: 'Can comment',
+        readWrite: 'Can edit',
+        add: 'Add',
+        inviteFallback: (e) => `Invite ${e}`,
+        invited: (e) => `Invitation sent to ${e}`,
+        emptyAccess: 'Not shared with anyone yet',
+        revoke: 'Revoke access',
         create: 'Create link',
         copy: 'Copy',
         copied: 'Copied',
         open: 'Open',
-        revoke: 'Revoke link',
+        revokeLink: 'Revoke link',
         passwordPlaceholder: 'Password (optional)',
         daysPlaceholder: 'Expires in days',
+        langLabel: 'Page language',
         protected: 'Password protected',
+        publishFolder: 'Share or publish entire section',
       };
+
+  $: permissionOptions = [
+    { value: 'write', label: labels.readWrite },
+    { value: 'comment', label: labels.commentOnly },
+    { value: 'read', label: labels.readOnly },
+  ];
 
   $: fullUrl = share?.url && typeof window !== 'undefined' ? `${window.location.origin}${share.url}` : '';
 
@@ -53,6 +97,7 @@
     const seq = ++loadSeq;
     if (!id) {
       share = { shared: false };
+      collaborators = [];
       error = '';
       loading = false;
       return;
@@ -61,12 +106,95 @@
     error = '';
     try {
       const runtime = getVaultRuntime();
-      const res = await runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/share`);
-      if (seq === loadSeq) share = res;
+      const [pubRes, collabRes] = await Promise.all([
+        runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/share`),
+        runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/collaborators`).catch(() => ({ collaborators: [] })),
+      ]);
+      if (seq !== loadSeq) return;
+      share = pubRes || { shared: false };
+      if (share.lang === 'en' || share.lang === 'ru') shareLang = share.lang;
+      else shareLang = isRu ? 'ru' : 'en';
+      collaborators = Array.isArray(collabRes?.collaborators) ? collabRes.collaborators : [];
     } catch (err) {
       if (seq === loadSeq) error = err?.body?.detail || err?.message || 'Failed to load share state';
     } finally {
       if (seq === loadSeq) loading = false;
+    }
+  }
+
+  async function addCollaborator() {
+    const email = collabEmail.trim();
+    if (!noteId || !email || busy) return;
+    busy = true;
+    error = '';
+    status = '';
+    inviteCandidateEmail = '';
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(noteId)}/collaborators`, {
+        email,
+        permission: collabPermission,
+      });
+      collabEmail = '';
+      await loadShare(noteId);
+    } catch (err) {
+      if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
+        inviteCandidateEmail = email;
+      }
+      error = err?.body?.detail || err?.message || 'Failed to share note';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function updateCollaboratorRole(shareId, permission) {
+    if (!noteId || !shareId || busy) return;
+    busy = true;
+    error = '';
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudPatch(
+        `/api/cloud/notes/${encodeURIComponent(noteId)}/collaborators/${encodeURIComponent(shareId)}`,
+        { permission },
+      );
+      collaborators = collaborators.map((c) => (c.id === shareId ? { ...c, permission } : c));
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to update access';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeCollaborator(shareId) {
+    if (!noteId || !shareId || busy) return;
+    busy = true;
+    error = '';
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudDel(
+        `/api/cloud/notes/${encodeURIComponent(noteId)}/collaborators/${encodeURIComponent(shareId)}`,
+      );
+      collaborators = collaborators.filter((c) => c.id !== shareId);
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to remove collaborator';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function sendInviteFallback() {
+    if (!inviteCandidateEmail || inviting) return;
+    inviting = true;
+    error = '';
+    status = '';
+    try {
+      await invite(inviteCandidateEmail);
+      status = labels.invited(inviteCandidateEmail);
+      inviteCandidateEmail = '';
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to send invitation';
+    } finally {
+      inviting = false;
     }
   }
 
@@ -80,6 +208,7 @@
       share = await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(noteId)}/share`, {
         password: password || null,
         expiresInDays: Number.isFinite(days) && days > 0 ? days : null,
+        lang: shareLang,
       });
       password = '';
     } catch (err) {
@@ -115,10 +244,99 @@
   $: void loadShare(noteId);
 </script>
 
-<div use:focusAction role="dialog" aria-label={labels.title} data-testid="property-panel" data-panel="share" class="{panelClass} w-72 sm:left-auto sm:right-0">
-  <p class={labelClass}><Link2 size="12" strokeWidth="1.7" class="mr-1 inline" />{labels.title}</p>
+<div use:focusAction role="dialog" aria-label={labels.title} data-testid="property-panel" data-panel="share" class="{panelClass} w-96 max-sm:w-auto sm:left-auto sm:right-0">
+  <p class={labelClass}><Link2 size="12" strokeWidth="1.7" class="mr-1 inline" aria-hidden="true" />{labels.title}</p>
+
+  <div class="mb-3 grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === 'collab'}
+      data-testid="share-panel-tab-collab"
+      class="inline-flex h-7 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+      on:click={() => { tab = 'collab'; }}
+    >
+      <Users size="12" strokeWidth="1.7" aria-hidden="true" />
+      <span class="truncate">{labels.tabCollab}</span>
+    </button>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === 'link'}
+      data-testid="share-panel-tab-link"
+      class="inline-flex h-7 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {tab === 'link' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+      on:click={() => { tab = 'link'; }}
+    >
+      <Globe size="12" strokeWidth="1.7" aria-hidden="true" />
+      <span class="truncate">{labels.tabLink}</span>
+    </button>
+  </div>
+
   {#if loading}
-    <p class="text-xs text-[var(--text-tertiary)]">…</p>
+    <div class="flex justify-center py-4"><Spinner size="sm" /></div>
+  {:else if tab === 'collab'}
+    <form class="space-y-2" on:submit|preventDefault={addCollaborator}>
+      <FieldControl
+        variant="boxed"
+        size="sm"
+        type="email"
+        bind:value={collabEmail}
+        placeholder={labels.emailPlaceholder}
+        aria-label={labels.emailPlaceholder}
+        class="w-full"
+      />
+      <div class="flex items-center gap-2">
+        <SelectField
+          variant="boxed"
+          size="sm"
+          bind:value={collabPermission}
+          options={permissionOptions}
+          class="flex-1"
+        />
+        <Button variant="primary" size="sm" type="submit" disabled={busy || !collabEmail.trim()} class="shrink-0 font-medium normal-case tracking-normal">
+          {labels.add}
+        </Button>
+      </div>
+    </form>
+
+    {#if collaborators.length === 0}
+      <p class="mt-3 rounded-ui border border-dashed border-[var(--border-subtle)] px-2 py-3 text-center text-xs text-[var(--text-tertiary)]">{labels.emptyAccess}</p>
+    {:else}
+      <div class="mt-3 divide-y divide-[var(--border-subtle)] rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)]">
+        {#each collaborators as c (c.id)}
+          <div class="flex items-center gap-2 px-2 py-2" data-testid="note-collaborator-row">
+            <span
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[length:var(--text-whisper)] font-semibold text-white"
+              style="background: {collabColorFor(c.targetEmail)};"
+              aria-hidden="true"
+            >{collabDisplayName(c.targetEmail).slice(0, 1).toUpperCase()}</span>
+            <div class="min-w-0 flex-1 space-y-1">
+              <p class="truncate text-xs font-medium text-[var(--text-primary)]">{c.targetEmail}</p>
+              <select
+                class="h-7 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs leading-none text-[var(--text-secondary)]"
+                value={c.permission}
+                disabled={busy}
+                aria-label={c.targetEmail}
+                on:change={(e) => updateCollaboratorRole(c.id, e.currentTarget.value)}
+              >
+                <option value="write">{labels.readWrite}</option>
+                <option value="comment">{labels.commentOnly}</option>
+                <option value="read">{labels.readOnly}</option>
+              </select>
+            </div>
+            <IconButton
+              bare
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)] hover:text-[var(--red-text)]"
+              label={labels.revoke}
+              disabled={busy}
+              on:click={() => removeCollaborator(c.id)}
+            >
+              <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+          </div>
+        {/each}
+      </div>
+    {/if}
   {:else if share?.shared}
     <div class="space-y-2">
       <div class="truncate rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2 py-1.5 font-mono text-xs text-[var(--text-primary)]">{fullUrl}</div>
@@ -126,33 +344,62 @@
         <p class="text-xs text-[var(--text-tertiary)]">{labels.protected}</p>
       {/if}
       <div class="flex flex-wrap items-center gap-1.5">
-        <Button variant="secondary" size="sm" on:click={copyUrl}>
-          <Copy size="12" strokeWidth="1.7" class="mr-1" />{copied ? labels.copied : labels.copy}
+        <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal" on:click={copyUrl}>
+          <Copy size="12" strokeWidth="1.7" aria-hidden="true" />
+          <span>{copied ? labels.copied : labels.copy}</span>
         </Button>
-        <a href={share.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-          <ExternalLink size="12" strokeWidth="1.7" class="mr-1" />{labels.open}
+        <a href={share.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+          <ExternalLink size="12" strokeWidth="1.7" aria-hidden="true" />
+          <span>{labels.open}</span>
         </a>
-        <Button variant="text" size="sm" disabled={busy} class="ml-auto text-[var(--red-text)]" on:click={revokeShare}>
-          <Trash2 size="12" strokeWidth="1.7" class="mr-1" />{labels.revoke}
+        <Button variant="text" size="sm" disabled={busy} class="ml-auto font-medium normal-case tracking-normal text-[var(--red-text)]" on:click={revokeShare}>
+          <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
+          <span>{labels.revokeLink}</span>
         </Button>
       </div>
     </div>
   {:else}
     <form class="space-y-2" on:submit|preventDefault={createShare}>
-      <FieldControl type="password" bind:value={password} placeholder={labels.passwordPlaceholder} class="h-8 text-xs" />
-      <FieldControl type="number" min="1" max="3650" bind:value={expiresInDays} placeholder={labels.daysPlaceholder} class="h-8 text-xs" />
-      <Button variant="primary" size="sm" type="submit" disabled={busy} class="w-full">{labels.create}</Button>
+      <FieldControl variant="boxed" size="sm" type="password" bind:value={password} placeholder={labels.passwordPlaceholder} class="w-full" />
+      <div class="grid grid-cols-2 gap-2">
+        <FieldControl variant="boxed" size="sm" type="number" min="1" max="3650" bind:value={expiresInDays} placeholder={labels.daysPlaceholder} class="w-full" />
+        <SelectField
+          variant="boxed"
+          size="sm"
+          aria-label={labels.langLabel}
+          bind:value={shareLang}
+          options={[
+            { value: 'ru', label: 'Русский' },
+            { value: 'en', label: 'English' },
+          ]}
+          class="w-full"
+        />
+      </div>
+      <Button variant="primary" size="sm" type="submit" disabled={busy} class="w-full font-medium normal-case tracking-normal">{labels.create}</Button>
     </form>
   {/if}
+
   {#if error}
-    <p role="alert" class="mt-2 text-xs text-[var(--red-text)]">{error}</p>
+    <div role="alert" class="mt-2 space-y-1.5 text-xs text-[var(--red-text)]">
+      <p>{error}</p>
+      {#if inviteCandidateEmail}
+        <Button variant="secondary" size="sm" disabled={inviting} data-testid="note-share-invite-fallback" class="font-medium normal-case tracking-normal" on:click={sendInviteFallback}>
+          <UserPlus size="12" strokeWidth="1.7" aria-hidden="true" />
+          <span>{labels.inviteFallback(inviteCandidateEmail)}</span>
+        </Button>
+      {/if}
+    </div>
   {/if}
+  {#if status}
+    <p role="status" class="mt-2 text-xs text-[var(--text-primary)]">{status}</p>
+  {/if}
+
   {#if folderPath}
     <button
       type="button"
       data-testid="share-panel-publish-folder"
-      class="mt-2 block w-full border-t border-[var(--border-subtle)] pt-2 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      class="mt-3 block w-full border-t border-[var(--border-subtle)] pt-2 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       on:click={() => dispatch('openFolderShare', { folderPath, tab: 'publish' })}
-    >{isRu ? 'Опубликовать или открыть весь раздел' : 'Share or publish entire section'}</button>
+    >{labels.publishFolder}</button>
   {/if}
 </div>

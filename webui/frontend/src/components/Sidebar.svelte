@@ -13,7 +13,8 @@
   import { loadPropertyTableRequest } from '../lib/editor-api.js';
   import RenameModal from './RenameModal.svelte';
   import IconPickerModal from './IconPickerModal.svelte';
-  import { Copy, FilePlus, FolderOpen, FolderPlus, Pencil, Pin, PinOff, Smile, Star, Tag, Trash2 } from 'lucide-svelte';
+  import { Bell, Copy, FilePlus, FolderOpen, FolderPlus, Pencil, Pin, PinOff, Smile, Star, Tag, Trash2 } from 'lucide-svelte';
+  import { cloudUnreadCount } from '../lib/cloud/notifications.js';
   import SidebarMoreMenu from './SidebarMoreMenu.svelte';
   import {
     isSameOrDescendant,
@@ -213,6 +214,7 @@
   // Context Menu State
   let contextMenu = { show: false, x: 0, y: 0, targetPath: null, targetName: '', isDir: false };
   let incomingShares = [];
+  let incomingNoteShares = [];
   let sharedFolders = new Set();
   let publishedFolders = new Set();
 
@@ -221,12 +223,14 @@
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
-      const [shares, pub] = await Promise.all([
+      const [shares, noteShares, pub] = await Promise.all([
         runtime.adapter.cloudGet('/api/cloud/shares/folders'),
+        runtime.adapter.cloudGet('/api/cloud/shares/notes').catch(() => ({ incoming: [], outgoing: [] })),
         runtime.adapter.cloudGet('/api/cloud/shares/public-folders'),
       ]);
       const outgoing = Array.isArray(shares?.outgoing) ? shares.outgoing : [];
       incomingShares = Array.isArray(shares?.incoming) ? shares.incoming : [];
+      incomingNoteShares = Array.isArray(noteShares?.incoming) ? noteShares.incoming : [];
       const pubList = Array.isArray(pub?.shares) ? pub.shares : [];
       sharedFolders = new Set(outgoing.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
       publishedFolders = new Set(pubList.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
@@ -1432,6 +1436,28 @@
         </IconButton>
     </div>
 
+  {#if isCloudSidebar}
+    <div class="mb-2 shrink-0 px-4">
+      <SidebarItem
+        active={currentPlace === 'openInbox'}
+        data-testid="sidebar-inbox"
+        on:click={() => {
+          dispatch('openInbox');
+          if (mobile) dispatch('toggleSidebar');
+        }}
+        class={mobile ? 'min-h-11 gap-2' : 'lg:text-xs'}
+      >
+        <svelte:fragment slot="icon">
+          <Bell size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+        </svelte:fragment>
+        <span class="flex-1 truncate">{$localizedText.sidebar?.inbox || ($locale === 'ru' ? 'Входящие' : 'Inbox')}</span>
+        {#if $cloudUnreadCount > 0}
+          <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-white" data-testid="sidebar-inbox-count">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
+        {/if}
+      </SidebarItem>
+    </div>
+  {/if}
+
   <!-- Pinned Notes Section -->
   {#if $pinnedNotes.length > 0}
     <SidebarSection
@@ -1587,7 +1613,7 @@
             >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
           {/if}
         {/if}
-        {#if isCloudSidebar && incomingShares.length > 0}
+        {#if isCloudSidebar && (incomingShares.length > 0 || incomingNoteShares.length > 0)}
           <div class="mt-4 space-y-1 border-t border-[var(--monos-hairline)] pt-3" data-testid="sidebar-shared-with-me">
             <p class="px-2 text-xs font-semibold text-[var(--text-secondary)]">{$locale === 'ru' ? 'Доступные мне' : 'Shared with me'}</p>
             {#each incomingShares as s (s.id)}
@@ -1604,6 +1630,22 @@
                   <Icon.Users size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                 </svelte:fragment>
                 <span class="truncate">{s.folderPath}</span>
+              </SidebarItem>
+            {/each}
+            {#each incomingNoteShares as ns (ns.id)}
+              <SidebarItem
+                data-testid="sidebar-shared-note-item"
+                title={`${ns.ownerEmail} (${ns.permission})`}
+                on:click={() => {
+                  dispatch('openShared', { noteShareId: ns.id });
+                  if (mobile) dispatch('toggleSidebar');
+                }}
+                class={mobile ? 'min-h-11 gap-2' : 'lg:text-xs'}
+              >
+                <svelte:fragment slot="icon">
+                  <Icon.FileText size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                </svelte:fragment>
+                <span class="truncate">{ns.noteTitle}</span>
               </SidebarItem>
             {/each}
           </div>

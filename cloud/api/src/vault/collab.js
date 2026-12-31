@@ -350,12 +350,24 @@ export function createCollabHub({
     const parsedUrl = new URL(req.url || '/', 'http://localhost');
     const noteId = String(parsedUrl.searchParams.get('noteId') || '').trim();
     const shareId = String(parsedUrl.searchParams.get('shareId') || '').trim();
+    const noteShareId = String(parsedUrl.searchParams.get('noteShareId') || '').trim();
     if (!noteId) throw new CloudError(400, 'invalid_request', 'noteId is required');
 
     let vaultId = null;
     let permission = 'write';
 
-    if (shareId) {
+    if (noteShareId) {
+      const share = await vaultRepo.findNoteUserShareById?.(noteShareId);
+      if (!share || (share.targetUserId !== user.id && share.ownerUserId !== user.id) || share.noteId !== noteId) {
+        throw new CloudError(404, 'not_found', 'Shared note not found');
+      }
+      const note = await vaultRepo.findNote({ vaultId: share.ownerVaultId, noteId });
+      if (!note) {
+        throw new CloudError(404, 'not_found', 'Note not found');
+      }
+      vaultId = share.ownerVaultId;
+      permission = share.ownerUserId === user.id ? 'write' : share.permission;
+    } else if (shareId) {
       const share = await vaultRepo.findFolderShareById?.(shareId);
       if (!share || (share.targetUserId !== user.id && share.ownerUserId !== user.id)) {
         throw new CloudError(404, 'not_found', 'Shared folder not found');

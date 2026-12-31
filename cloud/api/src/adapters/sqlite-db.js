@@ -287,9 +287,43 @@ CREATE TABLE IF NOT EXISTS folder_public_shares (
   created_at INTEGER NOT NULL,
   expires_at INTEGER,
   password_hash TEXT,
+  lang TEXT NOT NULL DEFAULT 'ru',
+  custom_domain TEXT,
   UNIQUE(vault_id, folder_path)
 );
 CREATE INDEX IF NOT EXISTS idx_folder_public_shares_vault ON folder_public_shares(vault_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  actor_email TEXT NOT NULL DEFAULT '',
+  note_id TEXT,
+  note_title TEXT NOT NULL DEFAULT '',
+  share_id TEXT,
+  note_share_id TEXT,
+  folder_path TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  read_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC, id ASC);
+
+CREATE TABLE IF NOT EXISTS note_user_shares (
+  id TEXT PRIMARY KEY,
+  owner_vault_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  owner_email TEXT NOT NULL,
+  note_id TEXT NOT NULL,
+  target_user_id TEXT NOT NULL,
+  target_email TEXT NOT NULL,
+  permission TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(owner_vault_id, note_id, target_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_note_user_shares_owner ON note_user_shares(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_note_user_shares_target ON note_user_shares(target_user_id);
+CREATE INDEX IF NOT EXISTS idx_note_user_shares_note ON note_user_shares(owner_vault_id, note_id);
 `;
 
 export function plainRow(row) {
@@ -323,10 +357,14 @@ function runMigrations(db) {
   ensureColumn(db, 'note_index', 'tasks_open', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'note_index', 'tasks_done', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'note_index', 'source_url', 'TEXT');
+  ensureColumn(db, 'folder_public_shares', 'lang', "TEXT NOT NULL DEFAULT 'ru'");
+  ensureColumn(db, 'folder_public_shares', 'custom_domain', 'TEXT');
+  ensureColumn(db, 'note_shares', 'lang', "TEXT NOT NULL DEFAULT 'ru'");
 
   db.exec(`
     UPDATE sessions SET id = lower(hex(randomblob(16))) WHERE id IS NULL OR id = '';
     CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_id ON sessions(id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_folder_public_shares_domain ON folder_public_shares(custom_domain) WHERE custom_domain IS NOT NULL;
   `);
 
   // Seamlessly migrate any legacy single MCP token into mcp_api_tokens.

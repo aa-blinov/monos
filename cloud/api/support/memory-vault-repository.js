@@ -31,11 +31,14 @@ export function createMemoryVaultRepository() {
   const lastOpenedByVaultId = new Map(); // vaultId -> Map<noteId, number|null>
   const lockSessions = new Map(); // `${sessionKey}:${vaultId}:${noteId}` -> { userId, sessionKey, vaultId, noteId, lockSession }
   const appKv = new Map();
+  const vaultKvByVaultId = new Map();
   const pushSubs = new Map(); // endpoint -> sub
   const sentReminders = new Set();
   const noteSharesByToken = new Map();
   const noteSharesByNoteId = new Map();
   const folderShares = new Map();
+  const noteUserShares = new Map();
+  const notificationsById = new Map();
   const noteCommentsById = new Map();
   const folderPublicSharesByToken = new Map();
   const folderPublicSharesByKey = new Map(); // `${vaultId}:${folderPath}` -> token
@@ -271,6 +274,9 @@ export function createMemoryVaultRepository() {
       noteIdByPathByVaultId.get(vaultId)?.delete(note.path);
       const share = noteSharesByNoteId.get(noteId);
       if (share) { noteSharesByNoteId.delete(noteId); noteSharesByToken.delete(share.token); }
+      for (const [sid, s] of [...noteUserShares.entries()]) {
+        if (s.ownerVaultId === vaultId && s.noteId === noteId) noteUserShares.delete(sid);
+      }
       for (const [cid, c] of [...noteCommentsById.entries()]) {
         if (c.vaultId === vaultId && c.noteId === noteId) noteCommentsById.delete(cid);
       }
@@ -284,6 +290,9 @@ export function createMemoryVaultRepository() {
       const trashed = trashedMap?.get(noteId);
       if (!trashed) return null;
       trashedMap.delete(noteId);
+      for (const [sid, s] of [...noteUserShares.entries()]) {
+        if (s.ownerVaultId === vaultId && s.noteId === noteId) noteUserShares.delete(sid);
+      }
       for (const [cid, c] of [...noteCommentsById.entries()]) {
         if (c.vaultId === vaultId && c.noteId === noteId) noteCommentsById.delete(cid);
       }
@@ -662,6 +671,17 @@ export function createMemoryVaultRepository() {
       return clone(value);
     },
 
+    getVaultKv({ vaultId, key }, fallback = null) {
+      const map = vaultKvByVaultId.get(vaultId);
+      if (!map || !map.has(key)) return fallback;
+      return clone(map.get(key));
+    },
+
+    setVaultKv({ vaultId, key, value }) {
+      mapOf(vaultKvByVaultId, vaultId).set(key, clone(value));
+      return clone(value);
+    },
+
     upsertPushSubscription({ id, userId, endpoint, p256dh, auth, userAgent = null, now }) {
       assertNow(now);
       const rec = { id, userId, endpoint, p256dh, auth, userAgent, createdAt: now };
@@ -687,11 +707,12 @@ export function createMemoryVaultRepository() {
       sentReminders.add(`${vaultId}:${noteId}:${dueValue}`);
     },
 
-    upsertNoteShare({ token, vaultId, noteId, now, expiresAt = null, passwordHash = null }) {
+    upsertNoteShare({ token, vaultId, noteId, now, expiresAt = null, passwordHash = null, lang = 'ru' }) {
       assertNow(now);
+      const safeLang = lang === 'en' ? 'en' : 'ru';
       const existing = noteSharesByNoteId.get(noteId);
       const finalToken = existing?.token || token;
-      const rec = { token: finalToken, vaultId, noteId, createdAt: now, expiresAt, passwordHash, hasPassword: Boolean(passwordHash) };
+      const rec = { token: finalToken, vaultId, noteId, createdAt: now, expiresAt, passwordHash, hasPassword: Boolean(passwordHash), lang: safeLang };
       noteSharesByNoteId.set(noteId, rec);
       noteSharesByToken.set(finalToken, rec);
       return { ...rec };
@@ -730,6 +751,13 @@ export function createMemoryVaultRepository() {
       return { ...rec };
     },
 
+    updateFolderSharePermission({ shareId, ownerUserId, permission }) {
+      const rec = folderShares.get(shareId);
+      if (!rec || rec.ownerUserId !== ownerUserId) return null;
+      rec.permission = permission;
+      return { ...rec };
+    },
+
     listOutgoingFolderShares(ownerUserId) {
       return [...folderShares.values()].filter((s) => s.ownerUserId === ownerUserId).map((s) => ({ ...s }));
     },
@@ -755,6 +783,127 @@ export function createMemoryVaultRepository() {
       return [...folderShares.values()]
         .filter((s) => s.ownerVaultId === ownerVaultId && p.startsWith(`${s.folderPath}/`))
         .map((s) => ({ ...s }));
+    },
+
+    upsertNoteUserShare({ id, ownerVaultId, ownerUserId, ownerEmail, noteId, targetUserId, targetEmail, permission, now }) {
+      assertNow(now);
+      for (const existing of noteUserShares.values()) {
+        if (existing.ownerVaultId === ownerVaultId && existing.noteId === noteId && existing.targetUserId === targetUserId) {
+          existing.permission = permission;
+          existing.ownerEmail = ownerEmail;
+          existing.targetEmail = targetEmail;
+          return { ...existing };
+        }
+      }
+      const rec = { id, ownerVaultId, ownerUserId, ownerEmail, noteId, targetUserId, targetEmail, permission, createdAt: now };
+      noteUserShares.set(id, rec);
+      return { ...rec };
+    },
+
+    updateNoteUserSharePermission({ shareId, ownerUserId, permission }) {
+      const rec = noteUserShares.get(shareId);
+      if (!rec || rec.ownerUserId !== ownerUserId) return null;
+      rec.permission = permission;
+      return { ...rec };
+    },
+
+    listOutgoingNoteUserShares(ownerUserId) {
+      return [...noteUserShares.values()].filter((s) => s.ownerUserId === ownerUserId).sort((a, b) => b.createdAt - a.createdAt).map((s) => ({ ...s }));
+    },
+
+    listIncomingNoteUserShares(targetUserId) {
+      return [...noteUserShares.values()].filter((s) => s.targetUserId === targetUserId).sort((a, b) => b.createdAt - a.createdAt).map((s) => ({ ...s }));
+    },
+
+    listNoteUserSharesForNote({ ownerVaultId, noteId }) {
+      return [...noteUserShares.values()].filter((s) => s.ownerVaultId === ownerVaultId && s.noteId === noteId).sort((a, b) => b.createdAt - a.createdAt).map((s) => ({ ...s }));
+    },
+
+    findNoteUserShareById(shareId) {
+      const rec = noteUserShares.get(shareId);
+      return rec ? { ...rec } : null;
+    },
+
+    deleteNoteUserShare({ shareId, userId }) {
+      const rec = noteUserShares.get(shareId);
+      if (!rec || (rec.ownerUserId !== userId && rec.targetUserId !== userId)) return false;
+      noteUserShares.delete(shareId);
+      return true;
+    },
+
+    deleteNoteUserSharesForNote({ ownerVaultId, noteId }) {
+      for (const [sid, s] of [...noteUserShares.entries()]) {
+        if (s.ownerVaultId === ownerVaultId && s.noteId === noteId) noteUserShares.delete(sid);
+      }
+    },
+
+    createNotification({
+      id,
+      userId,
+      kind,
+      actorEmail = '',
+      noteId = null,
+      noteTitle = '',
+      shareId = null,
+      noteShareId = null,
+      folderPath = '',
+      excerpt = '',
+      now,
+    }) {
+      assertNow(now);
+      const rec = {
+        id,
+        userId,
+        kind: String(kind || ''),
+        actorEmail: String(actorEmail || ''),
+        noteId: noteId ?? null,
+        noteTitle: String(noteTitle || ''),
+        shareId: shareId ?? null,
+        noteShareId: noteShareId ?? null,
+        folderPath: String(folderPath || ''),
+        excerpt: String(excerpt || ''),
+        readAt: null,
+        createdAt: now,
+      };
+      notificationsById.set(id, rec);
+      return { ...rec };
+    },
+
+    listNotifications({ userId, unreadOnly = false, limit = 50 }) {
+      const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+      return [...notificationsById.values()]
+        .filter((n) => n.userId === userId && (!unreadOnly || n.readAt === null))
+        .sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .slice(0, safeLimit)
+        .map((n) => ({ ...n }));
+    },
+
+    countUnreadNotifications(userId) {
+      let count = 0;
+      for (const n of notificationsById.values()) {
+        if (n.userId === userId && n.readAt === null) count += 1;
+      }
+      return count;
+    },
+
+    markNotificationRead({ userId, notificationId, now }) {
+      assertNow(now);
+      const rec = notificationsById.get(notificationId);
+      if (!rec || rec.userId !== userId) return null;
+      if (rec.readAt === null) rec.readAt = now;
+      return { ...rec };
+    },
+
+    markAllNotificationsRead({ userId, now }) {
+      assertNow(now);
+      let count = 0;
+      for (const rec of notificationsById.values()) {
+        if (rec.userId === userId && rec.readAt === null) {
+          rec.readAt = now;
+          count += 1;
+        }
+      }
+      return count;
     },
 
     listNoteComments({ vaultId, noteId }) {
@@ -811,8 +960,10 @@ export function createMemoryVaultRepository() {
       return true;
     },
 
-    upsertFolderPublicShare({ token, vaultId, folderPath, title = '', allowCopy = true, now, expiresAt = null, passwordHash = null }) {
+    upsertFolderPublicShare({ token, vaultId, folderPath, title = '', allowCopy = true, now, expiresAt = null, passwordHash = null, lang = 'ru', customDomain = null }) {
       assertNow(now);
+      const safeLang = lang === 'en' ? 'en' : 'ru';
+      const safeDomain = customDomain ? String(customDomain).trim().toLowerCase() : null;
       const key = `${vaultId}:${folderPath}`;
       const existingToken = folderPublicSharesByKey.get(key);
       const finalToken = existingToken || token;
@@ -820,6 +971,7 @@ export function createMemoryVaultRepository() {
         token: finalToken, vaultId, folderPath, title: String(title || ''),
         allowCopy: Boolean(allowCopy), createdAt: now, expiresAt: expiresAt ?? null,
         passwordHash: passwordHash ?? null, hasPassword: Boolean(passwordHash),
+        lang: safeLang, customDomain: safeDomain,
       };
       folderPublicSharesByToken.set(finalToken, rec);
       folderPublicSharesByKey.set(key, finalToken);
@@ -836,6 +988,15 @@ export function createMemoryVaultRepository() {
     findFolderPublicShareByToken(token) {
       const rec = folderPublicSharesByToken.get(token);
       return rec ? { ...rec } : null;
+    },
+
+    findFolderPublicShareByDomain(domain) {
+      const clean = String(domain || '').trim().toLowerCase();
+      if (!clean) return null;
+      for (const rec of folderPublicSharesByToken.values()) {
+        if (rec.customDomain && rec.customDomain.toLowerCase() === clean) return { ...rec };
+      }
+      return null;
     },
 
     listFolderPublicShares(vaultId) {

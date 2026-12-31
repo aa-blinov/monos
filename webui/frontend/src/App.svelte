@@ -54,6 +54,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import NotFound from './components/NotFound.svelte';
   import { agentRequest, launchAgent, noteLinkRequest, terminalBridge, terminalOpen, toggleTerminal } from './lib/terminal.js';
   import { listenForCloudEvents, listenForNoteChanges } from './lib/notes-events.js';
+  import { refreshCloudNotifications } from './lib/cloud/notifications.js';
   import { agentReviewOpen, refreshAgentReview, syncBlockedByReview } from './lib/agent-review.js';
   import AgentReviewModal from './components/AgentReviewModal.svelte';
   import NoteTabBar from './components/NoteTabBar.svelte';
@@ -91,6 +92,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     properties: can('notes.properties'),
     savedSearches: can('savedSearches'),
     tasks: !localMode && can('notes.read'),
+    inbox: !localMode && can('notes.read'),
     shared: !localMode && can('notes.read'),
     git: can('localGit'),
     terminal: can('terminal'),
@@ -146,7 +148,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   let routePath = initialRoutePath;
   $: isDashboardRoute = routePath === '/';
   $: isNoteOpen = routePath.startsWith('/notes/');
-  $: isSharedNoteOpen = /^\/shared\/[^/]+\/[^/]+\/?$/.test(routePath.split(/[?#]/)[0]);
+  $: isSharedNoteOpen = /^\/shared\/(?:note\/[^/]+|[^/]+\/[^/]+)\/?$/.test(routePath.split(/[?#]/)[0]);
   $: showHeaderBack = !isDashboardRoute;
   // Which place behind the sidebar's Library row the open screen is, and whether it is the settings screen. The foot
   // marks both: without a mark the row looked the same on the board and inside the trash, and the place one had just
@@ -158,6 +160,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/properties': 'openProperties',
     '/templates': 'openTemplatesManager',
     '/tasks': 'openTasks',
+    '/inbox': 'openInbox',
     '/shared': 'openShared',
     '/trash': 'openTrash',
   };
@@ -182,6 +185,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     '/attachments': 'attachments',
     '/map': 'map',
     '/tasks': 'tasks',
+    '/inbox': 'inbox',
     '/shared': 'shared',
   };
   $: requiredRouteCap = routeCapabilities[routePath] || (routePath.startsWith('/shared/') ? 'shared' : null);
@@ -633,6 +637,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         },
       });
     } else {
+      void refreshCloudNotifications();
       stopNoteChanges = listenForCloudEvents({
         onChanged: (event) => {
           if (event?.kind === 'due_reminder') {
@@ -640,7 +645,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             if (typeof Notification === 'function' && Notification.permission === 'granted') {
               try { new Notification(event.title || 'Monos Reminder', { body: `Due: ${String(event.due || '').replace('T', ' ')}` }); } catch { /* ignore */ }
             }
+          } else if (event?.kind === 'notifications_changed') {
+            void refreshCloudNotifications();
+            return;
           } else if (event?.kind === 'mention') {
+            void refreshCloudNotifications();
             const targetName = event.noteTitle || (event.notePath ? event.notePath.split('/').pop().replace(/\.md$/i, '') : '');
             const text = $locale === 'ru'
               ? `${event.authorEmail || 'Пользователь'} упомянул вас${targetName ? ` в «${targetName}»` : ''}`
@@ -652,10 +661,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                 onClick: () => {
                   notice = '';
                   noticeAction = null;
-                  if (event.shareId) {
-                    void openShared({ detail: { shareId: event.shareId, noteId: event.noteId } });
+                  if (event.noteShareId) {
+                    void openShared({ detail: { noteShareId: event.noteShareId, comments: true } });
+                  } else if (event.shareId) {
+                    void openShared({ detail: { shareId: event.shareId, noteId: event.noteId, comments: true } });
                   } else if (event.noteId) {
-                    handleNavigate({ detail: { id: event.noteId, path: event.notePath || '', name: targetName, isDir: false } });
+                    navigate(`/notes/${encodeURIComponent(event.noteId)}?comments=1`);
+                    setRoutePath(`/notes/${encodeURIComponent(event.noteId)}`);
+                    clearSearch();
                   }
                 },
               },
@@ -1081,17 +1094,29 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     folderShareModal = { folderPath, tab: event?.detail?.tab === 'publish' ? 'publish' : 'collab' };
   }
 
+  async function openInbox() {
+    const leave = canLeaveNote();
+    if (leave !== true && !(await leave)) return;
+    setRoutePath('/inbox');
+    clearSearch();
+    navigate('/inbox');
+  }
+
   async function openShared(event = null) {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
     const shareId = typeof event?.detail?.shareId === 'string' ? event.detail.shareId.trim() : '';
+    const noteShareId = typeof event?.detail?.noteShareId === 'string' ? event.detail.noteShareId.trim() : '';
     const noteId = typeof event?.detail?.noteId === 'string' ? event.detail.noteId.trim() : '';
     const folder = typeof event?.detail?.folder === 'string' ? event.detail.folder.replace(/^notes\/?/, '').trim() : '';
     const tab = typeof event?.detail?.tab === 'string' ? event.detail.tab.trim() : '';
+    const commentsQs = event?.detail?.comments ? '?comments=1' : '';
     let target = '/shared';
-    if (shareId) {
+    if (noteShareId) {
+      target = `/shared/note/${encodeURIComponent(noteShareId)}${commentsQs}`;
+    } else if (shareId) {
       target = noteId
-        ? `/shared/${encodeURIComponent(shareId)}/${encodeURIComponent(noteId)}`
+        ? `/shared/${encodeURIComponent(shareId)}/${encodeURIComponent(noteId)}${commentsQs}`
         : `/shared/${encodeURIComponent(shareId)}`;
     } else if (folder) {
       const qs = new URLSearchParams({ folder });
@@ -1549,6 +1574,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:openSavedSearches={openSavedSearchPanel}
           on:openTemplatesManager={openTemplatesManager}
           on:openTasks={openTasks}
+          on:openInbox={openInbox}
           on:openShared={openShared}
           on:openFolderShare={openFolderShareModal}
           on:openQuickSwitcher={() => openCommandPalette('notes')}
@@ -1600,6 +1626,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
           on:openSettings={openSettings}
+          on:openInbox={openInbox}
         />
         {/if}
       <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none">
@@ -1652,6 +1679,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:goHome={goHome}
               on:renamed={handleNoteRenamed}
               on:openSettings={openSettings}
+              on:openInbox={openInbox}
               on:fileDeleted={() => showDashboard({ refreshTree: true, replace: true, closeSidebar: false, skipFlush: true })}
               on:fileOpened={(e) => {
                 const detail = e.detail;
@@ -1705,9 +1733,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:openNote={(event) => handleNavigate({ detail: localMode ? { path: event.detail.path, name: event.detail.name, isDir: false } : { id: event.detail.id, path: event.detail.path, name: event.detail.name, isDir: false } })}
             />
           {/await}
+        {:else if routePath === '/inbox'}
+          {#await import('./components/InboxView.svelte') then inboxModule}
+            <svelte:component this={inboxModule.default} />
+          {/await}
         {:else if routePath === '/shared' || routePath.startsWith('/shared/')}
           {#await import('./components/SharedFoldersView.svelte') then sharedModule}
-            <svelte:component this={sharedModule.default} {routePath} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} />
+            <svelte:component this={sharedModule.default} {routePath} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} on:openInbox={openInbox} />
           {/await}
         {:else if routePath === '/trash'}
           {#await import('./components/TrashView.svelte') then trashModule}

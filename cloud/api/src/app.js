@@ -12,7 +12,7 @@ import { createVaultEventBus } from './vault/events.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
 import { createCloudClipRouter } from './vault/clip.js';
-import { createPublicShareRouter } from './vault/share.js';
+import { createCustomDomainMiddleware, createPublicShareRouter } from './vault/share.js';
 import { createInboundEmailRouter } from './vault/inbound-email.js';
 import { createCollabHub } from './vault/collab.js';
 import {
@@ -121,10 +121,14 @@ export function createApp(args) {
     limit: BINARY_UPLOAD_LIMIT,
   }));
   app.use('/api/cloud/notes', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
-  for (const prefix of ['/api/cloud/templates', '/api/cloud/saved-searches', '/api/cloud/preferences', '/api/cloud/search', '/api/cloud/folders', '/api/cloud/tags', '/api/cloud/print', '/api/cloud/push', '/api/cloud/shares', '/api/cloud/shared', '/api/cloud/ocr']) {
+  for (const prefix of ['/api/cloud/templates', '/api/cloud/saved-searches', '/api/cloud/preferences', '/api/cloud/search', '/api/cloud/folders', '/api/cloud/tags', '/api/cloud/print', '/api/cloud/push', '/api/cloud/shares', '/api/cloud/shared', '/api/cloud/shared-notes', '/api/cloud/notifications', '/api/cloud/ocr']) {
     app.use(prefix, express.json({ limit: PARITY_JSON_BODY_LIMIT }));
   }
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
+
+  // Intercept custom domains bound to published sections before API/SPA routes.
+  const customDomainMiddleware = createCustomDomainMiddleware({ vaultRepo, objects: noteObjects, config, clock });
+  app.use(customDomainMiddleware);
 
   // Expose the already validated explicit store for the auth router. No
   // default store is instantiated here: composition without an explicit store
@@ -158,6 +162,11 @@ export function createApp(args) {
   const thumbCacheDir = config.dataDir ? path.join(config.dataDir, 'thumbs') : '';
   const uploadTempDir = config.dataDir ? path.join(config.dataDir, 'uploads') : '';
   let collabHub = null;
+  const reservedHosts = (Array.isArray(config?.allowedOrigins) ? config.allowedOrigins : [])
+    .map((entry) => {
+      try { return new URL(entry).hostname.toLowerCase(); } catch { return ''; }
+    })
+    .filter(Boolean);
   const vaultService = createVaultService({
     repo: vaultRepo,
     authRepo: repo,
@@ -167,6 +176,7 @@ export function createApp(args) {
     eventBus,
     thumbCacheDir,
     uploadTempDir,
+    reservedHosts,
     onCommentsChanged: (vaultId, noteId) => collabHub?.notifyCommentsChanged(vaultId, noteId),
     onTitleChanged: (vaultId, noteId, title) => collabHub?.notifyTitleChanged(vaultId, noteId, title),
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),

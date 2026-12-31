@@ -13,6 +13,8 @@ import { SoftBreak } from './soft-break.js';
 import { EditableParagraph } from './blank-line.js';
 import { Markdown } from 'tiptap-markdown';
 import { search } from 'prosemirror-search';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { MarkdownFidelity, serializeImage } from './markdown-fidelity.js';
 import { ExtendedMarkdown } from './extended-markdown-nodes.js';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -131,6 +133,80 @@ const FindInNote = Extension.create({
   },
 });
 
+export const commentHighlightsKey = new PluginKey('commentHighlights');
+
+function buildCommentDecorations(doc, quotes) {
+  const list = Array.isArray(quotes) ? quotes.filter((q) => q?.id && String(q.quote || '').trim()) : [];
+  if (list.length === 0) return DecorationSet.empty;
+  const decorations = [];
+  const remaining = list.map((q) => ({ id: String(q.id), needle: String(q.quote).trim().toLowerCase(), found: false }));
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    const chunks = [];
+    let flat = '';
+    node.forEach((child, offset) => {
+      if (child.isText && child.text) {
+        chunks.push({ start: flat.length, end: flat.length + child.text.length, pos: pos + 1 + offset });
+        flat += child.text;
+      }
+    });
+    if (!flat) return false;
+    const flatLower = flat.toLowerCase();
+    for (const item of remaining) {
+      if (item.found) continue;
+      const idx = flatLower.indexOf(item.needle);
+      if (idx === -1) continue;
+      const matchEnd = idx + item.needle.length;
+      for (const chunk of chunks) {
+        const s = Math.max(idx, chunk.start);
+        const e = Math.min(matchEnd, chunk.end);
+        if (s < e) {
+          decorations.push(
+            Decoration.inline(
+              chunk.pos + (s - chunk.start),
+              chunk.pos + (e - chunk.start),
+              { class: 'monos-comment-highlight', 'data-comment-id': item.id },
+            ),
+          );
+        }
+      }
+      item.found = true;
+    }
+    return false;
+  });
+  return DecorationSet.create(doc, decorations);
+}
+
+const CommentHighlights = Extension.create({
+  name: 'commentHighlights',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: commentHighlightsKey,
+        state: {
+          init: () => ({ quotes: [], set: DecorationSet.empty }),
+          apply(tr, prev) {
+            const incoming = tr.getMeta(commentHighlightsKey);
+            if (incoming !== undefined) {
+              const quotes = Array.isArray(incoming) ? incoming : [];
+              return { quotes, set: buildCommentDecorations(tr.doc, quotes) };
+            }
+            if (tr.docChanged && prev.quotes.length > 0) {
+              return { quotes: prev.quotes, set: buildCommentDecorations(tr.doc, prev.quotes) };
+            }
+            return prev;
+          },
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state)?.set || DecorationSet.empty;
+          },
+        },
+      }),
+    ];
+  },
+});
+
 // The note's title is the page's one level-1 heading. A `# Heading` in the text is a heading of the note, so a screen
 // reader announces it one level down; the file keeps its `#`.
 const BodyHeadingLevel = Extension.create({
@@ -209,6 +285,7 @@ export function createRichEditorExtensions(placeholder, {
     SoftBreak,
     ...ExtendedMarkdown,
     FindInNote,
+    CommentHighlights,
     BodyHeadingLevel,
     MarkdownFidelity,
     Markdown.configure({ html: false, tightLists: true, bulletListMarker: '-', linkify: true, breaks: false, transformPastedText: true }),

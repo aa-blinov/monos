@@ -278,3 +278,65 @@ test('collab WS merges concurrent edits from two users, protects seeding, enforc
   await c1.close();
   await c2.close();
 });
+
+test('collab WS supports noteShareId with comment (read-only mutations) and write roles', async (t) => {
+  const rig = await createCollabTestRig(t);
+  const created = await rig.req('POST', '/api/cloud/notes', {
+    cookie: rig.ownerCookie,
+    json: { path: 'Single/Spec.md', content: '---\ntitle: Direct Spec\n---\n\nBase body\n' },
+  });
+  const noteId = created.body.note.id;
+
+  const commentShare = await rig.req('POST', `/api/cloud/notes/${noteId}/collaborators`, {
+    cookie: rig.ownerCookie,
+    json: { email: 'collab@example.com', permission: 'comment' },
+  });
+  assert.equal(commentShare.status, 201);
+  const noteShareId = commentShare.body.id;
+
+  const ownerWs = await connectWsClient({ url: `${rig.wsBase}/api/cloud/collab?noteId=${noteId}`, cookie: rig.ownerCookie });
+  const commenterWs = await connectWsClient({ url: `${rig.wsBase}/api/cloud/collab?noteId=${noteId}&noteShareId=${noteShareId}`, cookie: rig.collabCookie });
+  const [mOwner, mCommenter] = await Promise.all([
+    ownerWs.nextMeta((m) => m.type === 'init'),
+    commenterWs.nextMeta((m) => m.type === 'init'),
+  ]);
+  assert.equal(mCommenter.permission, 'comment');
+  assert.equal(mOwner.shouldSeed, true);
+
+  ownerWs.doc.getText('content').insert(0, 'Base body');
+  ownerWs.sendMeta({ type: 'seeded' });
+  await commenterWs.nextMeta((m) => m.type === 'init' && m.seeded === true);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(commenterWs.doc.getText('content').toString(), 'Base body');
+
+  // Commenter mutation attempts are rejected/ignored by the server.
+  commenterWs.doc.getText('content').insert(0, 'DENIED ');
+  commenterWs.sendMeta({ type: 'title', title: 'Should Not Change' });
+  commenterWs.sendMeta({ type: 'checkpoint', body: 'DENIED' });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(ownerWs.doc.getText('content').toString(), 'Base body');
+  const checkAfterCommenter = await rig.req('GET', `/api/cloud/notes/${noteId}`, { cookie: rig.ownerCookie });
+  assert.match(checkAfterCommenter.body.note.content, /title:\s*"?Direct Spec"?/);
+
+  await commenterWs.close();
+
+  // Upgrade to write and verify live edit + title sync.
+  const upgraded = await rig.req('PATCH', `/api/cloud/notes/${noteId}/collaborators/${noteShareId}`, {
+    cookie: rig.ownerCookie,
+    json: { permission: 'write' },
+  });
+  assert.equal(upgraded.status, 200);
+  const writerWs = await connectWsClient({ url: `${rig.wsBase}/api/cloud/collab?noteId=${noteId}&noteShareId=${noteShareId}`, cookie: rig.collabCookie });
+  const mWriter = await writerWs.nextMeta((m) => m.type === 'init');
+  assert.equal(mWriter.permission, 'write');
+  await new Promise((r) => setTimeout(r, 100));
+  writerWs.doc.getText('content').insert(writerWs.doc.getText('content').length, ' + Edited');
+  const titlePromise = ownerWs.nextMeta((m) => m.type === 'title_changed');
+  writerWs.sendMeta({ type: 'title', title: 'Renamed Direct Spec' });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(ownerWs.doc.getText('content').toString(), 'Base body + Edited');
+  assert.equal((await titlePromise).title, 'Renamed Direct Spec');
+
+  await ownerWs.close();
+  await writerWs.close();
+});

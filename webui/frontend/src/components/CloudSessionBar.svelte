@@ -1,9 +1,10 @@
 <script>
   import { createEventDispatcher, tick } from 'svelte';
   import { Avatar, Button, Modal, Notice, Portal, TextField } from '@monos/ui';
-  import { LogOut, Settings, UserPlus } from 'lucide-svelte';
+  import { Bell, LogOut, Settings, UserPlus } from 'lucide-svelte';
   import { menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
-  import { localizedText } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
+  import { cloudUnreadCount } from '../lib/cloud/notifications.js';
   import { cloudErrorText, invite, logout } from '../lib/cloud/session.js';
 
   // Compact Cloud account menu mounted on the right side of the app header:
@@ -113,6 +114,11 @@
     dispatch('openSettings');
   }
 
+  function handleOpenInbox() {
+    menuOpen = false;
+    dispatch('openInbox');
+  }
+
   async function sendInvite() {
     error = '';
     notice = '';
@@ -159,9 +165,12 @@
     aria-haspopup="menu"
     aria-expanded={menuOpen}
     on:click={toggleMenu}
-    class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] lg:h-10 lg:w-10"
+    class="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] lg:h-10 lg:w-10"
   >
     <Avatar name={user?.email ?? ''} size="sm" class="max-sm:!h-9 max-sm:!w-9" />
+    {#if $cloudUnreadCount > 0}
+      <span class="pointer-events-none absolute right-2 top-2 inline-block h-2 w-2 rounded-full bg-[var(--monos-cta)]" data-testid="cloud-unread-dot" aria-hidden="true"></span>
+    {/if}
   </button>
 
   {#if menuOpen}
@@ -181,6 +190,13 @@
           <span class="min-w-0 flex-1 truncate text-xs font-medium text-ink" data-testid="cloud-account-email">{user?.email ?? ''}</span>
         </div>
         <div class={menuSeparatorClass} role="separator"></div>
+        <Button variant="quiet" size="md" type="button" role="menuitem" data-testid="cloud-menu-inbox" class={menuItemClass} disabled={busy} on:click={handleOpenInbox}>
+          <Bell size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span class="flex-1 text-left">{$locale === 'ru' ? 'Входящие' : 'Inbox'}</span>
+          {#if $cloudUnreadCount > 0}
+            <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-white">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
+          {/if}
+        </Button>
         {#if canInvite}
           <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={openInvite}>
             <UserPlus size="14" strokeWidth="1.7" aria-hidden="true" />

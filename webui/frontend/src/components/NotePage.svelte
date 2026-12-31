@@ -106,6 +106,7 @@
         on:navigate={(e) => dispatch('navigate', e.detail)}
         on:goHome={() => dispatch('goHome')}
         on:openSettings={() => dispatch('openSettings')}
+        on:openInbox={() => dispatch('openInbox')}
         on:renamed={(e) => dispatch('renamed', e.detail)}
         on:fileDeleted={() => dispatch('fileDeleted')}
         on:fileOpened={(e) => dispatch('fileOpened', e.detail)}

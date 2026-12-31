@@ -25,6 +25,7 @@
   import { executeSlashCommandWith, selectWikiSuggestionWith } from '../lib/rich-editor-execute.js';
   import { localizedText } from '../lib/strings.js';
   import { externalLinkAt, setEmbedText, wikiLinksKey } from '../lib/richEditorExtras.js';
+  import { commentHighlightsKey } from '../lib/richEditorExtensions.js';
   import { isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from '../lib/wiki-link-decorations.js';
   import { newNoteForWikiLink } from '../lib/wiki-links.js';
   import { resolveWikiLink, suggestNotesRequest } from '../lib/editor-api.js';
@@ -51,6 +52,8 @@
   export let localFilesEnabled = true;
   // Optional real-time Yjs collaboration descriptor ({ doc, provider, user, roomKey }).
   export let collab = null;
+  // Open comment quotes to highlight directly in the document body: [{ id, quote }].
+  export let commentQuotes = [];
 
   const dispatch = createEventDispatcher();
 
@@ -288,11 +291,24 @@
     });
     editor.mount(editorEl);
     contentSync.bind(editor, content || '');
+    applyCommentHighlights(commentQuotes);
     if (pendingSeed && collab && pendingSeed.roomKey === collab.roomKey) {
       const queued = pendingSeed;
       pendingSeed = null;
       applySeedNow(queued.md, queued.onDone);
     }
+  }
+
+  function applyCommentHighlights(quotes) {
+    if (!editor?.view || editor.isDestroyed) return;
+    try {
+      const tr = editor.view.state.tr.setMeta(commentHighlightsKey, Array.isArray(quotes) ? quotes : []);
+      editor.view.dispatch(tr);
+    } catch { /* ignore when view is tearing down */ }
+  }
+
+  $: if (editor && !editor.isDestroyed) {
+    applyCommentHighlights(commentQuotes);
   }
 
   $: if (editor && editor.isEditable !== editable) editor.setEditable(editable);
@@ -515,6 +531,11 @@
   }
 
   function handleClick(event) {
+    const highlight = event.target?.closest?.('.monos-comment-highlight[data-comment-id]');
+    if (highlight) {
+      dispatch('commentQuoteClick', { id: highlight.dataset.commentId });
+      return;
+    }
     // The picture remains note content without attachments, but clicking it must not
     // emit the attachment rename action.
     if (!attachmentsEnabled) return;

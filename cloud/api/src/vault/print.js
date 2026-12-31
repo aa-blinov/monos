@@ -15,7 +15,7 @@ function escapeHtml(text) {
 function safeHref(url) {
   const s = String(url ?? '').trim();
   if (/^(https?:|mailto:|#)/i.test(s)) return s;
-  if (s.startsWith('/s/') || s.startsWith('_attachments/')) return s;
+  if (s.startsWith('/s/') || s.startsWith('/p/') || s.startsWith('/asset/') || s.startsWith('_attachments/')) return s;
   return '';
 }
 
@@ -26,8 +26,28 @@ function safeImageSrc(url, resolveImage) {
     if (resolved) return resolved;
   }
   if (/^(https?:|data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,)/i.test(s)) return s;
-  if (s.startsWith('/s/') || s.startsWith('/api/cloud/attachments/')) return s;
+  if (s.startsWith('/s/') || s.startsWith('/asset/') || s.startsWith('/api/cloud/attachments/')) return s;
   return '';
+}
+
+export function extractPlainExcerpt(markdown, maxLen = 180) {
+  const body = splitFrontmatter(String(markdown ?? '')).body;
+  const cleaned = body
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^[-*]\s+\[[ xX]\]\s+/gm, '')
+    .replace(/^[-*]\s+/gm, '')
+    .replace(/[*_~==]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
 }
 
 function inlineFormat(text, { resolveImage, resolveLink, resolveWikiLink } = {}) {
@@ -203,51 +223,147 @@ export function markdownToSafeHtml(content, options = {}) {
   return html.join('\n');
 }
 
-export function wrapDocument(title, bodyHtml, { autoPrint = false, footer = '', extraCss = '', rawLayout = false } = {}) {
+function renderMetaTags(meta) {
+  if (!meta || typeof meta !== 'object') return '';
+  const tags = [];
+  if (meta.description) tags.push(`<meta name="description" content="${escapeHtml(meta.description)}">`);
+  if (meta.title) tags.push(`<meta property="og:title" content="${escapeHtml(meta.title)}">`);
+  if (meta.description) tags.push(`<meta property="og:description" content="${escapeHtml(meta.description)}">`);
+  if (meta.type) tags.push(`<meta property="og:type" content="${escapeHtml(meta.type)}">`);
+  if (meta.url) {
+    tags.push(`<meta property="og:url" content="${escapeHtml(meta.url)}">`);
+    tags.push(`<link rel="canonical" href="${escapeHtml(meta.url)}">`);
+  }
+  if (meta.siteName) tags.push(`<meta property="og:site_name" content="${escapeHtml(meta.siteName)}">`);
+  if (meta.title || meta.description) tags.push('<meta name="twitter:card" content="summary">');
+  return tags.length ? `\n${tags.join('\n')}` : '';
+}
+
+export function wrapDocument(title, bodyHtml, {
+  autoPrint = false,
+  footer = '',
+  extraCss = '',
+  rawLayout = false,
+  lang = 'en',
+  meta = null,
+  themeToggle = false,
+  themeToggleLabel = 'Theme',
+  topActionHtml = '',
+} = {}) {
   const printHint = autoPrint ? '<p class="print-note">Print / Save as PDF (Ctrl+P / Cmd+P)</p>' : '';
   const bodyCss = rawLayout
-    ? 'body { font-family: Georgia, "Times New Roman", serif; margin: 0; padding: 0; color: #2a241f; background: #fbf8f1; line-height: 1.65; }'
-    : 'body { font-family: Georgia, "Times New Roman", serif; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.5rem; color: #2a241f; background: #fbf8f1; line-height: 1.65; }';
+    ? 'body { font-family: Georgia, "Times New Roman", serif; margin: 0; padding: 0; color: var(--pub-text); background: var(--pub-bg); line-height: 1.65; }'
+    : 'body { font-family: Georgia, "Times New Roman", serif; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.5rem; color: var(--pub-text); background: var(--pub-bg); line-height: 1.65; }';
+  const themeInput = themeToggle
+    ? '<input id="monos-theme-toggle" class="monos-theme-checkbox" type="checkbox" aria-label="Toggle theme">'
+    : '';
+  const inlineThemeBtn = themeToggle && !rawLayout
+    ? `<div class="pub-topbar"><label class="pub-theme-label" for="monos-theme-toggle">${escapeHtml(themeToggleLabel)}</label></div>`
+    : '';
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
+<title>${escapeHtml(title)}</title>${renderMetaTags(meta)}
 <style>
-  :root { color-scheme: light; }
+  :root {
+    color-scheme: light dark;
+    --pub-bg: #fbf8f1;
+    --pub-surface: #f2ece0;
+    --pub-surface-hover: #e8dfd0;
+    --pub-surface-active: #e2d5bf;
+    --pub-border: #ddd3c2;
+    --pub-text: #2a241f;
+    --pub-text-strong: #1c1714;
+    --pub-muted: #756b62;
+    --pub-accent: #b55319;
+    --pub-code: #f2ece0;
+    --pub-mark: #f7e3a1;
+    --pub-mark-text: #2a241f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --pub-bg: #1f1d1a;
+      --pub-surface: #282521;
+      --pub-surface-hover: #332f29;
+      --pub-surface-active: #3d3730;
+      --pub-border: #3d372f;
+      --pub-text: #ebe3d3;
+      --pub-text-strong: #f6f0e4;
+      --pub-muted: #a99d8d;
+      --pub-accent: #e08a4b;
+      --pub-code: #2c2823;
+      --pub-mark: #5b4922;
+      --pub-mark-text: #f7ead0;
+    }
+  }
+  :root:has(#monos-theme-toggle:checked) {
+    --pub-bg: #1f1d1a;
+    --pub-surface: #282521;
+    --pub-surface-hover: #332f29;
+    --pub-surface-active: #3d3730;
+    --pub-border: #3d372f;
+    --pub-text: #ebe3d3;
+    --pub-text-strong: #f6f0e4;
+    --pub-muted: #a99d8d;
+    --pub-accent: #e08a4b;
+    --pub-code: #2c2823;
+    --pub-mark: #5b4922;
+    --pub-mark-text: #f7ead0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:has(#monos-theme-toggle:checked) {
+      --pub-bg: #fbf8f1;
+      --pub-surface: #f2ece0;
+      --pub-surface-hover: #e8dfd0;
+      --pub-surface-active: #e2d5bf;
+      --pub-border: #ddd3c2;
+      --pub-text: #2a241f;
+      --pub-text-strong: #1c1714;
+      --pub-muted: #756b62;
+      --pub-accent: #b55319;
+      --pub-code: #f2ece0;
+      --pub-mark: #f7e3a1;
+      --pub-mark-text: #2a241f;
+    }
+  }
+  .monos-theme-checkbox { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pub-topbar { display: flex; justify-content: flex-end; margin-bottom: 1rem; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .pub-theme-label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none; font-size: 0.8rem; color: var(--pub-muted); border: 1px solid var(--pub-border); background: var(--pub-surface); border-radius: 6px; padding: 0.25rem 0.6rem; }
+  .pub-theme-label:hover { color: var(--pub-text-strong); background: var(--pub-surface-hover); }
   ${bodyCss}
-  h1, h2, h3, h4 { line-height: 1.25; margin-top: 1.6em; }
+  h1, h2, h3, h4 { line-height: 1.25; margin-top: 1.6em; color: var(--pub-text-strong); }
   h1 { margin-top: 0; font-size: 2rem; }
-  pre { background: #f2ece0; padding: 1rem; overflow-x: auto; border-radius: 6px; border: 1px solid #e2d9c8; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: #f2ece0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre { background: var(--pub-code); padding: 1rem; overflow-x: auto; border-radius: 6px; border: 1px solid var(--pub-border); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--pub-code); padding: 0.1em 0.3em; border-radius: 3px; }
   pre code { background: none; padding: 0; }
-  blockquote { margin: 1em 0; padding: 0.2em 1em; border-left: 3px solid #c96a2b; color: #5c534a; }
+  blockquote { margin: 1em 0; padding: 0.2em 1em; border-left: 3px solid var(--pub-accent); color: var(--pub-muted); }
   img { max-width: 100%; height: auto; border-radius: 6px; margin: 0.75rem 0; }
   table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.95em; }
-  th, td { border: 1px solid #ddd3c2; padding: 0.45rem 0.7rem; text-align: left; }
-  th { background: #f2ece0; }
+  th, td { border: 1px solid var(--pub-border); padding: 0.45rem 0.7rem; text-align: left; }
+  th { background: var(--pub-surface); }
   ul.tasks { list-style: none; padding-left: 0.4rem; }
   li.task input { margin-right: 0.4rem; }
-  hr { border: 0; border-top: 1px solid #ddd3c2; margin: 1.8rem 0; }
-  a { color: #b55319; }
-  mark { background: #f7e3a1; padding: 0 0.15em; border-radius: 2px; }
+  hr { border: 0; border-top: 1px solid var(--pub-border); margin: 1.8rem 0; }
+  a { color: var(--pub-accent); }
+  mark { background: var(--pub-mark); color: var(--pub-mark-text); padding: 0 0.15em; border-radius: 2px; }
   .wiki { text-decoration: underline dotted; }
   .note-section { page-break-after: always; }
   .note-section:last-child { page-break-after: auto; }
-  .meta { color: #756b62; font-size: 0.85em; margin-bottom: 1.5rem; font-family: ui-sans-serif, system-ui, sans-serif; }
-  .share-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #e2d9c8; color: #756b62; font-size: 0.8em; font-family: ui-sans-serif, system-ui, sans-serif; }
-  .print-note { font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.8em; color: #756b62; margin-bottom: 1.5rem; }
+  .meta { color: var(--pub-muted); font-size: 0.85em; margin-bottom: 1.5rem; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .share-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--pub-border); color: var(--pub-muted); font-size: 0.8em; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .print-note { font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.8em; color: var(--pub-muted); margin-bottom: 1.5rem; }
   @media print {
-    body { background: #ffffff; max-width: none; margin: 0; padding: 0; }
-    .print-note, .share-footer { display: none; }
+    body { background: #ffffff; color: #111111; max-width: none; margin: 0; padding: 0; }
+    .print-note, .share-footer, .pub-topbar, .pub-theme-label { display: none; }
     pre { white-space: pre-wrap; }
   }
   ${extraCss}
 </style>
 </head>
 <body>
-${printHint}${bodyHtml}${footer ? `<footer class="share-footer">${footer}</footer>` : ''}
+${themeInput}${inlineThemeBtn}${topActionHtml}${printHint}${bodyHtml}${footer ? `<footer class="share-footer">${footer}</footer>` : ''}
 </body>
 </html>`;
 }

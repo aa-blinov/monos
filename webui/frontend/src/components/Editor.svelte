@@ -1866,11 +1866,35 @@
   let commentsCount = 0;
   let commentsRefreshTick = 0;
   let commentsQuote = '';
+  let commentQuotes = [];
+  let highlightCommentId = '';
   let lastCommentCountInfo = null;
+  let lastCommentsQueryNote = '';
 
   $: if (fileInfo && fileInfo !== lastCommentCountInfo) {
     lastCommentCountInfo = fileInfo;
     commentsCount = Number(fileInfo.openCommentsCount || 0);
+    if (activeCloudNoteId && commentsCount > 0 && !commentsOpen) {
+      void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(activeCloudNoteId)}/comments`)
+        .then((data) => {
+          const list = Array.isArray(data?.comments) ? data.comments : [];
+          commentQuotes = list.filter((c) => !c.parentId && !c.resolvedAt && c.quote).map((c) => ({ id: c.id, quote: c.quote }));
+        })
+        .catch(() => {});
+    } else if (commentsCount === 0) {
+      commentQuotes = [];
+    }
+  }
+
+  $: if (!localMode && showCommentsButton && activeCloudNoteId && activeCloudNoteId !== lastCommentsQueryNote && typeof window !== 'undefined') {
+    lastCommentsQueryNote = activeCloudNoteId;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('comments') === '1') {
+      commentsOpen = true;
+      params.delete('comments');
+      const nextQs = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`);
+    }
   }
 
   onMount(() => {
@@ -2108,6 +2132,7 @@
     onExitFocus={() => setFocusMode(false)}
     onEnterFocus={() => setFocusMode(true)}
     onOpenSettings={() => dispatch('openSettings')}
+    onOpenInbox={() => dispatch('openInbox')}
     onBack={() => dispatch('goHome')}
     onTitleInput={() => { titleTouched = true; }}
     onCommitTitle={commitTitle}
@@ -2272,6 +2297,7 @@
           content={richContentForEditor}
           editable={!cloudCopyHandoff}
           collab={collabSession}
+          {commentQuotes}
           focus={focusMode}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
           notePath={visibleFile?.path}
@@ -2293,6 +2319,10 @@
           on:scrolled={(event) => updateHeaderCompact(event.detail)}
           on:createLinkedNote={(event) => createLinkedNote(event.detail)}
           on:openFailed={(event) => showToast(event.detail.text)}
+          on:commentQuoteClick={(event) => {
+            highlightCommentId = event.detail?.id || '';
+            commentsOpen = true;
+          }}
         />
         {/if}
       </div>
@@ -2303,10 +2333,12 @@
           noteId={activeCloudNoteId}
           canWrite={true}
           selectedQuote={commentsQuote}
+          {highlightCommentId}
           refreshTick={commentsRefreshTick}
           on:count={(e) => { commentsCount = e.detail; }}
+          on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
           on:jumpQuote={(e) => { richEditor?.findText?.(e.detail); }}
-          onClose={() => { commentsOpen = false; }}
+          onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
         />
       {/if}
       {#if !focusMode && !inConflict && !commentsOpen}

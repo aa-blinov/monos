@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { createApp } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createMemoryAuthRepository } from '../../support/memory-auth-repository.js';
@@ -400,4 +400,316 @@ test('threaded comments, @mention SSE, shared-folder notes/attachments, public s
 
   const bobList = await f.req('GET', '/api/cloud/notes?limit=50', { headers: bobHeaders });
   assert.equal(bobList.json.notes.length, 3);
+});
+
+test('inbox notifications, comment role, individual note shares, note attachment isolation, and public section upgrades work end-to-end', async (t) => {
+  const f = await startFixture(t);
+  const hostGet = (urlPath, hostHeader) => new Promise((resolve, reject) => {
+    const u = new URL(f.base);
+    const req = httpRequest({
+      hostname: u.hostname,
+      port: u.port,
+      path: urlPath,
+      method: 'GET',
+      headers: { Host: hostHeader },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, text, headers: res.headers }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+  // Create verified collaborator Bob via owner invite flow.
+  const invRes = await f.req('POST', '/api/cloud/auth/invitations', {
+    headers: f.headers,
+    body: { email: 'bob2@example.com' },
+  });
+  assert.equal(invRes.status, 204);
+  const invCode = f.mailer.messages.findLast((m) => m.email === 'bob2@example.com').code;
+  const acceptRes = await f.req('POST', '/api/cloud/auth/accept-invite', {
+    body: { code: invCode, password: 'bob2-password-12345' },
+  });
+  assert.equal(acceptRes.status, 204);
+  const verCode = f.mailer.messages.findLast((m) => m.email === 'bob2@example.com').code;
+  const bobLogin = await f.req('POST', '/api/cloud/auth/verify-email', { body: { code: verCode } });
+  assert.equal(bobLogin.status, 200);
+  const bobHeaders = { Cookie: bobLogin.headers.get('set-cookie').split(';')[0] };
+
+  // Create verified third user Carol to verify notification isolation.
+  const invC = await f.req('POST', '/api/cloud/auth/invitations', {
+    headers: f.headers,
+    body: { email: 'carol@example.com' },
+  });
+  assert.equal(invC.status, 204);
+  const invCCode = f.mailer.messages.findLast((m) => m.email === 'carol@example.com').code;
+  await f.req('POST', '/api/cloud/auth/accept-invite', { body: { code: invCCode, password: 'carol-password-12345' } });
+  const verCCode = f.mailer.messages.findLast((m) => m.email === 'carol@example.com').code;
+  const carolLogin = await f.req('POST', '/api/cloud/auth/verify-email', { body: { code: verCCode } });
+  const carolHeaders = { Cookie: carolLogin.headers.get('set-cookie').split(';')[0] };
+
+  // Owner creates two notes in same folder + a locked note + attachments for each.
+  const targetNote = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: {
+      path: 'Specs/Spec.md',
+      content: '---\ntitle: Spec One\n---\n\nWe keep YAML headers intact.\n\n![img](_attachments/spec.png)\n',
+    },
+  });
+  assert.equal(targetNote.status, 201);
+  const targetId = targetNote.json.note.id;
+
+  const siblingNote = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: {
+      path: 'Specs/Sibling.md',
+      content: '---\ntitle: Sibling Secret\n---\n\n![s](_attachments/sibling.png)\n',
+    },
+  });
+  assert.equal(siblingNote.status, 201);
+
+  const lockedNote = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: {
+      path: 'Specs/Locked.md',
+      content: '---\nmonos-e2ee: v1\n---\n\n-----BEGIN MONOS E2EE NOTE-----\nYWJj\n-----END MONOS E2EE NOTE-----\n',
+    },
+  });
+  assert.equal(lockedNote.status, 201);
+
+  const attSpec = await f.req('POST', `/api/cloud/attachments?noteId=${targetId}&name=spec.png`, {
+    headers: f.headers,
+    rawBody: TINY_PNG,
+    contentType: 'image/png',
+  });
+  assert.equal(attSpec.status, 201);
+  const attSibling = await f.req('POST', `/api/cloud/attachments?noteId=${siblingNote.json.note.id}&name=sibling.png`, {
+    headers: f.headers,
+    rawBody: TINY_PNG,
+    contentType: 'image/png',
+  });
+  assert.equal(attSibling.status, 201);
+
+  // Locked note cannot be shared with collaborators (423).
+  const shareLocked = await f.req('POST', `/api/cloud/notes/${lockedNote.json.note.id}/collaborators`, {
+    headers: f.headers,
+    body: { email: 'bob2@example.com', permission: 'comment' },
+  });
+  assert.equal(shareLocked.status, 423);
+
+  // Share single note with Bob as commenter.
+  const shareNote = await f.req('POST', `/api/cloud/notes/${targetId}/collaborators`, {
+    headers: f.headers,
+    body: { email: 'bob2@example.com', permission: 'comment' },
+  });
+  assert.equal(shareNote.status, 201);
+  const noteShareId = shareNote.json.id;
+  assert.equal(shareNote.json.permission, 'comment');
+
+  // Owner readNote exposes direct collaborator inside sharedWith.
+  const ownerRead = await f.req('GET', `/api/cloud/notes/${targetId}`, { headers: f.headers });
+  assert.equal(ownerRead.status, 200);
+  assert.equal(ownerRead.json.note.sharedWith?.length, 1);
+  assert.equal(ownerRead.json.note.sharedWith[0].permission, 'comment');
+
+  // Bob sees incoming note share and can read the note + referenced attachment, but NOT sibling attachment or PUT.
+  const bobShares = await f.req('GET', '/api/cloud/shares/notes', { headers: bobHeaders });
+  assert.equal(bobShares.status, 200);
+  assert.equal(bobShares.json.incoming.length, 1);
+  assert.equal(bobShares.json.incoming[0].id, noteShareId);
+
+  const bobRead = await f.req('GET', `/api/cloud/shared-notes/${noteShareId}`, { headers: bobHeaders });
+  assert.equal(bobRead.status, 200);
+  assert.equal(bobRead.json.share.permission, 'comment');
+
+  const okAtt = await f.req('GET', `/api/cloud/shared-notes/${noteShareId}/attachments/raw?path=${encodeURIComponent('Specs/_attachments/spec.png')}`, { headers: bobHeaders });
+  assert.equal(okAtt.status, 200);
+  const badSiblingAtt = await f.req('GET', `/api/cloud/shared-notes/${noteShareId}/attachments/raw?path=${encodeURIComponent('Specs/_attachments/sibling.png')}`, { headers: bobHeaders });
+  assert.equal(badSiblingAtt.status, 404);
+
+  const bobEditDenied = await f.req('PUT', `/api/cloud/shared-notes/${noteShareId}`, {
+    headers: bobHeaders,
+    body: { content: 'hacked', baseVersion: bobRead.json.note.version },
+  });
+  assert.equal(bobEditDenied.status, 403);
+
+  const bobUploadDenied = await f.req('POST', `/api/cloud/shared-notes/${noteShareId}/attachments?name=bad.png`, {
+    headers: bobHeaders,
+    rawBody: TINY_PNG,
+    contentType: 'image/png',
+  });
+  assert.equal(bobUploadDenied.status, 403);
+
+  // Commenter CAN post root comment, reply, and resolve.
+  const c1 = await f.req('POST', `/api/cloud/shared-notes/${noteShareId}/comments`, {
+    headers: bobHeaders,
+    body: { quote: 'YAML headers', body: 'Checking this @alice@example.com' },
+  });
+  assert.equal(c1.status, 201);
+  const bobComments = await f.req('GET', `/api/cloud/shared-notes/${noteShareId}/comments`, { headers: bobHeaders });
+  assert.equal(bobComments.status, 200);
+  assert.equal(bobComments.json.canWrite, true);
+  assert.equal(bobComments.json.comments.length, 1);
+
+  const c1Resolved = await f.req('PATCH', `/api/cloud/shared-notes/${noteShareId}/comments/${c1.json.comment.id}`, {
+    headers: bobHeaders,
+    body: { resolved: true },
+  });
+  assert.equal(c1Resolved.status, 200);
+  assert.ok(c1Resolved.json.comment.resolvedAt);
+
+  // Owner replies (triggers comment_reply for Bob).
+  const ownerReply = await f.req('POST', `/api/cloud/notes/${targetId}/comments`, {
+    headers: f.headers,
+    body: { parentId: c1.json.comment.id, body: 'Looks good, thanks!' },
+  });
+  assert.equal(ownerReply.status, 201);
+
+  // Owner downgrades Bob to read-only via PATCH; Bob can no longer post comments.
+  const patchRead = await f.req('PATCH', `/api/cloud/notes/${targetId}/collaborators/${noteShareId}`, {
+    headers: f.headers,
+    body: { permission: 'read' },
+  });
+  assert.equal(patchRead.status, 200);
+  assert.equal(patchRead.json.permission, 'read');
+
+  const bobCommentDenied = await f.req('POST', `/api/cloud/shared-notes/${noteShareId}/comments`, {
+    headers: bobHeaders,
+    body: { body: 'Should be blocked' },
+  });
+  assert.equal(bobCommentDenied.status, 403);
+
+  // Owner upgrades folder share to comment via PATCH /shares/folders/:id.
+  const fShare = await f.req('POST', '/api/cloud/shares/folders', {
+    headers: f.headers,
+    body: { folderPath: 'Specs', email: 'bob2@example.com', permission: 'read' },
+  });
+  assert.equal(fShare.status, 201);
+  const fShareId = fShare.json.id;
+  const fPatchComment = await f.req('PATCH', `/api/cloud/shares/folders/${fShareId}`, {
+    headers: f.headers,
+    body: { permission: 'comment' },
+  });
+  assert.equal(fPatchComment.status, 200);
+  assert.equal(fPatchComment.json.permission, 'comment');
+  const fCreateDenied = await f.req('POST', `/api/cloud/shared/${fShareId}/notes`, {
+    headers: bobHeaders,
+    body: { title: 'Blocked' },
+  });
+  assert.equal(fCreateDenied.status, 403);
+  const fCommentOk = await f.req('POST', `/api/cloud/shared/${fShareId}/notes/${targetId}/comments`, {
+    headers: bobHeaders,
+    body: { body: 'Folder commenter works' },
+  });
+  assert.equal(fCommentOk.status, 201);
+
+  // Inbox notifications: Bob got note_shared, comment_reply, folder_shared.
+  const bobInbox = await f.req('GET', '/api/cloud/notifications?unread=1', { headers: bobHeaders });
+  assert.equal(bobInbox.status, 200);
+  const bobKinds = new Set(bobInbox.json.notifications.map((n) => n.kind));
+  assert.ok(bobKinds.has('note_shared'));
+  assert.ok(bobKinds.has('comment_reply'));
+  assert.ok(bobKinds.has('folder_shared'));
+  assert.ok(bobInbox.json.unreadCount >= 3);
+
+  // Carol cannot mark Bob's notification read (404).
+  const bobNotifId = bobInbox.json.notifications[0].id;
+  const carolTry = await f.req('POST', `/api/cloud/notifications/${bobNotifId}/read`, { headers: carolHeaders });
+  assert.equal(carolTry.status, 404);
+
+  // Bob marks one read and then read-all.
+  const readOne = await f.req('POST', `/api/cloud/notifications/${bobNotifId}/read`, { headers: bobHeaders });
+  assert.equal(readOne.status, 200);
+  assert.ok(readOne.json.notification.readAt);
+  const readAll = await f.req('POST', '/api/cloud/notifications/read-all', { headers: bobHeaders });
+  assert.equal(readAll.status, 200);
+  assert.equal(readAll.json.unreadCount, 0);
+
+  // Owner received mention + comment_reply notifications (deduped for @alice mention).
+  const ownerInbox = await f.req('GET', '/api/cloud/notifications', { headers: f.headers });
+  assert.equal(ownerInbox.status, 200);
+  assert.ok(ownerInbox.json.notifications.some((n) => n.kind === 'mention' && n.noteId === targetId));
+
+  // Public section: validation for customDomain, Russian/English localization, zero-JS search, OG tags, theme toggle, custom domain routing.
+  const badDomainIp = await f.req('POST', '/api/cloud/shares/public-folders', {
+    headers: f.headers,
+    body: { folderPath: 'Specs', title: 'Bad', customDomain: '127.0.0.1' },
+  });
+  assert.equal(badDomainIp.status, 400);
+
+  const badDomainLocal = await f.req('POST', '/api/cloud/shares/public-folders', {
+    headers: f.headers,
+    body: { folderPath: 'Specs', title: 'Bad', customDomain: 'localhost' },
+  });
+  assert.equal(badDomainLocal.status, 400);
+
+  const pubRu = await f.req('POST', '/api/cloud/shares/public-folders', {
+    headers: f.headers,
+    body: { folderPath: 'Specs', title: 'База знаний', lang: 'ru', allowCopy: true, customDomain: 'docs.example.test' },
+  });
+  assert.equal(pubRu.status, 201);
+  assert.equal(pubRu.json.lang, 'ru');
+  assert.equal(pubRu.json.customDomain, 'docs.example.test');
+  const ruToken = pubRu.json.token;
+
+  // Duplicate customDomain in another folder returns 409 domain_in_use.
+  await f.req('POST', '/api/cloud/notes', { headers: f.headers, body: { path: 'Other/A.md', content: 'Hello' } });
+  const dupDomain = await f.req('POST', '/api/cloud/shares/public-folders', {
+    headers: f.headers,
+    body: { folderPath: 'Other', title: 'Other', customDomain: 'docs.example.test' },
+  });
+  assert.equal(dupDomain.status, 409);
+  assert.equal(dupDomain.json.code, 'domain_in_use');
+
+  // Public RU section HTML has localized strings, OG meta, theme toggle, strict CSP, and zero-JS search with <mark>.
+  const ruHtml = await f.req('GET', `/s/f/${ruToken}`);
+  assert.equal(ruHtml.status, 200);
+  assert.match(ruHtml.text, /<html lang="ru">/);
+  assert.match(ruHtml.text, /Опубликовано в Monos Cloud/);
+  assert.match(ruHtml.text, /Скопировать раздел в мой Monos/);
+  assert.match(ruHtml.text, /Поиск по разделу/);
+  assert.match(ruHtml.text, /monos-theme-toggle/);
+  assert.match(ruHtml.text, /property="og:title"/);
+  assert.match(ruHtml.text, /property="og:description"/);
+  assert.match(ruHtml.headers.get('content-security-policy') || '', /script-src 'none'/);
+
+  const searchRes = await f.req('GET', `/s/f/${ruToken}?q=YAML`);
+  assert.equal(searchRes.status, 200);
+  assert.match(searchRes.text, /<mark>YAML<\/mark>/);
+  assert.match(searchRes.text, /Результаты для «YAML»/);
+
+  // Password-protected public note must NOT leak title or description in OG meta.
+  const pwNoteShare = await f.req('POST', `/api/cloud/notes/${targetId}/share`, {
+    headers: f.headers,
+    body: { password: 'secret-note-password', lang: 'en' },
+  });
+  assert.equal(pwNoteShare.status, 201);
+  const pwHtml = await f.req('GET', `/s/${pwNoteShare.json.token}`);
+  assert.equal(pwHtml.status, 401);
+  assert.match(pwHtml.text, /<html lang="en">/);
+  assert.doesNotMatch(pwHtml.text, /Spec One/);
+  assert.doesNotMatch(pwHtml.text, /YAML headers/);
+  assert.doesNotMatch(pwHtml.text, /og:description/);
+
+  // Custom domain host middleware serves /, /?q=..., /p/:noteId, /asset/:noteId/:name without shadowing /api/cloud/health.
+  const cdRoot = await hostGet('/', 'docs.example.test');
+  assert.equal(cdRoot.status, 200);
+  assert.match(cdRoot.text, /База знаний/);
+  assert.match(cdRoot.text, /href="\/p\//);
+
+  const cdSearch = await hostGet('/?q=YAML', 'docs.example.test');
+  assert.equal(cdSearch.status, 200);
+  assert.match(cdSearch.text, /<mark>YAML<\/mark>/);
+
+  const cdPage = await hostGet(`/p/${targetId}`, 'docs.example.test');
+  assert.equal(cdPage.status, 200);
+  assert.match(cdPage.text, /Spec One/);
+
+  const cdAsset = await hostGet(`/asset/${targetId}/spec.png`, 'docs.example.test');
+  assert.equal(cdAsset.status, 200);
+
+  const cdHealth = await hostGet('/api/cloud/health', 'docs.example.test');
+  assert.equal(cdHealth.status, 200);
 });

@@ -8,8 +8,10 @@
 
   export let noteId = '';
   export let shareId = '';
+  export let noteShareId = '';
   export let canWrite = true;
   export let selectedQuote = '';
+  export let highlightCommentId = '';
   export let refreshTick = 0;
   export let onClose = () => {};
 
@@ -70,21 +72,32 @@
 
   $: effectiveCanWrite = Boolean(canWrite && serverCanWrite);
   $: myUserId = $cloudSession.user?.id || '';
-  $: isOwner = !shareId;
+  $: isOwner = !shareId && !noteShareId;
 
   $: if (selectedQuote) {
     draftQuote = String(selectedQuote).trim().slice(0, 500);
   }
 
-  function endpointBase(id, shId) {
+  $: if (highlightCommentId) {
+    const target = comments.find((c) => c.id === highlightCommentId);
+    if (target) filter = target.resolvedAt ? 'resolved' : 'open';
+    if (typeof document !== 'undefined') {
+      setTimeout(() => {
+        document.querySelector(`[data-comment-id="${CSS.escape ? CSS.escape(highlightCommentId) : highlightCommentId}"]`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      }, 40);
+    }
+  }
+
+  function endpointBase(id, shId, nShId) {
+    if (nShId) return `/api/cloud/shared-notes/${encodeURIComponent(nShId)}/comments`;
     return shId
       ? `/api/cloud/shared/${encodeURIComponent(shId)}/notes/${encodeURIComponent(id)}/comments`
       : `/api/cloud/notes/${encodeURIComponent(id)}/comments`;
   }
 
-  async function loadComments(id, shId, _tick) {
+  async function loadComments(id, shId, nShId, _tick) {
     const seq = ++loadSeq;
-    if (!id) {
+    if (!id && !nShId) {
       comments = [];
       collaborators = [];
       loading = false;
@@ -95,12 +108,14 @@
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
-      const data = await runtime.adapter.cloudGet(endpointBase(id, shId));
+      const data = await runtime.adapter.cloudGet(endpointBase(id, shId, nShId));
       if (seq !== loadSeq) return;
       comments = Array.isArray(data?.comments) ? data.comments : [];
       collaborators = Array.isArray(data?.collaborators) ? data.collaborators : [];
       serverCanWrite = data?.canWrite !== false;
-      dispatch('count', comments.filter((c) => !c.parentId && !c.resolvedAt).length);
+      const openList = comments.filter((c) => !c.parentId && !c.resolvedAt);
+      dispatch('count', openList.length);
+      dispatch('quotes', openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote })));
     } catch (err) {
       if (seq === loadSeq) error = err?.body?.detail || err?.message || 'Failed to load comments';
     } finally {
@@ -108,7 +123,7 @@
     }
   }
 
-  $: void loadComments(noteId, shareId, refreshTick);
+  $: void loadComments(noteId, shareId, noteShareId, refreshTick);
 
   $: rootComments = comments.filter((c) => !c.parentId);
   $: repliesByParent = comments.reduce((acc, c) => {
@@ -135,19 +150,19 @@
 
   async function submitRoot() {
     const body = draftBody.trim();
-    if (!body || !noteId || busy) return;
+    if (!body || (!noteId && !noteShareId) || busy) return;
     busy = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
-      await runtime.adapter.cloudPost(endpointBase(noteId, shareId), {
+      await runtime.adapter.cloudPost(endpointBase(noteId, shareId, noteShareId), {
         body,
         quote: draftQuote,
       });
       draftBody = '';
       draftQuote = '';
       filter = 'open';
-      await loadComments(noteId, shareId, refreshTick + 1);
+      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to post comment';
     } finally {
@@ -157,18 +172,18 @@
 
   async function submitReply(parentId) {
     const body = replyBody.trim();
-    if (!body || !noteId || busy) return;
+    if (!body || (!noteId && !noteShareId) || busy) return;
     busy = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
-      await runtime.adapter.cloudPost(endpointBase(noteId, shareId), {
+      await runtime.adapter.cloudPost(endpointBase(noteId, shareId, noteShareId), {
         body,
         parentId,
       });
       replyBody = '';
       replyToId = '';
-      await loadComments(noteId, shareId, refreshTick + 1);
+      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to reply';
     } finally {
@@ -182,10 +197,10 @@
     error = '';
     try {
       const runtime = getVaultRuntime();
-      await runtime.adapter.cloudPatch(`${endpointBase(noteId, shareId)}/${encodeURIComponent(comment.id)}`, {
+      await runtime.adapter.cloudPatch(`${endpointBase(noteId, shareId, noteShareId)}/${encodeURIComponent(comment.id)}`, {
         resolved: !comment.resolvedAt,
       });
-      await loadComments(noteId, shareId, refreshTick + 1);
+      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to update comment';
     } finally {
@@ -199,8 +214,8 @@
     error = '';
     try {
       const runtime = getVaultRuntime();
-      await runtime.adapter.cloudDel(`${endpointBase(noteId, shareId)}/${encodeURIComponent(comment.id)}`);
-      await loadComments(noteId, shareId, refreshTick + 1);
+      await runtime.adapter.cloudDel(`${endpointBase(noteId, shareId, noteShareId)}/${encodeURIComponent(comment.id)}`);
+      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to delete comment';
     } finally {
@@ -278,7 +293,11 @@
       <p class="py-6 text-center text-xs text-[var(--text-tertiary)]">{filter === 'resolved' ? labels.emptyResolved : labels.empty}</p>
     {:else}
       {#each visibleRoots as comment (comment.id)}
-        <div class="space-y-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] p-3" data-testid="comment-thread">
+        <div
+          class="space-y-2 rounded-ui border p-3 {highlightCommentId === comment.id ? 'border-[var(--monos-cta)] bg-[color-mix(in_srgb,var(--monos-cta)_8%,transparent)]' : 'border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)]'}"
+          data-testid="comment-thread"
+          data-comment-id={comment.id}
+        >
           {#if comment.quote}
             <button
               type="button"

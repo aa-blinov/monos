@@ -33,10 +33,11 @@ export function collabDisplayName(email) {
   return at > 0 ? raw.slice(0, at) : raw;
 }
 
-export function buildCollabWsUrl({ origin, noteId, shareId = '' }) {
+export function buildCollabWsUrl({ origin, noteId, shareId = '', noteShareId = '' }) {
   const base = String(origin || '').replace(/^http/i, 'ws').replace(/\/+$/, '');
   const params = new URLSearchParams({ noteId: String(noteId || '') });
   if (shareId) params.set('shareId', String(shareId));
+  if (noteShareId) params.set('noteShareId', String(noteShareId));
   return `${base}/api/cloud/collab?${params.toString()}`;
 }
 
@@ -50,6 +51,7 @@ function encodeMeta(payload) {
 export function createCollabSession({
   noteId,
   shareId = '',
+  noteShareId = '',
   user = null,
   origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost',
   onSeed = null,
@@ -72,8 +74,12 @@ export function createCollabSession({
   };
   awareness.setLocalStateField('user', localUser);
 
-  const roomKey = shareId ? `s:${shareId}:${noteId}` : `n:${noteId}`;
-  const wsUrl = buildCollabWsUrl({ origin, noteId, shareId });
+  const roomKey = noteShareId
+    ? `sn:${noteShareId}:${noteId}`
+    : shareId
+      ? `s:${shareId}:${noteId}`
+      : `n:${noteId}`;
+  const wsUrl = buildCollabWsUrl({ origin, noteId, shareId, noteShareId });
 
   let ws = null;
   let destroyed = false;
@@ -149,7 +155,9 @@ export function createCollabSession({
         const msg = JSON.parse(decoding.readVarString(decoder));
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'init') {
-          permission = msg.permission === 'read' ? 'read' : 'write';
+          permission = msg.permission === 'write'
+            ? 'write'
+            : (msg.permission === 'comment' ? 'comment' : 'read');
           onPeersChange?.(Array.isArray(msg.peers) ? msg.peers : []);
           if (msg.shouldSeed) {
             onSeed?.(String(msg.initialBody ?? ''));

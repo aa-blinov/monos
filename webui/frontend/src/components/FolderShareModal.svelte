@@ -31,6 +31,8 @@
   let pubPassword = '';
   let pubDays = '';
   let pubAllowCopy = true;
+  let pubLang = 'ru';
+  let pubCustomDomain = '';
 
   $: cleanFolder = String(folderPath || '').replace(/^notes\/?/, '').replace(/\/+$/, '');
   $: isOwner = $cloudSession.user?.role === 'owner';
@@ -43,6 +45,7 @@
         tabPublish: 'Публичный раздел',
         emailPlaceholder: 'Email пользователя',
         readOnly: 'Только чтение',
+        commentOnly: 'Комментарии',
         readWrite: 'Чтение и запись',
         shareBtn: 'Добавить',
         inviteFallback: (e) => `Пригласить ${e}`,
@@ -53,6 +56,9 @@
         publishTitle: 'Заголовок раздела (необязательно)',
         publishPassword: 'Пароль (необязательно)',
         publishDays: 'Дней до истечения',
+        publishLang: 'Язык сайта',
+        publishDomain: 'Свой домен (например, docs.example.com)',
+        publishDomainHint: 'Укажите CNAME на monos.blinov.monster',
         publishAllowCopy: 'Разрешить копировать раздел в свой Monos',
         publishBtn: 'Опубликовать раздел',
         unpublishBtn: 'Снять публикацию',
@@ -68,6 +74,7 @@
         tabPublish: 'Public section',
         emailPlaceholder: 'User email',
         readOnly: 'Read only',
+        commentOnly: 'Can comment',
         readWrite: 'Read and write',
         shareBtn: 'Add',
         inviteFallback: (e) => `Invite ${e}`,
@@ -78,6 +85,9 @@
         publishTitle: 'Section title (optional)',
         publishPassword: 'Password (optional)',
         publishDays: 'Expires in days',
+        publishLang: 'Site language',
+        publishDomain: 'Custom domain (e.g. docs.example.com)',
+        publishDomainHint: 'Point a CNAME record to monos.blinov.monster',
         publishAllowCopy: 'Allow visitors to copy into their Monos',
         publishBtn: 'Publish section',
         unpublishBtn: 'Unpublish',
@@ -99,6 +109,12 @@
       ]);
       outgoing = (shares?.outgoing || []).filter((s) => s.folderPath === cleanFolder);
       publicShare = (pub?.shares || []).find((s) => s.folderPath === cleanFolder) || null;
+      if (publicShare) {
+        pubLang = publicShare.lang === 'en' ? 'en' : 'ru';
+        pubCustomDomain = publicShare.customDomain || '';
+      } else {
+        pubLang = isRu ? 'ru' : 'en';
+      }
     } catch (err) {
       error = err?.body?.detail || err?.message || 'Failed to load shares';
     } finally {
@@ -158,6 +174,22 @@
     }
   }
 
+  async function updateRole(id, permission) {
+    if (!id || busy) return;
+    busy = true;
+    error = '';
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudPatch(`/api/cloud/shares/folders/${encodeURIComponent(id)}`, { permission });
+      outgoing = outgoing.map((s) => (s.id === id ? { ...s, permission } : s));
+      dispatch('changed');
+    } catch (err) {
+      error = err?.body?.detail || err?.message || 'Failed to update access';
+    } finally {
+      busy = false;
+    }
+  }
+
   async function removeShare(id) {
     try {
       const runtime = getVaultRuntime();
@@ -182,10 +214,13 @@
         password: pubPassword || null,
         expiresInDays: Number.isFinite(days) && days > 0 ? days : null,
         allowCopy: pubAllowCopy,
+        lang: pubLang,
+        customDomain: pubCustomDomain.trim() || null,
       });
       pubTitle = '';
       pubPassword = '';
       pubDays = '';
+      pubCustomDomain = '';
       await loadFolderShares();
       dispatch('changed');
     } catch (err) {
@@ -285,6 +320,7 @@
               bind:value={sharePermission}
               options={[
                 { value: 'write', label: labels.readWrite },
+                { value: 'comment', label: labels.commentOnly },
                 { value: 'read', label: labels.readOnly },
               ]}
               class="flex-1"
@@ -312,9 +348,19 @@
                     style="background: {collabColorFor(s.targetEmail)};"
                     aria-hidden="true"
                   >{collabDisplayName(s.targetEmail).slice(0, 1).toUpperCase()}</span>
-                  <div class="min-w-0 flex-1">
+                  <div class="min-w-0 flex-1 space-y-1">
                     <p class="truncate text-sm font-medium text-[var(--text-primary)]">{s.targetEmail}</p>
-                    <p class="text-xs text-[var(--text-tertiary)]">{s.permission === 'write' ? labels.readWrite : labels.readOnly}</p>
+                    <select
+                      class="h-7 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-secondary)]"
+                      value={s.permission}
+                      disabled={busy}
+                      aria-label={s.targetEmail}
+                      on:change={(e) => updateRole(s.id, e.currentTarget.value)}
+                    >
+                      <option value="write">{labels.readWrite}</option>
+                      <option value="comment">{labels.commentOnly}</option>
+                      <option value="read">{labels.readOnly}</option>
+                    </select>
                   </div>
                   <IconButton
                     bare
@@ -334,8 +380,10 @@
           <div class="truncate rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
             {typeof window !== 'undefined' ? `${window.location.origin}${publicShare.url}` : publicShare.url}
           </div>
-          {#if publicShare.hasPassword}
-            <p class="text-xs text-[var(--text-tertiary)]">{labels.protected}</p>
+          {#if publicShare.hasPassword || publicShare.customDomain}
+            <p class="text-xs text-[var(--text-tertiary)]">
+              {#if publicShare.customDomain}{publicShare.customDomain}{/if}{#if publicShare.customDomain && publicShare.hasPassword}, {/if}{#if publicShare.hasPassword}{labels.protected}{/if}
+            </p>
           {/if}
           <div class="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal" on:click={copyUrl}>
@@ -358,6 +406,21 @@
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <FieldControl variant="boxed" size="md" type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="w-full" />
             <FieldControl variant="boxed" size="md" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="w-full" />
+          </div>
+          <SelectField
+            variant="boxed"
+            size="md"
+            aria-label={labels.publishLang}
+            bind:value={pubLang}
+            options={[
+              { value: 'ru', label: 'Русский' },
+              { value: 'en', label: 'English' },
+            ]}
+            class="w-full"
+          />
+          <div class="space-y-1">
+            <FieldControl variant="boxed" size="md" type="text" bind:value={pubCustomDomain} placeholder={labels.publishDomain} class="w-full" data-testid="folder-publish-domain" />
+            <p class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{labels.publishDomainHint}</p>
           </div>
           <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
             <input type="checkbox" bind:checked={pubAllowCopy} />

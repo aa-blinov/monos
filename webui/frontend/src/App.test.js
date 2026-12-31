@@ -866,13 +866,17 @@ test('Cloud: доска показывает рефы через runtime, зап
   installCloudRuntime();
   const { calls } = installCloudFetch({
     'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
+    'GET /api/cloud/notifications?limit=50': jsonResponse({ notifications: [], unreadCount: 0 }),
   });
 
   render(App, { embedded: true });
 
   await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
   const urls = calls.map((call) => call.url);
-  expect(urls, 'one list request, no count request in Cloud').toEqual(['/api/cloud/notes?limit=36&offset=0']);
+  expect(urls, 'only note list and notifications load in Cloud').toEqual([
+    '/api/cloud/notes?limit=36&offset=0',
+    '/api/cloud/notifications?limit=50',
+  ]);
   expect(calls[0].init.credentials).toBe('same-origin');
   // Local-only UI is absent, not dead.
   expect(screen.queryByTestId('sidebar-stub'), 'no sidebar without tree.read').toBeNull();
@@ -940,13 +944,17 @@ test('Cloud: startup грузит только список заметок — �
   installCloudRuntime();
   const { calls } = installCloudFetch({
     'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
+    'GET /api/cloud/notifications?limit=50': jsonResponse({ notifications: [], unreadCount: 0 }),
   });
 
   const { container } = render(App, { embedded: true });
   await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
 
   const urls = calls.map((call) => call.url);
-  expect(urls, 'the note list is the only startup load').toEqual(['/api/cloud/notes?limit=36&offset=0']);
+  expect(urls, 'only note list and notifications load on startup').toEqual([
+    '/api/cloud/notes?limit=36&offset=0',
+    '/api/cloud/notifications?limit=50',
+  ]);
   for (const local of ['/api/notes/recent', '/api/file', '/api/git', '/api/settings', '/api/events', '/api/tags', '/api/directories', '/api/search', '/api/tree', '/api/templates', '/api/attachments']) {
     expect(urls.some((url) => url.startsWith(local)), `no ${local} request`).toBe(false);
   }

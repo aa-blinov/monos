@@ -447,6 +447,7 @@ export function createSqliteVaultRepository(handle) {
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteNote.run(vaultId, noteId);
         db.prepare('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
+        db.prepare('DELETE FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ?').run(vaultId, noteId);
         db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
         deleteIndexRows(vaultId, noteId);
         stmtDeleteVersionsForNote.run(vaultId, noteId);
@@ -460,6 +461,7 @@ export function createSqliteVaultRepository(handle) {
         if (!trashed) return null;
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteTrashed.run(vaultId, noteId);
+        db.prepare('DELETE FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ?').run(vaultId, noteId);
         db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
         deleteIndexRows(vaultId, noteId);
         stmtDeleteVersionsForNote.run(vaultId, noteId);
@@ -950,6 +952,17 @@ export function createSqliteVaultRepository(handle) {
       return value;
     },
 
+    getVaultKv({ vaultId, key }, fallback = null) {
+      const row = stmtGetKv.get(vaultId, key);
+      if (!row) return fallback;
+      try { return JSON.parse(row.value_json); } catch { return fallback; }
+    },
+
+    setVaultKv({ vaultId, key, value }) {
+      stmtSetKv.run(vaultId, key, JSON.stringify(value));
+      return value;
+    },
+
     // --- Web Push Subscriptions & Sent Reminders ---
     upsertPushSubscription({ id, userId, endpoint, p256dh, auth, userAgent = null, now }) {
       assertNow(now);
@@ -989,18 +1002,20 @@ export function createSqliteVaultRepository(handle) {
     },
 
     // --- Public Note Shares ---
-    upsertNoteShare({ token, vaultId, noteId, now, expiresAt = null, passwordHash = null }) {
+    upsertNoteShare({ token, vaultId, noteId, now, expiresAt = null, passwordHash = null, lang = 'ru' }) {
       assertNow(now);
+      const safeLang = lang === 'en' ? 'en' : 'ru';
       return runInTransaction(() => {
         const existing = db.prepare('SELECT token FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
         const finalToken = existing?.token || token;
         db.prepare(`
-          INSERT INTO note_shares (token, vault_id, note_id, created_at, expires_at, password_hash)
-          VALUES (?, ?, ?, ?, ?, ?)
+          INSERT INTO note_shares (token, vault_id, note_id, created_at, expires_at, password_hash, lang)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(note_id) DO UPDATE SET
             expires_at = excluded.expires_at,
-            password_hash = excluded.password_hash
-        `).run(finalToken, vaultId, noteId, now, bindValue(expiresAt), bindValue(passwordHash));
+            password_hash = excluded.password_hash,
+            lang = excluded.lang
+        `).run(finalToken, vaultId, noteId, now, bindValue(expiresAt), bindValue(passwordHash), safeLang);
         return {
           token: finalToken,
           vaultId,
@@ -1009,20 +1024,21 @@ export function createSqliteVaultRepository(handle) {
           expiresAt,
           passwordHash,
           hasPassword: Boolean(passwordHash),
+          lang: safeLang,
         };
       });
     },
 
     findNoteShareByNoteId({ vaultId, noteId }) {
-      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
+      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash, lang FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
       if (!r) return null;
-      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash) };
+      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash), lang: r.lang === 'en' ? 'en' : 'ru' };
     },
 
     findNoteShareByToken(token) {
-      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash FROM note_shares WHERE token = ?').get(token);
+      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash, lang FROM note_shares WHERE token = ?').get(token);
       if (!r) return null;
-      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash) };
+      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash), lang: r.lang === 'en' ? 'en' : 'ru' };
     },
 
     deleteNoteShareByNoteId({ vaultId, noteId }) {
@@ -1041,6 +1057,18 @@ export function createSqliteVaultRepository(handle) {
           target_email = excluded.target_email
       `).run(id, ownerVaultId, ownerUserId, ownerEmail, folderPath, targetUserId, targetEmail, permission, now);
       const r = db.prepare('SELECT * FROM folder_shares WHERE owner_vault_id = ? AND folder_path = ? AND target_user_id = ?').get(ownerVaultId, folderPath, targetUserId);
+      return {
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      };
+    },
+
+    updateFolderSharePermission({ shareId, ownerUserId, permission }) {
+      const info = db.prepare('UPDATE folder_shares SET permission = ? WHERE id = ? AND owner_user_id = ?').run(permission, shareId, ownerUserId);
+      if (Number(info.changes ?? 0) === 0) return null;
+      const r = db.prepare('SELECT * FROM folder_shares WHERE id = ?').get(shareId);
+      if (!r) return null;
       return {
         id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
         folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
@@ -1088,6 +1116,185 @@ export function createSqliteVaultRepository(handle) {
           folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
           permission: r.permission, createdAt: r.created_at,
         }));
+    },
+
+    // --- Shared Individual Notes Between Users ---
+    upsertNoteUserShare({ id, ownerVaultId, ownerUserId, ownerEmail, noteId, targetUserId, targetEmail, permission, now }) {
+      assertNow(now);
+      db.prepare(`
+        INSERT INTO note_user_shares (id, owner_vault_id, owner_user_id, owner_email, note_id, target_user_id, target_email, permission, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(owner_vault_id, note_id, target_user_id) DO UPDATE SET
+          permission = excluded.permission,
+          owner_email = excluded.owner_email,
+          target_email = excluded.target_email
+      `).run(id, ownerVaultId, ownerUserId, ownerEmail, noteId, targetUserId, targetEmail, permission, now);
+      const r = db.prepare('SELECT * FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ? AND target_user_id = ?').get(ownerVaultId, noteId, targetUserId);
+      return {
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      };
+    },
+
+    updateNoteUserSharePermission({ shareId, ownerUserId, permission }) {
+      const info = db.prepare('UPDATE note_user_shares SET permission = ? WHERE id = ? AND owner_user_id = ?').run(permission, shareId, ownerUserId);
+      if (Number(info.changes ?? 0) === 0) return null;
+      const r = db.prepare('SELECT * FROM note_user_shares WHERE id = ?').get(shareId);
+      if (!r) return null;
+      return {
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      };
+    },
+
+    listOutgoingNoteUserShares(ownerUserId) {
+      return db.prepare('SELECT * FROM note_user_shares WHERE owner_user_id = ? ORDER BY created_at DESC').all(ownerUserId).map((r) => ({
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      }));
+    },
+
+    listIncomingNoteUserShares(targetUserId) {
+      return db.prepare('SELECT * FROM note_user_shares WHERE target_user_id = ? ORDER BY created_at DESC').all(targetUserId).map((r) => ({
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      }));
+    },
+
+    listNoteUserSharesForNote({ ownerVaultId, noteId }) {
+      return db.prepare('SELECT * FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ? ORDER BY created_at DESC').all(ownerVaultId, noteId).map((r) => ({
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      }));
+    },
+
+    findNoteUserShareById(shareId) {
+      const r = db.prepare('SELECT * FROM note_user_shares WHERE id = ?').get(shareId);
+      if (!r) return null;
+      return {
+        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
+        permission: r.permission, createdAt: r.created_at,
+      };
+    },
+
+    deleteNoteUserShare({ shareId, userId }) {
+      const info = db.prepare('DELETE FROM note_user_shares WHERE id = ? AND (owner_user_id = ? OR target_user_id = ?)').run(shareId, userId, userId);
+      return Number(info.changes ?? 0) > 0;
+    },
+
+    deleteNoteUserSharesForNote({ ownerVaultId, noteId }) {
+      db.prepare('DELETE FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ?').run(ownerVaultId, noteId);
+    },
+
+    // --- Notifications (Inbox) ---
+    createNotification({
+      id,
+      userId,
+      kind,
+      actorEmail = '',
+      noteId = null,
+      noteTitle = '',
+      shareId = null,
+      noteShareId = null,
+      folderPath = '',
+      excerpt = '',
+      now,
+    }) {
+      assertNow(now);
+      db.prepare(`
+        INSERT INTO notifications (
+          id, user_id, kind, actor_email, note_id, note_title, share_id, note_share_id, folder_path, excerpt, read_at, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+      `).run(
+        id,
+        userId,
+        String(kind || ''),
+        String(actorEmail || ''),
+        bindValue(noteId ?? null),
+        String(noteTitle || ''),
+        bindValue(shareId ?? null),
+        bindValue(noteShareId ?? null),
+        String(folderPath || ''),
+        String(excerpt || ''),
+        now,
+      );
+      return {
+        id,
+        userId,
+        kind: String(kind || ''),
+        actorEmail: String(actorEmail || ''),
+        noteId: noteId ?? null,
+        noteTitle: String(noteTitle || ''),
+        shareId: shareId ?? null,
+        noteShareId: noteShareId ?? null,
+        folderPath: String(folderPath || ''),
+        excerpt: String(excerpt || ''),
+        readAt: null,
+        createdAt: now,
+      };
+    },
+
+    listNotifications({ userId, unreadOnly = false, limit = 50 }) {
+      const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+      const rows = unreadOnly
+        ? db.prepare('SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC, id ASC LIMIT ?').all(userId, safeLimit)
+        : db.prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id ASC LIMIT ?').all(userId, safeLimit);
+      return rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        kind: r.kind,
+        actorEmail: r.actor_email || '',
+        noteId: r.note_id ?? null,
+        noteTitle: r.note_title || '',
+        shareId: r.share_id ?? null,
+        noteShareId: r.note_share_id ?? null,
+        folderPath: r.folder_path || '',
+        excerpt: r.excerpt || '',
+        readAt: r.read_at ?? null,
+        createdAt: r.created_at,
+      }));
+    },
+
+    countUnreadNotifications(userId) {
+      const row = db.prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND read_at IS NULL').get(userId);
+      return Number(row?.cnt ?? 0);
+    },
+
+    markNotificationRead({ userId, notificationId, now }) {
+      assertNow(now);
+      const existing = db.prepare('SELECT * FROM notifications WHERE user_id = ? AND id = ?').get(userId, notificationId);
+      if (!existing) return null;
+      const readAt = existing.read_at ?? now;
+      if (existing.read_at === null || existing.read_at === undefined) {
+        db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND id = ?').run(readAt, userId, notificationId);
+      }
+      return {
+        id: existing.id,
+        userId: existing.user_id,
+        kind: existing.kind,
+        actorEmail: existing.actor_email || '',
+        noteId: existing.note_id ?? null,
+        noteTitle: existing.note_title || '',
+        shareId: existing.share_id ?? null,
+        noteShareId: existing.note_share_id ?? null,
+        folderPath: existing.folder_path || '',
+        excerpt: existing.excerpt || '',
+        readAt,
+        createdAt: existing.created_at,
+      };
+    },
+
+    markAllNotificationsRead({ userId, now }) {
+      assertNow(now);
+      const info = db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(now, userId);
+      return Number(info.changes ?? 0);
     },
 
     // --- Threaded Note Comments ---
@@ -1158,24 +1365,29 @@ export function createSqliteVaultRepository(handle) {
     },
 
     // --- Public Folder Mini-Sites ---
-    upsertFolderPublicShare({ token, vaultId, folderPath, title = '', allowCopy = true, now, expiresAt = null, passwordHash = null }) {
+    upsertFolderPublicShare({ token, vaultId, folderPath, title = '', allowCopy = true, now, expiresAt = null, passwordHash = null, lang = 'ru', customDomain = null }) {
       assertNow(now);
+      const safeLang = lang === 'en' ? 'en' : 'ru';
+      const safeDomain = customDomain ? String(customDomain).trim().toLowerCase() : null;
       return runInTransaction(() => {
         const existing = db.prepare('SELECT token FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').get(vaultId, folderPath);
         const finalToken = existing?.token || token;
         db.prepare(`
-          INSERT INTO folder_public_shares (token, vault_id, folder_path, title, allow_copy, created_at, expires_at, password_hash)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO folder_public_shares (token, vault_id, folder_path, title, allow_copy, created_at, expires_at, password_hash, lang, custom_domain)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(vault_id, folder_path) DO UPDATE SET
             title = excluded.title,
             allow_copy = excluded.allow_copy,
             expires_at = excluded.expires_at,
-            password_hash = excluded.password_hash
-        `).run(finalToken, vaultId, folderPath, String(title || ''), allowCopy ? 1 : 0, now, bindValue(expiresAt), bindValue(passwordHash));
+            password_hash = excluded.password_hash,
+            lang = excluded.lang,
+            custom_domain = excluded.custom_domain
+        `).run(finalToken, vaultId, folderPath, String(title || ''), allowCopy ? 1 : 0, now, bindValue(expiresAt), bindValue(passwordHash), safeLang, bindValue(safeDomain));
         return {
           token: finalToken, vaultId, folderPath, title: String(title || ''),
           allowCopy: Boolean(allowCopy), createdAt: now, expiresAt: expiresAt ?? null,
           passwordHash: passwordHash ?? null, hasPassword: Boolean(passwordHash),
+          lang: safeLang, customDomain: safeDomain,
         };
       });
     },
@@ -1187,6 +1399,7 @@ export function createSqliteVaultRepository(handle) {
         token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
         allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
         passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
       };
     },
 
@@ -1197,6 +1410,20 @@ export function createSqliteVaultRepository(handle) {
         token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
         allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
         passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
+      };
+    },
+
+    findFolderPublicShareByDomain(domain) {
+      const clean = String(domain || '').trim().toLowerCase();
+      if (!clean) return null;
+      const r = db.prepare('SELECT * FROM folder_public_shares WHERE custom_domain = ?').get(clean);
+      if (!r) return null;
+      return {
+        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
+        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
+        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
       };
     },
 
@@ -1205,6 +1432,7 @@ export function createSqliteVaultRepository(handle) {
         token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
         allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
         passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
       }));
     },
 

@@ -155,3 +155,80 @@ test('fs note object store round-trips versions/blobs atomically and blocks trav
     (err) => err.code === 'invalid_object_key',
   );
 });
+
+test('sqlite vault repository persists notifications, note_user_shares, folder permissions, lang, customDomain, and vaultKv across restart', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'collab.sqlite');
+  const h1 = openCloudDatabase(dbPath);
+  const v1 = createSqliteVaultRepository(h1);
+
+  v1.upsertFolderShare({
+    id: 'fs1',
+    ownerVaultId: 'v1',
+    ownerUserId: 'u1',
+    ownerEmail: 'owner@example.com',
+    folderPath: 'Docs',
+    targetUserId: 'u2',
+    targetEmail: 'bob@example.com',
+    permission: 'read',
+    now: NOW,
+  });
+  const fsUpdated = v1.updateFolderSharePermission({ shareId: 'fs1', ownerUserId: 'u1', permission: 'comment' });
+  assert.equal(fsUpdated.permission, 'comment');
+
+  v1.upsertNoteUserShare({
+    id: 'ns1',
+    ownerVaultId: 'v1',
+    ownerUserId: 'u1',
+    ownerEmail: 'owner@example.com',
+    noteId: 'n1',
+    targetUserId: 'u2',
+    targetEmail: 'bob@example.com',
+    permission: 'comment',
+    now: NOW,
+  });
+  v1.updateNoteUserSharePermission({ shareId: 'ns1', ownerUserId: 'u1', permission: 'write' });
+
+  v1.createNotification({
+    id: 'nt1',
+    userId: 'u2',
+    kind: 'mention',
+    actorEmail: 'owner@example.com',
+    noteId: undefined,
+    noteTitle: 'Plan',
+    shareId: undefined,
+    noteShareId: 'ns1',
+    excerpt: 'Check this',
+    now: NOW,
+  });
+
+  v1.upsertNoteShare({ token: 'tok-note-1234567890', vaultId: 'v1', noteId: 'n1', now: NOW, lang: 'en' });
+  v1.upsertFolderPublicShare({
+    token: 'tok-folder-1234567890',
+    vaultId: 'v1',
+    folderPath: 'Docs',
+    title: 'Docs Site',
+    allowCopy: true,
+    now: NOW,
+    lang: 'ru',
+    customDomain: 'Docs.Example.Test',
+  });
+  v1.setVaultKv({ vaultId: 'v1', key: 'shared_note_atts:n1', value: ['pic.png'] });
+  h1.close();
+
+  const h2 = openCloudDatabase(dbPath);
+  t.after(() => h2.close());
+  const v2 = createSqliteVaultRepository(h2);
+
+  assert.equal(v2.findFolderShareById('fs1').permission, 'comment');
+  assert.equal(v2.findNoteUserShareById('ns1').permission, 'write');
+  assert.equal(v2.listIncomingNoteUserShares('u2').length, 1);
+  assert.equal(v2.countUnreadNotifications('u2'), 1);
+  assert.equal(v2.listNotifications({ userId: 'u2' })[0].noteId, null);
+  assert.equal(v2.markNotificationRead({ userId: 'u2', notificationId: 'nt1', now: NOW + 10 }).readAt, NOW + 10);
+  assert.equal(v2.countUnreadNotifications('u2'), 0);
+  assert.equal(v2.findNoteShareByToken('tok-note-1234567890').lang, 'en');
+  assert.equal(v2.findFolderPublicShareByDomain('docs.example.test').token, 'tok-folder-1234567890');
+  assert.equal(v2.findFolderPublicShareByDomain('docs.example.test').lang, 'ru');
+  assert.deepEqual(v2.getVaultKv({ vaultId: 'v1', key: 'shared_note_atts:n1' }), ['pic.png']);
+});

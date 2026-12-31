@@ -460,20 +460,34 @@ an `undefined` `verifiedAt` or serialize `NaN` as `null`).
 
 ## Collaboration, Comments & Public Sections
 
-- **Real-time Yjs WebSocket (`WS /api/cloud/collab?noteId=...&shareId=...`):** authenticates using the
-  `monos_cloud_session` cookie and exact `Origin` allow-list. Refuses locked/E2EE notes (`423`), enforces
-  read-only collaborators on sync updates, title updates, and checkpoint messages, coordinates single-client
-  initial seeding, broadcasts live `title_changed` updates, and persists body/title while preserving YAML frontmatter.
-- **Shared folder notes & attachments:**
+- **Real-time Yjs WebSocket (`WS /api/cloud/collab?noteId=...&shareId=...&noteShareId=...`):** authenticates using the
+  `monos_cloud_session` cookie and exact `Origin` allow-list. Refuses locked/E2EE notes (`423`), supports folder shares
+  (`shareId`) and individual-note shares (`noteShareId`), enforces read-only collaborators (`read` and `comment`) on sync
+  updates, title updates, and checkpoint messages, coordinates single-client initial seeding, broadcasts live
+  `title_changed` updates, and persists body/title while preserving YAML frontmatter.
+- **Permission roles (`read` | `comment` | `write`):**
+  - `read` — view notes and existing comments only.
+  - `comment` — view notes, add/reply/resolve comments, live presence (no document edits).
+  - `write` — full collaborative editing, note creation/attachments (in shared folders), and comments.
+- **Shared folders & individual notes:**
+  - `GET / POST /api/cloud/shares/folders`, `PATCH /api/cloud/shares/folders/:id`, `DELETE /api/cloud/shares/folders/:id`
   - `POST /api/cloud/shared/:shareId/notes` — create a note inside a writable shared folder.
   - `GET /api/cloud/shared/:shareId/attachments/raw?path=...` — read an attachment scoped to the shared folder.
   - `POST /api/cloud/shared/:shareId/attachments` — upload an attachment inside a writable shared folder.
+  - `GET / POST /api/cloud/notes/:id/collaborators`, `PATCH / DELETE /api/cloud/notes/:id/collaborators/:shareId` — manage individual-note collaborators.
+  - `GET /api/cloud/shares/notes`, `DELETE /api/cloud/shares/notes/:shareId` — list and leave/revoke individual-note shares.
+  - `GET / PUT /api/cloud/shared-notes/:shareId`, `GET / POST /api/cloud/shared-notes/:shareId/attachments` (`GET .../attachments/raw?path=...`) — open, edit, and manage note-scoped attachments on an individual shared note.
+- **Persistent Inbox notifications:**
+  - `GET /api/cloud/notifications?unread=1&limit=50`, `POST /api/cloud/notifications/:id/read`, `POST /api/cloud/notifications/read-all`
+  - Records `mention`, `comment_reply`, `folder_shared`, and `note_shared` items and emits SSE `notifications_changed`.
 - **Threaded comments & `@mentions`:**
   - `GET / POST /api/cloud/notes/:id/comments`, `PATCH / DELETE /api/cloud/notes/:id/comments/:commentId`
   - `GET / POST /api/cloud/shared/:shareId/notes/:noteId/comments`, `PATCH / DELETE /api/cloud/shared/:shareId/notes/:noteId/comments/:commentId`
-  - Supports root comments with optional quoted text, threaded replies (`parentId`), resolve/reopen, and
-    `@email` collaborator mentions over SSE and best-effort Web Push.
-- **Public folder mini-sites & duplication:**
-  - `GET /api/cloud/shares/public-folders`, `POST /api/cloud/shares/public-folders`, `DELETE /api/cloud/shares/public-folders?path=...`
-  - Public zero-JS site routes: `GET / POST /s/f/:token`, `GET /s/f/:token/p/:noteId`, `GET /s/f/:token/asset/:noteId/:name` (excludes locked/E2EE notes, rewrites `[[wiki-links]]`, relative `.md` links, and referenced `_attachments/...` URLs).
+  - `GET / POST /api/cloud/shared-notes/:shareId/comments`, `PATCH / DELETE /api/cloud/shared-notes/:shareId/comments/:commentId`
+  - Supports root comments with optional quoted text (highlighted inline in the editor), threaded replies (`parentId`), resolve/reopen, persistent Inbox entries, `@email` collaborator mentions over SSE, and best-effort Web Push.
+- **Public notes, folder mini-sites, custom domains & duplication:**
+  - `GET / POST /api/cloud/shares/public-folders`, `DELETE /api/cloud/shares/public-folders?path=...` (supports `lang: 'ru' | 'en'` and validated `customDomain`).
+  - `POST /api/cloud/notes/:id/share` also accepts `lang: 'ru' | 'en'`.
+  - Public zero-JS site routes: `GET / POST /s/f/:token` (supports `?q=...` search), `GET /s/f/:token/p/:noteId`, `GET /s/f/:token/asset/:noteId/:name` (excludes locked/E2EE notes, localized UI, OpenGraph meta omitted on password-gated pages, zero-JS dark/light theme toggle, rewrites `[[wiki-links]]`, relative `.md` links, and referenced `_attachments/...` URLs).
+  - Custom domains bound via `customDomain` serve the matching published section at `/` (`/?q=...`), `/p/:noteId`, and `/asset/:noteId/:name`.
   - `POST /api/cloud/shares/duplicate` (`{ kind: 'note' | 'folder', token, password?, targetFolder? }`) copies an unlocked shared note or section (plus referenced attachments) into the caller's vault.

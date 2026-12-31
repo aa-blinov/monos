@@ -861,3 +861,13 @@ textarea::placeholder,
     max-width: 32rem;
   }
 }
+
+.monos-comment-highlight {
+  background: color-mix(in srgb, var(--yellow) 28%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--yellow) 75%, var(--monos-cta));
+  cursor: pointer;
+}
+
+.monos-comment-highlight:hover {
+  background: color-mix(in srgb, var(--yellow) 44%, transparent);
+}

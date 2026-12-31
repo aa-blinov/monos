@@ -61,6 +61,7 @@
   /** The way into text mode, beside it: the mode is worth nothing when only the menu knows it exists. */
   export let onEnterFocus = () => {};
   export let onOpenSettings = () => {};
+  export let onOpenInbox = () => {};
   let titleFocused = false;
   let titleInput = null;
   let titleWrap = null;
@@ -234,6 +235,7 @@
         user={$cloudSession.user}
         verified={$cloudSession.status === 'verified'}
         on:openSettings={onOpenSettings}
+        on:openInbox={onOpenInbox}
       />
     {/if}
   </div>
