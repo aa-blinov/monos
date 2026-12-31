@@ -18,7 +18,7 @@
 
 <div
   bind:this={el}
-  class="absolute z-20 w-max min-w-60 sm:min-w-72 max-w-[min(28rem,calc(100%-1rem))] rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 text-left shadow-xl shadow-black/15"
+  class="absolute z-20 w-max min-w-60 sm:min-w-72 max-w-[min(28rem,calc(100%-1rem))] rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 text-left shadow-overlay"
   style="left: {position.left}px; top: {position.top}px"
   role="group"
   aria-label={$localizedText.richEditor.wikiLink.label}

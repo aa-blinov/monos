@@ -364,19 +364,24 @@ test('threaded comments, @mention SSE, shared-folder notes/attachments, public s
 
   const lockedHtml = await f.req('GET', `/s/f/${pubToken}`);
   assert.equal(lockedHtml.status, 401);
+  assert.match(lockedHtml.headers.get('content-security-policy') || '', /font-src 'self'/);
+  assert.match(lockedHtml.text, /monos-theme-toggle/);
   const loginRes = await f.req('POST', `/s/f/${pubToken}`, {
-    rawBody: 'password=wiki-password',
+    rawBody: 'password=wiki-password&next=https://evil.example',
     contentType: 'application/x-www-form-urlencoded',
   });
   assert.equal(loginRes.status, 303);
+  assert.equal(loginRes.headers.get('location'), `/s/f/${pubToken}`);
   const shareCookie = loginRes.headers.get('set-cookie').split(';')[0];
 
   const siteHtml = await f.req('GET', `/s/f/${pubToken}`, { headers: { Cookie: shareCookie } });
   assert.equal(siteHtml.status, 200);
+  assert.match(siteHtml.headers.get('content-security-policy') || '', /font-src 'self'/);
   assert.match(siteHtml.text, /Team Wiki/);
   assert.match(siteHtml.text, new RegExp(`/s/f/${pubToken}/p/${guideId}`));
   assert.match(siteHtml.text, /class="wiki-link"/);
   assert.match(siteHtml.text, /copyShare=/);
+  assert.match(siteHtml.text, /\/brand-mark\.png\?v=3/);
   assert.doesNotMatch(siteHtml.text, /Secret/);
 
   const okAsset = await f.req('GET', `/s/f/${pubToken}/asset/${idxId}/ok.png`, { headers: { Cookie: shareCookie } });

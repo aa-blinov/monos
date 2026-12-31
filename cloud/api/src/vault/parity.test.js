@@ -208,9 +208,14 @@ test('locked notes, attachments, print safety, versioned ZIP transfer, and two-u
   assert.equal(unlocked.status, 200);
   assert.ok(unlocked.body.content.includes('top-secret-phrase'));
 
-  // Print escapes raw HTML
+  // Print escapes raw HTML and emits strict CSP + light-mode print tokens + fonts
   const printed = await f.req('GET', `/print/note?id=${secret.id}`, { headers: a.headers });
   assert.equal(printed.status, 200);
+  assert.match(printed.headers.get('content-security-policy') || '', /font-src 'self'/);
+  assert.match(printed.headers.get('content-security-policy') || '', /script-src 'none'/);
+  assert.ok(printed.body.includes("font-family: 'Manrope'"));
+  assert.ok(printed.body.includes("font-family: 'Golos Text'"));
+  assert.ok(printed.body.includes(':root, :root:has(#monos-theme-toggle:checked)'));
   assert.ok(printed.body.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.equal(printed.body.includes('<script>alert(1)</script>'), false);
 

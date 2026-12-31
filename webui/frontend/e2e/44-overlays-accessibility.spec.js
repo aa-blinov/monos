@@ -6,7 +6,7 @@ import { prepareMonos } from './support/monos.js';
 test('окно «Новая заметка»: имя, Tab не уходит наружу, Esc закрывает, фокус возвращается', async ({ page }) => {
   await prepareMonos(page);
   await page.goto('/');
-  const opener = page.locator('main').getByRole('button', { name: /^(\+\s*)?New note$/i }).first();
+  const opener = page.getByTestId('board-new-note');
   await opener.focus();
   await opener.click();
 

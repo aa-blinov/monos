@@ -9,6 +9,7 @@
   import { locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import { scrollBehavior } from '../lib/motion.js';
+  import { shortcutLabel } from '../lib/shortcut-label.js';
 
   export let noteId = '';
   export let shareId = '';
@@ -40,6 +41,8 @@
 
   let draftBody = '';
   let draftQuote = '';
+  let composerEl = null;
+  let lastSelectedQuote = '';
   let replyToId = '';
   let replyBody = '';
   let busy = false;
@@ -61,7 +64,7 @@
         reopen: 'Открыть снова',
         delete: 'Удалить',
         send: 'Отправить',
-        sendShortcut: 'Ctrl+Enter',
+        sendShortcut: shortcutLabel('Ctrl+Enter'),
         close: 'Закрыть',
         clearQuote: 'Убрать цитату',
         mentions: 'Упомянуть',
@@ -87,7 +90,7 @@
         reopen: 'Reopen',
         delete: 'Delete',
         send: 'Send',
-        sendShortcut: 'Ctrl+Enter',
+        sendShortcut: shortcutLabel('Ctrl+Enter'),
         close: 'Close',
         clearQuote: 'Clear quote',
         mentions: 'Mention',
@@ -103,8 +106,12 @@
   $: myUserId = $cloudSession.user?.id || '';
   $: isOwner = !shareId && !noteShareId;
 
-  $: if (selectedQuote) {
+  $: if (selectedQuote && selectedQuote !== lastSelectedQuote) {
+    lastSelectedQuote = selectedQuote;
     draftQuote = String(selectedQuote).trim().slice(0, 500);
+    void tick().then(() => composerEl?.focus?.());
+  } else if (!selectedQuote) {
+    lastSelectedQuote = '';
   }
 
   $: if (highlightCommentId && !loading && comments.length > 0) {
@@ -298,6 +305,12 @@
     if (!ts) return '';
     return interfaceDateTime(ts, $locale);
   }
+  function closePanel() {
+    onClose();
+    if (typeof document !== 'undefined') {
+      void tick().then(() => document.querySelector('[data-testid="comments-toggle"]')?.focus?.());
+    }
+  }
   function handleKeydown(event) {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
@@ -310,10 +323,7 @@
     }
     event.preventDefault();
     event.stopPropagation();
-    onClose();
-    if (typeof document !== 'undefined') {
-      document.querySelector('[data-testid="comments-toggle"]')?.focus();
-    }
+    closePanel();
   }
   function openReply(commentId) {
     replyToId = commentId;
@@ -321,11 +331,21 @@
     if (typeof document !== 'undefined') {
       void tick().then(() => {
         const selector = `[data-comment-reply-form="${CSS.escape ? CSS.escape(commentId) : commentId}"]`;
-        document.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
+        const form = document.querySelector(selector);
+        form?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
+        form?.querySelector?.('input')?.focus?.();
       });
     }
   }
-  function jumpToQuote(quote) {
+  function jumpToQuote(quote, commentId = '') {
+    if (commentId && typeof document !== 'undefined') {
+      const target = document.querySelector(`.monos-comment-highlight[data-comment-id="${CSS.escape ? CSS.escape(commentId) : commentId}"]`);
+      if (target) {
+        target.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
+        if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)')?.matches) onClose();
+        return;
+      }
+    }
     dispatch('jumpQuote', quote);
     if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)')?.matches) {
       onClose();
@@ -347,7 +367,7 @@
         <span class="rounded-ui bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[length:var(--text-whisper)] font-medium tabular-nums text-[var(--text-secondary)]">{openRoots.length}</span>
       {/if}
     </h2>
-    <IconButton bare class="inline-flex h-10 w-10 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8" label={labels.close} on:click={onClose}>
+    <IconButton bare class="inline-flex h-11 w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8" label={labels.close} on:click={closePanel}>
       <X size="16" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
   </div>
@@ -421,7 +441,7 @@
             </div>
             <div class="flex shrink-0 items-center gap-0.5">
               {#if effectiveCanWrite || comment.authorUserId === myUserId || isOwner}
-                <IconButton bare class="inline-flex h-9 w-9 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-7 sm:w-7" label={comment.resolvedAt ? labels.reopen : labels.resolve} on:click={() => toggleResolved(comment)}>
+                <IconButton bare class="inline-flex h-11 w-11 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-7 sm:w-7" label={comment.resolvedAt ? labels.reopen : labels.resolve} on:click={() => toggleResolved(comment)}>
                   {#if comment.resolvedAt}
                     <RotateCcw size="14" strokeWidth="1.7" aria-hidden="true" />
                   {:else}
@@ -430,7 +450,7 @@
                 </IconButton>
               {/if}
               {#if comment.authorUserId === myUserId || isOwner}
-                <IconButton bare class="inline-flex h-9 w-9 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)] sm:h-7 sm:w-7" label={labels.delete} on:click={() => removeComment(comment)}>
+                <IconButton bare class="inline-flex h-11 w-11 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)] sm:h-7 sm:w-7" label={labels.delete} on:click={() => removeComment(comment)}>
                   <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
                 </IconButton>
               {/if}
@@ -443,7 +463,7 @@
               data-testid="comment-quote-jump"
               title={labels.jumpToQuote}
               class="block w-full rounded-ui border-l-2 border-[var(--monos-cta)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] px-2.5 py-1.5 text-left text-xs italic leading-relaxed text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-              on:click={() => jumpToQuote(comment.quote)}
+              on:click={() => jumpToQuote(comment.quote, comment.id)}
             >{comment.quote}</button>
           {/if}
 
@@ -466,7 +486,7 @@
                       <span class="block text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortTime(reply.createdAt)}</span>
                     </div>
                     {#if reply.authorUserId === myUserId || isOwner}
-                      <button type="button" class="inline-flex h-10 w-10 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)]" aria-label={labels.delete} on:click={() => removeComment(reply)}>
+                      <button type="button" class="inline-flex h-11 w-11 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)]" aria-label={labels.delete} on:click={() => removeComment(reply)}>
                         <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
                       </button>
                     {/if}
@@ -510,7 +530,7 @@
       {#if draftQuote}
         <div class="flex items-start justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2.5 py-1.5 text-xs italic text-[var(--text-secondary)]">
           <span class="line-clamp-2">{draftQuote}</span>
-          <button type="button" class="inline-flex h-10 w-10 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" aria-label={labels.clearQuote} on:click={() => { draftQuote = ''; }}>
+          <button type="button" class="inline-flex h-11 w-11 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" aria-label={labels.clearQuote} on:click={() => { draftQuote = ''; }}>
             <X size="12" strokeWidth="1.7" aria-hidden="true" />
           </button>
         </div>
@@ -526,6 +546,7 @@
       {/if}
       <div class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-2.5 transition focus-within:border-[var(--text-primary)] [box-shadow:var(--monos-card-shadow)]">
         <textarea
+          bind:this={composerEl}
           rows="2"
           bind:value={draftBody}
           placeholder={labels.placeholder}

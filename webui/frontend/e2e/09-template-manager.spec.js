@@ -34,7 +34,7 @@ test('template manager creates custom templates and hides library templates', as
   await page.getByRole('button', { name: 'New template' }).click();
   await page.getByLabel('Template title').fill(templateTitle);
   await page.getByLabel('Description').fill('E2E managed template');
-  await page.getByLabel('Folder').fill('Managed Templates');
+  await page.locator('#template-manager-category').fill('Managed Templates');
   // The header's own "Tags" button shares this label, so target the field by id.
   await page.locator('#template-manager-tags').fill('managed, e2e');
   await page.getByLabel('Markdown content').fill(`# {{title}}\n\nManaged body {{date}}`);
@@ -56,7 +56,7 @@ test('template manager creates custom templates and hides library templates', as
   await expect(page.getByRole('button', { name: 'Show template' }).first()).toBeVisible();
 
   await page.goto('/');
-  await page.getByRole('button', { name: /^(\+ )?New note$/ }).first().click();
+  await page.getByTestId('board-new-note').click();
   await page.getByRole('button', { name: 'Note from template' }).click();
   await expect(page.getByRole('button', { name: new RegExp(templateTitle) })).toBeVisible();
 });

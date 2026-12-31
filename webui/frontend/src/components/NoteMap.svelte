@@ -65,7 +65,7 @@
     observer.observe(box);
     // A theme change rewrites the variables on the page: the colours are read again.
     mutations = new MutationObserver(() => { readColors(); requestDraw(); });
-    mutations.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    mutations.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'data-mode'] });
     resize();
     load();
   });
@@ -99,8 +99,10 @@
 
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
 
+  let refreshError = '';
   async function load() {
     const request = ++latest;
+    refreshError = '';
     const cacheKey = `map:${showOrphans ? 'all' : 'linked'}`;
     const cached = getViewCache(cacheKey);
     if (cached && nodes.length === 0) {
@@ -139,6 +141,7 @@
       if (request !== latest) return;
       console.error('Failed to load the map:', error);
       if (nodes.length === 0) status = 'error';
+      else refreshError = $localizedText.map.loadFailed;
     } finally {
       if (request === latest) emitReady();
     }
@@ -439,12 +442,12 @@
         on:keydown={onSearchKeydown}
       />
       {#if query.trim()}
-        <ul class="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 shadow-lg shadow-black/10" data-testid="map-results">
+        <ul class="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 shadow-overlay" data-testid="map-results">
           {#each matchList as node (node.path)}
             <li>
               <Button variant="text" size="md"
                 type="button"
-                class="flex min-h-9 w-full items-center justify-between gap-3 rounded-ui px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+                class="flex min-h-9 max-sm:min-h-11 w-full items-center justify-between gap-3 rounded-ui px-2 py-1.5 text-left text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
                 data-testid="map-result"
                 on:click={() => dispatch('open', node.path)}
               >
@@ -491,7 +494,7 @@
     >
       <canvas
         bind:this={canvas}
-        class="block touch-none cursor-grab"
+        class="block touch-none cursor-grab focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--text-secondary)]"
         aria-hidden="true"
         data-testid="map-canvas"
         on:pointerdown={onPointerDown}
@@ -512,6 +515,13 @@
       </div>
     {/if}
 
+    {#if refreshError}
+      <div role="alert" class="absolute inset-x-3 top-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[var(--bg-primary)] px-3 py-2 text-xs text-[var(--red-text)] shadow-overlay">
+        <span>{refreshError}</span>
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={load}>{$localizedText.map.retry}</Button>
+      </div>
+    {/if}
+
     {#if status === 'ready'}
       <p class="pointer-events-none absolute bottom-2 left-3 right-3 text-xs text-[var(--text-secondary)]" data-testid="map-counts">
         {counts}{#if info.truncated}. {$localizedText.map.truncated(nodes.length, info.noteCount)}{/if}
@@ -526,7 +536,7 @@
     {:else if status === 'error'}
       <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
         <p class="text-sm text-[var(--text-secondary)]">{$localizedText.map.loadFailed}</p>
-        <Button variant="text" size="md" type="button" class="inline-flex min-h-9 items-center text-xs font-bold uppercase text-[var(--text-primary)] hover:opacity-60" on:click={load}>{$localizedText.map.retry}</Button>
+        <Button variant="secondary" size="md" type="button" class="inline-flex min-h-9 items-center font-medium normal-case tracking-normal" on:click={load}>{$localizedText.map.retry}</Button>
       </div>
     {/if}
   </div>

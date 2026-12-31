@@ -91,12 +91,17 @@
       const rect = surfaceEl.getBoundingClientRect();
       const start = editor.view.coordsAtPos(from);
       const end = editor.view.coordsAtPos(to);
-      const barWidth = bubbleEl?.offsetWidth || (showFormat ? 260 : 140);
+      if (Math.max(start.bottom, end.bottom) < rect.top || Math.min(start.top, end.top) > rect.bottom) {
+        bubbleVisible = false;
+        return;
+      }
+      const barWidth = bubbleEl?.offsetWidth || (showFormat ? 360 : 140);
       const half = barWidth / 2;
       const centerX = ((start.left + end.left) / 2) - rect.left;
       const left = Math.max(8, Math.min(Math.max(8, rect.width - barWidth - 8), centerX - half));
       const above = Math.min(start.top, end.top) - rect.top - 44;
-      const top = above >= 8 ? above : Math.max(8, Math.max(start.bottom, end.bottom) - rect.top + 8);
+      const rawTop = above >= 8 ? above : Math.max(8, Math.max(start.bottom, end.bottom) - rect.top + 8);
+      const top = Math.max(8, Math.min(Math.max(8, rect.height - 44), rawTop));
       bubblePos = { left: Math.round(left), top: Math.round(top) };
       bubbleVisible = true;
       tick().then(() => {
@@ -145,8 +150,12 @@
   $: syncSlashAria(slashMenuOpen, activeSlashIndex, wikiSuggestionsOpen, activeWikiSuggestionIndex);
   // The menu can be shorter than the list of commands, so the highlighted one has to stay in view inside it.
   $: if (slashMenuOpen) scrollSlashOption(activeSlashIndex);
+  $: if (wikiSuggestionsOpen) scrollWikiOption(activeWikiSuggestionIndex);
   function scrollSlashOption(index) {
     tick().then(() => document.getElementById(`slash-option-${index}`)?.scrollIntoView({ block: 'nearest' }));
+  }
+  function scrollWikiOption(index) {
+    tick().then(() => document.getElementById(`wiki-option-${index}`)?.scrollIntoView({ block: 'nearest' }));
   }
   function syncSlashAria(slashOpen, slashIndex, wikiOpen, wikiIndex) {
     const dom = editor?.view?.dom;
@@ -411,6 +420,7 @@
         rect,
         coordsAtPos: (pos) => editor.view.coordsAtPos(pos),
         barWidth: Math.min(wikiBarEl?.offsetWidth || 288, rect.width - 16),
+        barHeight: wikiBarEl?.offsetHeight || 44,
       };
     },
     onOpen: (note) => { if (linksResolve) dispatch('openNote', { path: note.path, name: note.name }); },
@@ -901,11 +911,14 @@
   });
 
   onMount(() => {
-    // Unmounted before the tick lands, the cleanup has already run with no editor to destroy —
-    // creating one then would mount into a detached element and leak it. The flag holds it off.
+    // Mount synchronously when the host element is already bound so the editor body renders on frame 0.
     let destroyed = false;
     mountedCollabKey = collab?.roomKey || null;
-    tick().then(() => { if (!destroyed) createEditor(); });
+    if (editorEl) {
+      createEditor();
+    } else {
+      tick().then(() => { if (!destroyed) createEditor(); });
+    }
     return () => {
       destroyed = true;
       if (codeCopiedTimer) clearTimeout(codeCopiedTimer);
@@ -931,7 +944,7 @@
   />
 {/if}
 
-<svelte:window on:resize={() => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); }} />
+<svelte:window on:keydown={(e) => { if (e.key === 'Escape' && bubbleVisible) bubbleVisible = false; }} on:resize={() => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); if (wikiLinkHere) updateWikiLinkHere(); }} />
 <div class="flex flex-col flex-1 min-h-0">
   <!-- Поиск по тексту заметки: поле, счётчик совпадений и шаги по ним. -->
   {#if findOpen}
@@ -1104,7 +1117,7 @@
     aria-multiline="true"
     tabindex="-1"
     data-testid="rich-editor-input"
-    on:scroll={(event) => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); dispatch('scrolled', { top: event.currentTarget.scrollTop, room: event.currentTarget.scrollHeight - event.currentTarget.clientHeight }); }}
+    on:scroll={(event) => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); if (wikiLinkHere) updateWikiLinkHere(); dispatch('scrolled', { top: event.currentTarget.scrollTop, room: event.currentTarget.scrollHeight - event.currentTarget.clientHeight }); }}
     on:keydown|capture={handleEditorKeydown}
     on:keyup|capture={(event) => { handleEditorKeyup(event); if (wikiSuggestionsOpen && shouldRefreshWikiSuggestions(wikiSuggestionsOpen, event.key)) refreshWikiSuggestionsAfterDomUpdate(); }}
     on:input|capture={refreshWikiSuggestionsAfterDomUpdate}

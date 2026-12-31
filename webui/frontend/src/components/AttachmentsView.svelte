@@ -32,6 +32,7 @@
   let items = Array.isArray(cachedAtt?.items) ? cachedAtt.items : [];
   let lockedNotes = Number(cachedAtt?.lockedNotes || 0);
   let status = cachedAtt ? 'ready' : 'loading';
+  let refreshError = '';
   let loadSeq = 0;
   let viewerLoaded = false;
   let query = session.query;
@@ -71,6 +72,7 @@
 
   async function load() {
     const seq = ++loadSeq;
+    refreshError = '';
     try {
       const data = await fetchAllAttachments();
       if (seq !== loadSeq) return;
@@ -84,6 +86,7 @@
       if (seq !== loadSeq) return;
       console.error('Failed to load attachments:', error);
       if (items.length === 0) status = 'error';
+      else refreshError = $localizedText.attachments.loadFailed;
     } finally {
       if (seq === loadSeq) emitReady();
     }
@@ -221,6 +224,7 @@
       const result = await deleteAttachmentsRequest(paths);
       const moved = new Set(result.trashed || []);
       items = items.filter((item) => !moved.has(item.path));
+      setViewCache('attachments', { items, lockedNotes });
       selected = new Set([...selected].filter((path) => !moved.has(path)));
       viewing = null;
       const rest = paths.length - moved.size;
@@ -331,18 +335,25 @@
     <div class="space-y-2">
       <div class="mb-6">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.attachments.title}</h1>
-        <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.attachments.hint}</p>
+        <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{isCloud ? ($localizedText.attachments.cloudHint || $localizedText.attachments.hint) : $localizedText.attachments.hint}</p>
       </div>
       <SearchField bind:value={query} bind:inputEl={queryEl} on:input={narrowed} on:clear={() => { narrowed(); queryEl?.focus(); }} placeholder={$localizedText.attachments.search} label={$localizedText.attachments.search} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" data-testid="attachments-query" />
     </div>
 
+    {#if refreshError}
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+        <span>{refreshError}</span>
+        <Button variant="secondary" size="sm" type="button" data-testid="attachments-retry" on:click={load} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.retry}</Button>
+      </div>
+    {/if}
+
     {#if status === 'loading'}
       <PageLoader label={$localizedText.attachments.loading} />
     {:else if status === 'error'}
-      <p role="alert" class="flex items-center gap-4 text-xs text-[var(--red-text)]">
-        {$localizedText.attachments.loadFailed}
-        <Button variant="text" size="sm" type="button" data-testid="attachments-retry" on:click={() => { status = 'loading'; load(); }} class="min-h-8 max-sm:min-h-11">{$localizedText.attachments.retry}</Button>
-      </p>
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+        <span>{$localizedText.attachments.loadFailed}</span>
+        <Button variant="secondary" size="sm" type="button" data-testid="attachments-retry" on:click={() => { status = 'loading'; load(); }} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.retry}</Button>
+      </div>
     {:else if items.length === 0}
       <EmptyState title={$localizedText.attachments.emptyTitle} hint={$localizedText.attachments.empty} />
     {:else}
@@ -355,7 +366,7 @@
         {#if names.size > 0}
           <FilterChip class="max-sm:min-h-9 font-normal normal-case tracking-normal {filter === 'duplicates' ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}" active={filter === 'duplicates'} data-testid="attachments-filter-duplicates" on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}>{$localizedText.attachments.filterDuplicates}</FilterChip>
         {/if}
-        <FieldControl as="select" aria-label={$localizedText.attachments.kindLabel} data-testid="attachments-kind" bind:value={$attachmentsKind} on:change={narrowed} class="!w-auto" options={[
+        <FieldControl as="select" variant="boxed" size="sm" aria-label={$localizedText.attachments.kindLabel} data-testid="attachments-kind" bind:value={$attachmentsKind} on:change={narrowed} class="!w-auto appearance-none cursor-pointer select-chevron" options={[
           { value: 'all', label: $localizedText.attachments.kindAll },
           { value: 'image', label: $localizedText.attachments.kindImage },
           { value: 'pdf', label: $localizedText.attachments.kindPdf },
@@ -366,7 +377,7 @@
         <Button variant="secondary" size="sm" data-testid="attachments-folder" aria-haspopup="dialog" aria-label={$localizedText.attachments.folderLabel} class="max-w-[14rem] normal-case" on:click={() => { folderPickerOpen = true; }}>
           <span class="truncate">{folder ? folderTail(folder) : $localizedText.attachments.folderAll}</span>
         </Button>
-        <FieldControl as="select" aria-label={$localizedText.attachments.sortLabel} data-testid="attachments-sort" bind:value={$attachmentsSort} on:change={narrowed} class="!w-auto" options={[
+        <FieldControl as="select" variant="boxed" size="sm" aria-label={$localizedText.attachments.sortLabel} data-testid="attachments-sort" bind:value={$attachmentsSort} on:change={narrowed} class="!w-auto appearance-none cursor-pointer select-chevron" options={[
           { value: 'new', label: $localizedText.attachments.sortNew },
           { value: 'size', label: $localizedText.attachments.sortSize },
           { value: 'name', label: $localizedText.attachments.sortName },
@@ -380,26 +391,24 @@
       {#if lockedNotes > 0}
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.lockedHint}</p>
       {/if}
-      {#if lockedNotes === 0}
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-0 text-xs text-[var(--text-tertiary)]">
-          {#if unusedItems.length > 0}
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-0 text-xs text-[var(--text-tertiary)]">
+        {#if lockedNotes === 0 && unusedItems.length > 0}
           <Button variant="text" size="sm" type="button" data-testid="attachments-review-unused" on:click={reviewUnused} class="min-h-8 max-sm:min-h-11 !px-0 font-medium normal-case tracking-normal">{$localizedText.attachments.reviewUnused}</Button>
           <span data-testid="attachments-unused-summary">{$localizedText.attachments.unusedSummary(unusedItems.length, formatAttachmentSize(unusedSize, $locale))}</span>
           {#if !selecting}
             <Button variant="text" size="sm" type="button" data-testid="attachments-select" on:click={() => { selecting = true; }} class="min-h-8 max-sm:min-h-11 !px-0 font-medium normal-case tracking-normal">{$localizedText.attachments.select}</Button>
           {/if}
-          {/if}
-          <!-- Alone in its row it read as a section title above the grid; the icon and the right edge make it a button. -->
-          <Button variant="text" size="sm" type="button" data-testid="attachments-trash-open" aria-haspopup="dialog" on:click={openTrash} class="ml-auto min-h-8 max-sm:min-h-11 !px-0 font-medium normal-case tracking-normal"><Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.attachments.removed}</Button>
-        </div>
-      {/if}
+        {/if}
+        <!-- Alone in its row it read as a section title above the grid; the icon and the right edge make it a button. -->
+        <Button variant="text" size="sm" type="button" data-testid="attachments-trash-open" aria-haspopup="dialog" on:click={openTrash} class="ml-auto min-h-8 max-sm:min-h-11 !px-0 font-medium normal-case tracking-normal"><Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.attachments.removed}</Button>
+      </div>
 
       {#if selecting}
         <div class="rounded-ui sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-3 py-2 text-xs" data-testid="attachments-selection-bar">
           {#if confirming}
             <span class="min-w-0 flex-1">{$localizedText.attachments.confirmTrash(selectedItems.length, formatAttachmentSize(selectedSize, $locale))}</span>
             <Button variant="text" size="sm" type="button" on:click={() => { confirming = false; }} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.confirmNo}</Button>
-            <Button variant="text" size="sm" type="button" data-testid="attachments-confirm" disabled={busy} on:click={() => trash(selectedItems.map((item) => item.path))} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.confirmYes}</Button>
+            <Button variant="text" size="sm" type="button" data-testid="attachments-confirm" disabled={busy} on:click={() => trash(selectedItems.map((item) => item.path))} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal !text-[var(--red-text)]">{$localizedText.attachments.confirmYes}</Button>
           {:else}
             <span class="mr-auto text-[var(--text-secondary)]" data-testid="attachments-selected">{$localizedText.attachments.selected(selectedItems.length, formatAttachmentSize(selectedSize, $locale))}</span>
             <Button variant="text" size="sm" type="button" data-testid="attachments-select-unused" on:click={() => { selected = new Set(unusedShown.map((item) => item.path)); }} class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal">{$localizedText.attachments.selectUnusedShown(unusedShown.length)}</Button>
@@ -518,8 +527,9 @@
     role="status"
     data-testid="attachments-notice"
     on:mouseenter={() => { toastHover = true; clearTimeout(noticeTimer); }}
-    on:mouseleave={() => { toastHover = false; noticeTimer = setTimeout(() => { notice = null; }, 6000); }}
+    on:mouseleave={() => { toastHover = false; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { notice = null; }, 6000); }}
     on:focusin={() => clearTimeout(noticeTimer)}
+    on:focusout={() => { if (!toastHover) { clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { notice = null; }, 6000); } }}
     class="rounded-ui safe-toast-bottom fixed inset-x-4 z-[120] mx-auto flex max-w-xl flex-wrap items-center gap-3 border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-xs text-[var(--text-secondary)] shadow-2xl"
   >
     <span class="min-w-0 flex-1">{notice.text}</span>
@@ -576,7 +586,7 @@
   <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={viewing.name.length > 48 ? `${viewing.name.slice(0, 30)}…${viewing.name.slice(-14)}` : viewing.name} widthClass="w-[min(94vw,56rem)]" on:close={() => { viewing = null; zoomed = false; }}>
     <div class="space-y-4" data-testid="attachment-viewer">
       <div class="relative">
-        <div class="flex min-h-[40vh] max-h-[55vh] justify-center bg-[var(--bg-secondary)] {viewing.kind === 'pdf' || (viewerAspect < 0.5 && !zoomed) ? 'items-start overflow-y-auto' : zoomed ? 'items-center overflow-auto' : 'items-center overflow-hidden'}" data-testid="attachment-stage">
+        <div class="rounded-ui flex min-h-[40vh] max-h-[55vh] justify-center bg-[var(--bg-secondary)] {viewing.kind === 'pdf' || (viewerAspect < 0.5 && !zoomed) ? 'items-start overflow-y-auto' : zoomed ? 'items-center overflow-auto' : 'items-center overflow-hidden'}" data-testid="attachment-stage">
           {#if !isPicture(viewing)}
             <div class="flex flex-col items-center gap-3 p-8 text-center" data-testid="attachment-file-stage">
               {#if viewing.kind === 'video'}<Video size="24" strokeWidth="1.7" aria-hidden="true" />
@@ -616,7 +626,7 @@
           <ul class="max-h-40 overflow-y-auto" data-testid="attachment-viewer-notes">
             {#each viewing.usedBy as note (note.path)}
               <li>
-                <Button variant="text" size="sm" type="button" class="min-h-8 max-sm:min-h-11" on:click={() => { const target = note; viewing = null; openNote(target); }}>{note.title}{#if note.via === 'name'} <span class="ml-1 text-xs text-[var(--text-tertiary)]" title={$localizedText.attachments.byNameHint}>({$localizedText.attachments.byName})</span>{/if}</Button>
+                <Button variant="quiet" size="sm" type="button" class="min-h-8 max-sm:min-h-11 font-medium normal-case tracking-normal" on:click={() => { const target = note; viewing = null; openNote(target); }}>{note.title}{#if note.via === 'name'} <span class="ml-1 text-xs text-[var(--text-tertiary)]" title={$localizedText.attachments.byNameHint}>({$localizedText.attachments.byName})</span>{/if}</Button>
               </li>
             {/each}
           </ul>
@@ -626,7 +636,9 @@
         {#if isUnused(viewing)}
           <Button variant="danger" size="md" data-testid="attachment-trash" disabled={busy} on:click={() => trash([viewing.path])}>{$localizedText.attachments.moveToTrash(1)}</Button>
         {/if}
-        <a href={rawUrl(viewing)} target="_blank" rel="noopener" class="inline-flex min-h-9 items-center font-bold text-[var(--text-primary)] transition hover:opacity-60">{$localizedText.attachments.open}</a>
+        {#if isPicture(viewing)}
+          <a href={rawUrl(viewing)} target="_blank" rel="noopener noreferrer" class="inline-flex min-h-9 items-center font-bold text-[var(--text-primary)] transition hover:opacity-60">{$localizedText.attachments.open}</a>
+        {/if}
         <Button variant="text" size="md" data-testid="attachment-copy" on:click={() => copyEmbed(viewing)}>{copied ? $localizedText.attachments.copied : $localizedText.attachments.copyEmbed}</Button>
       </div>
     </div>

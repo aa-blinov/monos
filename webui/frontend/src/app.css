@@ -49,6 +49,18 @@
   opacity: 0.52;
 }
 
+/* @monos/ui Button emits wide letter-spacing and secondary adds font-normal;
+   Tailwind emits them after tracking-normal and font-medium in the stylesheet.
+   Match with element+class specificity (0,2,0) so utility overrides win cleanly. */
+:is(button, a).tracking-normal,
+:is(button, a).normal-case:not([class*="tracking-["]) {
+  letter-spacing: 0em;
+}
+
+:is(button, a).font-medium {
+  font-weight: 500;
+}
+
 .monos-auth-fields input {
   background-color: var(--bg-primary);
 }
@@ -265,6 +277,11 @@ button, a, input, select, textarea, summary,
   transition: none !important;
 }
 
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg-tertiary) transparent;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -280,6 +297,10 @@ button, a, input, select, textarea, summary,
 
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-[var(--text-muted)];
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .font-serif {
@@ -802,7 +823,6 @@ textarea::placeholder,
 }
 
 .safe-footer-bar {
-  height: calc(2.75rem + var(--safe-bottom));
   min-height: calc(2.75rem + var(--safe-bottom));
   padding-bottom: var(--safe-bottom);
   padding-left: max(0.5rem, var(--safe-left));
@@ -842,7 +862,6 @@ textarea::placeholder,
   }
 
   .safe-footer-bar {
-    height: calc(3rem + var(--safe-bottom));
     min-height: calc(3rem + var(--safe-bottom));
   }
 
@@ -864,13 +883,11 @@ textarea::placeholder,
 
 @media (max-width: 639px) and (max-height: 480px) {
   .safe-footer-bar {
-    height: calc(2.75rem + var(--safe-bottom));
     min-height: calc(2.75rem + var(--safe-bottom));
   }
 }
 
 :root[data-keyboard] .safe-footer-bar {
-  height: calc(2.75rem + var(--safe-bottom));
   min-height: calc(2.75rem + var(--safe-bottom));
 }
 
@@ -918,6 +935,16 @@ textarea::placeholder,
   padding-top: var(--safe-top);
   padding-left: calc(1rem + var(--window-inset-left, 0px) + var(--safe-left));
   padding-right: calc(1rem + var(--window-inset-right, 0px) + var(--safe-right));
+}
+
+[data-has-tabs="true"] .window-editor-bar {
+  padding-top: 0;
+}
+
+@media (hover: hover) {
+  .note-card:hover {
+    border-color: color-mix(in srgb, var(--monos-cta) 50%, var(--monos-card-border));
+  }
 }
 
 @media (max-width: 380px) {

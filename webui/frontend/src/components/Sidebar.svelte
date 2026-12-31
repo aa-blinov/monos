@@ -283,6 +283,7 @@
   // menu opens, so the item says whether it will add the mark or take it off.
   let contextFavorite = false;
   let contextFavoritePath = '';
+  let contextMenuOpener = null;
   let pendingDelete = null;
   let contextMenuEl = null;
   let contextMenuPos = { x: 0, y: 0 };
@@ -299,9 +300,15 @@
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       items[index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length].focus();
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Home') {
       event.preventDefault();
-      contextMenu.show = false;
+      items[0].focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1].focus();
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      closeContextMenu({ restoreFocus: true });
     }
   }
 
@@ -333,6 +340,8 @@
   let selectedPaths = new Set();
   let showBulkTagPrompt = false;
   let bulkTagValue = '';
+  let bulkTagInputEl = null;
+  let folderNameInputEl = null;
   let bulkBusy = false;
   let bulkError = '';
   let bulkTagPaths = [];
@@ -1048,6 +1057,7 @@
 
   function handleRightClick(event) {
     const { x, y, path, name, isDir, byKeyboard = false } = event.detail;
+    contextMenuOpener = typeof document !== 'undefined' ? document.activeElement : null;
     const selectionPaths = selectedContextPaths(path, isDir);
     if (selectionPaths.length === 0) clearSelectedNotes();
     if (typeof window !== 'undefined') {
@@ -1086,6 +1096,7 @@
   function handleBackgroundRightClick(e) {
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
+    contextMenuOpener = typeof document !== 'undefined' ? document.activeElement : null;
     if (typeof window !== 'undefined') {
       contextMenuPos = computeContextMenuPosition({
         x: e.clientX,
@@ -1100,8 +1111,15 @@
     contextMenu = { show: true, x: e.clientX, y: e.clientY, targetPath: 'notes', targetName: 'notes', isDir: true, selectionPaths: [] };
   }
 
-  function closeContextMenu() {
+  function closeContextMenu({ restoreFocus = false } = {}) {
     contextMenu.show = false;
+    if (restoreFocus && contextMenuOpener?.focus) {
+      const target = contextMenuOpener;
+      contextMenuOpener = null;
+      tick().then(() => target.focus());
+    } else if (!restoreFocus) {
+      contextMenuOpener = null;
+    }
   }
 
   // «Показать в Finder» есть только в приложении для компьютера: там оболочка умеет открыть папку.
@@ -1124,6 +1142,7 @@
       dispatch('openCreateNote', { category: categoryPath });
     } else if (action === 'newFolder') {
       newFolderName = categoryPath;
+      newFolderNameInput = '';
       folderError = '';
       showCreateFolderModal = true;
     } else if (action === 'shareFolder') {
@@ -1418,7 +1437,7 @@
       await loadTree();
       dispatch('bulkTagged', { tag, changed: result?.changed?.length ?? 0, missing: result?.missing?.length ?? 0 });
     } catch (err) {
-      error = err?.message || String(err);
+      bulkError = err?.message || String(err);
     } finally {
       bulkBusy = false;
     }
@@ -1441,14 +1460,26 @@
     }
   }
 
+  let initialReadyEmitted = false;
+  function emitSidebarReady() {
+    if (initialReadyEmitted) return;
+    initialReadyEmitted = true;
+    dispatch('ready');
+  }
+  $: treeSelectedPath = (currentPlace || isDashboard || settingsOpen) ? null : selectedPath;
+
   onMount(() => {
     // Пины из прежнего localStorage переезжают в файлы один раз.
     migrateLegacyPins().catch(() => {});
-    loadTree();
+    const treePromise = loadTree();
     loadDirectories();
     if (!isCloudSidebar) loadTags();
     void loadSavedSearches();
-    if (isCloudSidebar) void refreshShares();
+    if (isCloudSidebar) {
+      void Promise.allSettled([treePromise, refreshShares()]).then(emitSidebarReady);
+    } else {
+      void Promise.resolve(treePromise).finally(emitSidebarReady);
+    }
     window.addEventListener('click', closeContextMenu);
     window.addEventListener('dragend', resetDragOver);
     return () => {
@@ -1489,7 +1520,7 @@
             <IconButton
               bare
               on:click={() => dispatch('toggleSidebar')}
-              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+              class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
               label={$localizedText.sidebar.close}
             >
               <Icon.X class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
@@ -1502,7 +1533,7 @@
               bare
               data-testid="sidebar-search-btn"
               on:click={() => { dispatch('openQuickSwitcher'); dispatch('toggleSidebar'); }}
-              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+              class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
               label={$locale === 'ru' ? 'Поиск' : 'Search'}
             >
               <Search size="16" strokeWidth="1.7" aria-hidden="true" />
@@ -1511,7 +1542,7 @@
               bare
               data-testid="tree-new-note"
               on:click={() => { dispatch('openCreateNote'); dispatch('toggleSidebar'); }}
-              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-[var(--text-primary)] transition hover:bg-[var(--bg-secondary)]"
+              class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-[var(--text-primary)] transition hover:bg-[var(--bg-secondary)]"
               label={$localizedText.app.board.newNoteAria}
             >
               <SquarePen size="16" strokeWidth="1.7" aria-hidden="true" />
@@ -1612,6 +1643,22 @@
 
       <!-- Scrollable middle: Pinned, Sections, Workspace -->
       <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
+        {#if isLoading && !tree}
+          <div class="monos-loader-fade space-y-3 px-3 py-3" role="status">
+            <div class="h-4 w-1/3 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_12%,transparent)]"></div>
+            <div class="space-y-2">
+              <div class="h-4 w-4/5 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+              <div class="h-4 w-2/3 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+              <div class="h-4 w-3/4 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+            </div>
+            <div class="h-4 w-2/5 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_12%,transparent)] pt-2"></div>
+            <div class="space-y-2">
+              <div class="h-4 w-3/5 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+              <div class="h-4 w-1/2 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+            </div>
+            <span class="sr-only">{$localizedText.sidebar.loading}</span>
+          </div>
+        {:else}
         {#if $pinnedNotes.length > 0}
           <div class="mt-2">
             <button
@@ -1667,7 +1714,7 @@
               type="button"
               aria-expanded={sectionsExpanded}
               on:click={() => { sectionsExpanded = !sectionsExpanded; }}
-              class="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] lg:h-7"
+              class="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] lg:h-7"
             >
               <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {sectionsExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
               <span class="truncate">{$locale === 'ru' ? 'Разделы' : 'Sections'}</span>
@@ -1722,7 +1769,7 @@
                         size="sm"
                         type="button"
                         data-testid="sidebar-empty-create"
-                        class="mt-1 self-end !px-0"
+                        class="mt-1 self-end !px-0 font-medium normal-case tracking-normal"
                         on:click={() => dispatch('openCreateNote')}
                       >
                         {$localizedText.sidebar.emptyAction}
@@ -1732,7 +1779,7 @@
                     {#each filteredTree.children || [] as node (node.path)}
                       <FileTree
                         {node}
-                        {selectedPath}
+                        selectedPath={treeSelectedPath}
                         {selectedPaths}
                         {expandedPaths}
                         {sharedFolders}
@@ -1782,7 +1829,7 @@
               type="button"
               aria-expanded={workspaceExpanded}
               on:click={() => { workspaceExpanded = !workspaceExpanded; }}
-              class="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] lg:h-7"
+              class="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] lg:h-7"
             >
               <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {workspaceExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
               <span class="truncate">{$locale === 'ru' ? 'Пространство' : 'Workspace'}</span>
@@ -1973,6 +2020,7 @@
                     </svelte:fragment>
                     <span class="truncate">{$localizedText.sidebar.templates}</span>
                   </SidebarItem>
+                  <div role="separator" class="mx-2 my-1 border-t border-[var(--border-subtle)]"></div>
                   <SidebarItem
                     active={currentPlace === 'openTrash'}
                     data-testid="open-trash"
@@ -1994,6 +2042,7 @@
             </div>
           {/if}
         </div>
+        {/if}
       </div>
 
       {#if error}
@@ -2001,9 +2050,9 @@
           <p class="text-xs leading-relaxed text-[var(--red-text)]">{error}</p>
           <div class="flex shrink-0 items-center gap-1">
             {#if !tree}
-              <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; isLoading = true; void loadTree(); }}>{$localizedText.cloud.retry}</Button>
+              <Button variant="text" size="sm" class="shrink-0 font-medium normal-case tracking-normal" on:click={() => { error = ''; isLoading = true; void loadTree(); }}>{$localizedText.cloud.retry}</Button>
             {/if}
-            <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; }}>{$localizedText.modal.close}</Button>
+            <Button variant="text" size="sm" class="shrink-0 font-medium normal-case tracking-normal" on:click={() => { error = ''; }}>{$localizedText.modal.close}</Button>
           </div>
         </div>
       {/if}
@@ -2486,12 +2535,14 @@
       ? $localizedText.sidebar.modals.tagSelectedTitle(bulkTagPaths.length)
       : $localizedText.sidebar.context.addTag}
     widthClass="w-[min(94vw,28rem)]"
+    initialFocus={bulkTagInputEl}
     closeOnEscape={true}
     on:close={() => showBulkTagPrompt = false}
   >
     <div class="space-y-3">
       <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.modals.tagHint}</p>
       <FieldControl
+        bind:inputEl={bulkTagInputEl}
         data-testid="bulk-tag-input"
         variant="boxed"
         size="md"
@@ -2544,10 +2595,10 @@
 
 <!-- Create Folder Modal -->
 {#if showCreateFolderModal}
-  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.modals.newSection} closeOnEscape={true} on:close={() => showCreateFolderModal = false}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.modals.newSection} initialFocus={folderNameInputEl} closeOnEscape={true} on:close={() => showCreateFolderModal = false}>
       <div>
         <label for="folder-name" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.modals.folderName}</label>
-        <FieldControl id="folder-name" variant="boxed" size="md" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { if (e.key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showCreateFolderModal = false; } }} />
+        <FieldControl bind:inputEl={folderNameInputEl} id="folder-name" variant="boxed" size="md" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { if (e.key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showCreateFolderModal = false; } }} />
         {#if folderNameProblem && folderNameProblem !== 'empty'}
           <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(folderNameProblem)}</p>
         {:else if folderError}
@@ -2637,7 +2688,7 @@
               as="select"
               id="template-category"
               bind:value={templateCategory}
-              class="appearance-none cursor-pointer"
+              class="appearance-none cursor-pointer select-chevron"
               options={templateDirectoryList.map((dir) => ({ value: dir, label: dir || $localizedText.sidebar.modals.root }))}
             />
             {#if templateCategory && !directoryList.includes(templateCategory)}

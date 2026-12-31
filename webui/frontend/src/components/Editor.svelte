@@ -237,10 +237,14 @@
       sidebarBeforeFocus = null;
     }
   }
-  // Opened in text mode: the sidebar stays away from the first frame.
+  // Opened in text mode: collapse synchronously so the sidebar never flashes on frame 0.
+  if (focusMode && typeof window !== 'undefined') {
+    sidebarBeforeFocus = get(sidebarOpen);
+    setSidebarOpen(false);
+  }
   onMount(() => {
     if (!focusMode) return undefined;
-    sidebarBeforeFocus = get(sidebarOpen);
+    if (sidebarBeforeFocus === null) sidebarBeforeFocus = get(sidebarOpen);
     setSidebarOpen(false);
     return undefined;
   });
@@ -403,13 +407,24 @@
   // 'category' | 'tags' | 'due' | 'related' | 'color' | null. The open/close sequencing lives in
   // the tested controller (lib/property-panels.js); this mirror keeps the reactive readers unchanged.
   const propertyPanels = createPropertyPanelController({
-    onBeforeClose: (panel) => { if (panel === 'due' && dueFocused) commitDueText(); },
+    onBeforeClose: (panel) => {
+      if (panel === 'due' && dueFocused) commitDueText();
+      if (typeof document !== 'undefined') {
+        const active = document.activeElement;
+        if (active?.closest?.('[data-testid="property-panel"]')) active.blur?.();
+      }
+    },
     onClose: (panel, restoreFocus) => {
       dueFocused = false;
       dueInvalid = false;
       // Category/related bind their button element through the kit Button; tags/due are kit
       // IconButtons (no node handed out), found by their test ids instead.
-      if (restoreFocus) (propertyTriggers[panel] ?? document.querySelector(`[data-testid="property-${panel}-button"]`))?.focus();
+      if (restoreFocus) {
+        const fallback = panel === 'properties'
+          ? document.querySelector('[data-testid="property-add-field"]')
+          : document.querySelector(`[data-testid="property-${panel}-button"]`);
+        (propertyTriggers[panel] ?? fallback)?.focus();
+      }
     },
   });
   $: propertyPanel = $propertyPanels;
@@ -1011,9 +1026,9 @@
   }
 
   // Окошко над нижней панелью. На телефоне это широкая шторка над той же панелью.
-  const panelClass = 'mobile-property-panel absolute bottom-full left-0 z-30 mb-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:w-auto';
-  const cloudPanelClass = 'mobile-property-panel absolute top-full left-0 sm:!left-0 sm:!right-auto z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
-  const cloudRightPanelClass = 'mobile-property-panel absolute top-full right-0 z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
+  const panelClass = 'mobile-property-panel absolute bottom-full left-0 z-30 mb-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:z-40 max-sm:w-auto';
+  const cloudPanelClass = 'mobile-property-panel absolute top-full left-0 sm:!left-0 sm:!right-auto z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:z-40 max-sm:mt-0 max-sm:w-auto';
+  const cloudRightPanelClass = 'mobile-property-panel absolute top-full right-0 z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:z-40 max-sm:mt-0 max-sm:w-auto';
   const panelLabelClass = 'mb-2 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]';
   function richEditorBody(noteContent) {
     return splitFrontmatter(noteContent).body;
@@ -1145,6 +1160,10 @@
 
   function finishTitle() {
     // Enter moves on to the text, as in a document: the title is done.
+    if (rawMode || splitMode) {
+      document.querySelector('[data-testid="raw-source"]')?.focus?.();
+      return;
+    }
     richEditor?.focusStart?.();
   }
 
@@ -2717,7 +2736,7 @@
           graph={graphLayout}
           mentions={unlinkedMentions}
           mentionFailed={linkMentionFailed}
-          panelClass={panelClass}
+          panelClass="{panelClass} sm:left-auto sm:right-0"
           labelClass={panelLabelClass}
           focusAction={focusFirstControl}
           on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
@@ -2832,7 +2851,7 @@
           <span class="relative inline-flex">
             <MessageSquare size="16" strokeWidth="1.7" aria-hidden="true" />
             {#if commentsCount > 0}
-              <span class="absolute -right-2 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
+              <span class="absolute -right-2 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-ui px-1 bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
             {/if}
           </span>
           <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$locale === 'ru' ? 'Комментарии' : 'Comments'}</span>

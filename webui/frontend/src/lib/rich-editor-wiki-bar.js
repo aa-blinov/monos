@@ -47,6 +47,7 @@ export function createWikiBarController({
         geometry.coordsAtPos(link.from),
         geometry.coordsAtPos(link.to),
         geometry.barWidth,
+        geometry.barHeight,
       );
       set({ ...state, position });
     } catch {

@@ -57,6 +57,7 @@
   <h2 class="text-lg font-bold text-[var(--text-primary)]">{$localizedText.lock.lockedTitle}</h2>
   <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.lock.lockedHint}</p>
   <FieldControl
+    variant="boxed"
     type="password"
     bind:value={passphrase}
     disabled={busy}

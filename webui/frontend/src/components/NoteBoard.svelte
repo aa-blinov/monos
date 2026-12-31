@@ -100,7 +100,7 @@
   let viewMenuOpen = false;
   let viewMenuRoot = null;
   let boardWidth = !mobile && typeof window !== 'undefined'
-    ? Math.max(0, window.innerWidth - (getStore(sidebarOpen) ? getStore(sidebarWidth) : 0) - 96)
+    ? Math.min(1152, Math.max(0, window.innerWidth - (getStore(sidebarOpen) ? getStore(sidebarWidth) : 0) - (localMode ? 102 : 112)))
     : 0;
   const hydratedExcerptPaths = new Set();
 
@@ -432,7 +432,7 @@
             data-testid="board-view-menu"
             role="dialog"
             aria-label={$localizedText.app.board.viewLabel}
-            class="absolute left-0 top-full z-40 mt-2 w-[min(15rem,calc(100vw-2rem))] max-sm:inset-x-0 max-sm:w-auto space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-3 shadow-lg shadow-black/10"
+            class="absolute left-0 top-full z-40 mt-2 w-[min(15rem,calc(100vw-2rem))] max-sm:inset-x-0 max-sm:w-auto space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-3 shadow-overlay"
           >
             {#if caps.color || caps.tree}
               <div class="space-y-1">
@@ -566,14 +566,16 @@
           <Button variant="text" size="sm"
             type="button"
             data-testid="board-create-card"
-            class="{mobile ? 'h-14 flex-row gap-2 px-3' : 'h-44 flex-col gap-2 px-4 py-4 sm:px-4'} group flex w-full items-center justify-center overflow-hidden rounded-ui border border-dashed border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_18%,transparent)] text-center text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
+            class="{mobile ? 'h-14 flex-row gap-2 px-3' : 'h-48 flex-col gap-2 px-4 py-4 sm:px-4'} group flex w-full items-center justify-center overflow-hidden rounded-ui border border-dashed border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_18%,transparent)] text-center text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
             on:click={createNote}
           >
-            <span class="flex h-8 w-8 items-center justify-center rounded-ui border border-current">
-              <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-            </span>
-            <span class="block text-xs uppercase tracking-[0.12em]">
-              {$localizedText.app.homeActions.newNote.replace(/^\+\s*/, '')}
+            <span class="flex {mobile ? 'flex-row' : 'flex-col'} items-center justify-center gap-2">
+              <span class="flex h-8 w-8 items-center justify-center rounded-ui border border-current">
+                <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+              </span>
+              <span class="block text-xs normal-case tracking-normal font-medium">
+                {$localizedText.app.homeActions.newNote.replace(/^\+\s*/, '')}
+              </span>
             </span>
           </Button>
         {/if}

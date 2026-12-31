@@ -186,13 +186,23 @@
     void reload();
     return () => { mq?.removeEventListener?.('change', syncPhone); };
   });
+  function handleInboxTabKeydown(event) {
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'Home' || event.key === 'End';
+    if (!next) return;
+    event.preventDefault();
+    if (event.key === 'Home') filter = 'unread';
+    else if (event.key === 'End') filter = 'all';
+    else filter = filter === 'unread' ? 'all' : 'unread';
+    const targetId = filter === 'unread' ? 'inbox-tab-unread' : 'inbox-tab-all';
+    event.currentTarget?.querySelector?.(`[data-testid="${targetId}"]`)?.focus?.();
+  }
 </script>
 
 <div class="flex h-full w-full flex-col" data-testid="inbox-view">
   <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">
+    <h1 class="font-serif text-3xl font-bold tracking-tight text-[var(--text-primary)]">
       {labels.title}
     </h1>
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -202,13 +212,13 @@
           <span>{labels.markAll}</span>
         </Button>
       {/if}
-      <div class="inline-flex items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+      <div class="inline-flex items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist" aria-label={labels.title} tabindex="-1" on:keydown={handleInboxTabKeydown}>
         <button
           type="button"
           role="tab"
           aria-selected={filter === 'unread'}
           data-testid="inbox-tab-unread"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'unread' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'unread' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = 'unread'; }}
         >
           <span>{labels.unreadTab}</span>
@@ -219,7 +229,7 @@
           role="tab"
           aria-selected={filter === 'all'}
           data-testid="inbox-tab-all"
-          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'all' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'all' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = 'all'; }}
         >
           <span>{labels.allTab}</span>
@@ -257,7 +267,7 @@
         {@const initial = collabDisplayName(item.actorEmail || '?').slice(0, 1).toUpperCase()}
         {@const snippet = excerptOf(item)}
         <div
-          class="flex items-start gap-3 rounded-ui border border-[var(--border-subtle)] px-4 py-3 transition {item.readAt ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)]' : 'bg-[var(--bg-primary)]'}"
+          class="flex items-start gap-3 rounded-ui border border-[var(--border-subtle)] px-4 py-3 transition hover:bg-[var(--bg-secondary)] {item.readAt ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)]' : 'bg-[var(--bg-primary)]'}"
           data-testid="inbox-item"
           data-unread={item.readAt ? 'false' : 'true'}
         >
@@ -268,7 +278,7 @@
           >{initial}</span>
           <button
             type="button"
-            class="min-w-0 flex-1 space-y-1 text-left"
+            class="min-w-0 flex-1 space-y-1 rounded-ui text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)]"
             on:click={() => openNotification(item)}
           >
             <div class="flex items-center gap-2">

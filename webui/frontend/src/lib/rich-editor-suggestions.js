@@ -81,11 +81,17 @@ export function computeMenuPosition({ surface, anchor, caret, menuWidth, menuHei
   const below = caret.bottom - surface.top + gap;
   const above = caret.top - surface.top - menuHeight - gap;
   const fitsBelow = below + menuHeight <= surface.height - edge;
-  const top = fitsBelow || above < edge ? below : above;
-  // A long list under the last line it can fit: rather than slide up over the text it belongs to, the menu
-  // keeps the place under the caret and scrolls what does not fit.
   const roomBelow = surface.height - edge - below;
-  const maxHeight = top === below && menuHeight > roomBelow ? roomBelow : null;
+  const roomAbove = caret.top - surface.top - gap - edge;
+  const openAbove = !fitsBelow && (above >= edge || roomAbove > roomBelow);
+  const top = openAbove ? above : below;
+  // A long list under the last line it can fit: rather than slide up over the text it belongs to, the menu
+  // keeps its place and scrolls what does not fit.
+  const maxHeight = !openAbove && menuHeight > roomBelow
+    ? Math.max(0, roomBelow)
+    : openAbove && menuHeight > roomAbove
+      ? Math.max(0, roomAbove)
+      : null;
   // A capped menu stays where it is; one that fits is only pulled up when it would leave the surface.
   const clampedTop = maxHeight === null
     ? Math.min(Math.max(edge, top), Math.max(edge, surface.height - menuHeight - edge))
@@ -297,11 +303,23 @@ export function createWikiSuggestionController() {
   };
 }
 
-/** Where the wiki-link bar stands: its left edge at the link's start (clamped inside the surface), just below the link line. */
-export function wikiBarPositionFor(surface, start, end, barWidth) {
+/** Where the wiki-link bar stands: its left edge at the link's start (clamped inside the surface), below or above the link line. */
+export function wikiBarPositionFor(surface, start, end, barWidth, barHeight = 44) {
+  const edge = 8;
+  const gap = 6;
+  const left = Math.max(edge, Math.min(start.left - surface.left, Math.max(edge, surface.width - barWidth - edge)));
+  const below = Math.max(start.bottom, end.bottom) - surface.top + gap;
+  if (!Number.isFinite(surface.height)) {
+    return { left, top: Math.max(edge, below) };
+  }
+  const above = Math.min(start.top, end.top) - surface.top - barHeight - gap;
+  const roomBelow = surface.height - edge - below;
+  const roomAbove = Math.min(start.top, end.top) - surface.top - gap - edge;
+  const useAbove = roomBelow < barHeight && roomAbove > roomBelow;
+  const rawTop = useAbove ? above : below;
   return {
-    left: Math.max(8, Math.min(start.left - surface.left, surface.width - barWidth - 8)),
-    top: Math.max(start.bottom, end.bottom) - surface.top + 6,
+    left,
+    top: Math.max(edge, Math.min(rawTop, Math.max(edge, surface.height - barHeight - edge))),
   };
 }
 

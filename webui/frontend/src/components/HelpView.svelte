@@ -91,9 +91,9 @@
   // "/" focuses the search from anywhere in the Help; Esc in the search clears it.
   function helpKeys(event) {
     if (event.key === 'Escape' && query) { query = ''; return; }
-    if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.target?.closest?.('input, textarea, select, [contenteditable]')) {
+    if (event.key === '/' && wide() && !event.metaKey && !event.ctrlKey && !event.target?.closest?.('input, textarea, select, [contenteditable]')) {
       event.preventDefault();
-      if (wide()) searchField?.focus();
+      searchField?.focus();
     }
   }
 
@@ -196,7 +196,7 @@
   <!-- On a phone the sections sit in one scrolling row under the search: there is no side list there. The arrow says
        that the row continues, because a clipped last chip alone read as a broken tab strip. -->
   <div class="sticky top-0 z-10 md:hidden">
-    <nav class="relative flex gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-2 pr-16" bind:this={chipsEl} aria-label={$localizedText.help.sections} data-testid="help-chips" on:scroll={updateChipsOverflow}>
+    <nav class="relative flex gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-2 {chipsOverflow ? 'pr-16' : ''}" bind:this={chipsEl} aria-label={$localizedText.help.sections} data-testid="help-chips" on:scroll={updateChipsOverflow}>
       {#each sections as section (section.id)}
         <FilterChip
           active={activeSection === section.id && !query}
@@ -315,7 +315,7 @@
   .help-body :global(strong) { color: var(--text-primary); }
   .help-body :global(code) { background: var(--bg-secondary); padding: var(--ui-space-hair) var(--ui-space-field); border-radius: var(--radius); font-size: 0.85em; color: var(--text-primary); }
   .help-body :global(table) { margin: 0 0 var(--ui-space-input); border-collapse: collapse; font-size: 0.8125rem; }
-  @media (max-width: 639px) { .help-body :global(table) { display: block; overflow-x: auto; max-width: 100%; } }
+  @media (max-width: 1023px) { .help-body :global(table) { display: block; overflow-x: auto; max-width: 100%; } }
   .help-body :global(th),
   .help-body :global(td) { border: 1px solid var(--border-subtle); padding: var(--ui-space-tight) var(--ui-space-input); text-align: left; color: var(--text-secondary); }
   .help-body :global(th) { color: var(--text-primary); background: var(--bg-secondary); }

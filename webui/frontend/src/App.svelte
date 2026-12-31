@@ -21,7 +21,7 @@
   import { Plus } from 'lucide-svelte';
 import { get } from 'svelte/store';
   import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
-  import { Button, FieldControl, IconButton, Modal, Spinner } from '@monos/ui';
+  import { Button, FieldControl, IconButton, Modal, Portal, Spinner } from '@monos/ui';
   import PageLoader from './components/PageLoader.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
@@ -38,7 +38,8 @@ import { get } from 'svelte/store';
   import { isSupportedLocale, localizedText, locale } from './lib/strings.js';
   import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
-  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
+  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, loadHomeRecentNotes, loadHomeTags, noteKey } from './lib/dashboard.js';
+  import { invalidateViewCache } from './lib/cloud/view-cache.js';
   import { getCloudClientId } from './lib/vault/cloud-adapter.js';
   import { isChunkLoadError, tryChunkReloadOnce } from './lib/chunk-reload.js';
 import { pickAndImport } from './lib/backup.js';
@@ -180,7 +181,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (routePath === '/map') return $localizedText.map?.title || '';
     if (routePath === '/favorites') return $localizedText.favorites?.title || '';
     if (routePath === '/attachments') return $localizedText.attachments?.title || '';
-    if (routePath === '/properties') return $localizedText.properties?.title || '';
+    if (routePath === '/properties') return $localizedText.properties?.tableTitle || $localizedText.properties?.title || '';
     if (routePath === '/templates') return $localizedText.sidebar?.templates || '';
     if (routePath === '/trash') return $localizedText.sidebar?.trash || '';
     return '';
@@ -356,6 +357,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     // Escape closes the narrow-window menu, unless the palette or a dialog already used it.
     if (e.key === 'Escape' && isMobile && $sidebarOpen && !e.defaultPrevented) {
       setSidebarOpen(false);
+      tick().then(() => document.querySelector('header button[aria-expanded], [data-testid="sidebar-toggle"]')?.focus?.());
       return;
     }
     const key = e.key.toLowerCase();
@@ -368,7 +370,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         showCreateNoteModal
         || $commandPaletteOpen
         || folderShareModal
-        || (typeof document !== 'undefined' && document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')),
+        || (typeof document !== 'undefined' && document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]')),
       );
       if (!hasOpenDialog && (e.key === '[' || e.code === 'BracketLeft') && caps.tree) {
         pendingGoAt = 0;
@@ -464,8 +466,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     // ⌘F ищет по тексту заметки; в терминале та же клавиша ищет по выводу.
     // ⌃⌘F — полный экран: системная клавиша macOS, ищет страница в этом случае нет.
     const inTerminal = Boolean(target?.closest?.('[data-testid="terminal-panel"]'));
+    const inRawSource = Boolean(typeof document !== 'undefined' && document.querySelector('[data-testid="raw-source"]'));
     const fullScreenKey = e.metaKey && e.ctrlKey;
-    if ((e.metaKey || e.ctrlKey) && key === 'f' && !e.shiftKey && !fullScreenKey && !inTerminal && $menuState.hasNote) {
+    if ((e.metaKey || e.ctrlKey) && key === 'f' && !e.shiftKey && !fullScreenKey && !inTerminal && !inRawSource && $menuState.hasNote) {
       e.preventDefault();
       editorAction.set('find');
     }
@@ -801,17 +804,18 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
   let bootCurtainActive = embedded;
   let bootRouteReady = false;
+  let bootSidebarReady = !caps.tree || localMode;
   let bootCurtainTimer = null;
   function markBootRouteReady() {
     bootRouteReady = true;
   }
   $: initialReady = unavailableRoute || activeSearchQuery || Boolean(viewLoadError)
     ? true
-    : routePath === '/'
+    : (routePath === '/'
       ? ($homeRecentLoaded || Boolean($homeRecentError))
       : activeViewKey
         ? (ASYNC_DATA_VIEWS.has(activeViewKey) ? bootRouteReady : Boolean(loadedViews[activeViewKey]))
-        : true;
+        : true) && (localMode || !caps.tree || bootSidebarReady);
   $: if (bootCurtainActive && initialReady) {
     bootCurtainActive = false;
     if (bootCurtainTimer) {
@@ -838,6 +842,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (routePath.startsWith('/notes/')) $noteView = 'list';
     // The note list is the one load every vault supports; the runtime adapter owns the request.
     void loadHomeRecentNotes();
+    if (caps.tags && routePath === '/') void loadHomeTags();
     // Everything below is a Local-product surface: each starts only with its capability (or in
     // Local mode), so a Cloud startup loads nothing but the list, routing, locale/theme and
     // responsive state — no menu-recent fetch, Git/conflict refresh, server preference sync,
@@ -924,6 +929,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             void sidebarComponent?.refreshShares?.();
             return;
           }
+          invalidateViewCache();
           void loadHomeRecentNotes({ queueIfBusy: true });
           void sidebarComponent?.loadTree?.();
         },
@@ -1647,6 +1653,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (detail.savedAt) lastSeenNoteSaveAt = detail.savedAt;
     if ((detail.id || detail.path) && detail.title) updateTabTitle(detail.id || detail.path, detail.title);
     dashboardNeedsRefresh = true;
+    if (!localMode) invalidateViewCache();
     if (caps.git) {
       // The note's own sync line: unsent at once, confirmed by the status a moment later.
       if (detail.path) markUnsent(detail.path);
@@ -1801,7 +1808,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       {/await}
     {/if}
 
-    <div class="flex flex-1 overflow-hidden relative {!localMode ? 'lg:bg-[var(--monos-substrate-bg)]' : ''}">
+    <div class="flex flex-1 overflow-hidden relative {!localMode ? 'lg:bg-[var(--monos-substrate-bg)]' : ''}" class:invisible={bootCurtainActive}>
       {#if caps.tree && isMobile && $sidebarOpen}
         <button
           transition:fade={{ duration: 150 }}
@@ -1814,7 +1821,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       {#if caps.tree}
       <nav
         aria-label={$localizedText.app.sidebarLabel}
-        class="{isMobile ? 'fixed inset-y-0 left-0 z-50 w-full flex flex-col' : 'relative shrink-0 flex flex-col'}
+        class="{isMobile ? 'fixed inset-y-0 left-0 z-50 w-full sm:w-80 sm:max-w-[85vw] flex flex-col' : 'relative shrink-0 flex flex-col'}
                {isMobile ? (sidebarDragX !== 0 ? 'transition-none' : 'transition-transform duration-200 ease-out') : ''}
                {!$sidebarOpen ? (isMobile ? '-translate-x-full' : 'w-0') : ''}
                overflow-hidden"
@@ -1827,6 +1834,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           bind:this={sidebarComponent}
           onPrefetch={prefetchView}
           on:navigate={handleNavigate}
+          on:ready={() => { bootSidebarReady = true; }}
           on:itemsDeleted={(event) => dropFromBoard(event.detail)}
           on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false, skipFlush: true })}
           on:openSettings={openSettings}
@@ -1905,7 +1913,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:openInbox={openInbox}
         />
         {/if}
-      <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none">
+      <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none" data-has-tabs={!activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2 && !$menuState.focus ? 'true' : undefined}>
         {#if !activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2 && !$menuState.focus}
           <NoteTabBar
             activeId={noteRouteParam(routePath) || ''}
@@ -1950,7 +1958,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                 <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.app.unavailable.title}</h1>
                 <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.app.unavailable.text}</p>
               </div>
-              <Button variant="primary" size="lg" class="shrink-0 max-sm:mt-auto max-sm:mb-[var(--safe-bottom)] max-sm:w-full sm:ml-auto" on:click={goHome} data-testid="route-unavailable-home">{$localizedText.app.notFound.home}</Button>
+              <Button variant="primary" size="lg" class="shrink-0 normal-case tracking-normal font-semibold max-sm:mt-auto max-sm:mb-[var(--safe-bottom)] max-sm:w-full sm:ml-auto" on:click={goHome} data-testid="route-unavailable-home">{$localizedText.app.notFound.home}</Button>
             </div>
           </section>
         {:else}
@@ -2098,7 +2106,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                     <p class="mt-3 max-w-sm text-sm leading-relaxed text-[var(--text-secondary)]">
                       {boardLoadFailedHint}
                     </p>
-                    <Button variant="primary" class="mt-8" on:click={() => loadHomeRecentNotes()}>
+                    <Button variant="primary" class="mt-8 normal-case tracking-normal font-semibold" on:click={() => loadHomeRecentNotes()}>
                       {$localizedText.app.board.retry}
                     </Button>
                   </div>
@@ -2293,10 +2301,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           <div class="flex items-center gap-4 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-sm shadow-2xl">
             {#if undoTrashError}
               <span class="min-w-0 flex-1 text-[var(--red-text)]">{undoTrashError}</span>
-              <Button variant="text" size="sm" on:click={() => undoTrashError = ''}>{$localizedText.app.dismiss}</Button>
+              <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => undoTrashError = ''}>{$localizedText.app.dismiss}</Button>
             {:else}
               <span class="min-w-0 flex-1 truncate">{$localizedText.app.trashed($trashedNotice.notes.length === 1 ? $trashedNotice.notes[0].name : '', $trashedNotice.notes.length)}</span>
-              <Button variant="text" size="sm" class="shrink-0" on:click={undoLastTrash}>{$localizedText.app.undoTrash}</Button>
+              <Button variant="text" size="sm" class="shrink-0 normal-case tracking-normal font-medium" on:click={undoLastTrash}>{$localizedText.app.undoTrash}</Button>
             {/if}
           </div>
         </div>
@@ -2306,7 +2314,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           <div class="flex items-center gap-3 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-sm shadow-2xl">
             <span class="min-w-0 flex-1">{notice}</span>
             {#if noticeAction}
-              <Button variant="text" size="sm" data-testid="notice-action" class="shrink-0" on:click={noticeAction.onClick}>{noticeAction.label}</Button>
+              <Button variant="text" size="sm" data-testid="notice-action" class="shrink-0 normal-case tracking-normal font-medium" on:click={noticeAction.onClick}>{noticeAction.label}</Button>
             {/if}
           </div>
         </div>
@@ -2339,30 +2347,40 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 {/if}
 
 {#if copySharePrompt}
-  <Modal open={true} title={$locale === 'ru' ? 'Скопировать по ссылке' : 'Copy shared content'} on:close={() => { copySharePrompt = null; }}>
-    <form
-      class="space-y-3"
-      on:submit|preventDefault={() => {
-        copySharePrompt = { ...copySharePrompt, busy: true, error: '' };
-        void runDuplicateShare({ kind: copySharePrompt.kind, token: copySharePrompt.token, password: copySharePrompt.password });
-      }}
+  <Portal>
+    <Modal
+      open={true}
+      title={$locale === 'ru' ? 'Скопировать по ссылке' : 'Copy shared content'}
+      closeLabel={$localizedText.modal.close}
+      on:close={() => { copySharePrompt = null; }}
     >
-      <p class="text-xs text-[var(--text-secondary)]">
-        {$locale === 'ru' ? 'Введите пароль для копирования этого материала в ваш Monos' : 'Enter the password to copy this content into your Monos'}
-      </p>
-      <FieldControl
-        type="password"
-        bind:value={copySharePrompt.password}
-        placeholder={$locale === 'ru' ? 'Пароль' : 'Password'}
-        class="w-full"
-      />
-      {#if copySharePrompt.error}
-        <p role="alert" class="text-xs text-[var(--red-text)]">{copySharePrompt.error}</p>
-      {/if}
-      <div class="flex justify-end gap-2">
-        <Button variant="secondary" size="sm" on:click={() => { copySharePrompt = null; }}>{$locale === 'ru' ? 'Отмена' : 'Cancel'}</Button>
-        <Button variant="primary" size="sm" type="submit" disabled={copySharePrompt.busy || !copySharePrompt.password}>{$locale === 'ru' ? 'Скопировать' : 'Copy'}</Button>
-      </div>
-    </form>
-  </Modal>
+      <form
+        class="space-y-3"
+        on:submit|preventDefault={() => {
+          if (copySharePrompt.busy || !copySharePrompt.password) return;
+          copySharePrompt = { ...copySharePrompt, busy: true, error: '' };
+          void runDuplicateShare({ kind: copySharePrompt.kind, token: copySharePrompt.token, password: copySharePrompt.password });
+        }}
+      >
+        <p class="text-xs text-[var(--text-secondary)]">
+          {$locale === 'ru' ? 'Введите пароль для копирования этого материала в ваш Monos' : 'Enter the password to copy this content into your Monos'}
+        </p>
+        <FieldControl
+          variant="boxed"
+          size="md"
+          type="password"
+          bind:value={copySharePrompt.password}
+          placeholder={$locale === 'ru' ? 'Пароль' : 'Password'}
+          class="w-full"
+        />
+        {#if copySharePrompt.error}
+          <p role="alert" class="text-xs text-[var(--red-text)]">{copySharePrompt.error}</p>
+        {/if}
+        <div class="flex justify-end gap-2">
+          <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => { copySharePrompt = null; }}>{$locale === 'ru' ? 'Отмена' : 'Cancel'}</Button>
+          <Button variant="primary" size="sm" type="submit" class="monos-cta normal-case tracking-normal font-semibold" disabled={copySharePrompt.busy || !copySharePrompt.password}>{$locale === 'ru' ? 'Скопировать' : 'Copy'}</Button>
+        </div>
+      </form>
+    </Modal>
+  </Portal>
 {/if}

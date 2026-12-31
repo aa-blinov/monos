@@ -239,8 +239,11 @@
     dispatch('close');
     // Escape and a click outside hand focus back to where the user was; without it
     // focus fell to the page body and a keyboard user lost their place.
-    returnFocusEl?.focus?.();
+    const target = returnFocusEl;
     returnFocusEl = null;
+    if (target?.focus && (typeof document === 'undefined' || !document.querySelector('[aria-modal="true"]'))) {
+      target.focus();
+    }
   }
 
   function selectItem(item) {
@@ -258,6 +261,10 @@
     dispatch('command', item.id);
   }
 
+  function scrollActiveOption(index) {
+    tick().then(() => document.getElementById(`command-palette-option-${index}`)?.scrollIntoView?.({ block: 'nearest' }));
+  }
+
   function handleKeydown(event) {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -267,11 +274,25 @@
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       activeIndex = filteredItems.length ? (activeIndex + 1) % filteredItems.length : 0;
+      scrollActiveOption(activeIndex);
       return;
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       activeIndex = filteredItems.length ? (activeIndex - 1 + filteredItems.length) % filteredItems.length : 0;
+      scrollActiveOption(activeIndex);
+      return;
+    }
+    if (event.key === 'Home' && filteredItems.length) {
+      event.preventDefault();
+      activeIndex = 0;
+      scrollActiveOption(0);
+      return;
+    }
+    if (event.key === 'End' && filteredItems.length) {
+      event.preventDefault();
+      activeIndex = filteredItems.length - 1;
+      scrollActiveOption(activeIndex);
       return;
     }
     if (event.key === 'Enter') {
@@ -297,7 +318,9 @@
   }
 
   async function activatePalette() {
-    returnFocusEl = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!lastOpen) {
+      returnFocusEl = typeof document !== 'undefined' ? document.activeElement : null;
+    }
     lastOpen = true;
     lastMode = mode;
     query = '';
@@ -357,7 +380,17 @@
   $: visibleTemplateItems = filterItems(templateItems(), freeTerm).slice(0, mode === 'notes' ? 4 : 3);
   $: noteItems = mode === 'notes'
     ? rankQuickSwitcher(query, notes.filter((item) => !isFeaturedPath(item.path)))
-    : filterItems(notes.filter((item) => !isFeaturedPath(item.path)), query);
+    : filterItems(
+        notes
+          .filter((item) => !isFeaturedPath(item.path))
+          .filter((item) => matchesNoteFilters(parsedQuery, {
+            name: item.label,
+            path: item.path,
+            tags: item.tags ?? [],
+            metadata: item.metadata ?? null,
+          })),
+        freeTerm,
+      );
 
   /**
    * Notes-mode ranking: использует rankQuickSwitcherResults для
@@ -453,7 +486,7 @@
                 on:click={() => selectItem(item)}
               >
                 <span class="flex min-w-0 items-baseline gap-2 tracking-normal">
-                  <span class="shrink-0 truncate text-sm font-medium tracking-normal text-[var(--text-primary)] max-sm:min-w-0 max-sm:shrink">{item.label}</span>
+                  <span class="min-w-0 truncate text-sm font-medium tracking-normal text-[var(--text-primary)]">{item.label}</span>
                   {#if item.detail}
                     <span class="max-sm:hidden truncate text-xs font-normal tracking-normal text-[var(--text-tertiary)]">{item.detail}</span>
                   {/if}

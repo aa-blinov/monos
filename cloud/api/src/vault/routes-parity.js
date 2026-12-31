@@ -973,12 +973,15 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
   }));
 
   // --- Print & Point Export ---
+  const PRINT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; script-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
   router.get('/print/note', session, verified, asyncRoute(async (req, res) => {
     const noteId = typeof req.query.id === 'string' ? req.query.id : undefined;
     const notePath = typeof req.query.path === 'string' ? req.query.path : undefined;
     const autoPrint = req.query.autoprint === '1' || req.query.autoprint === 'true';
     const html = await service.printNote({ userId: req.auth.user.id, noteId, notePath, sessionKey: sessionKeyOf(req), autoPrint });
     res.set('Content-Type', 'text/html; charset=utf-8');
+    res.set('Content-Security-Policy', PRINT_CSP);
     res.set('X-Content-Type-Options', 'nosniff');
     res.send(html);
   }));
@@ -987,6 +990,7 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
     const folderPath = typeof req.query.path === 'string' ? req.query.path : '';
     const html = await service.printTree({ userId: req.auth.user.id, folderPath, sessionKey: sessionKeyOf(req) });
     res.set('Content-Type', 'text/html; charset=utf-8');
+    res.set('Content-Security-Policy', PRINT_CSP);
     res.set('X-Content-Type-Options', 'nosniff');
     res.send(html);
   }));
@@ -1014,6 +1018,7 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
     }
     const html = await service.printTree({ userId: req.auth.user.id, folderPath: req.body.path || '', ids: req.body.ids || null, sessionKey: sessionKeyOf(req) });
     res.set('Content-Type', 'text/html; charset=utf-8');
+    res.set('Content-Security-Policy', PRINT_CSP);
     res.set('X-Content-Type-Options', 'nosniff');
     res.send(html);
   }));

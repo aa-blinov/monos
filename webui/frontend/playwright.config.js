@@ -7,7 +7,7 @@ const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
-  // The two Cloud specs run only under playwright.cloud.config.js against the
+  // The four Cloud specs run only under playwright.cloud.config.js against the
   // loopback Cloud stand (root scripts/cloud-dev.mjs). The Local suite and the
   // desktop-build suite never discover them; the release config's narrow
   // testMatch needs no change.
@@ -18,6 +18,7 @@ export default defineConfig({
   },
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
+  maxFailures: process.env.CI ? 15 : undefined,
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
@@ -26,6 +27,7 @@ export default defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
+    ...(process.env.PW_EXECUTABLE_PATH ? { launchOptions: { executablePath: process.env.PW_EXECUTABLE_PATH } } : {}),
   },
   projects: [
     {

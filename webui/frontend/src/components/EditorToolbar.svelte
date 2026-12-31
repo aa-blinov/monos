@@ -109,6 +109,27 @@
     viewPanel = null;
     focusToolbarTrigger(`[data-view-panel="${control.id}"] button`);
   }
+  function handleMenuKeydown(event, closeFn, triggerSelector) {
+    const items = [...(event.currentTarget.querySelectorAll('[role="menuitem"], [role="menuitemradio"]') ?? [])].filter((el) => !el.disabled);
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(index + 1) % items.length].focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length].focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0].focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1].focus();
+    } else if (event.key === 'Tab') {
+      closeFn();
+      if (triggerSelector) focusToolbarTrigger(triggerSelector);
+    }
+  }
   function closeMoreOnOutsideClick(event) {
     if (moreOpen && !event.target.closest?.('[data-more-tools]')) moreOpen = false;
     if (viewPanel && !event.target.closest?.('[data-view-panel]')) viewPanel = null;
@@ -183,7 +204,7 @@
   {#if toolbarRunsPast}
     <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[var(--note-page-panel,var(--bg-primary))] to-transparent lg:hidden" aria-hidden="true" data-testid="toolbar-more-hint"></span>
   {/if}
-  <div class="flex min-w-0 flex-nowrap items-center gap-0 sm:gap-0.5 overflow-x-auto max-sm:pr-6 toolbar-scroll" role="toolbar" aria-label={$localizedText.richEditor.toolbar} tabindex="0" bind:this={toolbarEl} on:scroll={measureToolbar}>
+  <div class="flex min-w-0 flex-nowrap items-center gap-0 sm:gap-0.5 overflow-x-auto max-sm:pr-6 py-1 -my-1 toolbar-scroll" role="toolbar" aria-label={$localizedText.richEditor.toolbar} tabindex="0" bind:this={toolbarEl} on:scroll={measureToolbar}>
   <!-- Undo/Redo -->
   <!-- Undo and redo are keyboard actions, and on a phone the row opens with what a thumb reaches for: bold and
        italic. The pair waits in «…» there, so nothing is lost. -->
@@ -229,7 +250,7 @@
           aria-label={$localizedText.richEditor.blockTools.language}
           value={active.codeLanguage}
           on:change={(event) => setLanguage((event.detail ?? event).target.value)}
-          class="sm:!h-7 max-sm:h-10 !w-auto"
+          class="appearance-none cursor-pointer select-chevron sm:!h-7 max-sm:h-10 !w-auto"
           options={codeLanguages.map((language) => ({ value: language, label: language || $localizedText.richEditor.blockTools.plainText }))}
         />
       </span>
@@ -266,7 +287,7 @@
         <svelte:component this={control.icon} size="16" strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
       {#if viewPanel === control.id}
-        <div class="absolute right-0 top-full z-30 mt-1 w-56 {menuPanelClass}" role="menu" aria-label={control.label}>
+        <div use:fitMenuHeight class="absolute right-0 top-full z-30 mt-1 w-56 {menuPanelClass}" role="menu" aria-label={control.label} tabindex="-1" on:keydown={(e) => handleMenuKeydown(e, () => { viewPanel = null; }, `[data-view-panel="${control.id}"] button`)}>
           {#each control.options as option (option.value)}
             <Button
               variant="quiet"
@@ -292,7 +313,7 @@
     bare
     tooltipText=""
     data-testid="toolbar-more"
-    class="h-8 w-8 shrink-0 {moreOpen ? 'ui-selected' : 'text-ink-soft'}"
+    class="h-7 w-7 shrink-0 {moreOpen ? 'ui-selected' : 'text-ink-soft'}"
     label={hiddenTools > 0 ? $localizedText.richEditor.more : $localizedText.richEditor.allTools}
     aria-haspopup="menu"
     aria-expanded={moreOpen}
@@ -302,7 +323,7 @@
   </IconButton>
 
   {#if moreOpen}
-    <div use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.allTools}>
+    <div use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.allTools} tabindex="-1" on:keydown={(e) => handleMenuKeydown(e, () => { moreOpen = false; }, '[data-testid="toolbar-more"]')}>
       {#each menuTools as tool (tool.id)}
         <Button variant="quiet" size="md" role="menuitem" class="{menuItemClass} {tool.on ? 'ui-selected' : ''}" on:click={() => runMore(tool.run)}>
           <svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" />{tool.label}

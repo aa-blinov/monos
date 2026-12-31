@@ -39,8 +39,10 @@ export function computeContextMenuPosition({
   const flipX = overflowsRight && safeWidth <= x;
   const flipY = overflowsBottom && safeHeight <= y;
 
-  const nextX = flipX ? Math.max(m, x - safeWidth) : Math.max(m, x);
-  const nextY = flipY ? Math.max(m, y - safeHeight) : Math.max(m, y);
+  const maxX = Math.max(m, vw - safeWidth - m);
+  const maxY = Math.max(m, vh - safeHeight - m);
+  const nextX = flipX ? Math.max(m, x - safeWidth) : Math.min(Math.max(m, x), maxX);
+  const nextY = flipY ? Math.max(m, y - safeHeight) : Math.min(Math.max(m, y), maxY);
 
   return { x: nextX, y: nextY, flippedX: flipX, flippedY: flipY };
 }

@@ -240,7 +240,7 @@
             {...triggerProps}
             type="button"
             data-testid="editor-more"
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-primary)] max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:!w-full max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none {open ? 'ui-selected' : ''}"
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-primary)] max-sm:h-12 max-sm:flex-col max-sm:gap-0.5 max-sm:!w-full max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] {open ? 'ui-selected' : ''}"
             label={$localizedText.editor.moreActions}
             on:click={toggle}
           >

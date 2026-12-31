@@ -44,6 +44,7 @@
             type="button"
             disabled={loadingMore}
             data-testid="search-more"
+            class="font-medium normal-case tracking-normal"
             on:click={() => dispatch('loadMore')}
           >{loadingMore ? $localizedText.searchResults.loadingMore : $localizedText.searchResults.loadMore(results.length, total || results.length)}</Button>
         </div>
@@ -63,9 +64,9 @@
     <div class="flex min-h-32 py-8 flex-col items-center justify-center gap-3 px-4 text-center" role="status">
       <span class="text-xs uppercase opacity-70 tracking-[0.12em]">{$localizedText.searchResults.noResults}</span>
       <p class="max-w-md text-sm text-[var(--text-secondary)]">{$localizedText.searchResults.noResultsHint}</p>
-      <Button variant="text" size="md"
+      <Button variant="text" size="sm"
         type="button"
-        class="inline-flex min-h-9 items-center text-xs uppercase text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+        class="inline-flex min-h-9 items-center text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
         on:click={() => dispatch('clear')}
       >{$localizedText.searchResults.clear}</Button>
     </div>

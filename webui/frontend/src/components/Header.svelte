@@ -40,6 +40,9 @@
   let searchInputEl;
   let allTags = [];
   let tagsRequestId = 0;
+  let tagSuggestionsDismissed = false;
+  let activeTagIndex = -1;
+  let tagSuggestionEl = null;
 
   async function loadTags() {
     // Tag suggestions need tags.list; without the capability no request is made.
@@ -53,7 +56,51 @@
 
   $: tagFilter = $searchQuery.startsWith('#') ? $searchQuery.slice(1) : '';
   $: filteredTags = allTags.filter(t => t.toLowerCase().includes(tagFilter.toLowerCase()));
-  $: showTagSuggestions = $searchQuery.startsWith('#') && filteredTags.length > 0;
+  $: showTagSuggestions = $searchQuery.startsWith('#') && filteredTags.length > 0 && !tagSuggestionsDismissed;
+  $: if (!showTagSuggestions) activeTagIndex = -1;
+  $: if (activeTagIndex >= filteredTags.length) activeTagIndex = filteredTags.length - 1;
+
+  function pickTagSuggestion(tag) {
+    clearTimeout(searchTimer);
+    tagSuggestionsDismissed = true;
+    activeTagIndex = -1;
+    $searchQuery = `#${tag} `;
+    doSearch();
+  }
+
+  function handleSearchKeydown(event) {
+    const key = event.detail?.key;
+    if (showTagSuggestions && key === 'ArrowDown') {
+      event.detail.preventDefault();
+      activeTagIndex = (activeTagIndex + 1) % filteredTags.length;
+      tagSuggestionEl?.querySelectorAll('button')[activeTagIndex]?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    if (showTagSuggestions && key === 'ArrowUp') {
+      event.detail.preventDefault();
+      activeTagIndex = activeTagIndex <= 0 ? filteredTags.length - 1 : activeTagIndex - 1;
+      tagSuggestionEl?.querySelectorAll('button')[activeTagIndex]?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    if (showTagSuggestions && key === 'Enter' && activeTagIndex >= 0 && filteredTags[activeTagIndex]) {
+      event.detail.preventDefault();
+      pickTagSuggestion(filteredTags[activeTagIndex]);
+      return;
+    }
+    if (key !== 'Escape') return;
+    if (showTagSuggestions) {
+      event.detail.preventDefault();
+      tagSuggestionsDismissed = true;
+      activeTagIndex = -1;
+      return;
+    }
+    if ($searchQuery) {
+      event.detail.preventDefault();
+      clearSearch();
+    } else {
+      clearSearch();
+    }
+  }
 
   async function doSearch() {
     if (!caps.search) return;
@@ -62,6 +109,8 @@
 
   function handleSearchInput() {
     clearTimeout(searchTimer);
+    tagSuggestionsDismissed = false;
+    activeTagIndex = -1;
 
     if (!$searchQuery.trim()) {
       clearSearchResults();
@@ -155,16 +204,11 @@
       title={$localizedText.header.searchHint}
       class="flex-1 monos-search-field"
       clearLabel={$localizedText.header.closeSearch}
+      clearOnEscape={false}
       on:input={handleSearchInput}
       on:clear={clearSearch}
-      on:keydown={(e) => {
-        if (e.detail?.key !== 'Escape') return;
-        // Escape first closes the tag suggestions (the derived flag reopens them on the next edit);
-        // with nothing open, on an empty query it closes the search itself, as before.
-        if (showTagSuggestions) showTagSuggestions = false;
-        else if (!$searchQuery) clearSearch();
-      }}
-      on:focus={loadTags}
+      on:keydown={handleSearchKeydown}
+      on:focus={() => { tagSuggestionsDismissed = false; loadTags(); }}
     >
       <svelte:fragment slot="trailing">
         {#if $searchQuery}
@@ -188,12 +232,12 @@
       <!-- A labelled group of buttons, not a listbox: there is no activedescendant here (focus stays
            in the field and the tags are tabbed to), so option roles would promise a pattern the
            interaction does not implement. -->
-      <div in:pop out:pop id="header-tag-suggestions" role="group" aria-label={$localizedText.tags.title} class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
+      <div bind:this={tagSuggestionEl} in:pop out:pop id="header-tag-suggestions" role="group" aria-label={$localizedText.tags.title} class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-overlay z-50 max-h-48 overflow-y-auto w-full rounded-ui">
         <div class="px-3 pb-1 pt-2.5 text-[length:var(--text-whisper-lg)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.tags.title}</div>
-        {#each filteredTags as tag}
+        {#each filteredTags as tag, index}
           <Button variant="text" size="sm"
-            on:click={() => { clearTimeout(searchTimer); $searchQuery = `#${tag} `; doSearch(); }}
-            class="flex w-full items-center text-left px-3 py-2.5 text-sm hover:bg-[var(--bg-secondary)] transition"
+            on:click={() => pickTagSuggestion(tag)}
+            class="flex w-full items-center justify-start text-left px-3 py-2.5 text-sm normal-case tracking-normal hover:bg-[var(--bg-secondary)] transition {index === activeTagIndex ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
           >#{tag}</Button>
         {/each}
       </div>

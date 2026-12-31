@@ -93,7 +93,7 @@
   }
 
   function handleMenuKeydown(event) {
-    const items = [...(menuEl?.querySelectorAll('[role="menuitem"]') ?? [])];
+    const items = [...(menuEl?.querySelectorAll('[role="menuitem"]') ?? [])].filter((el) => !el.disabled);
     if (!items.length) return;
     const index = items.indexOf(document.activeElement);
     if (event.key === 'ArrowDown') {
@@ -102,6 +102,14 @@
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       items[index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length].focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0].focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1].focus();
+    } else if (event.key === 'Tab') {
+      closeMenu({ restoreFocus: false });
     }
   }
 
@@ -118,8 +126,10 @@
 
   function closeInvite() {
     inviteOpen = false;
+    inviteEmail = '';
     error = '';
     notice = '';
+    tick().then(() => triggerEl?.focus());
   }
 
   function handleOpenSettings() {
@@ -179,7 +189,7 @@
       aria-haspopup="menu"
       aria-expanded={menuOpen}
       on:click={toggleMenu}
-      class="inline-flex h-9 min-w-0 max-w-full items-center gap-2 rounded-ui px-2 text-base font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)]"
+      class="inline-flex h-9 min-w-0 max-w-full items-center gap-2 rounded-ui px-2 text-base font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)]"
     >
       <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} width="24" height="24" decoding="async" alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
       <span class="truncate">Monos</span>
@@ -195,7 +205,7 @@
       aria-haspopup="menu"
       aria-expanded={menuOpen}
       on:click={toggleMenu}
-      class="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] lg:h-10 lg:w-10"
+      class="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] lg:h-10 lg:w-10"
     >
       <Avatar name={user?.email ?? ''} size="sm" class="max-sm:!h-9 max-sm:!w-9" />
       {#if $cloudUnreadCount > 0}
@@ -214,7 +224,7 @@
         aria-label={$localizedText.cloud.accountMenu}
         data-testid="cloud-account-menu"
         on:keydown={handleMenuKeydown}
-        class="fixed z-[120] min-w-60 w-max max-w-[min(20rem,calc(100vw-1rem))] {menuPanelClass}"
+        class="fixed z-[120] max-h-[calc(100dvh-4rem)] min-w-60 w-max max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto {menuPanelClass}"
         style="top: {menuPos.top}px; {menuPos.left !== null ? `left: ${menuPos.left}px;` : `right: ${menuPos.right}px;`}"
       >
         <div class="flex items-center gap-2 px-3 py-2">
@@ -270,7 +280,7 @@
         closeLabel={$localizedText.modal.close}
         on:close={closeInvite}
       >
-        <form class="space-y-4" data-testid="cloud-invite-form" on:submit|preventDefault={sendInvite}>
+        <form class="monos-calm space-y-4" data-testid="cloud-invite-form" on:submit|preventDefault={sendInvite}>
           <p class="text-xs leading-relaxed text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
           <TextField
             id="cloud-invite-email"

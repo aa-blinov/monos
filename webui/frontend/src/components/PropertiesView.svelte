@@ -16,7 +16,7 @@
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, SearchField } from '@monos/ui';
   import PageLoader from './PageLoader.svelte';
-  import { Check, SlidersHorizontal } from 'lucide-svelte';
+  import { ArrowDown, ArrowUp, Check, SlidersHorizontal } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { localizedText, locale } from '../lib/strings.js';
@@ -212,6 +212,7 @@
         keys = keys;
       }
       rows = rows;
+      setViewCache(`properties:${query.trim()}:${sort}:${dir}`, { rows, keys, total });
       editError = '';
       return true;
     } catch (error) {
@@ -320,6 +321,7 @@
               bind:value={query}
               bind:inputEl={searchInput}
               on:input={onQueryInput}
+              on:clear={onQueryInput}
               placeholder={$localizedText.properties.tableSearch}
               label={$localizedText.properties.tableSearch}
               clearLabel={$localizedText.header.closeSearch}
@@ -327,7 +329,7 @@
               data-testid="properties-query"
             />
             {#if searchFocused && (suggestions.length > 0 || $localizedText.properties.syntaxHint)}
-              <div class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
+              <div class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-overlay" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
                 {#if suggestions.length > 0}
                   <ul class="flex flex-wrap gap-1.5">
                     {#each suggestions as item (item.text)}
@@ -377,7 +379,7 @@
                         <button
                           type="button"
                           aria-pressed={selected}
-                          class="flex h-8 w-full items-center gap-2 rounded-ui px-2 text-left text-xs transition hover:bg-[var(--bg-secondary)] {selected ? 'font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
+                          class="flex h-8 max-sm:min-h-11 w-full items-center gap-2 rounded-ui px-2 text-left text-xs transition hover:bg-[var(--bg-secondary)] {selected ? 'font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}"
                           on:click={() => toggleColumn(item.key)}
                         >
                           <span class="flex h-4 w-4 shrink-0 items-center justify-center">
@@ -403,6 +405,7 @@
             bind:value={query}
             bind:inputEl={searchInput}
             on:input={onQueryInput}
+            on:clear={onQueryInput}
             placeholder={$localizedText.properties.tableSearch}
             label={$localizedText.properties.tableSearch}
             clearLabel={$localizedText.header.closeSearch}
@@ -410,7 +413,7 @@
             data-testid="properties-query"
           />
           {#if suggestions.length > 0 && searchFocused}
-            <ul class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
+            <ul class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-overlay" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
               {#each suggestions as item (item.text)}
                 <li>
                   <span role="presentation" on:mousedown|preventDefault><Button variant="secondary" size="sm" data-testid="properties-suggestion" class="normal-case" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
@@ -481,15 +484,30 @@
           <thead class="sticky top-0 z-[3] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
             <tr>
               <th class="sticky left-0 z-[4] bg-[var(--bg-secondary)] px-3 py-2 font-medium" aria-sort={ariaSort('title')}>
-                <Button variant="quiet" size="sm" class="font-medium" on:click={() => sortBy('title')}>{$localizedText.properties.noteColumn}</Button>
+                <Button variant="quiet" size="sm" class="font-medium normal-case tracking-normal" on:click={() => sortBy('title')}>
+                  <span>{$localizedText.properties.noteColumn}</span>
+                  {#if sort === 'title'}
+                    {#if dir === 'asc'}<ArrowUp size="12" strokeWidth="1.7" aria-hidden="true" />{:else}<ArrowDown size="12" strokeWidth="1.7" aria-hidden="true" />{/if}
+                  {/if}
+                </Button>
               </th>
               {#each columns || [] as key (key)}
                 <th class="px-1 py-2 font-medium" aria-sort={ariaSort(key)}>
-                  <Button variant="quiet" size="sm" class="px-2 font-medium" on:click={() => sortBy(key)}>{columnLabel(key)}</Button>
+                  <Button variant="quiet" size="sm" class="px-2 font-medium normal-case tracking-normal" on:click={() => sortBy(key)}>
+                    <span>{columnLabel(key)}</span>
+                    {#if sort === key}
+                      {#if dir === 'asc'}<ArrowUp size="12" strokeWidth="1.7" aria-hidden="true" />{:else}<ArrowDown size="12" strokeWidth="1.7" aria-hidden="true" />{/if}
+                    {/if}
+                  </Button>
                 </th>
               {/each}
               <th class="px-1 py-2 font-medium" aria-sort={ariaSort('modified')}>
-                <Button variant="quiet" size="sm" class="px-2 font-medium" on:click={() => sortBy('modified')}>{$localizedText.properties.modified}</Button>
+                <Button variant="quiet" size="sm" class="px-2 font-medium normal-case tracking-normal" on:click={() => sortBy('modified')}>
+                  <span>{$localizedText.properties.modified}</span>
+                  {#if sort === 'modified'}
+                    {#if dir === 'asc'}<ArrowUp size="12" strokeWidth="1.7" aria-hidden="true" />{:else}<ArrowDown size="12" strokeWidth="1.7" aria-hidden="true" />{/if}
+                  {/if}
+                </Button>
               </th>
             </tr>
           </thead>
@@ -520,8 +538,8 @@
                         size="sm"
                         data-testid="properties-cell"
                         on:click={() => startEdit(row, key)}
-                        title={$localizedText.properties.editCell}
-                        class="block min-h-8 w-full min-w-[5rem] justify-start px-2 text-left text-xs max-sm:min-h-10"
+                        title={cellText(row, key) || $localizedText.properties.editCell}
+                        class="block min-h-8 w-full min-w-[5rem] max-w-xs justify-start truncate px-2 text-left text-xs max-sm:min-h-10"
                       >{#if cellText(row, key)}{cellText(row, key)}{:else}<!-- A blank cell looked like a table that failed to load; a short rule says there is no value yet and the cell still takes one. --><span class="inline-block h-px w-3 align-middle bg-[var(--text-tertiary)] opacity-60" aria-hidden="true"></span>{/if}</Button>
                     {/if}
                   </td>
@@ -536,7 +554,7 @@
         <p class="mt-2 text-xs text-[var(--text-tertiary)]" data-testid="properties-total">{$localizedText.properties.shownOf(rows.length, total)}</p>
       {/if}
       {#if moreToRight}
-        <span class="pointer-events-none absolute inset-y-px right-px w-10 rounded-ui bg-gradient-to-l from-[var(--bg-primary)] to-transparent" aria-hidden="true" data-testid="table-more"></span>
+        <span class="pointer-events-none absolute bottom-px right-px top-10 w-10 rounded-ui bg-gradient-to-l from-[var(--bg-primary)] to-transparent" aria-hidden="true" data-testid="table-more"></span>
       {/if}
       </div>
     {/if}

@@ -37,7 +37,11 @@
   $: if (titleInput) {
     titleInput.onkeydown = (event) => {
       if (event.key === 'Enter' && !blockedName) submitCreateNote();
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
     };
     // preventScroll: on a short screen focusing the field scrolled the dialog past its title and close button.
     if (open) titleInput.focus({ preventScroll: true });

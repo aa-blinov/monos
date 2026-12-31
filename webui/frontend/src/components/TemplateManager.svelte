@@ -234,10 +234,10 @@
                     {/if}
                   </div>
                   <div class="flex shrink-0 items-center gap-1">
-                    <IconButton bare type="button" class="h-9 w-9 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={$localizedText.templates.edit} on:click={() => editTemplate(template)}>
+                    <IconButton bare type="button" class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={$localizedText.templates.edit} on:click={() => editTemplate(template)}>
                       <Pencil size="16" strokeWidth="1.7" aria-hidden="true" />
                     </IconButton>
-                    <IconButton bare type="button" class="h-9 w-9 rounded-ui text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)]" label={$localizedText.templates.delete} on:click={() => requestRemoveCustomTemplate(template)}>
+                    <IconButton bare type="button" class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)]" label={$localizedText.templates.delete} on:click={() => requestRemoveCustomTemplate(template)}>
                       <Trash2 size="16" strokeWidth="1.7" aria-hidden="true" />
                     </IconButton>
                   </div>
@@ -276,20 +276,20 @@
       <div class="grid gap-4">
       <div>
         <label for="template-manager-title" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.templates.templateTitle}</label>
-        <FieldControl id="template-manager-title" bind:value={form.title} />
+        <FieldControl id="template-manager-title" variant="boxed" bind:value={form.title} />
       </div>
       <div>
         <label for="template-manager-description" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.templates.description}</label>
-        <FieldControl id="template-manager-description" bind:value={form.description} />
+        <FieldControl id="template-manager-description" variant="boxed" bind:value={form.description} />
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <div>
           <label for="template-manager-category" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.templates.folder}</label>
-          <FieldControl id="template-manager-category" bind:value={form.category} />
+          <FieldControl id="template-manager-category" variant="boxed" bind:value={form.category} />
         </div>
         <div>
           <label for="template-manager-tags" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.templates.tags}</label>
-          <FieldControl id="template-manager-tags" bind:value={form.tags} placeholder={$localizedText.templates.tagsPlaceholder} />
+          <FieldControl id="template-manager-tags" variant="boxed" bind:value={form.tags} placeholder={$localizedText.templates.tagsPlaceholder} />
         </div>
       </div>
       <div>

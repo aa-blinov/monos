@@ -2,8 +2,9 @@
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button } from '@monos/ui';
   import { Star } from 'lucide-svelte';
-  import { localizedText, locale } from '../lib/strings.js';
-  import { isoDate } from '../lib/date-format.js';
+  import { displayFolderName, localizedText, locale } from '../lib/strings.js';
+  import { relativeDay } from '../lib/date-format.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { loadFavoriteNotes, setFavoriteRequest } from '../lib/favorites.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import EmptyState from './EmptyState.svelte';
@@ -13,6 +14,7 @@
   const dispatch = createEventDispatcher();
 
   const cachedFavorites = getViewCache('favorites');
+  const isCloud = (() => { try { return getVaultRuntime().mode === 'cloud'; } catch { return false; } })();
   let rows = Array.isArray(cachedFavorites) ? cachedFavorites : [];
   let status = Array.isArray(cachedFavorites) ? 'ready' : 'loading';
   let actionError = '';
@@ -54,7 +56,7 @@
     } catch (error) {
       console.error('Failed to remove the favourite:', error);
       rows = prev;
-      actionError = $localizedText.properties.saveFailed;
+      actionError = $localizedText.favorites.removeFailed;
     }
   }
 
@@ -71,7 +73,7 @@
     {#if actionError}
       <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
         <span>{actionError}</span>
-        <Button variant="text" size="sm" type="button" on:click={() => { actionError = ''; }}>{$localizedText.modal.close}</Button>
+        <Button variant="text" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { actionError = ''; }}>{$localizedText.modal.close}</Button>
       </div>
     {/if}
 
@@ -83,20 +85,22 @@
         <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { status = 'loading'; void load(); }}>{$localizedText.cloud.retry}</Button>
       </div>
     {:else if rows.length === 0}
-      <EmptyState title={$localizedText.favorites.emptyTitle} hint={$localizedText.favorites.empty} />
+      <EmptyState title={$localizedText.favorites.emptyTitle} hint={isCloud ? $localizedText.favorites.cloudEmpty : $localizedText.favorites.empty} />
     {:else}
       <ul class="rounded-ui divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)]" data-testid="favorites-list">
         {#each rows as row (row.path)}
+          {@const folderLabel = row.category ? displayFolderName(row.category, $localizedText) : ''}
+          {@const dayLabel = row.modified ? relativeDay(row.modified, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday }) : ''}
           <li class="flex items-center gap-1" data-testid="favorite-row">
             <Button variant="text" size="md"
               type="button"
-              class="min-h-11 min-w-0 flex-1 justify-start border-0 bg-transparent px-4 py-2 text-left normal-case transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]"
+              class="min-h-11 min-w-0 flex-1 justify-start border-0 bg-transparent px-4 py-2 text-left normal-case tracking-normal transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]"
               on:click={() => open(row)}
             >
               <span class="min-w-0 text-left">
                 <span class="block truncate text-sm font-bold text-[var(--text-primary)]">{row.title}</span>
-                <span class="block truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
-                  {row.category || ''}{row.category && row.modified ? ', ' : ''}{row.modified ? isoDate(new Date(row.modified)) : ''}
+                <span class="block truncate text-[length:var(--text-whisper)] font-normal text-[var(--text-tertiary)]">
+                  {folderLabel}{folderLabel && dayLabel ? ', ' : ''}{dayLabel}
                 </span>
               </span>
             </Button>

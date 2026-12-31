@@ -5,7 +5,7 @@
   import { CheckSquare, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
-  import { localizedText, locale } from '../lib/strings.js';
+  import { displayFolderName, localizedText, locale } from '../lib/strings.js';
   import { dueLabel } from '../lib/frontmatter.js';
 
   const dispatch = createEventDispatcher();
@@ -29,7 +29,7 @@
   $: labels = isRu
     ? {
         title: 'Задачи и сроки',
-        empty: 'Нет задач или заметок со сроком. Добавьте чекбокс «- [ ]» или дату срока в заметку.',
+        empty: 'Нет задач или заметок со сроком. Добавьте чекбокс «- [ ]» или дату срока в заметку',
         all: 'Все',
         overdue: 'Просрочено',
         today: 'Сегодня',
@@ -47,8 +47,8 @@
         errUpdate: 'Не удалось обновить задачу',
       }
     : {
-        title: 'Tasks & Due Dates',
-        empty: 'No tasks or due notes yet. Add a "- [ ]" checklist or due date inside any note.',
+        title: 'Tasks and due dates',
+        empty: 'No tasks or due notes yet. Add a "- [ ]" checklist or due date inside any note',
         all: 'All',
         overdue: 'Overdue',
         today: 'Today',
@@ -167,18 +167,34 @@
     return true;
   });
 
+  const TASK_TABS = ['all', 'overdue', 'today', 'upcoming', 'completed'];
+  function handleTabKeydown(event) {
+    const idx = TASK_TABS.indexOf(filter);
+    if (idx < 0) return;
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (idx + 1) % TASK_TABS.length;
+    else if (event.key === 'ArrowLeft') next = (idx - 1 + TASK_TABS.length) % TASK_TABS.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = TASK_TABS.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    filter = TASK_TABS[next];
+    event.currentTarget?.querySelectorAll?.('[role="tab"]')[next]?.focus?.();
+  }
+
   onMount(() => { void loadTasks(); });
 </script>
 
-<div class="mx-auto flex h-full w-full max-w-4xl flex-col gap-4 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="tasks-view">
+<div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="tasks-view">
+<div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">{labels.title}</h1>
+      <h1 class="font-serif text-3xl font-bold tracking-tight text-[var(--text-primary)]">{labels.title}</h1>
       <p class="mt-0.5 min-h-4 text-xs text-[var(--text-tertiary)]">
         {#if !loading || items.length > 0}{labels.openItems(counts.openChecklists)}{/if}
       </p>
     </div>
-    <div class="flex max-w-full flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1 sm:flex-nowrap" role="tablist">
+    <div class="flex max-w-full flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1 sm:flex-nowrap" role="tablist" aria-label={labels.title} tabindex="-1" on:keydown={handleTabKeydown}>
       {#each [
         { id: 'all', label: labels.all, count: items.length },
         { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
@@ -190,7 +206,7 @@
           type="button"
           role="tab"
           aria-selected={filter === tab.id}
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 sm:px-2.5 {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 sm:px-2.5 {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = tab.id; }}
         >
           <span>{tab.label}</span>
@@ -214,7 +230,9 @@
   {:else if error && items.length === 0}
     <div></div>
   {:else if filtered.length === 0}
-    <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{items.length > 0 ? labels.emptyFiltered : labels.empty}</p>
+    <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center">
+      <p class="mx-auto max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">{items.length > 0 ? labels.emptyFiltered : labels.empty}</p>
+    </div>
   {:else}
     <div class="space-y-3">
       {#each filtered as item (item.id)}
@@ -223,7 +241,7 @@
             {#if item.todo}
               <button
                 type="button"
-                class="-ml-2.5 -my-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
+                class="-ml-2.5 -my-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
                 aria-label={item.todoCompleted ? labels.markIncomplete : labels.markComplete}
                 on:click={() => toggleTodoDone(item)}
               >
@@ -237,13 +255,13 @@
             <div class="min-w-0 flex-1">
               <button
                 type="button"
-                class="text-left font-serif text-base font-semibold text-[var(--text-primary)] hover:underline {item.todoCompleted ? 'line-through opacity-60' : ''}"
+                class="break-words text-left font-serif text-base font-semibold text-[var(--text-primary)] hover:underline {item.todoCompleted ? 'line-through opacity-60' : ''}"
                 on:click={() => dispatch('openNote', { id: item.id, path: item.path, name: item.title })}
               >
                 {item.title}
               </button>
               <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]">
-                {#if item.category}<span>{item.category}</span>{/if}
+                {#if item.category}<span>{displayFolderName(item.category, $localizedText)}</span>{/if}
                 {#if item.due}
                   {@const itemDone = isCompletedItem(item)}
                   <span class="inline-flex items-center gap-1 rounded-ui px-1.5 py-0.5 {item.dueStatus === 'overdue' && !itemDone ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : item.dueStatus === 'today' && !itemDone ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : ''}">
@@ -260,7 +278,7 @@
                 <li class="flex items-start gap-2 text-sm leading-6">
                   <button
                     type="button"
-                    class="-ml-2.5 -my-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
+                    class="-ml-2.5 -my-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
                     aria-label={task.checked ? labels.uncheckTask : labels.checkTask}
                     on:click={() => toggleChecklist(item, task)}
                   >
@@ -270,7 +288,7 @@
                       <Square size="16" strokeWidth="1.7" />
                     {/if}
                   </button>
-                  <span class={task.checked ? 'text-[var(--text-tertiary)] line-through' : 'text-[var(--text-primary)]'}>{task.text}</span>
+                  <span class="min-w-0 break-words {task.checked ? 'text-[var(--text-tertiary)] line-through' : 'text-[var(--text-primary)]'}">{task.text}</span>
                 </li>
               {/each}
             </ul>
@@ -279,4 +297,5 @@
       {/each}
     </div>
   {/if}
+</div>
 </div>

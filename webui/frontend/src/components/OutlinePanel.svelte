@@ -4,6 +4,7 @@
   import { scrollBehavior } from '../lib/motion.js';
   import { localizedText } from '../lib/strings.js';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
+  import { fade } from 'svelte/transition';
   import { X } from 'lucide-svelte';
   import { Button, IconButton } from '@monos/ui';
   import { attachSwipeDismiss } from '../lib/mobile-gestures.js';
@@ -119,17 +120,18 @@
 <svelte:window on:keydown={onKeydown} />
 
 {#if open}
-  <Button variant="text" size="sm"
+  <button
+    transition:fade={{ duration: 150 }}
     type="button"
     tabindex="-1"
     aria-label={$localizedText.editor.closeOutline}
-    class="fixed inset-0 z-30 bg-scrim backdrop-blur-sm lg:hidden"
+    class="fixed inset-0 z-40 border-0 bg-scrim p-0 backdrop-blur-sm lg:hidden"
     on:click={close}
-  ></Button>
+  ></button>
 {/if}
 
 <aside
-  class="{open ? 'safe-drawer-y fixed inset-y-0 right-0 top-[var(--window-overlay-top,0px)] z-40 block w-64 max-w-[85vw] overflow-y-auto shadow-2xl' : 'hidden w-56'} {collapsed ? 'lg:hidden' : 'lg:block'} shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-6 text-xs lg:relative lg:z-auto lg:w-[var(--outline-width)] lg:max-w-none lg:overflow-visible lg:shadow-none"
+  class="{open ? 'safe-drawer-y fixed inset-y-0 right-0 top-[var(--window-overlay-top,0px)] z-50 flex flex-col w-64 max-w-[85vw] overflow-y-auto shadow-2xl' : 'hidden w-56'} {collapsed ? 'lg:hidden' : 'lg:flex lg:flex-col'} min-h-0 shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-6 text-xs lg:relative lg:z-auto lg:w-[var(--outline-width)] lg:max-w-none lg:overflow-visible lg:shadow-none {outlineDragX !== 0 ? 'transition-none' : 'transition-transform duration-200 ease-out'}"
   style="--outline-width: min({$outlineWidth}px, 45vw){open && outlineDragX !== 0 ? `; transform: translateX(${outlineDragX}px)` : ''}"
   use:swipeDismissOutline
   data-testid="outline-panel"
@@ -170,7 +172,7 @@
       {$localizedText.editor.outlineEmpty}
     </p>
   {:else}
-    <ol class="space-y-1 lg:space-y-0">
+    <ol class="min-h-0 flex-1 space-y-1 overflow-y-auto lg:space-y-0">
       {#each items as item (item.anchor)}
         <li
           class="truncate leading-snug text-[var(--text-secondary)] hover:text-[var(--text-primary)]"

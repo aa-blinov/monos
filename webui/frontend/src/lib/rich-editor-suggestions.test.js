@@ -381,3 +381,15 @@ test('refreshSlashQuery: пустой запрос после слэша все�
   });
   assert.deepEqual(menu.calls, [['advance', '', true]]);
 });
+
+test('wikiBarPositionFor flips above the link when bottom overflows', () => {
+  const pos = wikiBarPositionFor(
+    { left: 0, top: 0, width: 600, height: 300 },
+    { left: 40, top: 260, bottom: 280 },
+    { left: 120, top: 260, bottom: 280 },
+    260,
+    44,
+  );
+  assert.equal(pos.left, 40);
+  assert.equal(pos.top, 210);
+});

@@ -260,7 +260,7 @@
               type="button"
               aria-pressed={$locale === choice.value}
               on:click={() => setLocale(choice.value)}
-              class="inline-flex h-7 min-w-8 items-center justify-center rounded-ui px-2 text-xs uppercase tracking-[0.12em] transition max-sm:h-11 max-sm:min-w-11 {$locale === choice.value ? 'ui-selected font-bold text-ink' : 'text-ink-soft hover:text-ink'}"
+              class="inline-flex h-7 min-w-8 items-center justify-center rounded-ui px-2 text-xs tracking-[0.12em] transition max-sm:h-11 max-sm:min-w-11 {$locale === choice.value ? 'ui-selected font-bold text-ink' : 'text-ink-soft hover:text-ink'}"
             >
               {choice.label}
             </button>
@@ -289,7 +289,7 @@
         <div class="space-y-3">
           <Notice tone="danger">{cloudErrorText(initialError, $localizedText)}</Notice>
           <div class="flex justify-end">
-            <Button variant="secondary" size="sm" on:click={() => dispatch('retry')}>{$localizedText.cloud.retry}</Button>
+            <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11 max-sm:w-full" on:click={() => dispatch('retry')}>{$localizedText.cloud.retry}</Button>
           </div>
         </div>
       {/if}
@@ -573,14 +573,14 @@
                 disabled={busy}
                 autocomplete="off"
               />
+              {#if error}
+                <Notice tone="danger">{error}</Notice>
+              {/if}
+              {#if notice}
+                <Notice tone="success">{notice}</Notice>
+              {/if}
               <Button variant="primary" size="md" type="submit" disabled={busy} loading={busyAction === 'verify'} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
             </form>
-            {#if error}
-              <Notice tone="danger">{error}</Notice>
-            {/if}
-            {#if notice}
-              <Notice tone="success">{notice}</Notice>
-            {/if}
           </div>
           <div class="mt-auto pt-4 sm:mt-0 sm:pt-0">
             <form class="flex justify-end" on:submit|preventDefault={submitUnverifiedRequest}>
@@ -626,7 +626,7 @@
                 disabled={serverBusy}
               />
             </div>
-            <Button variant="secondary" size="sm" type="submit" disabled={serverBusy} loading={serverBusy}>
+            <Button variant="secondary" size="sm" type="submit" class="font-medium normal-case tracking-normal max-sm:min-h-11" disabled={serverBusy} loading={serverBusy}>
               {$localizedText.cloud.desktop.connect}
             </Button>
             {#if serverError}

@@ -23,7 +23,21 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-const SHARE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const SHARE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; script-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+const STATIC_PUBLIC_PATHS = new Set([
+  '/icon.svg',
+  '/favicon.ico',
+  '/apple-touch-icon.png',
+  '/brand-mark.png',
+  '/brand-mark-dark.png',
+]);
+
+export function sanitizeNextRedirect(raw, fallback) {
+  const value = String(raw ?? '').trim();
+  if (!value.startsWith('/') || value.startsWith('//') || /[\\\r\n]/.test(value)) return fallback;
+  return value;
+}
 
 const PUBLIC_STRINGS = {
   ru: {
@@ -165,20 +179,24 @@ function buildPublicOrigin(req, config) {
   return allowed || '';
 }
 
-function passwordPageHtml(actionUrl, { lang = 'ru', isSection = false, errorMessage = '' } = {}) {
+function passwordPageHtml(actionUrl, { lang = 'ru', isSection = false, errorMessage = '', nextUrl = '' } = {}) {
   const t = getStrings(lang);
   const title = isSection ? t.protectedSection : t.protectedNote;
-  const err = errorMessage ? `<p class="pub-error" role="alert">${escapeHtml(errorMessage)}</p>` : '';
+  const safeNext = nextUrl ? sanitizeNextRedirect(nextUrl, '') : '';
+  const nextInput = safeNext ? `<input type="hidden" name="next" value="${escapeHtml(safeNext)}">` : '';
+  const err = errorMessage ? `<p id="share-error" class="pub-error" role="alert">${escapeHtml(errorMessage)}</p>` : '';
+  const invalidAttrs = errorMessage ? ' aria-invalid="true" aria-describedby="share-error"' : '';
   return wrapDocument(
     title,
     `<div class="pub-center-shell">
-      <div class="pub-card-brand">${MONOS_BRAND_SVG}<span>Monos</span></div>
+      <div class="pub-card-brand">${MONOS_BRAND_SVG}<span>Monos</span><label class="pub-theme-label" for="monos-theme-toggle" title="${escapeHtml(t.theme)}" aria-label="${escapeHtml(t.theme)}">${THEME_TOGGLE_ICONS}<span class="sr-only">${escapeHtml(t.theme)}</span></label></div>
       <form class="pub-card" method="POST" action="${escapeHtml(actionUrl)}">
         <h1>${escapeHtml(title)}</h1>
         <p>${escapeHtml(t.enterPassword)}</p>
         ${err}
+        ${nextInput}
         <label for="share-password">${escapeHtml(t.passwordPlaceholder)}</label>
-        <input id="share-password" type="password" name="password" autofocus required placeholder="${escapeHtml(t.passwordInputPlaceholder)}" autocomplete="current-password">
+        <input id="share-password" type="password" name="password" autofocus required placeholder="${escapeHtml(t.passwordInputPlaceholder)}" autocomplete="current-password"${invalidAttrs}>
         <button type="submit">${escapeHtml(t.open)}</button>
       </form>
     </div>`,
@@ -186,6 +204,8 @@ function passwordPageHtml(actionUrl, { lang = 'ru', isSection = false, errorMess
       rawLayout: true,
       lang,
       meta: { title, type: 'website' },
+      themeToggle: true,
+      themeToggleLabel: t.theme,
     },
   );
 }
@@ -294,10 +314,10 @@ function pickDefaultFolderEntry(entries) {
 }
 
 const SITE_CSS = `
-  .site-shell { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); min-height: 100vh; }
-  .site-nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: var(--pub-surface); border-right: 1px solid var(--pub-border); padding: 1.25rem 1rem; font-family: var(--pub-font-sans); font-size: 0.9rem; display: flex; flex-direction: column; gap: 0.85rem; }
+  .site-shell { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); min-height: 100dvh; }
+  .site-nav { position: sticky; top: 0; height: 100dvh; overflow-y: auto; box-sizing: border-box; background: var(--pub-surface); border-right: 1px solid var(--pub-border); padding: 1.25rem 1rem; font-family: var(--pub-font-sans); font-size: 0.9rem; display: flex; flex-direction: column; gap: 0.85rem; }
   .site-nav-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-  .site-brand { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--pub-font-sans); font-size: 1rem; font-weight: 700; letter-spacing: -0.025em; margin: 0; color: var(--pub-text-strong); text-decoration: none; min-width: 0; }
+  .site-brand { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--pub-font-heading); font-size: 1rem; font-weight: 700; letter-spacing: -0.025em; margin: 0; color: var(--pub-text-strong); text-decoration: none; min-width: 0; }
   .site-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .site-search { display: flex; gap: 0.5rem; }
   .site-search input { flex: 1; min-width: 0; min-height: 2.25rem; box-sizing: border-box; padding: 0.35rem 0.6rem; font-size: 0.85rem; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text); }
@@ -317,9 +337,11 @@ const SITE_CSS = `
   .site-result-snippet { margin: 0; font-size: 0.9rem; color: var(--pub-muted); font-family: var(--pub-font-sans); }
   .site-reset { display: inline-block; margin-top: 0.5rem; font-family: var(--pub-font-sans); font-size: 0.85rem; }
   .site-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem 1.25rem; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--pub-border); font-family: var(--pub-font-sans); font-size: 0.9rem; }
+  .site-pager + .share-footer { margin-top: 1.5rem; padding-top: 0; border-top: 0; }
   .site-pager a { color: var(--pub-accent); text-decoration: none; font-weight: 500; }
   .site-pager a:hover { text-decoration: underline; }
   .site-copy { color: var(--pub-accent); text-decoration: none; font-weight: 500; }
+  .site-copy:hover { text-decoration: underline; }
   .site-mobile-menu { display: none; }
   @media (max-width: 780px) {
     .site-shell { grid-template-columns: minmax(0, 1fr); }
@@ -468,12 +490,12 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
 
     let mainHtml;
     let pagerHtml = '';
+    const searchHits = cleanQuery ? searchFolderEntries(entries, cleanQuery) : null;
     if (cleanQuery) {
-      const hits = searchFolderEntries(entries, cleanQuery);
-      const cards = hits.length
-        ? hits.map(({ entry, snippet }) => `<a class="site-result-card" href="${basePrefix}/p/${encodeURIComponent(entry.id)}"><p class="site-result-title">${highlightQuery(entry.title, cleanQuery)}</p><p class="site-result-snippet">${highlightQuery(snippet, cleanQuery)}</p></a>`).join('\n')
+      const cards = searchHits.length
+        ? searchHits.map(({ entry, snippet }) => `<a class="site-result-card" href="${basePrefix}/p/${encodeURIComponent(entry.id)}"><p class="site-result-title">${highlightQuery(entry.title, cleanQuery)}</p><p class="site-result-snippet">${highlightQuery(snippet, cleanQuery)}</p></a>`).join('\n')
         : `<p>${escapeHtml(t.noResults)}</p>`;
-      mainHtml = `<article><h1>${escapeHtml(t.searchResults(cleanQuery, hits.length))}</h1><a class="site-reset" href="${escapeHtml(homeHref)}">${escapeHtml(t.resetSearch)}</a><div class="site-search-results">${cards}</div></article>`;
+      mainHtml = `<article><h1>${escapeHtml(t.searchResults(cleanQuery, searchHits.length))}</h1><a class="site-reset" href="${escapeHtml(homeHref)}">${escapeHtml(t.resetSearch)}</a><div class="site-search-results">${cards}</div></article>`;
     } else if (!activeEntry) {
       mainHtml = `<article><h1>${escapeHtml(siteTitle)}</h1><p>${escapeHtml(t.emptySection)}</p></article>`;
     } else {
@@ -489,9 +511,10 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
     }
 
     const appOrigin = Array.isArray(config?.allowedOrigins) && config.allowedOrigins[0] ? config.allowedOrigins[0] : '';
+    const canCopy = Boolean(share.allowCopy && (basePrefix || appOrigin));
     const copyHref = basePrefix ? `/?copyShare=${tokenEnc}&kind=folder` : `${appOrigin}/?copyShare=${tokenEnc}&kind=folder`;
-    const copyLink = share.allowCopy
-      ? ` &nbsp;|&nbsp; <a class="site-copy" href="${escapeHtml(copyHref)}">${escapeHtml(t.copySection)}</a>`
+    const copyLink = canCopy
+      ? `<a class="site-copy" href="${escapeHtml(copyHref)}">${escapeHtml(t.copySection)}</a>`
       : '';
 
     const shell = `<div class="site-shell">
@@ -507,7 +530,7 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
         <div class="site-desktop-tree">${treeHtml}</div>
         <details class="site-mobile-menu"><summary>${escapeHtml(t.pages(entries.length))}</summary>${treeHtml}</details>
       </nav>
-      <main class="site-main">${mainHtml}${pagerHtml}<footer class="share-footer">${escapeHtml(t.publishedVia)}${copyLink}</footer></main>
+      <main class="site-main">${mainHtml}${pagerHtml}<footer class="share-footer"><span>${escapeHtml(t.publishedVia)}</span>${copyLink}</footer></main>
     </div>`;
 
     const origin = buildPublicOrigin(req, config);
@@ -515,7 +538,7 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
       ? `${origin}${basePrefix}/p/${encodeURIComponent(activeEntry.id)}`
       : `${origin}${homeHref}`;
     const pageTitle = cleanQuery
-      ? t.searchResults(cleanQuery, searchFolderEntries(entries, cleanQuery).length)
+      ? t.searchResults(cleanQuery, searchHits.length)
       : (activeEntry ? `${activeEntry.title} - ${siteTitle}` : siteTitle);
     const meta = share.passwordHash
       ? { title: siteTitle, type: 'website', siteName: 'Monos Cloud' }
@@ -609,7 +632,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       const lang = pickLang(resolved.share, req);
       const tokenEnc = encodeURIComponent(resolved.share.token);
       if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-        res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${tokenEnc}`, { lang, isSection: true }));
+        res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${tokenEnc}`, { lang, isSection: true, nextUrl: req.originalUrl }));
         return;
       }
       const query = typeof req.query.q === 'string' ? req.query.q : '';
@@ -659,7 +682,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
         const secure = config?.isProduction ? '; Secure' : '';
         res.set('Set-Cookie', `${name}=${val}; HttpOnly; SameSite=Lax; Path=/s/f/${tokenEnc}${secure}`);
       }
-      res.redirect(303, `/s/f/${tokenEnc}`);
+      res.redirect(303, sanitizeNextRedirect(req.body?.next, `/s/f/${tokenEnc}`));
     } catch (err) {
       next(err);
     }
@@ -676,7 +699,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       const lang = pickLang(resolved.share, req);
       const tokenEnc = encodeURIComponent(resolved.share.token);
       if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-        res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${tokenEnc}`, { lang, isSection: true }));
+        res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${tokenEnc}`, { lang, isSection: true, nextUrl: req.originalUrl }));
         return;
       }
       const activeEntry = resolved.entries.find((e) => e.id === req.params.noteId);
@@ -745,7 +768,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       const html = renderPrintableNote(
         { path: resolved.note.path, content: resolved.content },
         {
-          footer: `${escapeHtml(t.sharedVia)} &nbsp;|&nbsp; <a href="/?copyShare=${token}&kind=note" style="color:var(--pub-accent);text-decoration:none;">${escapeHtml(t.copyNote)}</a>`,
+          footer: `<span>${escapeHtml(t.sharedVia)}</span><a class="share-copy-link" href="/?copyShare=${token}&kind=note">${escapeHtml(t.copyNote)}</a>`,
           resolveImage: rewriteAsset,
           resolveLink: rewriteAsset,
           lang,
@@ -851,7 +874,7 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
         next();
         return;
       }
-      if (req.path === '/api/cloud/health') {
+      if (req.path === '/api/cloud/health' || req.path.startsWith('/fonts/') || STATIC_PUBLIC_PATHS.has(req.path)) {
         next();
         return;
       }
@@ -896,7 +919,7 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
               const secure = config?.isProduction ? '; Secure' : '';
               res.set('Set-Cookie', `${name}=${val}; HttpOnly; SameSite=Lax; Path=/${secure}`);
             }
-            res.redirect(303, '/');
+            res.redirect(303, sanitizeNextRedirect(req.body?.next, '/'));
           } catch (innerErr) {
             next(innerErr);
           }
@@ -906,7 +929,7 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
 
       if (req.method === 'GET' && req.path === '/') {
         if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-          res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml('/', { lang, isSection: true }));
+          res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml('/', { lang, isSection: true, nextUrl: req.originalUrl }));
           return;
         }
         const query = typeof req.query.q === 'string' ? req.query.q : '';
@@ -924,7 +947,7 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
       const pageMatch = /^\/p\/([^/]+)$/.exec(req.path);
       if (req.method === 'GET' && pageMatch) {
         if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-          res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml('/', { lang, isSection: true }));
+          res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml('/', { lang, isSection: true, nextUrl: req.originalUrl }));
           return;
         }
         const noteId = safeDecode(pageMatch[1]);

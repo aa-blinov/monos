@@ -87,7 +87,7 @@
       // save gate) runs exactly as before instead of the destroy-time save.
       currentFile = opened.currentFile;
       initialSnapshot = opened.initialSnapshot;
-      emitReady();
+      if (!currentFile) emitReady();
     } catch (err) {
       if (seq !== openSeq) return;
       // note_ref_required and friends: the address carries no identity this
@@ -135,7 +135,7 @@
         on:openInbox={() => dispatch('openInbox')}
         on:renamed={(e) => dispatch('renamed', e.detail)}
         on:fileDeleted={() => dispatch('fileDeleted')}
-        on:fileOpened={(e) => dispatch('fileOpened', e.detail)}
+        on:fileOpened={(e) => { emitReady(); dispatch('fileOpened', e.detail); }}
         on:fileSaved={(e) => dispatch('fileSaved', e.detail)}
         on:noteColorChanged={(e) => dispatch('noteColorChanged', e.detail)}
         on:revealInTree={(e) => dispatch('revealInTree', e.detail)}

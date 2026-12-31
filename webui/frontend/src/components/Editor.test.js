@@ -445,7 +445,7 @@ test('Editor показывает структуру сама от трёх за
     outlineNote('# Alpha\n\n## One\n\n## Two\n\nBody');
     await waitFor(() => expect(screen.getByDisplayValue('Alpha')).toBeTruthy());
     const toggle = screen.getByTestId('outline-toggle');
-    await waitFor(() => expect(screen.getByTestId('outline-panel').className).toContain('lg:block'));
+    await waitFor(() => expect(screen.getByTestId('outline-panel').className).toContain('lg:flex'));
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
     await fireEvent.click(toggle);
@@ -454,7 +454,7 @@ test('Editor показывает структуру сама от трёх за
     expect(localStorage.getItem('outlineHidden')).toBe('true');
 
     await fireEvent.click(toggle);
-    expect(screen.getByTestId('outline-panel').className).toContain('lg:block');
+    expect(screen.getByTestId('outline-panel').className).toContain('lg:flex');
     expect(localStorage.getItem('outlineHidden')).toBe('false');
   } finally {
     restore();
@@ -470,7 +470,7 @@ test('Editor не дублирует заголовки короткой зам�
     expect(screen.getByTestId('outline-panel').className).toContain('lg:hidden');
 
     await fireEvent.click(screen.getByTestId('outline-toggle'));
-    expect(screen.getByTestId('outline-panel').className).toContain('lg:block');
+    expect(screen.getByTestId('outline-panel').className).toContain('lg:flex');
   } finally {
     restore();
     outlineHidden.set(false);

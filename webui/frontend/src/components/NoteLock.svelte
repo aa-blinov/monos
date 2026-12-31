@@ -10,6 +10,7 @@
   export let locked = false;
   export let unlocked = false;
   export let e2ee = false;
+  export let labelClass = 'mb-2 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]';
 
   const dispatch = createEventDispatcher();
 
@@ -65,7 +66,7 @@
 </script>
 
 <section class="space-y-2.5" data-testid="note-lock">
-  <p class="mb-2 text-[length:var(--text-whisper)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.lock.title}</p>
+  <p class={labelClass}>{$localizedText.lock.title}</p>
   {#if e2ee && !locked}
     <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.lock.openForSession}</p>
   {:else if !locked}

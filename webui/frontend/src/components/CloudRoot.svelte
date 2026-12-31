@@ -197,7 +197,7 @@
     {/if}
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
-        <div class="pointer-events-none fixed right-0 top-0 opacity-0" aria-hidden="true">
+        <div class="pointer-events-none fixed right-0 top-0 opacity-0" aria-hidden="true" inert>
           <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} showInbox={false} />
         </div>
         <PageLoader full immediate testid="cloud-app-loading" label={$localizedText.cloud.loading} />

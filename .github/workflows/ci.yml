@@ -104,7 +104,30 @@ jobs:
         working-directory: cloud/api
       - run: npm --prefix webui/frontend exec playwright install --with-deps chromium
       - run: npm run test:e2e
-      # The Cloud browser acceptance runs after the Local suite, against the
-      # real loopback stand (root scripts/cloud-dev.mjs) — two sequential
-      # Playwright invocations, each with a fresh parent stand.
+
+  e2e-cloud:
+    name: E2E Cloud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            webui/backend/package-lock.json
+            webui/frontend/package-lock.json
+            cloud/api/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: webui/backend
+      - run: npm ci
+        working-directory: webui/frontend
+      - run: npm ci
+        working-directory: cloud/api
+      - run: npm --prefix webui/frontend exec playwright install --with-deps chromium
+      # Cloud browser acceptance runs in parallel with Local E2E against the
+      # real loopback stand (root scripts/cloud-dev.mjs).
       - run: npm --prefix webui/frontend run test:e2e:cloud

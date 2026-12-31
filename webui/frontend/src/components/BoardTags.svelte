@@ -17,9 +17,13 @@
   let filter = '';
   let inputEl = null;
   let root = null;
+  let activeIndex = -1;
+  let listEl = null;
 
   $: stats = $homeTags || [];
   $: visible = filterTagStats(stats, filter);
+  $: if (!open) activeIndex = -1;
+  $: if (activeIndex >= visible.length) activeIndex = visible.length - 1;
 
   function pick(tag) {
     close();
@@ -48,10 +52,23 @@
   }
 
   function onKeydown(event) {
-    if (open && event.key === 'Escape') {
+    if (!open) return;
+    if (event.key === 'Escape') {
       event.stopPropagation();
       close();
       root?.querySelector('[data-testid="board-tags-more"]')?.focus();
+    } else if (event.key === 'ArrowDown' && visible.length > 0) {
+      event.preventDefault();
+      activeIndex = (activeIndex + 1) % visible.length;
+      listEl?.querySelectorAll('[data-testid="board-tag-option"]')[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+    } else if (event.key === 'ArrowUp' && visible.length > 0) {
+      event.preventDefault();
+      activeIndex = activeIndex <= 0 ? visible.length - 1 : activeIndex - 1;
+      listEl?.querySelectorAll('[data-testid="board-tag-option"]')[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+    } else if (event.key === 'Enter' && activeIndex >= 0 && visible[activeIndex]) {
+      event.preventDefault();
+      const entry = visible[activeIndex];
+      pick($boardTag === entry.tag ? '' : entry.tag);
     }
   }
 </script>
@@ -60,7 +77,7 @@
 
 {#if stats.length > 0}
   <div class="flex min-w-0 items-center gap-1.5" role="group" aria-label={$localizedText.app.board.tagsLabel} data-testid="board-tags">
-    <div class="relative shrink-0" bind:this={root}>
+    <div class="sm:relative shrink-0" bind:this={root}>
       <FilterChip
         active={Boolean($boardTag) || open}
         data-testid="board-tags-more"
@@ -77,7 +94,7 @@
       {#if open}
         <div
           in:pop out:pop
-          class="absolute right-0 sm:left-0 sm:right-auto top-full z-40 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10"
+          class="absolute top-full z-40 mt-2 max-sm:inset-x-0 max-sm:w-auto sm:left-0 sm:right-auto sm:w-[min(18rem,calc(100vw-2rem))] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2 shadow-overlay"
           data-testid="board-tags-menu"
           role="dialog"
           aria-label={$localizedText.app.board.tagsLabel}
@@ -90,16 +107,17 @@
             class="monos-search-field"
             bind:value={filter}
             bind:inputEl
+            on:input={() => { activeIndex = -1; }}
           />
-          <ul class="mt-2 max-h-72 overflow-y-auto">
-            {#each visible as entry (entry.tag)}
+          <ul bind:this={listEl} class="mt-2 max-h-72 overflow-y-auto">
+            {#each visible as entry, index (entry.tag)}
               <li>
                 <Button
                   variant="text"
                   size="sm"
                   data-testid="board-tag-option"
                   aria-pressed={$boardTag === entry.tag}
-                  class="w-full justify-start normal-case tracking-normal {$boardTag === entry.tag ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+                  class="w-full justify-start normal-case tracking-normal {$boardTag === entry.tag ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : index === activeIndex ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
                   on:click={() => pick($boardTag === entry.tag ? '' : entry.tag)}
                 >
                   <span class="min-w-0 flex-1 truncate text-left">{entry.tag}</span>

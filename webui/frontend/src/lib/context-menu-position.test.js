@@ -67,7 +67,17 @@ test('не флипает, когда с другой стороны тоже н
     viewportWidth: 1024, viewportHeight: 200, margin: 4,
   });
   assert.equal(result.flippedY, false);
-  assert.equal(result.y, 50);
+  assert.equal(result.y, 4);
+});
+
+test('зажимает не-перевёрнутое меню внутри узкого viewport', () => {
+  const result = computeContextMenuPosition({
+    x: 200, y: 100, menuWidth: 220, menuHeight: 200,
+    viewportWidth: 390, viewportHeight: 800, margin: 4,
+  });
+  assert.equal(result.flippedX, false);
+  assert.equal(result.x, 166);
+  assert.equal(result.y, 100);
 });
 
 test('зажимает координаты к margin, когда они уходят за левую/верхнюю границу', () => {

@@ -21,9 +21,13 @@
   export let canRestore = false;
 
   let newName = currentName;
+  let renameInputEl = null;
   let submittedName = null;
   $: staleProblem = submittedName !== null && newName !== submittedName;
   $: if (currentName !== undefined) newName = currentName;
+  $: if (renameInputEl) {
+    renameInputEl.select?.();
+  }
   // Новое имя станет именем файла: то, что ОС не создаст, называем до отправки.
   $: nameProblem = fileNameProblem(newName);
 
@@ -50,11 +54,13 @@
 <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
   title={$localizedText.sidebar.modals.renameTitle(isDir ? sectionLabel : noteLabel)}
   widthClass="w-96"
+  initialFocus={renameInputEl}
   on:close={() => dispatch('close')}
 >
   <div>
     <label for="rename-input" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.modals.newName}</label>
     <FieldControl
+      bind:inputEl={renameInputEl}
       id="rename-input"
       variant="boxed"
       size="md"

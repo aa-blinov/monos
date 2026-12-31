@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
-  import { Button, Checkbox, FieldControl, IconButton } from '@monos/ui';
+  import { Button, Checkbox, FieldControl, IconButton, SelectField } from '@monos/ui';
   import PageLoader from './PageLoader.svelte';
   import { ALargeSmall, ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -119,7 +119,7 @@
         tabCollab: 'Совместный доступ',
         tabPublish: 'Публичные разделы',
         folder: 'Папка',
-        email: 'Email пользователя',
+        email: 'Эл. почта',
         permission: 'Доступ',
         readOnly: 'Только чтение',
         commentOnly: 'Комментарии',
@@ -818,7 +818,7 @@
 
 <svelte:window on:keydown={handleKeydown} />
 
-<div class="mx-auto flex h-full w-full {activeNote || routeHasNote ? 'max-w-none gap-0 px-0 py-0' : 'max-w-4xl gap-4 px-4 py-4 sm:py-6 lg:px-12 lg:py-8'} flex-col overflow-hidden" data-testid="shared-folders-view">
+<div class="flex h-full w-full flex-col overflow-hidden" data-testid="shared-folders-view">
   {#if (activeNote && activeContext) || routeHasNote}
     <header
       class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 shrink-0 items-center gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] sm:gap-2"
@@ -886,7 +886,7 @@
           >
             <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
             {#if commentsCount > 0}
-              <span class="absolute right-0.5 top-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
+              <span class="absolute right-0.5 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-ui px-1 bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
             {/if}
           </IconButton>
         {/if}
@@ -928,7 +928,7 @@
         {/if}
 
         <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-3 lg:px-8">
+          <div class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-3 lg:px-12">
             <div class="mx-auto max-w-[48rem] space-y-1">
               {#if canEditActive}
                 <input
@@ -937,10 +937,10 @@
                   bind:value={sharedTitle}
                   on:blur={commitSharedTitle}
                   on:keydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
-                  class="h-10 w-full bg-transparent font-serif text-2xl font-semibold text-[var(--text-primary)] outline-none focus:underline"
+                  class="h-10 w-full !border-none bg-transparent font-serif text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] outline-none"
                 />
               {:else}
-                <h2 class="font-serif text-2xl font-semibold text-[var(--text-primary)]" data-testid="shared-note-title">{sharedTitle}</h2>
+                <h2 class="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]" data-testid="shared-note-title">{sharedTitle}</h2>
               {/if}
               <p class="text-xs text-[var(--text-tertiary)]">
                 {#if activeNoteShare}{activeNoteShare.ownerEmail}, {permissionLabel(activePermission)}{:else}{activeShare.ownerEmail} / {activeShare.folderPath}, {permissionLabel(activePermission)}{/if}{#if savingNote}, {labels.saving}{:else if status}, {status}{/if}
@@ -1055,7 +1055,7 @@
             <span class="relative inline-flex">
               <MessageSquare size="16" strokeWidth="1.7" aria-hidden="true" />
               {#if commentsCount > 0}
-                <span class="absolute -right-2 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
+                <span class="absolute -right-2 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-ui px-1 bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
               {/if}
             </span>
             <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{labels.comments}</span>
@@ -1073,14 +1073,15 @@
       <PageLoader />
     {/if}
   {:else}
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+    <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
+      <div class="mx-auto flex max-w-4xl flex-col gap-4">
       <div class="flex items-center justify-between gap-3">
-        <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">
+        <h1 class="font-serif text-3xl font-bold tracking-tight text-[var(--text-primary)]">
           {labels.title}
         </h1>
         {#if activeShare}
-          <Button variant="text" size="sm" on:click={() => { teardownCollab(); navigate('/shared'); }}>
-            <ArrowLeft size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.back}
+          <Button variant="text" size="sm" class="font-medium normal-case tracking-normal" on:click={() => { teardownCollab(); navigate('/shared'); }}>
+            <ArrowLeft size="14" strokeWidth="1.7" aria-hidden="true" />{labels.back}
           </Button>
         {/if}
       </div>
@@ -1095,8 +1096,8 @@
           </div>
           {#if inviteCandidateEmail}
             <div class="flex justify-end">
-              <Button variant="secondary" size="sm" disabled={inviting} data-testid="shared-invite-fallback" on:click={sendInviteFallback}>
-                <UserPlus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.inviteFallback(inviteCandidateEmail)}
+              <Button variant="secondary" size="sm" disabled={inviting} data-testid="shared-invite-fallback" class="font-medium normal-case tracking-normal" on:click={sendInviteFallback}>
+                <UserPlus size="14" strokeWidth="1.7" aria-hidden="true" />{labels.inviteFallback(inviteCandidateEmail)}
               </Button>
             </div>
           {/if}
@@ -1121,10 +1122,10 @@
             {#if activeShare.permission === 'write'}
               <form class="flex flex-wrap items-center justify-end gap-2" on:submit|preventDefault={createNoteInSharedFolder}>
                 <div class="min-w-44 flex-1">
-                  <FieldControl type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="h-8 text-xs" />
+                  <FieldControl variant="boxed" size="sm" type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="w-full" />
                 </div>
-                <Button variant="primary" size="sm" type="submit" class="shrink-0" disabled={creatingNote || !newNoteTitle.trim()}>
-                  <Plus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.newNoteBtn}
+                <Button variant="primary" size="sm" type="submit" class="shrink-0 font-medium normal-case tracking-normal" disabled={creatingNote || !newNoteTitle.trim()}>
+                  <Plus size="14" strokeWidth="1.7" aria-hidden="true" />{labels.newNoteBtn}
                 </Button>
               </form>
             {/if}
@@ -1147,12 +1148,12 @@
           {/if}
         </div>
       {:else}
-        <div class="grid max-w-md grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+        <div class="grid max-w-md grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist" aria-label={labels.title}>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'collab'}
-            class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
             on:click={() => { tab = 'collab'; }}
           >
             <Users size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -1163,7 +1164,7 @@
             role="tab"
             aria-selected={tab === 'publish'}
             data-testid="tab-publish-sections"
-            class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
             on:click={() => { tab = 'publish'; }}
           >
             <Globe size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -1244,13 +1245,20 @@
                       <span class="text-xs text-[var(--text-tertiary)]">({s.targetEmail})</span>
                     </button>
                     <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-                      <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={s.permission} aria-label={s.targetEmail} on:change={(e) => updateFolderRole(s.id, e.currentTarget.value)}>
-                        <option value="read">{labels.readOnly}</option>
-                        <option value="comment">{labels.commentOnly}</option>
-                        <option value="write">{labels.readWrite}</option>
-                      </select>
+                      <SelectField
+                        variant="boxed"
+                        size="sm"
+                        value={s.permission}
+                        aria-label={s.targetEmail}
+                        options={[
+                          { value: 'read', label: labels.readOnly },
+                          { value: 'comment', label: labels.commentOnly },
+                          { value: 'write', label: labels.readWrite },
+                        ]}
+                        on:change={(e) => updateFolderRole(s.id, e.currentTarget.value)}
+                      />
                       <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeShare(s.id)}>
-                        <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                        <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{labels.revoke}
                       </Button>
                     </div>
                   </div>
@@ -1262,13 +1270,20 @@
                       <span class="text-xs text-[var(--text-tertiary)]">({ns.targetEmail})</span>
                     </button>
                     <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-                      <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={ns.permission} aria-label={ns.targetEmail} on:change={(e) => updateNoteShareRole(ns.noteId, ns.id, e.currentTarget.value)}>
-                        <option value="read">{labels.readOnly}</option>
-                        <option value="comment">{labels.commentOnly}</option>
-                        <option value="write">{labels.readWrite}</option>
-                      </select>
+                      <SelectField
+                        variant="boxed"
+                        size="sm"
+                        value={ns.permission}
+                        aria-label={ns.targetEmail}
+                        options={[
+                          { value: 'read', label: labels.readOnly },
+                          { value: 'comment', label: labels.commentOnly },
+                          { value: 'write', label: labels.readWrite },
+                        ]}
+                        on:change={(e) => updateNoteShareRole(ns.noteId, ns.id, e.currentTarget.value)}
+                      />
                       <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeNoteShare(ns.id)}>
-                        <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                        <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{labels.revoke}
                       </Button>
                     </div>
                   </div>
@@ -1325,13 +1340,13 @@
                   </div>
                   <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
                     <Button variant="text" size="sm" class="font-medium normal-case tracking-normal text-[var(--red-text)] max-sm:min-h-11" on:click={() => unpublishSection(s.folderPath)}>
-                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                      <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />{labels.revoke}
                     </Button>
-                    <a href={s.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 max-sm:min-h-11 items-center rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                      <ExternalLink size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.open}
-                    </a>
+                    <Button variant="quiet" size="sm" href={s.url} target="_blank" rel="noopener noreferrer" class="font-medium normal-case tracking-normal max-sm:min-h-11">
+                      <ExternalLink size="14" strokeWidth="1.7" aria-hidden="true" />{labels.open}
+                    </Button>
                     <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => copyPublicUrl(s.url, s.token)}>
-                      <Copy size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{copiedToken === s.token ? labels.copied : labels.copy}
+                      <Copy size="14" strokeWidth="1.7" aria-hidden="true" />{copiedToken === s.token ? labels.copied : labels.copy}
                     </Button>
                   </div>
                 </div>
@@ -1340,6 +1355,7 @@
           </section>
         {/if}
       {/if}
+      </div>
     </div>
   {/if}
 </div>

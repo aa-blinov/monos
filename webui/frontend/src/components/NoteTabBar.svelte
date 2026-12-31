@@ -45,7 +45,7 @@
     role="tablist"
     aria-label={$locale === 'ru' ? 'Открытые заметки' : 'Open notes'}
     data-testid="note-tab-bar"
-    class="flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2 max-sm:h-11 max-sm:pt-[var(--safe-top)]"
+    class="flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2 max-sm:h-auto max-sm:min-h-[calc(2.75rem+var(--safe-top))] max-sm:pt-[var(--safe-top)]"
   >
     {#each $openTabs as tab (tab.id || tab.path)}
       {@const active = isActive(tab)}

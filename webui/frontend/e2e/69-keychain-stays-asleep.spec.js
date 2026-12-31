@@ -23,7 +23,7 @@ test('открытие приложения и настроек не проси�
 
     await page.goto('/');
     await expect(page.locator('main')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^(\+\s*)?New note$/i }).first()).toBeVisible();
+    await expect(page.getByTestId('board-new-note')).toBeVisible();
     await page.waitForTimeout(500);
     expect(asked, 'the board asked for no secret').toEqual([]);
 

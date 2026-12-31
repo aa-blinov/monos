@@ -29,6 +29,7 @@
       dispatch('step', { backwards: event.shiftKey });
     } else if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       dispatch('close');
     } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'g') {
       event.preventDefault();
@@ -37,7 +38,7 @@
   }
 </script>
 
-<div class="flex flex-wrap items-center gap-2 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))] px-4 py-1.5 lg:py-2" data-testid="note-find">
+<div role="presentation" class="flex flex-wrap items-center gap-2 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))] px-4 py-1.5 lg:py-2" data-testid="note-find" on:keydown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); dispatch('close'); } }}>
   <div class="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
     <Search size={14} strokeWidth="1.7" class={SEARCH_ICON_COMPACT_CLASS} aria-hidden="true" />
     <FieldControl

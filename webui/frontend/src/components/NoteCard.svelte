@@ -104,8 +104,8 @@
     ? `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 11%, transparent); --note-glow: color-mix(in srgb, ${accent} 16%, transparent);`
     : `--note-accent: ${accent};`;
   $: cardClass = compact
-    ? 'note-card group relative flex min-h-28 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))]'
-    : 'note-card group relative flex h-44 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))] sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-lg sm:hover:shadow-black/5';
+    ? 'note-card group relative flex min-h-28 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition'
+    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay';
 </script>
 
 <div
@@ -198,7 +198,7 @@
       {/if}
     </span>
   {:else if !compact}
-    <span class="relative mt-auto flex min-w-0 shrink-0 flex-col gap-2 pt-3">
+    <span class="relative mt-auto flex min-w-0 shrink-0 flex-col gap-2 pt-2">
       {#if visibleTags.length > 0}
         <span class="flex h-6 min-w-0 flex-wrap gap-1.5 overflow-hidden">
           {#each visibleTags as tag}

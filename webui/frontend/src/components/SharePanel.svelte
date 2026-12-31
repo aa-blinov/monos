@@ -354,17 +354,19 @@
             >{collabDisplayName(c.targetEmail).slice(0, 1).toUpperCase()}</span>
             <div class="min-w-0 flex-1 space-y-1">
               <p class="truncate text-xs font-medium text-[var(--text-primary)]">{c.targetEmail}</p>
-              <select
-                class="h-7 max-sm:h-10 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs leading-none text-[var(--text-secondary)]"
+              <SelectField
+                variant="boxed"
+                size="sm"
                 value={c.permission}
                 disabled={busy}
                 aria-label={c.targetEmail}
+                options={[
+                  { value: 'write', label: labels.readWrite },
+                  { value: 'comment', label: labels.commentOnly },
+                  { value: 'read', label: labels.readOnly },
+                ]}
                 on:change={(e) => updateCollaboratorRole(c.id, e.currentTarget.value)}
-              >
-                <option value="write">{labels.readWrite}</option>
-                <option value="comment">{labels.commentOnly}</option>
-                <option value="read">{labels.readOnly}</option>
-              </select>
+              />
             </div>
             <IconButton
               bare

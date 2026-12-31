@@ -21,12 +21,13 @@
 
   const dispatch = createEventDispatcher();
 
+  const keyOf = (note) => note?.id || note?.path || '';
   const cachedTrash = getViewCache('trash');
   let notes = Array.isArray(cachedTrash) ? cachedTrash : [];
   let isLoading = !Array.isArray(cachedTrash);
   let error = '';
   let actionError = '';
-  let busyPath = '';
+  let busyKey = '';
   let pendingDelete = null;
   let readyDispatched = false;
   let loadSeq = 0;
@@ -70,23 +71,24 @@
   }
 
   async function restore(note) {
-    if (!note?.path || busyPath) return;
+    const key = keyOf(note);
+    if (!key || busyKey) return;
     actionError = '';
     try {
-      busyPath = note.path;
+      busyKey = key;
       const restored = await restoreNoteRequest(note.id ? note : note.path);
-      notes = notes.filter((item) => item.path !== note.path);
+      notes = notes.filter((item) => keyOf(item) !== key);
       setViewCache('trash', notes);
       dispatch('restored', restored);
     } catch (err) {
       actionError = err.message || $localizedText.trash.restoreFailed;
     } finally {
-      busyPath = '';
+      busyKey = '';
     }
   }
 
   function requestDeleteForever(note) {
-    if (!note?.path || busyPath) return;
+    if (!keyOf(note) || busyKey) return;
     pendingDelete = note;
   }
 
@@ -95,19 +97,20 @@
   }
 
   async function deleteForever(note) {
-    if (!note?.path) return;
+    const key = keyOf(note);
+    if (!key) return;
     pendingDelete = null;
     actionError = '';
     try {
-      busyPath = note.path;
+      busyKey = key;
       await deleteFilePermanentlyRequest(note.id ? note : note.path);
-      notes = notes.filter((item) => item.path !== note.path);
+      notes = notes.filter((item) => keyOf(item) !== key);
       setViewCache('trash', notes);
       dispatch('deleted', note);
     } catch (err) {
       actionError = err.message || $localizedText.trash.deleteFailed;
     } finally {
-      busyPath = '';
+      busyKey = '';
     }
   }
 
@@ -143,6 +146,13 @@
       </div>
     {/if}
 
+    {#if error && notes.length > 0}
+      <div role="alert" class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_12%,transparent)] px-4 py-3 text-sm text-[var(--red-text)]">
+        <span>{error}</span>
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void loadTrash()}>{$localizedText.cloud.retry}</Button>
+      </div>
+    {/if}
+
     {#if isLoading}
       <PageLoader label={$localizedText.trash.loading} />
     {:else if error && notes.length === 0}
@@ -159,12 +169,12 @@
       </div>
     {:else}
       <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {#each notes as note (note.path)}
-          <article class="group flex min-h-48 flex-col overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-4 shadow-sm shadow-black/[0.03]">
+        {#each notes as note (keyOf(note))}
+          <article class="group flex min-h-48 flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4 [box-shadow:var(--monos-card-shadow)]">
             <div class="min-w-0">
               <h2 class="truncate font-serif text-lg font-medium tracking-tight sm:text-xl">{note.name}</h2>
               {#if pathLabel(note)}
-                <div class="mt-1 truncate text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
+                <div class="mt-1 truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">
                   {pathLabel(note)}
                 </div>
               {/if}
@@ -174,21 +184,21 @@
               {note.excerpt || $localizedText.app.board.emptyNote}
             </p>
 
-            <div class="mt-auto pt-6 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
+            <div class="mt-auto pt-6 text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">
               {note.trashedAt ? $localizedText.trash.deletedOn(interfaceDateTime(new Date(note.trashedAt), $locale)) : ''}
             </div>
             <div class="mt-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
               <!-- Spelled out: two bare icons on a card were a guess, and one of them deletes for good. -->
               <Button variant="text" size="sm"
                 type="button"
-                class="whitespace-nowrap text-xs font-medium normal-case tracking-normal !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
-                disabled={busyPath === note.path}
+                class="whitespace-nowrap text-xs font-medium normal-case tracking-normal !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30 max-sm:min-h-11"
+                disabled={busyKey === keyOf(note)}
                 on:click={() => requestDeleteForever(note)}
               >{$localizedText.trash.deleteForever}</Button>
               <Button variant="text" size="sm"
                 type="button"
-                class="whitespace-nowrap text-xs font-semibold normal-case tracking-normal text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
-                disabled={busyPath === note.path}
+                class="whitespace-nowrap text-xs font-semibold normal-case tracking-normal text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30 max-sm:min-h-11"
+                disabled={busyKey === keyOf(note)}
                 on:click={() => restore(note)}
               >{$localizedText.trash.restore}</Button>
             </div>

@@ -24,14 +24,14 @@ test.describe('everywhere', () => {
     await page.keyboard.press(`${MOD}+k`);
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('combobox')).toHaveAttribute('placeholder', 'Type a command or note...');
+    await expect(dialog.getByRole('combobox')).toHaveAttribute('placeholder', 'Type a command or note…');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
   });
 
   test('⌘O opens the note switcher', async ({ page }) => {
     await page.keyboard.press(`${MOD}+o`);
-    await expect(page.getByRole('dialog').getByRole('combobox')).toHaveAttribute('placeholder', 'Open note...');
+    await expect(page.getByRole('dialog').getByRole('combobox')).toHaveAttribute('placeholder', 'Open note…');
   });
 
   test('⌘N opens a new note', async ({ page }) => {

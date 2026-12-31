@@ -71,9 +71,11 @@ export async function createBlankNote(page, title) {
   await page.goto('/');
   // On a phone the board has one way in, in the header; the invitation card among the cards is a desktop thing,
   // because two buttons at once asked the person which one to press.
+  const boardButton = page.getByTestId('board-new-note');
   const headerButton = page.getByTestId('header-new-note');
-  if (await headerButton.isVisible().catch(() => false)) await headerButton.click();
-  else await page.locator('main').getByRole('button', { name: /^(\+\s*)?New note$/i }).click();
+  if (await boardButton.isVisible().catch(() => false)) await boardButton.click();
+  else if (await headerButton.isVisible().catch(() => false)) await headerButton.click();
+  else await page.locator('main').getByRole('button', { name: /^(\+\s*)?(New note|Note)$/i }).click();
   await page.getByLabel('Name', { exact: true }).fill(title);
   await page.getByRole('button', { name: /^Create$/ }).click();
   await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
@@ -123,7 +125,7 @@ export async function openBoardCard(page, title, filePath = '') {
   }
   const editor = page.getByTestId('editor-shell');
   await expect(editor).toBeVisible();
-  await expect(editor.locator('input[type="text"]').first()).toHaveValue(new RegExp(escapeRegExp(title)));
+  await expect(editor.locator('[placeholder="Note Title"]').first()).toHaveValue(new RegExp(escapeRegExp(title)));
 }
 
 function escapeRegExp(value) {
