@@ -167,7 +167,7 @@
             {#if item.todo}
               <button
                 type="button"
-                class="-ml-2.5 -my-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:ml-0 sm:my-0 sm:mt-0.5 sm:h-6 sm:w-6"
+                class="-ml-2.5 -my-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
                 aria-label={item.todoCompleted ? 'Mark incomplete' : 'Mark complete'}
                 on:click={() => toggleTodoDone(item)}
               >
@@ -200,10 +200,10 @@
           {#if item.tasks.length > 0}
             <ul class="mt-3 space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
               {#each item.tasks as task (`${item.id}-${task.lineIndex}`)}
-                <li class="flex items-start gap-2 text-sm">
+                <li class="flex items-start gap-2 text-sm leading-6">
                   <button
                     type="button"
-                    class="-ml-2.5 -my-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:ml-0 sm:my-0 sm:mt-0.5 sm:h-6 sm:w-6"
+                    class="-ml-2.5 -my-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
                     aria-label={task.checked ? 'Uncheck task' : 'Check task'}
                     on:click={() => toggleChecklist(item, task)}
                   >
