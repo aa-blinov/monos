@@ -9,6 +9,7 @@ import {
   readZipEntries,
   TRANSFER_MANIFEST_FILE,
 } from './archive.js';
+import { decodeEntities, htmlToMarkdown } from './clip.js';
 import { MIME_EXT_MAP } from '../../../../shared/attachment-types.js';
 import {
   encodeMarkdownAttPath,
@@ -75,22 +76,6 @@ function buildFrontmatterBlock(fields) {
   if (fields.createdAt) lines.push(`created: ${quoteYaml(fields.createdAt)}`);
   if (fields.updatedAt) lines.push(`updated: ${quoteYaml(fields.updatedAt)}`);
   return `---\n${lines.join('\n')}\n---\n\n`;
-}
-
-function safeFromCodePoint(cp) {
-  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return '';
-  return String.fromCodePoint(cp);
-}
-
-const NAMED_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-function decodeEntities(text) {
-  return String(text ?? '').replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot|apos);/gi, (full, ent) => {
-    const low = ent.toLowerCase();
-    if (low in NAMED_ENTITIES) return NAMED_ENTITIES[low];
-    if (low.startsWith('#x')) return safeFromCodePoint(parseInt(low.slice(2), 16));
-    if (low.startsWith('#')) return safeFromCodePoint(parseInt(low.slice(1), 10));
-    return full;
-  });
 }
 
 function isZipBuffer(buffer) {
@@ -513,7 +498,7 @@ function convertEnmlToMarkdown(enml, resolveMedia) {
   const bodyMatch = /<en-note[^>]*>([\s\S]*?)<\/en-note>/i.exec(html);
   if (bodyMatch) html = bodyMatch[1];
 
-  // Replace Evernote checkboxes and media elements before generic tag stripping.
+  // Replace Evernote checkboxes and media elements before delegating to htmlToMarkdown.
   html = html.replace(/<en-todo\b[^>]*?checked\s*=\s*(["'])true\1[^>]*\/?>/gi, '- [x] ');
   html = html.replace(/<en-todo\b[^>]*\/?>/gi, '- [ ] ');
   html = html.replace(/<en-media\b([^>]*)\/?>/gi, (_, attrs) => {
@@ -521,39 +506,7 @@ function convertEnmlToMarkdown(enml, resolveMedia) {
     const type = /\btype\s*=\s*(["'])((?:(?!\1).)+)\1/i.exec(attrs)?.[2] || '';
     return resolveMedia(hash, type);
   });
-
-  // Preserve pre/code blocks.
-  const codeBlocks = [];
-  html = html.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, inner) => {
-    const code = decodeEntities(inner.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''));
-    const token = `\u0000CODE${codeBlocks.length}\u0000`;
-    codeBlocks.push(`\n\`\`\`\n${code}\n\`\`\`\n`);
-    return token;
-  });
-
-  html = html.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level, inner) => `\n\n${'#'.repeat(Number(level))} ${inner.trim()}\n\n`);
-  html = html.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, inner) => `\n> ${inner.trim().replace(/\n/g, '\n> ')}\n`);
-  html = html.replace(/<strong\b[^>]*>([\s\S]*?)<\/strong>|<b\b[^>]*>([\s\S]*?)<\/b>/gi, (_, a, b) => `**${a ?? b}**`);
-  html = html.replace(/<em\b[^>]*>([\s\S]*?)<\/em>|<i\b[^>]*>([\s\S]*?)<\/i>/gi, (_, a, b) => `*${a ?? b}*`);
-  html = html.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) => `\`${decodeEntities(inner.replace(/<[^>]+>/g, ''))}\``);
-  html = html.replace(/<a\b[^>]*?href\s*=\s*(["'])((?:(?!\1).)+)\1[^>]*>([\s\S]*?)<\/a>/gi, (_, _q, href, label) => {
-    const cleanHref = decodeEntities(href).trim();
-    const cleanLabel = label.replace(/<[^>]+>/g, '').trim() || cleanHref;
-    return /^(https?:|mailto:)/i.test(cleanHref) ? `[${cleanLabel}](${cleanHref})` : cleanLabel;
-  });
-  html = html.replace(/<hr\s*\/?>/gi, '\n\n---\n\n');
-  html = html.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_, inner) => {
-    const trimmed = inner.replace(/<[^>]+>/g, '').trim();
-    return /^-\s\[[ x]\]/.test(trimmed) ? `\n${trimmed}` : `\n- ${trimmed}`;
-  });
-  html = html.replace(/<\/(?:ul|ol)>/gi, '\n\n');
-  html = html.replace(/<br\s*\/?>/gi, '\n');
-  html = html.replace(/<\/(?:p|div|tr)>/gi, '\n');
-  html = html.replace(/<\/(?:td|th)>/gi, ' | ');
-  html = html.replace(/<[^>]+>/g, '');
-  html = decodeEntities(html);
-  html = html.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || '');
-  return html.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return htmlToMarkdown(html);
 }
 
 function xmlTagText(xml, tag) {

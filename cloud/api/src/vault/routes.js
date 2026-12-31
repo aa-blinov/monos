@@ -4,6 +4,7 @@ import { CloudError } from '../errors.js';
 import { requireOrigin, requireSession, requireVerified } from '../auth/middleware.js';
 import { CLOUD_PARITY_CAPABILITIES, NoteChangedError } from './service.js';
 import { registerParityVaultRoutes } from './routes-parity.js';
+import { asyncRoute, sessionKeyOf, validateBody, validateUuid } from '../http/route-helpers.js';
 
 // The personal-vault HTTP API, mounted at /api/cloud by createApp. Every route
 // chains requireSession -> requireVerified; mutations (POST/PUT) then chain
@@ -16,7 +17,6 @@ import { registerParityVaultRoutes } from './routes-parity.js';
 
 const DEFAULT_LIST_LIMIT = 36;
 const MAX_LIST_LIMIT = 100;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Strict bodies: structure only, unknown keys refused. The service remains the
 // authority for path validity (invalid_path) and version freshness.
@@ -42,51 +42,8 @@ const updateNoteBody = z
   })
   .strict();
 
-function invalidRequestBody() {
-  return new CloudError(400, 'invalid_request', 'Invalid request body');
-}
-
 function invalidRequestQuery() {
   return new CloudError(400, 'invalid_request', 'Invalid request query');
-}
-
-function noteNotFound() {
-  return new CloudError(404, 'not_found', 'Note not found');
-}
-
-// Express 5 forwards rejected async handlers, but this wrapper keeps the
-// boundary explicit and identical across Express versions.
-function asyncRoute(handler) {
-  return async (req, res, next) => {
-    try {
-      await handler(req, res, next);
-    } catch (err) {
-      next(err);
-    }
-  };
-}
-
-function validateBody(schema) {
-  return (req, res, next) => {
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      // Zod issue messages can contain submitted values. Never forward them.
-      next(invalidRequestBody());
-      return;
-    }
-    req.body = parsed.data;
-    next();
-  };
-}
-
-// A malformed :id is the same 404 as an unknown one, so the boundary never
-// becomes an oracle for which ids exist.
-function validateNoteIdParam(req, res, next) {
-  if (typeof req.params.id !== 'string' || !UUID_PATTERN.test(req.params.id)) {
-    next(noteNotFound());
-    return;
-  }
-  next();
 }
 
 // Strict query parsing: only limit and offset, each a plain decimal integer
@@ -142,10 +99,6 @@ function validateListQuery(req, res, next) {
   const favorite = query.favorite === '1' || query.favorite === 'true';
   req.listQuery = { limit, offset, sort, tag, favorite };
   next();
-}
-
-function sessionKeyOf(req) {
-  return String(req.auth?.session?.tokenHash || req.auth?.session?.id || req.auth?.user?.id || '');
 }
 
 export function createVaultRouter({ service, repo, config, clock = () => Date.now(), eventBus = null } = {}) {
@@ -210,7 +163,7 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     '/notes/:id',
     session,
     verified,
-    validateNoteIdParam,
+    validateUuid,
     asyncRoute(async (req, res) => {
       const note = await service.readNote({
         userId: req.auth.user.id,
@@ -226,7 +179,7 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     session,
     verified,
     origin,
-    validateNoteIdParam,
+    validateUuid,
     validateBody(updateNoteBody),
     asyncRoute(async (req, res) => {
       const note = await service.updateNote({

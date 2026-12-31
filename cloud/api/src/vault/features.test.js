@@ -22,11 +22,12 @@ async function startFixture(t) {
     CLOUD_BOOTSTRAP_TOKEN: 'test-bootstrap-token-123456',
   });
   const mailer = createOutboxMailer();
+  const vaultRepo = createMemoryVaultRepository();
   const app = createApp({
     repo: createMemoryAuthRepository(),
     mailer,
     rateLimitStore: createMemoryRateLimitStore(),
-    vaultRepo: createMemoryVaultRepository(),
+    vaultRepo,
     noteObjects: createMemoryNoteObjectStore(),
     config,
     clock: () => 1_760_000_000_000,
@@ -62,7 +63,7 @@ async function startFixture(t) {
     body: { bootstrapToken: 'test-bootstrap-token-123456', email: 'alice@example.com', password: 'StrongPassword!123' },
   });
   const cookie = boot.headers.get('set-cookie').split(';')[0];
-  return { req, headers: { Cookie: cookie }, mailer, origin, base };
+  return { req, headers: { Cookie: cookie }, mailer, origin, base, vaultRepo };
 }
 
 test('public share serves safe HTML + referenced asset only, blocks unreferenced assets, and supports revocation', async (t) => {
@@ -717,4 +718,78 @@ test('inbox notifications, comment role, individual note shares, note attachment
 
   const cdHealth = await hostGet('/api/cloud/health', 'docs.example.test');
   assert.equal(cdHealth.status, 200);
+});
+
+test('mention triggers listPushSubscriptionsForUser and shared raw SVG responses include sandbox CSP', async (t) => {
+  const f = await startFixture(t);
+  const bobUser = await f.req('POST', '/api/cloud/auth/admin/users', {
+    headers: f.headers,
+    body: { email: 'bob@example.com', password: 'StrongPassword!456' },
+  });
+  assert.equal(bobUser.status, 201);
+  const bobLogin = await f.req('POST', '/api/cloud/auth/login', {
+    body: { email: 'bob@example.com', password: 'StrongPassword!456' },
+  });
+  assert.equal(bobLogin.status, 200);
+  const bobHeaders = { Cookie: bobLogin.headers.get('set-cookie').split(';')[0] };
+
+  const note = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: { path: 'Team/SvgDoc.md', content: '# SVG\n\n![x](_attachments/evil.svg)\n' },
+  });
+  assert.equal(note.status, 201);
+  const noteId = note.json.note.id;
+
+  const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf8');
+  const up = await f.req('POST', `/api/cloud/attachments?noteId=${noteId}&name=evil.svg`, {
+    headers: f.headers,
+    rawBody: svgBytes,
+    contentType: 'image/svg+xml',
+  });
+  assert.equal(up.status, 201);
+
+  const noteShare = await f.req('POST', `/api/cloud/notes/${noteId}/collaborators`, {
+    headers: f.headers,
+    body: { email: 'bob@example.com', permission: 'comment' },
+  });
+  assert.equal(noteShare.status, 201);
+  const noteShareId = noteShare.json.id;
+
+  const folderShare = await f.req('POST', '/api/cloud/shares/folders', {
+    headers: f.headers,
+    body: { folderPath: 'Team', email: 'bob@example.com', permission: 'comment' },
+  });
+  assert.equal(folderShare.status, 201);
+  const folderShareId = folderShare.json.id;
+
+  const sharedNoteSvg = await f.req('GET', `/api/cloud/shared-notes/${noteShareId}/attachments/raw?path=${encodeURIComponent('notes/Team/_attachments/evil.svg')}`, {
+    headers: bobHeaders,
+  });
+  assert.equal(sharedNoteSvg.status, 200);
+  assert.match(sharedNoteSvg.headers.get('content-security-policy') || '', /sandbox/);
+
+  const sharedFolderSvg = await f.req('GET', `/api/cloud/shared/${folderShareId}/attachments/raw?path=${encodeURIComponent('notes/Team/_attachments/evil.svg')}`, {
+    headers: bobHeaders,
+  });
+  assert.equal(sharedFolderSvg.status, 200);
+  assert.match(sharedFolderSvg.headers.get('content-security-policy') || '', /sandbox/);
+
+  const pubShare = await f.req('POST', `/api/cloud/notes/${noteId}/share`, { headers: f.headers, body: {} });
+  assert.equal(pubShare.status, 201);
+  const pubSvg = await f.req('GET', `/s/${pubShare.json.token}/asset/evil.svg`);
+  assert.equal(pubSvg.status, 200);
+  assert.match(pubSvg.headers.get('content-security-policy') || '', /sandbox/);
+
+  const lookedUp = [];
+  const origLookup = f.vaultRepo.listPushSubscriptionsForUser.bind(f.vaultRepo);
+  f.vaultRepo.listPushSubscriptionsForUser = (userId) => {
+    lookedUp.push(userId);
+    return origLookup(userId);
+  };
+  const commentRes = await f.req('POST', `/api/cloud/notes/${noteId}/comments`, {
+    headers: f.headers,
+    body: { body: 'Ping @bob@example.com please check' },
+  });
+  assert.equal(commentRes.status, 201);
+  assert.ok(lookedUp.includes(bobUser.json.user.id));
 });

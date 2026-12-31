@@ -6,6 +6,8 @@ import { hashCode } from '../auth/codes.js';
 import { requireOrigin, requireSession, requireVerified } from '../auth/middleware.js';
 import { readValidClock } from '../auth/time.js';
 import { stripNotesPrefix, validatePortableFolderPath } from './path.js';
+import { encodeMarkdownAttPath, sanitizeSegment } from '../../../../shared/filename-rules.js';
+import { asyncRoute, validateBody } from '../http/route-helpers.js';
 
 // Pure-Node HTML -> Markdown converter and Cloud Web Clipper router.
 // Zero SSRF risk: the server never fetches remote image URLs. The browser
@@ -41,7 +43,7 @@ function safeFromCodePoint(cp) {
 }
 
 const NAMED_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-function decodeEntities(text) {
+export function decodeEntities(text) {
   return String(text ?? '').replace(/&(#x[0-9a-f]+|#\d+|nbsp|amp|lt|gt|quot|apos);/gi, (full, ent) => {
     const low = ent.toLowerCase();
     if (low in NAMED_ENTITIES) return NAMED_ENTITIES[low];
@@ -51,35 +53,10 @@ function decodeEntities(text) {
   });
 }
 
-const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-function truncateUtf8(str, maxBytes) {
-  let out = '';
-  let bytes = 0;
-  for (const ch of String(str ?? '')) {
-    const b = Buffer.byteLength(ch, 'utf8');
-    if (bytes + b > maxBytes) break;
-    out += ch;
-    bytes += b;
-  }
-  return out;
-}
-
-function sanitizeSafeSegment(raw, fallback, maxBytes) {
-  let clean = String(raw || '')
-    .replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ')
-    .replace(/[\\/?%*:|"<>]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^\.+/, '')
-    .replace(/[. ]+$/, '');
-  if (!clean || clean === '.' || clean === '..') return fallback;
-  if (WINDOWS_RESERVED_RE.test(clean)) clean = `_${clean}`;
-  clean = truncateUtf8(clean, maxBytes).replace(/[. ]+$/, '').trim();
-  return clean || fallback;
-}
-
-function encodeMarkdownAttPath(name) {
-  return `_attachments/${encodeURIComponent(String(name || '')).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
+function sanitizeImageName(raw, ext) {
+  const base = String(raw || 'image').replace(/\.[^.]+$/, '');
+  const clean = sanitizeSegment(base.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, ''), 'image', 120);
+  return clean.toLowerCase().endsWith(ext) ? clean : `${clean}${ext}`;
 }
 
 /**
@@ -179,12 +156,6 @@ function presentedToken(req) {
   return bearer || String(req.get('X-Monos-Clip-Token') || '').trim();
 }
 
-function sanitizeImageName(raw, ext) {
-  const base = String(raw || 'image').replace(/\.[^.]+$/, '');
-  const clean = sanitizeSafeSegment(base.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, ''), 'image', 120);
-  return clean.toLowerCase().endsWith(ext) ? clean : `${clean}${ext}`;
-}
-
 function decodeImageDataUrl(dataUrl) {
   const m = ALLOWED_DATA_IMAGE_RE.exec(String(dataUrl || '').trim());
   if (!m) return null;
@@ -270,158 +241,123 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
     });
   }
 
-  router.get('/folders', authenticate, async (req, res, next) => {
-    try {
-      const userId = req.auth.user.id;
-      const dirs = await vaultService.listDirectories({ userId });
-      const tags = await vaultService.listTags({ userId });
-      res.json({
-        folders: dirs.map((d) => stripNotesPrefix(d)).filter(Boolean),
-        tags,
-      });
-    } catch (err) {
-      next(err);
+  router.get('/folders', authenticate, asyncRoute(async (req, res) => {
+    const userId = req.auth.user.id;
+    const [dirs, tags] = await Promise.all([
+      vaultService.listDirectories({ userId }),
+      vaultService.listTags({ userId }),
+    ]);
+    res.json({
+      folders: dirs.map((d) => stripNotesPrefix(d)).filter(Boolean),
+      tags,
+    });
+  }));
+
+  router.post('/', authenticate, validateBody(clipBodySchema, () => new CloudError(400, 'invalid_request', 'Invalid clip payload')), asyncRoute(async (req, res) => {
+    const data = req.body;
+    const userId = req.auth.user.id;
+    const now = readValidClock(clock, 'invalid_clock', 'Clock error');
+
+    let folder = stripNotesPrefix(String(data.folder ?? 'clips').trim()).replace(/\/+$/, '');
+    if (folder) {
+      try {
+        folder = validatePortableFolderPath(folder);
+      } catch {
+        folder = 'clips';
+      }
     }
-  });
 
-  router.post('/', authenticate, async (req, res, next) => {
-    try {
-      const parsed = clipBodySchema.safeParse(req.body);
-      if (!parsed.success) {
-        throw new CloudError(400, 'invalid_request', 'Invalid clip payload');
+    const sourceUrl = normalizeSafeUrl(data.sourceUrl);
+    const rawTitle = String(data.title || '').trim()
+      || (sourceUrl ? new URL(sourceUrl).hostname : '')
+      || `Clip ${new Date(now).toISOString().slice(0, 10)}`;
+    const title = sanitizeSegment(rawTitle, 'Clip', 180);
+
+    const parts = [];
+    if (Array.isArray(data.selectedText) && data.selectedText.length > 0) {
+      for (const snippet of data.selectedText) {
+        const clean = String(snippet || '').trim();
+        if (clean) parts.push(clean.split('\n').map((l) => `> ${l}`).join('\n'));
       }
-      const data = parsed.data;
-      const userId = req.auth.user.id;
-      const now = readValidClock(clock, 'invalid_clock', 'Clock error');
+    }
 
-      let folder = stripNotesPrefix(String(data.folder ?? 'clips').trim()).replace(/\/+$/, '');
-      if (folder) {
-        try {
-          folder = validatePortableFolderPath(folder);
-        } catch {
-          folder = 'clips';
-        }
-      }
+    let bodyMd = String(data.markdown ?? '').trim();
+    if (!bodyMd && data.html) bodyMd = htmlToMarkdown(data.html);
+    if (bodyMd) parts.push(bodyMd);
 
-      const sourceUrl = normalizeSafeUrl(data.sourceUrl);
-      const rawTitle = String(data.title || '').trim()
-        || (sourceUrl ? new URL(sourceUrl).hostname : '')
-        || `Clip ${new Date(now).toISOString().slice(0, 10)}`;
-      const title = sanitizeSafeSegment(rawTitle, 'Clip', 180);
+    let body = parts.join('\n\n').trim();
+    let attachmentsSaved = 0;
 
-      const parts = [];
-      if (Array.isArray(data.selectedText) && data.selectedText.length > 0) {
-        for (const snippet of data.selectedText) {
-          const clean = String(snippet || '').trim();
-          if (clean) parts.push(clean.split('\n').map((l) => `> ${l}`).join('\n'));
-        }
-      }
-
-      let bodyMd = String(data.markdown ?? '').trim();
-      if (!bodyMd && data.html) bodyMd = htmlToMarkdown(data.html);
-      if (bodyMd) parts.push(bodyMd);
-
-      let body = parts.join('\n\n').trim();
-      let attachmentsSaved = 0;
-
-      // Save screenshot if provided.
-      if (data.screenshotDataUrl) {
-        const decoded = decodeImageDataUrl(data.screenshotDataUrl);
-        if (decoded) {
-          const stamp = new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-          const name = `screenshot-${stamp}${decoded.ext}`;
-          const saved = await vaultService.uploadAttachment({
-            userId,
-            folder,
-            name,
-            data: decoded.buf,
-            size: decoded.buf.length,
-            sha256: createHash('sha256').update(decoded.buf).digest('hex'),
-          });
-          attachmentsSaved += 1;
-          body = `${body ? `${body}\n\n` : ''}![${title}](${encodeMarkdownAttPath(saved.name)})`;
-        }
-      }
-
-      // Save captured inline images (strictly from client data URLs, never server fetch).
-      if (Array.isArray(data.images) && data.images.length > 0) {
-        for (let i = 0; i < data.images.length; i += 1) {
-          const img = data.images[i];
-          const decoded = decodeImageDataUrl(img.dataUrl);
-          if (!decoded) continue;
-          const fileName = sanitizeImageName(img.name || `clip-img-${i + 1}`, decoded.ext);
-          const saved = await vaultService.uploadAttachment({
-            userId,
-            folder,
-            name: fileName,
-            data: decoded.buf,
-            size: decoded.buf.length,
-            sha256: createHash('sha256').update(decoded.buf).digest('hex'),
-          });
-          attachmentsSaved += 1;
-          const rel = encodeMarkdownAttPath(saved.name);
-          if (img.url && body.includes(img.url)) {
-            body = body.split(img.url).join(rel);
-          } else if (!body.includes(rel)) {
-            body = `${body ? `${body}\n\n` : ''}![](${rel})`;
-          }
-        }
-      }
-
-      const tags = Array.isArray(data.tags)
-        ? [...new Set(data.tags.map((t) => String(t).replace(/^#/, '').trim()).filter(Boolean))]
-        : [];
-      const fmLines = [
-        `title: ${JSON.stringify(title)}`,
-        ...(folder ? [`category: ${JSON.stringify(folder)}`] : []),
-        `tags: [${tags.map((t) => JSON.stringify(t)).join(', ')}]`,
-        ...(sourceUrl ? [`source_url: ${JSON.stringify(sourceUrl)}`] : []),
-        `clipped_at: ${new Date(now).toISOString()}`,
-      ];
-      const fullContent = `---\n${fmLines.join('\n')}\n---\n\n${body || (sourceUrl ? `[${title}](${sourceUrl})` : '')}\n`;
-
-      // Choose a unique path so repeated clips with the same title never overwrite each other.
-      let candidateTitle = title;
-      let created = null;
-      for (let attempt = 1; attempt <= 50; attempt += 1) {
-        const notePath = folder ? `${folder}/${candidateTitle}.md` : `${candidateTitle}.md`;
-        try {
-          created = await vaultService.createNote({ userId, path: notePath, content: fullContent });
-          break;
-        } catch (err) {
-          if (err instanceof CloudError && err.code === 'note_exists') {
-            candidateTitle = `${title} ${attempt + 1}`;
-            continue;
-          }
-          throw err;
-        }
-      }
-      if (!created) {
-        throw new CloudError(409, 'note_exists', 'Could not pick a unique clip filename');
-      }
-
-      if (req.auth.token && typeof repo?.recordMcpAudit === 'function') {
-        void Promise.resolve(repo.recordMcpAudit({
+    if (data.screenshotDataUrl) {
+      const decoded = decodeImageDataUrl(data.screenshotDataUrl);
+      if (decoded) {
+        const stamp = new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+        const saved = await vaultService.uploadAttachment({
           userId,
-          tokenId: req.auth.token.id,
-          tokenName: req.auth.token.name,
-          method: 'clip',
-          toolName: 'web_clip',
-          status: 'ok',
-          now,
-        })).catch(() => {});
+          folder,
+          name: `screenshot-${stamp}${decoded.ext}`,
+          data: decoded.buf,
+          size: decoded.buf.length,
+          sha256: createHash('sha256').update(decoded.buf).digest('hex'),
+        });
+        attachmentsSaved += 1;
+        body = `${body ? `${body}\n\n` : ''}![${title}](${encodeMarkdownAttPath(saved.name)})`;
       }
-
-      res.status(201).json({
-        id: created.id,
-        path: `notes/${created.path}`,
-        title,
-        attachmentsSaved,
-      });
-    } catch (err) {
-      next(err);
     }
-  });
+
+    if (Array.isArray(data.images) && data.images.length > 0) {
+      for (let i = 0; i < data.images.length; i += 1) {
+        const img = data.images[i];
+        const decoded = decodeImageDataUrl(img.dataUrl);
+        if (!decoded) continue;
+        const saved = await vaultService.uploadAttachment({
+          userId,
+          folder,
+          name: sanitizeImageName(img.name || `clip-img-${i + 1}`, decoded.ext),
+          data: decoded.buf,
+          size: decoded.buf.length,
+          sha256: createHash('sha256').update(decoded.buf).digest('hex'),
+        });
+        attachmentsSaved += 1;
+        const rel = encodeMarkdownAttPath(saved.name);
+        if (img.url && body.includes(img.url)) body = body.split(img.url).join(rel);
+        else if (!body.includes(rel)) body = `${body ? `${body}\n\n` : ''}![](${rel})`;
+      }
+    }
+
+    const tags = Array.isArray(data.tags)
+      ? [...new Set(data.tags.map((t) => String(t).replace(/^#/, '').trim()).filter(Boolean))]
+      : [];
+    const fmLines = [
+      `title: ${JSON.stringify(title)}`,
+      ...(folder ? [`category: ${JSON.stringify(folder)}`] : []),
+      `tags: [${tags.map((t) => JSON.stringify(t)).join(', ')}]`,
+      ...(sourceUrl ? [`source_url: ${JSON.stringify(sourceUrl)}`] : []),
+      `clipped_at: ${new Date(now).toISOString()}`,
+    ];
+    const fullContent = `---\n${fmLines.join('\n')}\n---\n\n${body || (sourceUrl ? `[${title}](${sourceUrl})` : '')}\n`;
+    const desiredPath = folder ? `${folder}/${title}.md` : `${title}.md`;
+    const created = await vaultService.createUniqueNote({ userId, desiredPath, content: fullContent, style: 'space' });
+
+    if (req.auth.token && typeof repo?.recordMcpAudit === 'function') {
+      void Promise.resolve(repo.recordMcpAudit({
+        userId,
+        tokenId: req.auth.token.id,
+        tokenName: req.auth.token.name,
+        method: 'clip',
+        toolName: 'web_clip',
+        status: 'ok',
+        now,
+      })).catch(() => {});
+    }
+
+    res.status(201).json({
+      id: created.id,
+      path: `notes/${created.path}`,
+      title,
+      attachmentsSaved,
+    });
+  }));
 
   return router;
 }

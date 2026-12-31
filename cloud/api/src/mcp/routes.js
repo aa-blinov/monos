@@ -5,6 +5,7 @@ import { CloudError } from '../errors.js';
 import { hashCode } from '../auth/codes.js';
 import { requireOrigin, requireSession, requireVerified } from '../auth/middleware.js';
 import { readValidClock } from '../auth/time.js';
+import { asyncRoute } from '../http/route-helpers.js';
 
 const toggleBody = z.object({ enabled: z.boolean() }).strict();
 const createTokenBody = z.object({ name: z.string().trim().min(1).max(80) }).strict();
@@ -23,16 +24,6 @@ function mcpEndpointUrl(req, config) {
   if (origin) return `${origin}/mcp`;
   const host = req.get('host') || '127.0.0.1';
   return `${req.protocol}://${host}/mcp`;
-}
-
-function asyncRoute(handler) {
-  return async (req, res, next) => {
-    try {
-      await handler(req, res, next);
-    } catch (err) {
-      next(err);
-    }
-  };
 }
 
 function requireMcpRepo(repo) {

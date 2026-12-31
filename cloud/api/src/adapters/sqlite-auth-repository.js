@@ -53,6 +53,28 @@ function isUniqueConstraintError(err) {
   return msg.includes('UNIQUE constraint failed') || err?.errcode === 2067 || err?.errcode === 1555;
 }
 
+function mapAdminUser(row) {
+  return row ? {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    verifiedAt: row.verified_at ?? null,
+    createdAt: row.created_at ?? null,
+    disabledAt: row.disabled_at ?? null,
+  } : null;
+}
+
+function mapMcpApiToken(row) {
+  return row ? {
+    id: row.id,
+    name: row.name,
+    tokenPrefix: row.token_prefix,
+    enabled: Boolean(row.enabled),
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at ?? null,
+  } : null;
+}
+
 export function createSqliteAuthRepository(handle) {
   const { db, runInTransaction } = handle;
 
@@ -134,6 +156,13 @@ export function createSqliteAuthRepository(handle) {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+
+  function findValidCode(purpose, codeHash, now) {
+    const match = mapCode(stmtFindCode.get(purpose, codeHash));
+    const expiresAt = validStoredExpiry(match);
+    if (!match || match.usedAt !== null || expiresAt === null || expiresAt <= now) return null;
+    return match;
   }
 
   function countOwners() {
@@ -238,9 +267,8 @@ export function createSqliteAuthRepository(handle) {
     consumeCode({ purpose, codeHash, now }) {
       assertEpoch(now, 'now');
       return runInTransaction(() => {
-        const match = mapCode(stmtFindCode.get(purpose, codeHash));
-        const expiresAt = validStoredExpiry(match);
-        if (!match || match.usedAt !== null || expiresAt === null || expiresAt <= now) return null;
+        const match = findValidCode(purpose, codeHash, now);
+        if (!match) return null;
         stmtConsumeCode.run(now, match.id);
         return { ...match, usedAt: now };
       });
@@ -307,14 +335,7 @@ export function createSqliteAuthRepository(handle) {
     },
 
     listUsers() {
-      return stmtListUsers.all().map((row) => ({
-        id: row.id,
-        email: row.email,
-        role: row.role,
-        verifiedAt: row.verified_at ?? null,
-        createdAt: row.created_at ?? null,
-        disabledAt: row.disabled_at ?? null,
-      }));
+      return stmtListUsers.all().map(mapAdminUser);
     },
 
     listActiveInvitations(now) {
@@ -344,15 +365,7 @@ export function createSqliteAuthRepository(handle) {
           stmtDisableUserMcpToken.run(now, userId);
           stmtDisableUserMcpApiTokens.run(userId);
         }
-        const updated = stmtFindUserById.get(userId);
-        return {
-          id: updated.id,
-          email: updated.email,
-          role: updated.role,
-          verifiedAt: updated.verified_at ?? null,
-          createdAt: updated.created_at ?? null,
-          disabledAt: updated.disabled_at ?? null,
-        };
+        return mapAdminUser(stmtFindUserById.get(userId));
       });
     },
 
@@ -375,11 +388,8 @@ export function createSqliteAuthRepository(handle) {
     resetPasswordAndRevokeAccess({ codeHash, passwordHash, now }) {
       assertEpoch(now, 'now');
       return runInTransaction(() => {
-        const presented = mapCode(stmtFindCode.get('recovery', codeHash));
-        const presentedExpiry = validStoredExpiry(presented);
-        if (!presented || presented.usedAt !== null || presentedExpiry === null || presentedExpiry <= now) {
-          return null;
-        }
+        const presented = findValidCode('recovery', codeHash, now);
+        if (!presented) return null;
         const user = presented.userId ? mapUser(stmtFindUserById.get(presented.userId)) : null;
         if (!user) {
           stmtConsumeCode.run(now, presented.id);
@@ -399,11 +409,8 @@ export function createSqliteAuthRepository(handle) {
     verifyUserAndRevokeCodes({ codeHash, now }) {
       assertEpoch(now, 'now');
       return runInTransaction(() => {
-        const presented = mapCode(stmtFindCode.get('verification', codeHash));
-        const presentedExpiry = validStoredExpiry(presented);
-        if (!presented || presented.usedAt !== null || presentedExpiry === null || presentedExpiry <= now) {
-          return null;
-        }
+        const presented = findValidCode('verification', codeHash, now);
+        if (!presented) return null;
         const user = presented.userId ? mapUser(stmtFindUserById.get(presented.userId)) : null;
         if (!user) {
           stmtConsumeCode.run(now, presented.id);
@@ -446,11 +453,12 @@ export function createSqliteAuthRepository(handle) {
       if (typeof tokenHash !== 'string' || tokenHash.length === 0) return null;
       const apiToken = stmtFindMcpApiTokenByHash.get(tokenHash);
       if (apiToken) {
-        const user = mapUser(stmtFindUserById.get(apiToken.user_id));
+        const userRow = stmtFindUserById.get(apiToken.user_id);
+        const user = mapUser(userRow);
         if (!user) return null;
         return {
           user,
-          disabled: Boolean(stmtFindUserById.get(apiToken.user_id)?.disabled_at != null),
+          disabled: Boolean(userRow?.disabled_at != null),
           mcp: {
             enabled: Boolean(apiToken.enabled),
             tokenId: apiToken.id,
@@ -481,14 +489,7 @@ export function createSqliteAuthRepository(handle) {
     },
 
     listMcpTokens(userId) {
-      return stmtListMcpApiTokens.all(userId).map((row) => ({
-        id: row.id,
-        name: row.name,
-        tokenPrefix: row.token_prefix,
-        enabled: Boolean(row.enabled),
-        createdAt: row.created_at,
-        lastUsedAt: row.last_used_at ?? null,
-      }));
+      return stmtListMcpApiTokens.all(userId).map(mapMcpApiToken);
     },
 
     createMcpToken({ userId, name, tokenHash, tokenPrefix, now }) {

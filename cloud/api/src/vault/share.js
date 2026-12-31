@@ -5,6 +5,7 @@ import { extractAttachmentRefs } from './links.js';
 import {
   MONOS_BRAND_SVG,
   THEME_TOGGLE_ICONS,
+  escapeHtml,
   extractPlainExcerpt,
   markdownToSafeHtml,
   renderMetaBar,
@@ -14,14 +15,7 @@ import {
   wrapDocument,
 } from './print.js';
 import { isLockedNote } from './lock.js';
-
-function escapeHtml(text) {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+import { createFixedWindowRateLimiter, setSafeAttachmentHeaders } from '../http/route-helpers.js';
 
 const SHARE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; script-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -361,7 +355,7 @@ export function createShareCredentials(password) {
 }
 
 function createSharedHelpers({ vaultRepo, objects, config, clock }) {
-  const attempts = new Map();
+  const allowAttempt = createFixedWindowRateLimiter({ max: 20, windowMs: 60_000 });
   let ephemeralSecret = null;
 
   function getCookieSecret() {
@@ -379,21 +373,66 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
   }
 
   function checkRateLimit(ip) {
-    const now = clock();
-    if (attempts.size > 500) {
-      for (const [k, v] of attempts.entries()) {
-        if (now > v.resetAt) attempts.delete(k);
-      }
-      if (attempts.size > 2000) attempts.clear();
+    return allowAttempt(ip, clock());
+  }
+
+  function setAuthCookie(res, { name, value, path }) {
+    const secure = config?.isProduction ? '; Secure' : '';
+    res.set('Set-Cookie', `${name}=${value}; HttpOnly; SameSite=Lax; Path=${path}${secure}`);
+  }
+
+  async function handlePasswordUnlock(req, res, { actionUrl, cookieName, cookieToken, redirectTo, resolveShare, isSection, notFoundKey }) {
+    const ip = String(req.ip || 'local');
+    const fallbackLang = pickLang(null, req);
+    if (!checkRateLimit(ip)) {
+      res.status(429).type('text/html; charset=utf-8').send(passwordPageHtml(actionUrl, {
+        lang: fallbackLang,
+        isSection,
+        errorMessage: getStrings(fallbackLang).tooManyAttempts,
+      }));
+      return;
     }
-    const bucket = attempts.get(ip) || { count: 0, resetAt: now + 60_000 };
-    if (now > bucket.resetAt) {
-      bucket.count = 0;
-      bucket.resetAt = now + 60_000;
+    const resolved = await resolveShare();
+    if (!resolved) {
+      res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(fallbackLang)[notFoundKey], { lang: fallbackLang }));
+      return;
     }
-    bucket.count += 1;
-    attempts.set(ip, bucket);
-    return bucket.count <= 20;
+    const lang = pickLang(resolved.share, req);
+    if (resolved.share.passwordHash && !verifySharePassword(req.body?.password, resolved.share.passwordHash)) {
+      res.status(403).type('text/html; charset=utf-8').send(passwordPageHtml(actionUrl, {
+        lang,
+        isSection,
+        errorMessage: getStrings(lang).wrongPassword,
+      }));
+      return;
+    }
+    if (resolved.share.passwordHash) {
+      setAuthCookie(res, {
+        name: cookieName(resolved.share.token),
+        value: cookieValueFor(cookieToken(resolved.share.token), resolved.share.passwordHash, getCookieSecret()),
+        path: actionUrl,
+      });
+    }
+    const target = isSection ? sanitizeNextRedirect(req.body?.next, redirectTo(resolved.share.token)) : redirectTo(resolved.share.token);
+    res.redirect(303, target);
+  }
+
+  async function serveReferencedAsset(res, { vaultId, notePath, content, requestedName }) {
+    if (!requestedName || requestedName.includes('/') || requestedName.includes('..')) {
+      throw new CloudError(400, 'invalid_path', 'Invalid asset name');
+    }
+    if (!extractAttachmentRefs(content).has(requestedName)) {
+      throw new CloudError(404, 'not_found', 'Asset is not referenced by this page');
+    }
+    const noteDir = notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/')) : '';
+    const candidatePath = noteDir ? `${noteDir}/_attachments/${requestedName}` : `_attachments/${requestedName}`;
+    const allAtts = await vaultRepo.listAttachments({ vaultId });
+    const item = allAtts.find((a) => a.path === candidatePath) || allAtts.find((a) => a.name === requestedName);
+    if (!item) throw new CloudError(404, 'not_found', 'Asset not found');
+    const data = await objects.getBlob({ vaultId, blobId: item.blobId });
+    if (!data) throw new CloudError(404, 'not_found', 'Asset data not found');
+    setSafeAttachmentHeaders(res, item.name, { mime: item.mime || 'application/octet-stream', cacheControl: 'private, max-age=300' });
+    res.send(data);
   }
 
   async function loadFolderEntries(share) {
@@ -562,36 +601,48 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
     });
   }
 
-  async function serveFolderAsset(req, res, resolved, noteId, requestedName) {
+  async function serveFolderAsset(_req, res, resolved, noteId, requestedName) {
     const entry = resolved.entries.find((e) => e.id === noteId);
     if (!entry) throw new CloudError(404, 'not_found', 'Shared page not found');
-    if (!requestedName || requestedName.includes('/') || requestedName.includes('..')) {
-      throw new CloudError(400, 'invalid_path', 'Invalid asset name');
+    await serveReferencedAsset(res, {
+      vaultId: resolved.share.vaultId,
+      notePath: entry.path,
+      content: entry.content,
+      requestedName,
+    });
+  }
+
+  function sendFolderPage(req, res, resolved, { basePrefix, noteId = null }) {
+    const lang = pickLang(resolved.share, req);
+    const actionUrl = basePrefix || '/';
+    if (!isAuthorizedFolderShare(req, resolved.share, getCookieSecret())) {
+      res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(actionUrl, { lang, isSection: true, nextUrl: req.originalUrl }));
+      return;
     }
-    const referenced = extractAttachmentRefs(entry.content);
-    if (!referenced.has(requestedName)) {
-      throw new CloudError(404, 'not_found', 'Asset is not referenced by this page');
+    if (noteId !== null) {
+      const activeEntry = resolved.entries.find((e) => e.id === noteId);
+      if (!activeEntry) {
+        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).pageNotFound, { lang, backHref: actionUrl }));
+        return;
+      }
+      res.status(200).type('text/html; charset=utf-8').send(renderFolderSitePage({ ...resolved, activeEntry, basePrefix, req }));
+      return;
     }
-    const noteDir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : '';
-    const candidatePath = noteDir ? `${noteDir}/_attachments/${requestedName}` : `_attachments/${requestedName}`;
-    const allAtts = await vaultRepo.listAttachments({ vaultId: resolved.share.vaultId });
-    const item = allAtts.find((a) => a.path === candidatePath) || allAtts.find((a) => a.name === requestedName);
-    if (!item) throw new CloudError(404, 'not_found', 'Asset not found');
-    const data = await objects.getBlob({ vaultId: resolved.share.vaultId, blobId: item.blobId });
-    if (!data) throw new CloudError(404, 'not_found', 'Asset data not found');
-    res.set('Content-Type', item.mime || 'application/octet-stream');
-    res.set('Cache-Control', 'private, max-age=300');
-    res.set('X-Content-Type-Options', 'nosniff');
-    res.send(data);
+    const query = typeof req.query.q === 'string' ? req.query.q : '';
+    const activeEntry = query ? null : pickDefaultFolderEntry(resolved.entries);
+    res.status(200).type('text/html; charset=utf-8').send(renderFolderSitePage({ ...resolved, activeEntry, basePrefix, req, query }));
   }
 
   return {
     getCookieSecret,
     checkRateLimit,
+    handlePasswordUnlock,
+    serveReferencedAsset,
     resolveValidFolderShare,
     resolveValidFolderShareByDomain,
     renderFolderSitePage,
     serveFolderAsset,
+    sendFolderPage,
   };
 }
 
@@ -629,21 +680,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
         res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).sectionNotFound, { lang }));
         return;
       }
-      const lang = pickLang(resolved.share, req);
-      const tokenEnc = encodeURIComponent(resolved.share.token);
-      if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-        res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${tokenEnc}`, { lang, isSection: true, nextUrl: req.originalUrl }));
-        return;
-      }
-      const query = typeof req.query.q === 'string' ? req.query.q : '';
-      const activeEntry = query ? null : pickDefaultFolderEntry(resolved.entries);
-      res.status(200).type('text/html; charset=utf-8').send(helpers.renderFolderSitePage({
-        ...resolved,
-        activeEntry,
-        basePrefix: `/s/f/${tokenEnc}`,
-        req,
-        query,
-      }));
+      helpers.sendFolderPage(req, res, resolved, { basePrefix: `/s/f/${encodeURIComponent(resolved.share.token)}` });
     } catch (err) {
       next(err);
     }
@@ -651,38 +688,15 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
 
   router.post('/f/:token', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res, next) => {
     try {
-      const ip = String(req.ip || 'local');
-      const fallbackLang = pickLang(null, req);
-      if (!helpers.checkRateLimit(ip)) {
-        res.status(429).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${encodeURIComponent(req.params.token)}`, {
-          lang: fallbackLang,
-          isSection: true,
-          errorMessage: getStrings(fallbackLang).tooManyAttempts,
-        }));
-        return;
-      }
-      const resolved = await helpers.resolveValidFolderShare(req.params.token);
-      if (!resolved) {
-        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(fallbackLang).sectionNotFound, { lang: fallbackLang }));
-        return;
-      }
-      const lang = pickLang(resolved.share, req);
-      const tokenEnc = encodeURIComponent(resolved.share.token);
-      if (resolved.share.passwordHash && !verifySharePassword(req.body?.password, resolved.share.passwordHash)) {
-        res.status(403).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${tokenEnc}`, {
-          lang,
-          isSection: true,
-          errorMessage: getStrings(lang).wrongPassword,
-        }));
-        return;
-      }
-      if (resolved.share.passwordHash) {
-        const name = folderCookieNameFor(resolved.share.token);
-        const val = cookieValueFor(`folder:${resolved.share.token}`, resolved.share.passwordHash, helpers.getCookieSecret());
-        const secure = config?.isProduction ? '; Secure' : '';
-        res.set('Set-Cookie', `${name}=${val}; HttpOnly; SameSite=Lax; Path=/s/f/${tokenEnc}${secure}`);
-      }
-      res.redirect(303, sanitizeNextRedirect(req.body?.next, `/s/f/${tokenEnc}`));
+      await helpers.handlePasswordUnlock(req, res, {
+        actionUrl: `/s/f/${encodeURIComponent(req.params.token)}`,
+        cookieName: folderCookieNameFor,
+        cookieToken: (t) => `folder:${t}`,
+        redirectTo: (t) => `/s/f/${encodeURIComponent(t)}`,
+        resolveShare: () => helpers.resolveValidFolderShare(req.params.token),
+        isSection: true,
+        notFoundKey: 'sectionNotFound',
+      });
     } catch (err) {
       next(err);
     }
@@ -696,23 +710,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
         res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).sectionNotFound, { lang }));
         return;
       }
-      const lang = pickLang(resolved.share, req);
-      const tokenEnc = encodeURIComponent(resolved.share.token);
-      if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-        res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/f/${tokenEnc}`, { lang, isSection: true, nextUrl: req.originalUrl }));
-        return;
-      }
-      const activeEntry = resolved.entries.find((e) => e.id === req.params.noteId);
-      if (!activeEntry) {
-        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).pageNotFound, { lang, backHref: `/s/f/${tokenEnc}` }));
-        return;
-      }
-      res.status(200).type('text/html; charset=utf-8').send(helpers.renderFolderSitePage({
-        ...resolved,
-        activeEntry,
-        basePrefix: `/s/f/${tokenEnc}`,
-        req,
-      }));
+      helpers.sendFolderPage(req, res, resolved, { basePrefix: `/s/f/${encodeURIComponent(resolved.share.token)}`, noteId: req.params.noteId });
     } catch (err) {
       next(err);
     }
@@ -785,38 +783,15 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
 
   router.post('/:token', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res, next) => {
     try {
-      const ip = String(req.ip || 'local');
-      const fallbackLang = pickLang(null, req);
-      if (!helpers.checkRateLimit(ip)) {
-        res.status(429).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/${encodeURIComponent(req.params.token)}`, {
-          lang: fallbackLang,
-          isSection: false,
-          errorMessage: getStrings(fallbackLang).tooManyAttempts,
-        }));
-        return;
-      }
-      const resolved = await resolveValidShare(req.params.token);
-      if (!resolved) {
-        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(fallbackLang).noteNotFound, { lang: fallbackLang }));
-        return;
-      }
-      const lang = pickLang(resolved.share, req);
-      const token = encodeURIComponent(resolved.share.token);
-      if (resolved.share.passwordHash && !verifySharePassword(req.body?.password, resolved.share.passwordHash)) {
-        res.status(403).type('text/html; charset=utf-8').send(passwordPageHtml(`/s/${token}`, {
-          lang,
-          isSection: false,
-          errorMessage: getStrings(lang).wrongPassword,
-        }));
-        return;
-      }
-      if (resolved.share.passwordHash) {
-        const name = cookieNameFor(resolved.share.token);
-        const val = cookieValueFor(resolved.share.token, resolved.share.passwordHash, helpers.getCookieSecret());
-        const secure = config?.isProduction ? '; Secure' : '';
-        res.set('Set-Cookie', `${name}=${val}; HttpOnly; SameSite=Lax; Path=/s/${token}${secure}`);
-      }
-      res.redirect(303, `/s/${token}`);
+      await helpers.handlePasswordUnlock(req, res, {
+        actionUrl: `/s/${encodeURIComponent(req.params.token)}`,
+        cookieName: cookieNameFor,
+        cookieToken: (t) => t,
+        redirectTo: (t) => `/s/${encodeURIComponent(t)}`,
+        resolveShare: () => resolveValidShare(req.params.token),
+        isSection: false,
+        notFoundKey: 'noteNotFound',
+      });
     } catch (err) {
       next(err);
     }
@@ -829,25 +804,12 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       if (!isAuthorizedShare(req, resolved.share, helpers.getCookieSecret())) {
         throw new CloudError(401, 'unauthorized', 'Password required');
       }
-      const requestedName = String(req.params.name || '');
-      if (!requestedName || requestedName.includes('/') || requestedName.includes('..')) {
-        throw new CloudError(400, 'invalid_path', 'Invalid asset name');
-      }
-      const referenced = extractAttachmentRefs(resolved.content);
-      if (!referenced.has(requestedName)) {
-        throw new CloudError(404, 'not_found', 'Asset is not referenced by this note');
-      }
-      const noteDir = resolved.note.path.includes('/') ? resolved.note.path.slice(0, resolved.note.path.lastIndexOf('/')) : '';
-      const candidatePath = noteDir ? `${noteDir}/_attachments/${requestedName}` : `_attachments/${requestedName}`;
-      const allAtts = await vaultRepo.listAttachments({ vaultId: resolved.share.vaultId });
-      const item = allAtts.find((a) => a.path === candidatePath) || allAtts.find((a) => a.name === requestedName);
-      if (!item) throw new CloudError(404, 'not_found', 'Asset not found');
-      const data = await objects.getBlob({ vaultId: resolved.share.vaultId, blobId: item.blobId });
-      if (!data) throw new CloudError(404, 'not_found', 'Asset data not found');
-      res.set('Content-Type', item.mime || 'application/octet-stream');
-      res.set('Cache-Control', 'private, max-age=300');
-      res.set('X-Content-Type-Options', 'nosniff');
-      res.send(data);
+      await helpers.serveReferencedAsset(res, {
+        vaultId: resolved.share.vaultId,
+        notePath: resolved.note.path,
+        content: resolved.content,
+        requestedName: String(req.params.name || ''),
+      });
     } catch (err) {
       next(err);
     }
@@ -896,30 +858,15 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
         urlencoded(req, res, async (err) => {
           if (err) { next(err); return; }
           try {
-            const ip = String(req.ip || 'local');
-            if (!helpers.checkRateLimit(ip)) {
-              res.status(429).type('text/html; charset=utf-8').send(passwordPageHtml('/', {
-                lang,
-                isSection: true,
-                errorMessage: t.tooManyAttempts,
-              }));
-              return;
-            }
-            if (resolved.share.passwordHash && !verifySharePassword(req.body?.password, resolved.share.passwordHash)) {
-              res.status(403).type('text/html; charset=utf-8').send(passwordPageHtml('/', {
-                lang,
-                isSection: true,
-                errorMessage: t.wrongPassword,
-              }));
-              return;
-            }
-            if (resolved.share.passwordHash) {
-              const name = folderCookieNameFor(resolved.share.token);
-              const val = cookieValueFor(`folder:${resolved.share.token}`, resolved.share.passwordHash, helpers.getCookieSecret());
-              const secure = config?.isProduction ? '; Secure' : '';
-              res.set('Set-Cookie', `${name}=${val}; HttpOnly; SameSite=Lax; Path=/${secure}`);
-            }
-            res.redirect(303, sanitizeNextRedirect(req.body?.next, '/'));
+            await helpers.handlePasswordUnlock(req, res, {
+              actionUrl: '/',
+              cookieName: folderCookieNameFor,
+              cookieToken: (t) => `folder:${t}`,
+              redirectTo: () => '/',
+              resolveShare: async () => resolved,
+              isSection: true,
+              notFoundKey: 'sectionNotFound',
+            });
           } catch (innerErr) {
             next(innerErr);
           }
@@ -928,40 +875,13 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
       }
 
       if (req.method === 'GET' && req.path === '/') {
-        if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-          res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml('/', { lang, isSection: true, nextUrl: req.originalUrl }));
-          return;
-        }
-        const query = typeof req.query.q === 'string' ? req.query.q : '';
-        const activeEntry = query ? null : pickDefaultFolderEntry(resolved.entries);
-        res.status(200).type('text/html; charset=utf-8').send(helpers.renderFolderSitePage({
-          ...resolved,
-          activeEntry,
-          basePrefix: '',
-          req,
-          query,
-        }));
+        helpers.sendFolderPage(req, res, resolved, { basePrefix: '' });
         return;
       }
 
       const pageMatch = /^\/p\/([^/]+)$/.exec(req.path);
       if (req.method === 'GET' && pageMatch) {
-        if (!isAuthorizedFolderShare(req, resolved.share, helpers.getCookieSecret())) {
-          res.status(401).type('text/html; charset=utf-8').send(passwordPageHtml('/', { lang, isSection: true, nextUrl: req.originalUrl }));
-          return;
-        }
-        const noteId = safeDecode(pageMatch[1]);
-        const activeEntry = resolved.entries.find((e) => e.id === noteId);
-        if (!activeEntry) {
-          res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(t.pageNotFound, { lang, backHref: '/' }));
-          return;
-        }
-        res.status(200).type('text/html; charset=utf-8').send(helpers.renderFolderSitePage({
-          ...resolved,
-          activeEntry,
-          basePrefix: '',
-          req,
-        }));
+        helpers.sendFolderPage(req, res, resolved, { basePrefix: '', noteId: safeDecode(pageMatch[1]) });
         return;
       }
 

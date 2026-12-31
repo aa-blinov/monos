@@ -73,138 +73,71 @@ function buildExcerpt(body, terms, title = '') {
   return `${prefix}${clean.slice(start, end)}${suffix}`;
 }
 
-export function searchVaultNotes(rawNotes, { query = '', limit = 50, offset = 0, attachmentHitMap = null } = {}) {
-  const tokens = tokenizeQuery(query);
-  const positiveTerms = tokens.filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
-  const matches = [];
-
-  for (const note of rawNotes) {
-    const stem = note.path.split('/').pop().replace(/\.md$/i, '');
-    const locked = Boolean(note.locked);
-    const fm = locked ? { title: stem, category: '', tags: [], due: '', pinned: false } : parseFrontmatter(note.content ?? '');
-    const extras = locked ? { sourceUrl: '', todo: false, todoCompleted: false } : parseNoteExtras(note.content ?? '');
-    const favorite = locked ? false : extractFavorite(note.content ?? '');
-    const props = locked ? [] : extractCustomProperties(note.content ?? '');
-    const propLower = Object.fromEntries(props.map((p) => [p.key.toLowerCase(), String(p.value).toLowerCase()]));
-    const titleLower = String(fm.title || stem).toLowerCase();
-    const pathLower = note.path.toLowerCase();
-    const tagsLower = (fm.tags || []).map((t) => t.toLowerCase());
-    const bodyLower = locked ? '' : String(note.content ?? '').toLowerCase();
-    const hasOpenOrDoneTasks = !locked && /^[ \t]*[-*]\s+\[[ xX]\]\s+/m.test(String(note.content ?? ''));
-    const attachmentSnippet = !locked && attachmentHitMap ? (attachmentHitMap.get(note.id) || '') : '';
-
-    let ok = true;
-    let score = 0;
-
-    for (const token of tokens) {
-      let hit = false;
-      if (token.kind === 'tag') {
-        hit = tagsLower.some((t) => t === token.value || t.includes(token.value));
-        if (hit) score += 20;
-      } else if (token.kind === 'path') {
-        hit = pathLower.includes(token.value);
-        if (hit) score += 10;
-      } else if (token.kind === 'prop') {
-        hit = (token.key in propLower) && (token.value === null || propLower[token.key].includes(token.value));
-        if (hit) score += 15;
-      } else if (token.kind === 'due') {
-        hit = !locked && matchesDueToken(fm.due, token.value);
-        if (hit) score += 15;
-      } else if (token.kind === 'has_tasks') {
-        hit = !locked && (hasOpenOrDoneTasks || Boolean(extras.todo));
-      } else if (token.kind === 'todo') {
-        hit = !locked && Boolean(extras.todo);
-      } else if (token.kind === 'completed') {
-        hit = !locked && Boolean(extras.todoCompleted);
-      } else if (token.kind === 'pinned') {
-        hit = Boolean(fm.pinned);
-      } else if (token.kind === 'favorite') {
-        hit = favorite;
-      } else {
-        const inTitle = titleLower.includes(token.value);
-        const inTags = tagsLower.some((t) => t.includes(token.value));
-        const inPath = pathLower.includes(token.value);
-        const inBody = bodyLower.includes(token.value);
-        const inAtt = Boolean(attachmentSnippet && attachmentSnippet.toLowerCase().includes(token.value));
-        hit = inTitle || inTags || inPath || inBody || inAtt;
-        if (inTitle) score += titleLower === token.value ? 100 : 50;
-        if (inTags) score += 25;
-        if (inPath) score += 15;
-        if (inBody) score += 5;
-        if (inAtt) score += 4;
-      }
-      if (token.negated ? hit : !hit) {
-        ok = false;
-        break;
-      }
-    }
-
-    if (!ok) continue;
-    const excerpt = locked
-      ? ''
-      : (buildExcerpt(note.content ?? '', positiveTerms, fm.title || stem) || attachmentSnippet);
-    matches.push({
-      score,
-      updatedAt: note.updatedAt,
-      item: {
-        id: note.id,
-        path: displayPathOf(note.path),
-        name: fm.title || stem,
-        title: fm.title || stem,
-        category: fm.category || '',
-        tags: fm.tags || [],
-        due: locked ? '' : (fm.due || ''),
-        pinned: Boolean(fm.pinned),
-        favorite,
-        locked,
-        modified: new Date(note.updatedAt).toISOString(),
-        excerpt: attachmentSnippet && !bodyLower.includes(positiveTerms[0] || '\u0000') ? attachmentSnippet : excerpt,
-      },
-    });
-  }
-
-  matches.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt || a.item.id.localeCompare(b.item.id));
-  const safeLimit = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
-  const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
-  const page = matches.slice(safeOffset, safeOffset + safeLimit).map((m) => m.item);
+function normalizeRawNote(note, attachmentHitMap) {
+  const stem = note.path.split('/').pop().replace(/\.md$/i, '');
+  const locked = Boolean(note.locked);
+  const rawContent = String(note.content ?? '');
+  const fm = locked ? { title: stem, category: '', tags: [], due: '', pinned: false } : parseFrontmatter(rawContent);
+  const extras = locked ? { sourceUrl: '', todo: false, todoCompleted: false } : parseNoteExtras(rawContent);
   return {
-    results: page,
-    total: matches.length,
-    limit: safeLimit,
-    offset: safeOffset,
-    hasMore: safeOffset + page.length < matches.length,
+    note,
+    locked,
+    title: fm.title || stem,
+    category: fm.category || '',
+    tags: fm.tags || [],
+    props: locked ? [] : extractCustomProperties(rawContent),
+    dueValue: locked ? '' : (fm.due || ''),
+    pinned: Boolean(fm.pinned),
+    favorite: locked ? false : extractFavorite(rawContent),
+    todo: !locked && Boolean(extras.todo),
+    todoCompleted: !locked && Boolean(extras.todoCompleted),
+    hasTasks: !locked && (/^[ \t]*[-*]\s+\[[ xX]\]\s+/m.test(rawContent) || Boolean(extras.todo)),
+    hasInlineContent: !locked,
+    bodyText: locked ? '' : rawContent,
+    fallbackExcerpt: '',
+    attachmentSnippet: !locked && attachmentHitMap ? (attachmentHitMap.get(note.id) || '') : '',
   };
 }
 
-/**
- * Ranks pre-indexed notes using FTS5 body-match ids so routine searches never
- * load Markdown files from disk. Unlocked locked-note overlays pass `content`
- * so active session unlocks remain searchable in memory without writing plaintext
- * to SQLite.
- */
-export function searchIndexedVaultNotes(indexedNotes, { query = '', ftsHitIds = null, attachmentHitMap = null, limit = 50, offset = 0 } = {}) {
+function normalizeIndexedNote(note, attachmentHitMap) {
+  const stem = note.path.split('/').pop().replace(/\.md$/i, '');
+  const locked = Boolean(note.locked) && !note.unlocked;
+  const hasInlineContent = typeof note.content === 'string' && !locked;
+  return {
+    note,
+    locked,
+    title: note.title || stem,
+    category: note.category || '',
+    tags: Array.isArray(note.tags) ? note.tags : [],
+    props: Array.isArray(note.props) ? note.props : [],
+    dueValue: locked ? '' : (note.due || ''),
+    pinned: Boolean(note.pinned),
+    favorite: Boolean(note.favorite),
+    todo: !locked && Boolean(note.todo),
+    todoCompleted: !locked && Boolean(note.todoCompleted),
+    hasTasks: !locked && ((Number(note.tasksOpen ?? 0) + Number(note.tasksDone ?? 0)) > 0 || Boolean(note.todo)),
+    hasInlineContent,
+    bodyText: hasInlineContent ? note.content : '',
+    fallbackExcerpt: locked ? '' : String(note.excerpt ?? ''),
+    attachmentSnippet: !locked && attachmentHitMap ? (attachmentHitMap.get(note.id) || '') : '',
+  };
+}
+
+function rankAndFilterNotes(notes, { query = '', ftsHitIds = null, attachmentHitMap = null, limit = 50, offset = 0, indexed = false } = {}) {
   const tokens = tokenizeQuery(query);
   const positiveTerms = tokens.filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
   const hitSet = ftsHitIds ? new Set(ftsHitIds) : null;
   const matches = [];
 
-  for (const note of indexedNotes) {
-    const stem = note.path.split('/').pop().replace(/\.md$/i, '');
-    const locked = Boolean(note.locked) && !note.unlocked;
-    const title = note.title || stem;
-    const category = note.category || '';
-    const tags = Array.isArray(note.tags) ? note.tags : [];
-    const props = Array.isArray(note.props) ? note.props : [];
-    const propLower = Object.fromEntries(props.map((p) => [p.key.toLowerCase(), String(p.value).toLowerCase()]));
-    const titleLower = title.toLowerCase();
-    const pathLower = note.path.toLowerCase();
-    const tagsLower = tags.map((t) => t.toLowerCase());
-    const hasInlineContent = typeof note.content === 'string' && !locked;
-    const bodyLower = hasInlineContent ? note.content.toLowerCase() : '';
-    const excerptLower = locked ? '' : String(note.excerpt ?? '').toLowerCase();
-    const dueValue = locked ? '' : (note.due || '');
-    const attachmentSnippet = !locked && attachmentHitMap ? (attachmentHitMap.get(note.id) || '') : '';
-    const hasTasks = !locked && ((Number(note.tasksOpen ?? 0) + Number(note.tasksDone ?? 0)) > 0 || Boolean(note.todo));
+  for (const raw of notes) {
+    const n = indexed ? normalizeIndexedNote(raw, attachmentHitMap) : normalizeRawNote(raw, attachmentHitMap);
+    const propLower = Object.fromEntries(n.props.map((p) => [p.key.toLowerCase(), String(p.value).toLowerCase()]));
+    const titleLower = String(n.title).toLowerCase();
+    const pathLower = n.note.path.toLowerCase();
+    const tagsLower = n.tags.map((t) => t.toLowerCase());
+    const bodyLower = n.bodyText.toLowerCase();
+    const excerptLower = n.fallbackExcerpt.toLowerCase();
+    const attLower = n.attachmentSnippet.toLowerCase();
 
     let ok = true;
     let score = 0;
@@ -222,33 +155,32 @@ export function searchIndexedVaultNotes(indexedNotes, { query = '', ftsHitIds = 
         hit = (token.key in propLower) && (token.value === null || propLower[token.key].includes(token.value));
         if (hit) score += 15;
       } else if (token.kind === 'due') {
-        hit = !locked && matchesDueToken(dueValue, token.value);
+        hit = !n.locked && matchesDueToken(n.dueValue, token.value);
         if (hit) score += 15;
       } else if (token.kind === 'has_tasks') {
-        hit = hasTasks;
+        hit = n.hasTasks;
       } else if (token.kind === 'todo') {
-        hit = !locked && Boolean(note.todo);
+        hit = n.todo;
       } else if (token.kind === 'completed') {
-        hit = !locked && Boolean(note.todoCompleted);
+        hit = n.todoCompleted;
       } else if (token.kind === 'pinned') {
-        hit = Boolean(note.pinned);
+        hit = n.pinned;
       } else if (token.kind === 'favorite') {
-        hit = Boolean(note.favorite);
+        hit = n.favorite;
       } else {
         const inTitle = titleLower.includes(token.value);
         const inTags = tagsLower.some((t) => t.includes(token.value));
         const inPath = pathLower.includes(token.value);
-        const inExcerpt = excerptLower.includes(token.value);
-        const inBody = hasInlineContent
+        const inBody = n.hasInlineContent
           ? bodyLower.includes(token.value)
-          : (hitSet ? hitSet.has(note.id) : inExcerpt);
-        const inAtt = Boolean(attachmentSnippet && attachmentSnippet.toLowerCase().includes(token.value));
+          : (hitSet ? hitSet.has(n.note.id) : excerptLower.includes(token.value));
+        const inAtt = Boolean(n.attachmentSnippet && attLower.includes(token.value));
         hit = inTitle || inTags || inPath || inBody || inAtt;
         if (inTitle) score += titleLower === token.value ? 100 : 50;
         if (inTags) score += 25;
         if (inPath) score += 15;
         if (inBody) score += 5;
-        if (inAtt && !inTitle && !inTags && !inPath && !inBody) {
+        if (inAtt && (!indexed || (!inTitle && !inTags && !inPath && !inBody))) {
           score += 4;
           matchedViaAttachment = true;
         }
@@ -260,26 +192,34 @@ export function searchIndexedVaultNotes(indexedNotes, { query = '', ftsHitIds = 
     }
 
     if (!ok) continue;
-    const excerpt = locked
-      ? ''
-      : matchedViaAttachment && attachmentSnippet
-        ? attachmentSnippet
-        : (hasInlineContent ? buildExcerpt(note.content, positiveTerms, title) : String(note.excerpt ?? ''));
+    let excerpt = '';
+    if (!n.locked) {
+      if (indexed) {
+        excerpt = matchedViaAttachment && n.attachmentSnippet
+          ? n.attachmentSnippet
+          : (n.hasInlineContent ? buildExcerpt(n.bodyText, positiveTerms, n.title) : n.fallbackExcerpt);
+      } else {
+        const built = buildExcerpt(n.bodyText, positiveTerms, n.title) || n.attachmentSnippet;
+        excerpt = n.attachmentSnippet && !bodyLower.includes(positiveTerms[0] || '\u0000')
+          ? n.attachmentSnippet
+          : built;
+      }
+    }
     matches.push({
       score,
-      updatedAt: note.updatedAt,
+      updatedAt: n.note.updatedAt,
       item: {
-        id: note.id,
-        path: displayPathOf(note.path),
-        name: title,
-        title,
-        category,
-        tags,
-        due: dueValue,
-        pinned: Boolean(note.pinned),
-        favorite: Boolean(note.favorite),
-        locked: Boolean(note.locked),
-        modified: new Date(note.updatedAt).toISOString(),
+        id: n.note.id,
+        path: displayPathOf(n.note.path),
+        name: n.title,
+        title: n.title,
+        category: n.category,
+        tags: n.tags,
+        due: n.dueValue,
+        pinned: n.pinned,
+        favorite: n.favorite,
+        locked: indexed ? Boolean(n.note.locked) : n.locked,
+        modified: new Date(n.note.updatedAt).toISOString(),
         excerpt,
       },
     });
@@ -296,4 +236,18 @@ export function searchIndexedVaultNotes(indexedNotes, { query = '', ftsHitIds = 
     offset: safeOffset,
     hasMore: safeOffset + page.length < matches.length,
   };
+}
+
+export function searchVaultNotes(rawNotes, options = {}) {
+  return rankAndFilterNotes(rawNotes, { ...options, indexed: false });
+}
+
+/**
+ * Ranks pre-indexed notes using FTS5 body-match ids so routine searches never
+ * load Markdown files from disk. Unlocked locked-note overlays pass `content`
+ * so active session unlocks remain searchable in memory without writing plaintext
+ * to SQLite.
+ */
+export function searchIndexedVaultNotes(indexedNotes, options = {}) {
+  return rankAndFilterNotes(indexedNotes, { ...options, indexed: true });
 }

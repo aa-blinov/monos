@@ -1,6 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { CloudError } from '../errors.js';
+import { asyncRoute, validateBody } from '../http/route-helpers.js';
 import { assertPublicUserShape } from './user-record.js';
 import {
   clearSessionCookie,
@@ -68,33 +69,6 @@ function invalidRequestError() {
 function invalidCredentialsError() {
   // Keep this byte-for-byte aligned with service.js's generic login failure.
   return new CloudError(401, 'invalid_credentials', INVALID_CREDENTIALS_DETAIL);
-}
-
-// Express 5 forwards rejected async handlers, but this small wrapper makes the
-// boundary explicit and also keeps the route behavior identical on Express
-// versions with different async error handling.
-function asyncRoute(handler) {
-  return async (req, res, next) => {
-    try {
-      await handler(req, res, next);
-    } catch (err) {
-      next(err);
-    }
-  };
-}
-
-function validateBody(schema, errorFactory = invalidRequestError) {
-  return (req, res, next) => {
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      // Zod issue messages can contain submitted values. Never forward them:
-      // clients receive only the fixed CloudError selected by this route.
-      next(errorFactory());
-      return;
-    }
-    req.body = parsed.data;
-    next();
-  };
 }
 
 function validateGenericEmailBody(schema) {

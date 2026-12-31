@@ -326,10 +326,6 @@ CREATE INDEX IF NOT EXISTS idx_note_user_shares_target ON note_user_shares(targe
 CREATE INDEX IF NOT EXISTS idx_note_user_shares_note ON note_user_shares(owner_vault_id, note_id);
 `;
 
-export function plainRow(row) {
-  return row ? { ...row } : null;
-}
-
 export function bindValue(value) {
   if (value === undefined) return null;
   if (typeof value === 'boolean') return value ? 1 : 0;

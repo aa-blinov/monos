@@ -59,8 +59,132 @@ function mapAttachment(row) {
   };
 }
 
-export function createSqliteVaultRepository(handle) {
+function mapNoteShare(r) {
+  if (!r) return null;
+  return {
+    token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at,
+    expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash),
+    lang: r.lang === 'en' ? 'en' : 'ru',
+  };
+}
+
+function mapUserShare(r, targetCol, targetProp) {
+  if (!r) return null;
+  return {
+    id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
+    [targetProp]: r[targetCol], targetUserId: r.target_user_id, targetEmail: r.target_email,
+    permission: r.permission, createdAt: r.created_at,
+  };
+}
+
+function mapNotification(r) {
+  if (!r) return null;
+  return {
+    id: r.id, userId: r.user_id, kind: r.kind, actorEmail: r.actor_email || '',
+    noteId: r.note_id ?? null, noteTitle: r.note_title || '', shareId: r.share_id ?? null,
+    noteShareId: r.note_share_id ?? null, folderPath: r.folder_path || '', excerpt: r.excerpt || '',
+    readAt: r.read_at ?? null, createdAt: r.created_at,
+  };
+}
+
+function mapComment(r) {
+  if (!r) return null;
+  return {
+    id: r.id, vaultId: r.vault_id, noteId: r.note_id, parentId: r.parent_id ?? null,
+    authorUserId: r.author_user_id, authorEmail: r.author_email, quote: r.quote || '', body: r.body,
+    resolvedAt: r.resolved_at ?? null, resolvedBy: r.resolved_by ?? null,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+}
+
+function mapFolderPublicShare(r) {
+  if (!r) return null;
+  return {
+    token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
+    allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
+    passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
+    lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
+  };
+}
+
+function mapInboundEmail(r) {
+  if (!r) return null;
+  return {
+    userId: r.user_id, tokenHash: r.token_hash, tokenPrefix: r.token_prefix,
+    folder: r.folder, enabled: Boolean(r.enabled), createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+}
+
+export function createSqliteVaultRepository(handle, { isMemoryAdapter = false } = {}) {
   const { db, runInTransaction } = handle;
+  const stmtCache = new Map();
+  const stmt = (sql) => {
+    let compiled = stmtCache.get(sql);
+    if (!compiled) {
+      compiled = db.prepare(sql);
+      stmtCache.set(sql, compiled);
+    }
+    return compiled;
+  };
+
+  function cleanupNoteDependents(vaultId, noteId, { deletePublicShare = false } = {}) {
+    if (deletePublicShare) stmt('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
+    stmt('DELETE FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ?').run(vaultId, noteId);
+    stmt('DELETE FROM note_comments WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
+    deleteIndexRows(vaultId, noteId);
+    stmtDeleteVersionsForNote.run(vaultId, noteId);
+  }
+
+  function createUserShareStore({ table, targetCol, targetProp }) {
+    const mapRow = (r) => mapUserShare(r, targetCol, targetProp);
+    return {
+      upsert({ id, ownerVaultId, ownerUserId, ownerEmail, targetValue, targetUserId, targetEmail, permission, now }) {
+        assertNow(now);
+        stmt(`
+          INSERT INTO ${table} (id, owner_vault_id, owner_user_id, owner_email, ${targetCol}, target_user_id, target_email, permission, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(owner_vault_id, ${targetCol}, target_user_id) DO UPDATE SET
+            permission = excluded.permission, owner_email = excluded.owner_email, target_email = excluded.target_email
+        `).run(id, ownerVaultId, ownerUserId, ownerEmail, targetValue, targetUserId, targetEmail, permission, now);
+        return mapRow(stmt(`SELECT * FROM ${table} WHERE owner_vault_id = ? AND ${targetCol} = ? AND target_user_id = ?`).get(ownerVaultId, targetValue, targetUserId));
+      },
+      updatePermission({ shareId, ownerUserId, permission }) {
+        const info = stmt(`UPDATE ${table} SET permission = ? WHERE id = ? AND owner_user_id = ?`).run(permission, shareId, ownerUserId);
+        if (Number(info.changes ?? 0) === 0) return null;
+        return mapRow(stmt(`SELECT * FROM ${table} WHERE id = ?`).get(shareId));
+      },
+      listOutgoing: (ownerUserId) => stmt(`SELECT * FROM ${table} WHERE owner_user_id = ? ORDER BY created_at DESC`).all(ownerUserId).map(mapRow),
+      listIncoming: (targetUserId) => stmt(`SELECT * FROM ${table} WHERE target_user_id = ? ORDER BY created_at DESC`).all(targetUserId).map(mapRow),
+      findById: (shareId) => mapRow(stmt(`SELECT * FROM ${table} WHERE id = ?`).get(shareId)),
+      delete({ shareId, userId }) {
+        const info = stmt(`DELETE FROM ${table} WHERE id = ? AND (owner_user_id = ? OR target_user_id = ?)`).run(shareId, userId, userId);
+        return Number(info.changes ?? 0) > 0;
+      },
+    };
+  }
+
+  function searchTrigramFts({ table, idCol, vaultId, terms, likeWhere }) {
+    if (!Array.isArray(terms) || terms.length === 0) return null;
+    const trigramTerms = terms.filter((t) => t.length >= 3);
+    const shortTerms = terms.filter((t) => t.length > 0 && t.length < 3);
+    let matched = null;
+    if (trigramTerms.length > 0) {
+      const ftsQuery = trigramTerms.map(quoteFtsTerm).join(' AND ');
+      const rows = stmt(`SELECT ${idCol} FROM ${table} WHERE vault_id = ? AND ${table} MATCH ?`).all(vaultId, ftsQuery);
+      matched = new Set(rows.map((r) => r[idCol]));
+    }
+    for (const term of shortTerms) {
+      const like = `%${escapeLikePattern(term)}%`;
+      const params = [vaultId, ...likeWhere.params(like)];
+      const rows = stmt(`SELECT ${idCol} FROM ${table} WHERE vault_id = ? AND (${likeWhere.sql})`).all(...params);
+      const ids = new Set(rows.map((r) => r[idCol]));
+      matched = matched === null ? ids : new Set([...matched].filter((id) => ids.has(id)));
+    }
+    return matched;
+  }
+
+  const folderShareStore = createUserShareStore({ table: 'folder_shares', targetCol: 'folder_path', targetProp: 'folderPath' });
+  const noteShareStore = createUserShareStore({ table: 'note_user_shares', targetCol: 'note_id', targetProp: 'noteId' });
   // Unlocked note keys are strictly ephemeral in-memory state: never persisted
   // to SQLite and automatically cleared on logout, recovery, or restart.
   const lockSessions = new Map();
@@ -275,7 +399,7 @@ export function createSqliteVaultRepository(handle) {
   }
 
   return {
-    isMemoryAdapter: false,
+    isMemoryAdapter,
     supportsIndex: true,
 
     ensureVault({ userId, vaultId }) {
@@ -446,11 +570,7 @@ export function createSqliteVaultRepository(handle) {
         if (!existing) return null;
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteNote.run(vaultId, noteId);
-        db.prepare('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
-        db.prepare('DELETE FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ?').run(vaultId, noteId);
-        db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
-        deleteIndexRows(vaultId, noteId);
-        stmtDeleteVersionsForNote.run(vaultId, noteId);
+        cleanupNoteDependents(vaultId, noteId, { deletePublicShare: true });
         return { note: mapNote(existing), versions: [...new Set([existing.current_version, ...versions])] };
       });
     },
@@ -461,10 +581,7 @@ export function createSqliteVaultRepository(handle) {
         if (!trashed) return null;
         const versions = stmtListVersions.all(vaultId, noteId).map((v) => v.version);
         stmtDeleteTrashed.run(vaultId, noteId);
-        db.prepare('DELETE FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ?').run(vaultId, noteId);
-        db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
-        deleteIndexRows(vaultId, noteId);
-        stmtDeleteVersionsForNote.run(vaultId, noteId);
+        cleanupNoteDependents(vaultId, noteId);
         return { note: mapTrashedNote(trashed), versions: [...new Set([trashed.current_version, ...versions])] };
       });
     },
@@ -642,10 +759,6 @@ export function createSqliteVaultRepository(handle) {
         );
         return { status: 'created', attachment: { ...meta } };
       });
-    },
-
-    findAttachment({ vaultId, attachmentId }) {
-      return mapAttachment(stmtFindAttachmentById.get(vaultId, attachmentId));
     },
 
     findAttachmentByPath({ vaultId, path }) {
@@ -834,10 +947,6 @@ export function createSqliteVaultRepository(handle) {
       });
     },
 
-    deleteNoteIndex({ vaultId, noteId }) {
-      runInTransaction(() => deleteIndexRows(vaultId, noteId));
-    },
-
     listStaleNotes({ vaultId }) {
       return stmtListStaleNotes.all(vaultId).map((row) => ({
         ...mapNote(row),
@@ -871,24 +980,16 @@ export function createSqliteVaultRepository(handle) {
     },
 
     searchFtsNoteIds({ vaultId, terms }) {
-      if (!Array.isArray(terms) || terms.length === 0) return null;
-      const trigramTerms = terms.filter((t) => t.length >= 3);
-      const shortTerms = terms.filter((t) => t.length > 0 && t.length < 3);
-
-      let matched = null;
-      if (trigramTerms.length > 0) {
-        const ftsQuery = trigramTerms.map(quoteFtsTerm).join(' AND ');
-        const rows = db.prepare('SELECT note_id FROM notes_fts WHERE vault_id = ? AND notes_fts MATCH ?').all(vaultId, ftsQuery);
-        matched = new Set(rows.map((r) => r.note_id));
-      }
-      for (const term of shortTerms) {
-        const like = `%${escapeLikePattern(term)}%`;
-        const rows = db.prepare(
-          "SELECT note_id FROM notes_fts WHERE vault_id = ? AND (path LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')",
-        ).all(vaultId, like, like, like, like);
-        const ids = new Set(rows.map((r) => r.note_id));
-        matched = matched === null ? ids : new Set([...matched].filter((id) => ids.has(id)));
-      }
+      const matched = searchTrigramFts({
+        table: 'notes_fts',
+        idCol: 'note_id',
+        vaultId,
+        terms,
+        likeWhere: {
+          sql: "path LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\'",
+          params: (like) => [like, like, like, like],
+        },
+      });
       return matched ? [...matched] : null;
     },
 
@@ -1006,9 +1107,9 @@ export function createSqliteVaultRepository(handle) {
       assertNow(now);
       const safeLang = lang === 'en' ? 'en' : 'ru';
       return runInTransaction(() => {
-        const existing = db.prepare('SELECT token FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
+        const existing = stmt('SELECT token FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
         const finalToken = existing?.token || token;
-        db.prepare(`
+        stmt(`
           INSERT INTO note_shares (token, vault_id, note_id, created_at, expires_at, password_hash, lang)
           VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(note_id) DO UPDATE SET
@@ -1017,317 +1118,120 @@ export function createSqliteVaultRepository(handle) {
             lang = excluded.lang
         `).run(finalToken, vaultId, noteId, now, bindValue(expiresAt), bindValue(passwordHash), safeLang);
         return {
-          token: finalToken,
-          vaultId,
-          noteId,
-          createdAt: now,
-          expiresAt,
-          passwordHash,
-          hasPassword: Boolean(passwordHash),
-          lang: safeLang,
+          token: finalToken, vaultId, noteId, createdAt: now, expiresAt,
+          passwordHash, hasPassword: Boolean(passwordHash), lang: safeLang,
         };
       });
     },
 
     findNoteShareByNoteId({ vaultId, noteId }) {
-      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash, lang FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId);
-      if (!r) return null;
-      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash), lang: r.lang === 'en' ? 'en' : 'ru' };
+      return mapNoteShare(stmt('SELECT token, vault_id, note_id, created_at, expires_at, password_hash, lang FROM note_shares WHERE vault_id = ? AND note_id = ?').get(vaultId, noteId));
     },
 
     findNoteShareByToken(token) {
-      const r = db.prepare('SELECT token, vault_id, note_id, created_at, expires_at, password_hash, lang FROM note_shares WHERE token = ?').get(token);
-      if (!r) return null;
-      return { token: r.token, vaultId: r.vault_id, noteId: r.note_id, createdAt: r.created_at, expiresAt: r.expires_at, passwordHash: r.password_hash, hasPassword: Boolean(r.password_hash), lang: r.lang === 'en' ? 'en' : 'ru' };
+      return mapNoteShare(stmt('SELECT token, vault_id, note_id, created_at, expires_at, password_hash, lang FROM note_shares WHERE token = ?').get(token));
     },
 
     deleteNoteShareByNoteId({ vaultId, noteId }) {
-      db.prepare('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
+      stmt('DELETE FROM note_shares WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
     },
 
     // --- Shared Folders Between Users ---
-    upsertFolderShare({ id, ownerVaultId, ownerUserId, ownerEmail, folderPath, targetUserId, targetEmail, permission, now }) {
-      assertNow(now);
-      db.prepare(`
-        INSERT INTO folder_shares (id, owner_vault_id, owner_user_id, owner_email, folder_path, target_user_id, target_email, permission, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(owner_vault_id, folder_path, target_user_id) DO UPDATE SET
-          permission = excluded.permission,
-          owner_email = excluded.owner_email,
-          target_email = excluded.target_email
-      `).run(id, ownerVaultId, ownerUserId, ownerEmail, folderPath, targetUserId, targetEmail, permission, now);
-      const r = db.prepare('SELECT * FROM folder_shares WHERE owner_vault_id = ? AND folder_path = ? AND target_user_id = ?').get(ownerVaultId, folderPath, targetUserId);
-      return {
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      };
-    },
-
-    updateFolderSharePermission({ shareId, ownerUserId, permission }) {
-      const info = db.prepare('UPDATE folder_shares SET permission = ? WHERE id = ? AND owner_user_id = ?').run(permission, shareId, ownerUserId);
-      if (Number(info.changes ?? 0) === 0) return null;
-      const r = db.prepare('SELECT * FROM folder_shares WHERE id = ?').get(shareId);
-      if (!r) return null;
-      return {
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      };
-    },
-
-    listOutgoingFolderShares(ownerUserId) {
-      return db.prepare('SELECT * FROM folder_shares WHERE owner_user_id = ? ORDER BY created_at DESC').all(ownerUserId).map((r) => ({
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      }));
-    },
-
-    listIncomingFolderShares(targetUserId) {
-      return db.prepare('SELECT * FROM folder_shares WHERE target_user_id = ? ORDER BY created_at DESC').all(targetUserId).map((r) => ({
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      }));
-    },
-
-    findFolderShareById(shareId) {
-      const r = db.prepare('SELECT * FROM folder_shares WHERE id = ?').get(shareId);
-      if (!r) return null;
-      return {
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      };
-    },
-
-    deleteFolderShare({ shareId, userId }) {
-      const info = db.prepare('DELETE FROM folder_shares WHERE id = ? AND (owner_user_id = ? OR target_user_id = ?)').run(shareId, userId, userId);
-      return Number(info.changes ?? 0) > 0;
-    },
-
+    upsertFolderShare: ({ folderPath, ...rest }) => folderShareStore.upsert({ ...rest, targetValue: folderPath }),
+    updateFolderSharePermission: (args) => folderShareStore.updatePermission(args),
+    listOutgoingFolderShares: (ownerUserId) => folderShareStore.listOutgoing(ownerUserId),
+    listIncomingFolderShares: (targetUserId) => folderShareStore.listIncoming(targetUserId),
+    findFolderShareById: (shareId) => folderShareStore.findById(shareId),
+    deleteFolderShare: (args) => folderShareStore.delete(args),
     listFolderSharesCoveringPath({ ownerVaultId, notePath }) {
       const p = String(notePath || '');
-      return db.prepare('SELECT * FROM folder_shares WHERE owner_vault_id = ? ORDER BY created_at DESC').all(ownerVaultId)
+      return stmt('SELECT * FROM folder_shares WHERE owner_vault_id = ? ORDER BY created_at DESC').all(ownerVaultId)
         .filter((r) => p.startsWith(`${r.folder_path}/`))
-        .map((r) => ({
-          id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-          folderPath: r.folder_path, targetUserId: r.target_user_id, targetEmail: r.target_email,
-          permission: r.permission, createdAt: r.created_at,
-        }));
+        .map((r) => mapUserShare(r, 'folder_path', 'folderPath'));
     },
 
     // --- Shared Individual Notes Between Users ---
-    upsertNoteUserShare({ id, ownerVaultId, ownerUserId, ownerEmail, noteId, targetUserId, targetEmail, permission, now }) {
-      assertNow(now);
-      db.prepare(`
-        INSERT INTO note_user_shares (id, owner_vault_id, owner_user_id, owner_email, note_id, target_user_id, target_email, permission, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(owner_vault_id, note_id, target_user_id) DO UPDATE SET
-          permission = excluded.permission,
-          owner_email = excluded.owner_email,
-          target_email = excluded.target_email
-      `).run(id, ownerVaultId, ownerUserId, ownerEmail, noteId, targetUserId, targetEmail, permission, now);
-      const r = db.prepare('SELECT * FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ? AND target_user_id = ?').get(ownerVaultId, noteId, targetUserId);
-      return {
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      };
-    },
-
-    updateNoteUserSharePermission({ shareId, ownerUserId, permission }) {
-      const info = db.prepare('UPDATE note_user_shares SET permission = ? WHERE id = ? AND owner_user_id = ?').run(permission, shareId, ownerUserId);
-      if (Number(info.changes ?? 0) === 0) return null;
-      const r = db.prepare('SELECT * FROM note_user_shares WHERE id = ?').get(shareId);
-      if (!r) return null;
-      return {
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      };
-    },
-
-    listOutgoingNoteUserShares(ownerUserId) {
-      return db.prepare('SELECT * FROM note_user_shares WHERE owner_user_id = ? ORDER BY created_at DESC').all(ownerUserId).map((r) => ({
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      }));
-    },
-
-    listIncomingNoteUserShares(targetUserId) {
-      return db.prepare('SELECT * FROM note_user_shares WHERE target_user_id = ? ORDER BY created_at DESC').all(targetUserId).map((r) => ({
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      }));
-    },
-
+    upsertNoteUserShare: ({ noteId, ...rest }) => noteShareStore.upsert({ ...rest, targetValue: noteId }),
+    updateNoteUserSharePermission: (args) => noteShareStore.updatePermission(args),
+    listOutgoingNoteUserShares: (ownerUserId) => noteShareStore.listOutgoing(ownerUserId),
+    listIncomingNoteUserShares: (targetUserId) => noteShareStore.listIncoming(targetUserId),
     listNoteUserSharesForNote({ ownerVaultId, noteId }) {
-      return db.prepare('SELECT * FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ? ORDER BY created_at DESC').all(ownerVaultId, noteId).map((r) => ({
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      }));
+      return stmt('SELECT * FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ? ORDER BY created_at DESC').all(ownerVaultId, noteId)
+        .map((r) => mapUserShare(r, 'note_id', 'noteId'));
     },
-
-    findNoteUserShareById(shareId) {
-      const r = db.prepare('SELECT * FROM note_user_shares WHERE id = ?').get(shareId);
-      if (!r) return null;
-      return {
-        id: r.id, ownerVaultId: r.owner_vault_id, ownerUserId: r.owner_user_id, ownerEmail: r.owner_email,
-        noteId: r.note_id, targetUserId: r.target_user_id, targetEmail: r.target_email,
-        permission: r.permission, createdAt: r.created_at,
-      };
-    },
-
-    deleteNoteUserShare({ shareId, userId }) {
-      const info = db.prepare('DELETE FROM note_user_shares WHERE id = ? AND (owner_user_id = ? OR target_user_id = ?)').run(shareId, userId, userId);
-      return Number(info.changes ?? 0) > 0;
-    },
-
-    deleteNoteUserSharesForNote({ ownerVaultId, noteId }) {
-      db.prepare('DELETE FROM note_user_shares WHERE owner_vault_id = ? AND note_id = ?').run(ownerVaultId, noteId);
-    },
+    findNoteUserShareById: (shareId) => noteShareStore.findById(shareId),
+    deleteNoteUserShare: (args) => noteShareStore.delete(args),
 
     // --- Notifications (Inbox) ---
     createNotification({
-      id,
-      userId,
-      kind,
-      actorEmail = '',
-      noteId = null,
-      noteTitle = '',
-      shareId = null,
-      noteShareId = null,
-      folderPath = '',
-      excerpt = '',
-      now,
+      id, userId, kind, actorEmail = '', noteId = null, noteTitle = '',
+      shareId = null, noteShareId = null, folderPath = '', excerpt = '', now,
     }) {
       assertNow(now);
-      db.prepare(`
+      stmt(`
         INSERT INTO notifications (
           id, user_id, kind, actor_email, note_id, note_title, share_id, note_share_id, folder_path, excerpt, read_at, created_at
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
       `).run(
-        id,
-        userId,
-        String(kind || ''),
-        String(actorEmail || ''),
-        bindValue(noteId ?? null),
-        String(noteTitle || ''),
-        bindValue(shareId ?? null),
-        bindValue(noteShareId ?? null),
-        String(folderPath || ''),
-        String(excerpt || ''),
-        now,
+        id, userId, String(kind || ''), String(actorEmail || ''), bindValue(noteId ?? null),
+        String(noteTitle || ''), bindValue(shareId ?? null), bindValue(noteShareId ?? null),
+        String(folderPath || ''), String(excerpt || ''), now,
       );
       return {
-        id,
-        userId,
-        kind: String(kind || ''),
-        actorEmail: String(actorEmail || ''),
-        noteId: noteId ?? null,
-        noteTitle: String(noteTitle || ''),
-        shareId: shareId ?? null,
-        noteShareId: noteShareId ?? null,
-        folderPath: String(folderPath || ''),
-        excerpt: String(excerpt || ''),
-        readAt: null,
-        createdAt: now,
+        id, userId, kind: String(kind || ''), actorEmail: String(actorEmail || ''),
+        noteId: noteId ?? null, noteTitle: String(noteTitle || ''), shareId: shareId ?? null,
+        noteShareId: noteShareId ?? null, folderPath: String(folderPath || ''),
+        excerpt: String(excerpt || ''), readAt: null, createdAt: now,
       };
     },
 
     listNotifications({ userId, unreadOnly = false, limit = 50 }) {
       const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
       const rows = unreadOnly
-        ? db.prepare('SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC, id ASC LIMIT ?').all(userId, safeLimit)
-        : db.prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id ASC LIMIT ?').all(userId, safeLimit);
-      return rows.map((r) => ({
-        id: r.id,
-        userId: r.user_id,
-        kind: r.kind,
-        actorEmail: r.actor_email || '',
-        noteId: r.note_id ?? null,
-        noteTitle: r.note_title || '',
-        shareId: r.share_id ?? null,
-        noteShareId: r.note_share_id ?? null,
-        folderPath: r.folder_path || '',
-        excerpt: r.excerpt || '',
-        readAt: r.read_at ?? null,
-        createdAt: r.created_at,
-      }));
+        ? stmt('SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC, id ASC LIMIT ?').all(userId, safeLimit)
+        : stmt('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id ASC LIMIT ?').all(userId, safeLimit);
+      return rows.map(mapNotification);
     },
 
     countUnreadNotifications(userId) {
-      const row = db.prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND read_at IS NULL').get(userId);
-      return Number(row?.cnt ?? 0);
+      return Number(stmt('SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND read_at IS NULL').get(userId)?.cnt ?? 0);
     },
 
     markNotificationRead({ userId, notificationId, now }) {
       assertNow(now);
-      const existing = db.prepare('SELECT * FROM notifications WHERE user_id = ? AND id = ?').get(userId, notificationId);
+      const existing = stmt('SELECT * FROM notifications WHERE user_id = ? AND id = ?').get(userId, notificationId);
       if (!existing) return null;
       const readAt = existing.read_at ?? now;
       if (existing.read_at === null || existing.read_at === undefined) {
-        db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND id = ?').run(readAt, userId, notificationId);
+        stmt('UPDATE notifications SET read_at = ? WHERE user_id = ? AND id = ?').run(readAt, userId, notificationId);
       }
-      return {
-        id: existing.id,
-        userId: existing.user_id,
-        kind: existing.kind,
-        actorEmail: existing.actor_email || '',
-        noteId: existing.note_id ?? null,
-        noteTitle: existing.note_title || '',
-        shareId: existing.share_id ?? null,
-        noteShareId: existing.note_share_id ?? null,
-        folderPath: existing.folder_path || '',
-        excerpt: existing.excerpt || '',
-        readAt,
-        createdAt: existing.created_at,
-      };
+      return mapNotification({ ...existing, read_at: readAt });
     },
 
     markAllNotificationsRead({ userId, now }) {
       assertNow(now);
-      const info = db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(now, userId);
-      return Number(info.changes ?? 0);
+      return Number(stmt('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(now, userId).changes ?? 0);
     },
 
     // --- Threaded Note Comments ---
     listNoteComments({ vaultId, noteId }) {
-      return db.prepare('SELECT * FROM note_comments WHERE vault_id = ? AND note_id = ? ORDER BY created_at ASC, id ASC').all(vaultId, noteId).map((r) => ({
-        id: r.id, vaultId: r.vault_id, noteId: r.note_id, parentId: r.parent_id ?? null,
-        authorUserId: r.author_user_id, authorEmail: r.author_email, quote: r.quote || '', body: r.body,
-        resolvedAt: r.resolved_at ?? null, resolvedBy: r.resolved_by ?? null,
-        createdAt: r.created_at, updatedAt: r.updated_at,
-      }));
+      return stmt('SELECT * FROM note_comments WHERE vault_id = ? AND note_id = ? ORDER BY created_at ASC, id ASC').all(vaultId, noteId).map(mapComment);
     },
 
     findNoteCommentById({ vaultId, commentId }) {
-      const r = db.prepare('SELECT * FROM note_comments WHERE vault_id = ? AND id = ?').get(vaultId, commentId);
-      if (!r) return null;
-      return {
-        id: r.id, vaultId: r.vault_id, noteId: r.note_id, parentId: r.parent_id ?? null,
-        authorUserId: r.author_user_id, authorEmail: r.author_email, quote: r.quote || '', body: r.body,
-        resolvedAt: r.resolved_at ?? null, resolvedBy: r.resolved_by ?? null,
-        createdAt: r.created_at, updatedAt: r.updated_at,
-      };
+      return mapComment(stmt('SELECT * FROM note_comments WHERE vault_id = ? AND id = ?').get(vaultId, commentId));
     },
 
     countOpenNoteComments({ vaultId, noteId }) {
-      const row = db.prepare(
+      return Number(stmt(
         'SELECT COUNT(*) AS cnt FROM note_comments WHERE vault_id = ? AND note_id = ? AND parent_id IS NULL AND resolved_at IS NULL',
-      ).get(vaultId, noteId);
-      return Number(row?.cnt ?? 0);
+      ).get(vaultId, noteId)?.cnt ?? 0);
     },
 
     createNoteComment({ id, vaultId, noteId, parentId = null, authorUserId, authorEmail, quote = '', body, now }) {
       assertNow(now);
-      db.prepare(`
+      stmt(`
         INSERT INTO note_comments (id, vault_id, note_id, parent_id, author_user_id, author_email, quote, body, resolved_at, resolved_by, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
       `).run(id, vaultId, noteId, bindValue(parentId), authorUserId, authorEmail, String(quote || ''), String(body || ''), now, now);
@@ -1340,27 +1244,22 @@ export function createSqliteVaultRepository(handle) {
 
     updateNoteComment({ vaultId, commentId, body, resolvedAt, resolvedBy, now }) {
       assertNow(now);
-      const existing = db.prepare('SELECT * FROM note_comments WHERE vault_id = ? AND id = ?').get(vaultId, commentId);
+      const existing = stmt('SELECT * FROM note_comments WHERE vault_id = ? AND id = ?').get(vaultId, commentId);
       if (!existing) return null;
       const nextBody = body !== undefined ? String(body) : existing.body;
       const nextResolvedAt = resolvedAt !== undefined ? resolvedAt : existing.resolved_at;
       const nextResolvedBy = resolvedBy !== undefined ? resolvedBy : existing.resolved_by;
-      db.prepare(`
+      stmt(`
         UPDATE note_comments SET body = ?, resolved_at = ?, resolved_by = ?, updated_at = ?
         WHERE vault_id = ? AND id = ?
       `).run(nextBody, bindValue(nextResolvedAt), bindValue(nextResolvedBy), now, vaultId, commentId);
-      return {
-        id: existing.id, vaultId: existing.vault_id, noteId: existing.note_id, parentId: existing.parent_id ?? null,
-        authorUserId: existing.author_user_id, authorEmail: existing.author_email, quote: existing.quote || '', body: nextBody,
-        resolvedAt: nextResolvedAt ?? null, resolvedBy: nextResolvedBy ?? null, createdAt: existing.created_at, updatedAt: now,
-      };
+      return mapComment({ ...existing, body: nextBody, resolved_at: nextResolvedAt, resolved_by: nextResolvedBy, updated_at: now });
     },
 
     deleteNoteComment({ vaultId, commentId }) {
       return runInTransaction(() => {
-        db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND parent_id = ?').run(vaultId, commentId);
-        const info = db.prepare('DELETE FROM note_comments WHERE vault_id = ? AND id = ?').run(vaultId, commentId);
-        return Number(info.changes ?? 0) > 0;
+        stmt('DELETE FROM note_comments WHERE vault_id = ? AND parent_id = ?').run(vaultId, commentId);
+        return Number(stmt('DELETE FROM note_comments WHERE vault_id = ? AND id = ?').run(vaultId, commentId).changes ?? 0) > 0;
       });
     },
 
@@ -1370,9 +1269,9 @@ export function createSqliteVaultRepository(handle) {
       const safeLang = lang === 'en' ? 'en' : 'ru';
       const safeDomain = customDomain ? String(customDomain).trim().toLowerCase() : null;
       return runInTransaction(() => {
-        const existing = db.prepare('SELECT token FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').get(vaultId, folderPath);
+        const existing = stmt('SELECT token FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').get(vaultId, folderPath);
         const finalToken = existing?.token || token;
-        db.prepare(`
+        stmt(`
           INSERT INTO folder_public_shares (token, vault_id, folder_path, title, allow_copy, created_at, expires_at, password_hash, lang, custom_domain)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(vault_id, folder_path) DO UPDATE SET
@@ -1392,68 +1291,32 @@ export function createSqliteVaultRepository(handle) {
       });
     },
 
-    findFolderPublicShareByPath({ vaultId, folderPath }) {
-      const r = db.prepare('SELECT * FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').get(vaultId, folderPath);
-      if (!r) return null;
-      return {
-        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
-        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
-        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
-        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
-      };
-    },
-
     findFolderPublicShareByToken(token) {
-      const r = db.prepare('SELECT * FROM folder_public_shares WHERE token = ?').get(token);
-      if (!r) return null;
-      return {
-        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
-        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
-        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
-        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
-      };
+      return mapFolderPublicShare(stmt('SELECT * FROM folder_public_shares WHERE token = ?').get(token));
     },
 
     findFolderPublicShareByDomain(domain) {
       const clean = String(domain || '').trim().toLowerCase();
       if (!clean) return null;
-      const r = db.prepare('SELECT * FROM folder_public_shares WHERE custom_domain = ?').get(clean);
-      if (!r) return null;
-      return {
-        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
-        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
-        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
-        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
-      };
+      return mapFolderPublicShare(stmt('SELECT * FROM folder_public_shares WHERE custom_domain = ?').get(clean));
     },
 
     listFolderPublicShares(vaultId) {
-      return db.prepare('SELECT * FROM folder_public_shares WHERE vault_id = ? ORDER BY created_at DESC').all(vaultId).map((r) => ({
-        token: r.token, vaultId: r.vault_id, folderPath: r.folder_path, title: r.title || '',
-        allowCopy: Boolean(r.allow_copy), createdAt: r.created_at, expiresAt: r.expires_at ?? null,
-        passwordHash: r.password_hash ?? null, hasPassword: Boolean(r.password_hash),
-        lang: r.lang === 'en' ? 'en' : 'ru', customDomain: r.custom_domain || null,
-      }));
+      return stmt('SELECT * FROM folder_public_shares WHERE vault_id = ? ORDER BY created_at DESC').all(vaultId).map(mapFolderPublicShare);
     },
 
     deleteFolderPublicShareByPath({ vaultId, folderPath }) {
-      const info = db.prepare('DELETE FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').run(vaultId, folderPath);
-      return Number(info.changes ?? 0) > 0;
+      return Number(stmt('DELETE FROM folder_public_shares WHERE vault_id = ? AND folder_path = ?').run(vaultId, folderPath).changes ?? 0) > 0;
     },
 
     // --- Inbound Email-to-Note Tokens ---
     getInboundEmailConfig(userId) {
-      const r = db.prepare('SELECT * FROM inbound_email_tokens WHERE user_id = ?').get(userId);
-      if (!r) return null;
-      return {
-        userId: r.user_id, tokenHash: r.token_hash, tokenPrefix: r.token_prefix,
-        folder: r.folder, enabled: Boolean(r.enabled), createdAt: r.created_at, updatedAt: r.updated_at,
-      };
+      return mapInboundEmail(stmt('SELECT * FROM inbound_email_tokens WHERE user_id = ?').get(userId));
     },
 
     upsertInboundEmailConfig({ userId, tokenHash, tokenPrefix, folder, enabled, now }) {
       assertNow(now);
-      db.prepare(`
+      stmt(`
         INSERT INTO inbound_email_tokens (user_id, token_hash, token_prefix, folder, enabled, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
@@ -1467,19 +1330,14 @@ export function createSqliteVaultRepository(handle) {
     },
 
     findInboundEmailByHash(tokenHash) {
-      const r = db.prepare('SELECT * FROM inbound_email_tokens WHERE token_hash = ?').get(tokenHash);
-      if (!r) return null;
-      return {
-        userId: r.user_id, tokenHash: r.token_hash, tokenPrefix: r.token_prefix,
-        folder: r.folder, enabled: Boolean(r.enabled), createdAt: r.created_at, updatedAt: r.updated_at,
-      };
+      return mapInboundEmail(stmt('SELECT * FROM inbound_email_tokens WHERE token_hash = ?').get(tokenHash));
     },
 
     // --- Attachment OCR / PDF Extraction FTS5 ---
     upsertAttachmentText({ vaultId, blobId, text, status, now }) {
       assertNow(now);
       runInTransaction(() => {
-        db.prepare(`
+        stmt(`
           INSERT INTO attachment_text (vault_id, blob_id, extracted_text, status, updated_at)
           VALUES (?, ?, ?, ?, ?)
           ON CONFLICT(vault_id, blob_id) DO UPDATE SET
@@ -1487,46 +1345,37 @@ export function createSqliteVaultRepository(handle) {
             status = excluded.status,
             updated_at = excluded.updated_at
         `).run(vaultId, blobId, String(text || ''), String(status || 'ok'), now);
-        db.prepare('DELETE FROM attachments_fts WHERE vault_id = ? AND blob_id = ?').run(vaultId, blobId);
+        stmt('DELETE FROM attachments_fts WHERE vault_id = ? AND blob_id = ?').run(vaultId, blobId);
         if (text) {
-          db.prepare('INSERT INTO attachments_fts (blob_id, vault_id, text) VALUES (?, ?, ?)').run(blobId, vaultId, String(text));
+          stmt('INSERT INTO attachments_fts (blob_id, vault_id, text) VALUES (?, ?, ?)').run(blobId, vaultId, String(text));
         }
       });
     },
 
     getAttachmentText({ vaultId, blobId }) {
-      const r = db.prepare('SELECT extracted_text, status, updated_at FROM attachment_text WHERE vault_id = ? AND blob_id = ?').get(vaultId, blobId);
+      const r = stmt('SELECT extracted_text, status, updated_at FROM attachment_text WHERE vault_id = ? AND blob_id = ?').get(vaultId, blobId);
       return r ? { text: r.extracted_text, status: r.status, updatedAt: r.updated_at } : null;
     },
 
     searchAttachmentFts({ vaultId, terms }) {
-      if (!Array.isArray(terms) || terms.length === 0) return [];
-      const trigramTerms = terms.filter((t) => t.length >= 3);
-      const shortTerms = terms.filter((t) => t.length > 0 && t.length < 3);
-      let matched = null;
-      if (trigramTerms.length > 0) {
-        const ftsQuery = trigramTerms.map(quoteFtsTerm).join(' AND ');
-        const rows = db.prepare('SELECT blob_id FROM attachments_fts WHERE vault_id = ? AND attachments_fts MATCH ?').all(vaultId, ftsQuery);
-        matched = new Set(rows.map((r) => r.blob_id));
-      }
-      for (const term of shortTerms) {
-        const like = `%${escapeLikePattern(term)}%`;
-        const rows = db.prepare("SELECT blob_id FROM attachments_fts WHERE vault_id = ? AND text LIKE ? ESCAPE '\\'").all(vaultId, like);
-        const ids = new Set(rows.map((r) => r.blob_id));
-        matched = matched === null ? ids : new Set([...matched].filter((id) => ids.has(id)));
-      }
+      const matched = searchTrigramFts({
+        table: 'attachments_fts',
+        idCol: 'blob_id',
+        vaultId,
+        terms,
+        likeWhere: { sql: "text LIKE ? ESCAPE '\\'", params: (like) => [like] },
+      });
       if (!matched || matched.size === 0) return [];
       const out = [];
       for (const blobId of matched) {
-        const row = db.prepare('SELECT extracted_text FROM attachment_text WHERE vault_id = ? AND blob_id = ?').get(vaultId, blobId);
+        const row = stmt('SELECT extracted_text FROM attachment_text WHERE vault_id = ? AND blob_id = ?').get(vaultId, blobId);
         if (row) out.push({ blobId, text: row.extracted_text });
       }
       return out;
     },
 
     listAttachmentTextStats(vaultId) {
-      const row = db.prepare("SELECT COUNT(*) AS cnt FROM attachment_text WHERE vault_id = ? AND status = 'ok'").get(vaultId);
-      return { indexedCount: Number(row?.cnt ?? 0) };
+      return { indexedCount: Number(stmt("SELECT COUNT(*) AS cnt FROM attachment_text WHERE vault_id = ? AND status = 'ok'").get(vaultId)?.cnt ?? 0) };
     },
   };
 }
