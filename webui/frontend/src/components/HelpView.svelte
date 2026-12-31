@@ -292,7 +292,9 @@
                   </article>
                 {/each}
               </div>
-              <Button variant="text" size="sm" data-testid="help-top" on:click={toTop} class="mt-6">{$localizedText.help.top}</Button>
+              <div class="mt-6 flex max-w-[var(--content-width,46rem)] justify-end">
+                <Button variant="text" size="sm" data-testid="help-top" on:click={toTop}>{$localizedText.help.top}</Button>
+              </div>
             </section>
           {/each}
         {/if}

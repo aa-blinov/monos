@@ -348,25 +348,27 @@
       {#if share.hasPassword}
         <p class="text-xs text-[var(--text-tertiary)]">{labels.protected}</p>
       {/if}
-      <div class="flex flex-wrap items-center gap-1.5">
-        <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal" on:click={copyUrl}>
-          <Copy size="12" strokeWidth="1.7" aria-hidden="true" />
-          <span>{copied ? labels.copied : labels.copy}</span>
+      <div class="flex flex-wrap items-center justify-end gap-1.5">
+        <Button variant="text" size="sm" disabled={busy} class="font-medium normal-case tracking-normal text-[var(--red-text)]" on:click={revokeShare}>
+          <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
+          <span>{labels.revokeLink}</span>
         </Button>
         <a href={share.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
           <ExternalLink size="12" strokeWidth="1.7" aria-hidden="true" />
           <span>{labels.open}</span>
         </a>
-        <Button variant="text" size="sm" disabled={busy} class="ml-auto font-medium normal-case tracking-normal text-[var(--red-text)]" on:click={revokeShare}>
-          <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
-          <span>{labels.revokeLink}</span>
+        <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal" on:click={copyUrl}>
+          <Copy size="12" strokeWidth="1.7" aria-hidden="true" />
+          <span>{copied ? labels.copied : labels.copy}</span>
         </Button>
       </div>
     </div>
   {:else}
     <form class="space-y-2.5" on:submit|preventDefault={createShare}>
       <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{labels.publicLinkHint}</p>
-      <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 w-full font-medium normal-case tracking-normal">{labels.create}</Button>
+      <div class="flex justify-end">
+        <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 font-medium normal-case tracking-normal">{labels.create}</Button>
+      </div>
       <div class="border-t border-[var(--border-subtle)] pt-1.5">
         <button
           type="button"

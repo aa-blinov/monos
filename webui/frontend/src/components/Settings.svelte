@@ -1512,14 +1512,14 @@
               <p class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.deviceCodeLabel}</p>
               <p class="mt-1 font-mono text-2xl tracking-[0.2em] text-[var(--text-primary)]" data-testid="device-user-code">{deviceFlow.userCode}</p>
               <div class="mt-2 flex flex-wrap items-center gap-3" role="status">
-                <span class="text-xs text-[var(--text-tertiary)] motion-safe:animate-pulse">{$localizedText.settings.deviceWaiting}</span>
-                <Button variant="text" size="sm" class="normal-case" on:click={() => window.open(deviceFlow.verificationUri, '_blank', 'noopener')}>{$localizedText.settings.deviceOpen}</Button>
+                <span class="mr-auto text-xs text-[var(--text-tertiary)] motion-safe:animate-pulse">{$localizedText.settings.deviceWaiting}</span>
                 <Button variant="text" size="sm" class="normal-case" on:click={cancelDeviceFlow}>{$localizedText.settings.deviceCancel}</Button>
+                <Button variant="text" size="sm" class="normal-case" on:click={() => window.open(deviceFlow.verificationUri, '_blank', 'noopener')}>{$localizedText.settings.deviceOpen}</Button>
               </div>
             {:else}
-              <div class="flex flex-wrap items-center gap-3">
-                <Button variant={isAuthenticated ? 'text' : 'secondary'} size="sm" class={isAuthenticated ? 'normal-case underline underline-offset-2' : ''} disabled={deviceBusy} on:click={startDeviceFlow}>{isAuthenticated ? $localizedText.settings.deviceSignInInstead : $localizedText.settings.deviceSignIn}</Button>
-                <p class="max-w-md text-xs leading-relaxed text-[var(--text-tertiary)]">{isAuthenticated ? $localizedText.settings.deviceReplaces : $localizedText.settings.deviceHint}</p>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="min-w-0 flex-1 max-w-md text-xs leading-relaxed text-[var(--text-tertiary)]">{isAuthenticated ? $localizedText.settings.deviceReplaces : $localizedText.settings.deviceHint}</p>
+                <Button variant={isAuthenticated ? 'text' : 'secondary'} size="sm" class="shrink-0 {isAuthenticated ? 'normal-case underline underline-offset-2' : ''}" disabled={deviceBusy} on:click={startDeviceFlow}>{isAuthenticated ? $localizedText.settings.deviceSignInInstead : $localizedText.settings.deviceSignIn}</Button>
               </div>
             {/if}
             {#if deviceError}
@@ -1550,9 +1550,9 @@
           {/if}
         </div>
         {#if !isAuthenticated}
-          <p class="text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]">{$localizedText.settings.tokenPasteHint}</p>
-          <div>
-            <Button variant="text" size="sm" class="normal-case underline underline-offset-2" on:click={openTokenPage}>{$localizedText.settings.tokenOpenPage}</Button>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-[length:var(--text-whisper-lg)] text-[var(--text-tertiary)]">{$localizedText.settings.tokenPasteHint}</p>
+            <Button variant="text" size="sm" class="shrink-0 normal-case underline underline-offset-2" on:click={openTokenPage}>{$localizedText.settings.tokenOpenPage}</Button>
           </div>
         {/if}
       </form>
@@ -1618,10 +1618,12 @@
       <div class="rounded-ui border border-[var(--border-subtle)] px-4 py-3" data-testid="create-repo">
         <p class="text-xs font-bold uppercase tracking-[0.12em] text-[var(--text-secondary)]">{$localizedText.settings.createRepoLabel}</p>
         <p class="mt-1 max-w-xl text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.createRepoHint}</p>
-        <div class="mt-3 flex flex-wrap items-center gap-3">
+        <div class="mt-3 flex flex-wrap items-center justify-end gap-3">
           <label for="new-repo-name" class="sr-only">{$localizedText.settings.createRepoNameLabel}</label>
-          <FieldControl id="new-repo-name" type="text" maxlength="100" bind:value={newRepoName} placeholder="monos-notes" class="w-56" />
-          <Button variant="secondary" size="sm" disabled={creatingRepo || !newRepoName.trim()} on:click={createRepository}>
+          <div class="min-w-48 flex-1">
+            <FieldControl id="new-repo-name" type="text" maxlength="100" bind:value={newRepoName} placeholder="monos-notes" />
+          </div>
+          <Button variant="secondary" size="sm" class="shrink-0" disabled={creatingRepo || !newRepoName.trim()} on:click={createRepository}>
             {creatingRepo ? $localizedText.settings.createRepoBusy : $localizedText.settings.createRepoAction}
           </Button>
         </div>
@@ -1752,7 +1754,7 @@
         {/if}
       </div>
 
-      <div class="flex gap-4 text-xs">
+      <div class="flex flex-wrap items-center justify-end gap-4 text-xs">
         <Button variant="text" size="sm" on:click={checkGitStatus}>{$localizedText.settings.refreshStatus}</Button>
         {#if gitConflicts.length > 0}
           <Button variant="text" size="sm" on:click={loadConflicts}>{$localizedText.settings.viewConflicts}</Button>
@@ -1971,9 +1973,11 @@
           {/each}
         </div>
         {#if fileConflictDetails.length > 0}
-          <Button variant="text" size="md" on:click={openConflictResolver}>
-            {$localizedText.settings.resolveFileConflicts}
-          </Button>
+          <div class="flex justify-end">
+            <Button variant="text" size="md" on:click={openConflictResolver}>
+              {$localizedText.settings.resolveFileConflicts}
+            </Button>
+          </div>
         {/if}
       </section>
     {/if}
@@ -2022,9 +2026,13 @@
 
 
       <section class="space-y-3">
-        <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.attachmentsTitle}</h2>
-        <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.attachmentsMoved}</p>
-        <Button variant="text" size="md" class="justify-start px-0" data-testid="settings-open-attachments" on:click={() => dispatch('openAttachments')}>{$localizedText.settings.attachmentsOpen}</Button>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.attachmentsTitle}</h2>
+            <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.attachmentsMoved}</p>
+          </div>
+          <Button variant="text" size="md" class="shrink-0" data-testid="settings-open-attachments" on:click={() => dispatch('openAttachments')}>{$localizedText.settings.attachmentsOpen}</Button>
+        </div>
       </section>
 
       <section class="space-y-6">
@@ -2131,17 +2139,17 @@
           <h2 class="text-xs uppercase font-bold text-[var(--text-secondary)] tracking-[0.2em]">{$localizedText.settings.clipper}</h2>
           <p class="mt-2 max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.settings.clipperHint}</p>
         </div>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex justify-end">
           <Button variant="text" size="md" on:click={revealClipperToken} disabled={showClipperToken}>{$localizedText.settings.clipperShowToken}</Button>
-          {#if showClipperToken}
-            <div class="min-w-0 flex-1 space-y-1">
-              <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.settings.clipperEndpoint}</div>
-              <code class="rounded-ui block break-all border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-2.5 text-xs text-[var(--text-primary)]">{window.location.origin}</code>
-              <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.settings.clipperTokenLabel}</div>
-              <code class="rounded-ui block break-all border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-2.5 text-xs text-[var(--text-primary)]">{clipperToken}</code>
-            </div>
-          {/if}
         </div>
+        {#if showClipperToken}
+          <div class="space-y-1">
+            <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.settings.clipperEndpoint}</div>
+            <code class="rounded-ui block break-all border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-2.5 text-xs text-[var(--text-primary)]">{window.location.origin}</code>
+            <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.settings.clipperTokenLabel}</div>
+            <code class="rounded-ui block break-all border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] px-4 py-2.5 text-xs text-[var(--text-primary)]">{clipperToken}</code>
+          </div>
+        {/if}
         {#if clipperError}
           <div class="text-xs text-[var(--red-text)]">{clipperError}</div>
         {/if}

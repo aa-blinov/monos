@@ -95,15 +95,16 @@
       {/each}
     </ul>
   {/if}
-  <Button
-    variant="text"
-    size="sm"
-    data-testid="show-on-map"
-    class="mt-3"
-    on:click={() => dispatch('showmap')}
-  >
-    <Waypoints size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.editor.showOnMap}
-  </Button>
+  <div class="mt-3 flex justify-end">
+    <Button
+      variant="text"
+      size="sm"
+      data-testid="show-on-map"
+      on:click={() => dispatch('showmap')}
+    >
+      <Waypoints size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.editor.showOnMap}
+    </Button>
+  </div>
   {#if mentionFailed}
     <p class="mt-2 text-xs text-[var(--red-text)]" role="status">{$localizedText.editor.linkMentionFailed}</p>
   {/if}

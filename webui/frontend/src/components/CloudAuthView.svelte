@@ -351,7 +351,9 @@
                 disabled={busy}
                 autocomplete="username"
               />
-              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.verifyView.requestSubmit}</Button>
+              <div class="flex justify-end">
+                <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.verifyView.requestSubmit}</Button>
+              </div>
             </form>
             {#if error}
               <Notice tone="danger">{error}</Notice>
@@ -385,7 +387,9 @@
                 disabled={busy}
                 autocomplete="username"
               />
-              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.recoveryView.requestSubmit}</Button>
+              <div class="flex justify-end">
+                <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.recoveryView.requestSubmit}</Button>
+              </div>
             </form>
             <Separator />
             <form class="space-y-4" on:submit|preventDefault={submitRecoveryConfirm}>
@@ -506,7 +510,7 @@
             {/if}
           </div>
           <div class="mt-auto pt-4 sm:mt-0 sm:pt-0">
-            <form on:submit|preventDefault={submitUnverifiedRequest}>
+            <form class="flex justify-end" on:submit|preventDefault={submitUnverifiedRequest}>
               <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.unverified.requestSubmit}</Button>
             </form>
           </div>
@@ -536,7 +540,7 @@
         </div>
 
         {#if serverOpen}
-          <form class="flex flex-wrap items-end gap-2 text-left" on:submit|preventDefault={submitServerSwitch}>
+          <form class="flex flex-wrap items-end justify-end gap-2 text-left" on:submit|preventDefault={submitServerSwitch}>
             <div class="min-w-48 flex-1">
               <TextField
                 id="cloud-auth-server-url"

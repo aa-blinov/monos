@@ -118,7 +118,9 @@
   {:else if !tracked}
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.notSynced}</p>
     <!-- Not a dead end: the way to get a history is one click away. -->
-    <Button variant="text" size="md" data-testid="history-open-sync" class="mt-4" on:click={() => dispatch('openSettings')}>{$localizedText.history.setUpSync}</Button>
+    <div class="mt-4 flex justify-end">
+      <Button variant="text" size="md" data-testid="history-open-sync" on:click={() => dispatch('openSettings')}>{$localizedText.history.setUpSync}</Button>
+    </div>
   {:else if !revisions.length}
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.empty}</p>
   {:else}

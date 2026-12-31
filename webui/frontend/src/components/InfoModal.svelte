@@ -42,12 +42,12 @@
       </p>
     {/if}
   </div>
-  <div class="mt-8 flex {secondaryLabel && primaryLabel ? 'gap-4' : 'justify-center'}">
+  <div class="mt-6 flex items-center justify-end gap-2">
     {#if secondaryLabel}
       <Button variant="secondary" size="sm"
         type="button"
         on:click={() => dispatch('secondary')}
-        class="flex-1 py-2"
+        class="h-8 px-3 text-xs font-medium normal-case tracking-normal"
       >
         {secondaryLabel}
       </Button>
@@ -56,7 +56,7 @@
       <Button variant={primaryStyle === 'bold' ? 'primary' : 'secondary'} size="sm"
         type="button"
         on:click={() => dispatch('primary')}
-        class="flex-1 py-2"
+        class="h-8 px-3 text-xs font-semibold normal-case tracking-normal"
       >
         {primaryLabel}
       </Button>

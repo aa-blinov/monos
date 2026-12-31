@@ -390,25 +390,27 @@
               {#if publicShare.customDomain}{publicShare.customDomain}{/if}{#if publicShare.customDomain && publicShare.hasPassword}, {/if}{#if publicShare.hasPassword}{labels.protected}{/if}
             </p>
           {/if}
-          <div class="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal" on:click={copyUrl}>
-              <Copy size="14" strokeWidth="1.7" aria-hidden="true" />
-              <span>{copied ? labels.copied : labels.copy}</span>
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="text" size="sm" disabled={busy} class="font-medium normal-case tracking-normal text-[var(--red-text)]" on:click={unpublishSection}>
+              <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{labels.unpublishBtn}</span>
             </Button>
             <a href={publicShare.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center gap-1.5 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]">
               <ExternalLink size="14" strokeWidth="1.7" aria-hidden="true" />
               <span>{labels.open}</span>
             </a>
-            <Button variant="text" size="sm" disabled={busy} class="ml-auto font-medium normal-case tracking-normal text-[var(--red-text)]" on:click={unpublishSection}>
-              <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
-              <span>{labels.unpublishBtn}</span>
+            <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal" on:click={copyUrl}>
+              <Copy size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{copied ? labels.copied : labels.copy}</span>
             </Button>
           </div>
         </div>
       {:else}
         <form class="space-y-3" on:submit|preventDefault={publishSection}>
           <FieldControl variant="boxed" size="sm" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
-          <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 w-full font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
+          <div class="flex justify-end">
+            <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
+          </div>
           <div class="border-t border-[var(--border-subtle)] pt-1.5">
             <button
               type="button"

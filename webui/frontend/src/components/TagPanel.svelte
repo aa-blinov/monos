@@ -124,15 +124,17 @@
           {#each visible as entry (entry.tag)}
             <li class="flex items-center gap-2 py-1.5">
               {#if editing === entry.tag}
-                <FieldControl
-                  data-testid="tag-rename-input"
-                  type="text"
-                  class="min-w-0 flex-1"
-                  bind:value={editValue}
-                  on:keydown={(e) => { if (e.key === 'Enter') confirmRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editing = null; } }}
-                />
-                <Button variant="primary" size="sm" data-testid="tag-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.tags.save}</Button>
-                <Button variant="secondary" size="sm" on:click={() => editing = null}>{$localizedText.tags.cancel}</Button>
+                <div class="min-w-0 flex-1">
+                  <FieldControl
+                    data-testid="tag-rename-input"
+                    type="text"
+                    class="min-w-0"
+                    bind:value={editValue}
+                    on:keydown={(e) => { if (e.key === 'Enter') confirmRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editing = null; } }}
+                  />
+                </div>
+                <Button variant="secondary" size="sm" class="shrink-0" on:click={() => editing = null}>{$localizedText.tags.cancel}</Button>
+                <Button variant="primary" size="sm" class="shrink-0" data-testid="tag-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.tags.save}</Button>
               {:else}
                 <Button variant="text" size="sm" class="min-w-0 flex-1 justify-start gap-2 !px-2 normal-case" on:click={() => openTag(entry.tag)}>
                   <Hash size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />

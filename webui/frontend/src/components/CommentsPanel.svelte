@@ -348,13 +348,17 @@
           {#if effectiveCanWrite}
             {#if replyToId === comment.id}
               <form class="flex items-center gap-1.5 pt-1" on:submit|preventDefault={() => submitReply(comment.id)}>
-                <FieldControl type="text" bind:value={replyBody} placeholder={labels.replyPlaceholder} class="h-8 flex-1 text-xs" />
-                <Button variant="secondary" size="sm" type="submit" disabled={busy || !replyBody.trim()} class="h-8 px-2">{labels.send}</Button>
+                <div class="min-w-0 flex-1">
+                  <FieldControl type="text" bind:value={replyBody} placeholder={labels.replyPlaceholder} class="h-8 text-xs" />
+                </div>
+                <Button variant="secondary" size="sm" type="submit" disabled={busy || !replyBody.trim()} class="h-8 shrink-0 px-2">{labels.send}</Button>
               </form>
             {:else}
-              <button type="button" class="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" on:click={() => { replyToId = comment.id; replyBody = ''; }}>
-                {labels.reply}
-              </button>
+              <div class="flex justify-end">
+                <button type="button" class="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" on:click={() => { replyToId = comment.id; replyBody = ''; }}>
+                  {labels.reply}
+                </button>
+              </div>
             {/if}
           {/if}
         </div>
@@ -389,10 +393,12 @@
         placeholder={labels.placeholder}
         class="w-full resize-none text-xs"
       />
-      <Button variant="primary" size="md" type="submit" disabled={busy || !draftBody.trim()} class="w-full font-medium normal-case tracking-normal">
-        <Send size="14" strokeWidth="1.7" aria-hidden="true" />
-        <span>{labels.send}</span>
-      </Button>
+      <div class="flex justify-end">
+        <Button variant="primary" size="sm" type="submit" disabled={busy || !draftBody.trim()} class="font-medium normal-case tracking-normal">
+          <Send size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span>{labels.send}</span>
+        </Button>
+      </div>
     </form>
   {/if}
 </aside>

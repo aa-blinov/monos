@@ -182,12 +182,7 @@
                     <!-- The card is for making a note: creation is the first, bold word; hiding waits after it as a quiet
                          word. Six framed create buttons made the library shout, so the page keeps one filled action —
                          «Новый шаблон» above — and the cards stay words. -->
-                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-                      {#if !template.hidden}
-                        <Button variant="text" size="sm" class="px-0 font-semibold normal-case tracking-normal" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
-                      {:else}
-                        <span></span>
-                      {/if}
+                    <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
                       <Button variant="quiet" size="sm" on:click={() => toggleLibraryTemplate(template)}>
                         {#if template.hidden}
                           <EyeOff size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -197,6 +192,9 @@
                           <span>{$localizedText.templates.hide}</span>
                         {/if}
                       </Button>
+                      {#if !template.hidden}
+                        <Button variant="text" size="sm" class="font-semibold normal-case tracking-normal" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                      {/if}
                     </div>
                   </article>
                 {/each}

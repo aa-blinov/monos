@@ -145,14 +145,16 @@
           {#each $savedSearches as entry (entry.id)}
             <li class="flex items-center gap-2 py-1.5">
               {#if editing === entry.id}
-                <FieldControl
-                  data-testid="saved-search-rename-input"
-                  type="text"
-                  class="min-w-0 flex-1"
-                  bind:value={editValue}
-                  on:keydown={(e) => { if (e.key === 'Enter') confirmRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editing = null; } }}
-                />
-                <Button variant="primary" size="sm" data-testid="saved-search-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.savedSearches.save}</Button>
+                <div class="min-w-0 flex-1">
+                  <FieldControl
+                    data-testid="saved-search-rename-input"
+                    type="text"
+                    class="min-w-0"
+                    bind:value={editValue}
+                    on:keydown={(e) => { if (e.key === 'Enter') confirmRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editing = null; } }}
+                  />
+                </div>
+                <Button variant="primary" size="sm" class="shrink-0" data-testid="saved-search-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.savedSearches.save}</Button>
               {:else}
                 <Button
                   variant="text"

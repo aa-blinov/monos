@@ -49,7 +49,7 @@
       <PenLine size="20" strokeWidth="1.7" class="text-[var(--text-secondary)]" aria-hidden="true" />
       <h2 class="mt-4 text-lg font-bold text-[var(--text-primary)]">{text.writeTitle}</h2>
       <p class="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">{writeText}</p>
-      <div class="mt-4 flex flex-wrap gap-x-6">
+      <div class="mt-4 flex flex-wrap justify-end gap-x-6 gap-y-2">
         <Button variant="primary" size="lg" type="button" class={primaryAction} data-testid="welcome-write-action" on:click={() => dispatch('newNote')}>{text.writeAction}</Button>
       </div>
     </section>
@@ -59,7 +59,7 @@
         <FolderOpen size="20" strokeWidth="1.7" class="text-[var(--text-secondary)]" aria-hidden="true" />
         <h2 class="mt-4 text-lg font-bold text-[var(--text-primary)]">{text.haveTitle}</h2>
         <p class="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">{text.haveText}</p>
-        <div class="mt-4 flex flex-wrap gap-x-6">
+        <div class="mt-4 flex flex-wrap justify-end gap-x-6 gap-y-2">
           <Button variant="text" size="md" class="!px-0" on:click={() => dispatch('chooseFolder')}>{text.folderAction}</Button>
           <Button variant="text" size="md" class="!px-0" on:click={() => dispatch('importArchive')}>{text.importAction}</Button>
         </div>
@@ -71,7 +71,7 @@
         <RefreshCw size="20" strokeWidth="1.7" class="text-[var(--text-secondary)]" aria-hidden="true" />
         <h2 class="mt-4 text-lg font-bold text-[var(--text-primary)]">{text.syncTitle}</h2>
         <p class="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--text-secondary)]">{text.syncText}</p>
-        <div class="mt-4 flex flex-wrap gap-x-6">
+        <div class="mt-4 flex flex-wrap justify-end gap-x-6 gap-y-2">
           <Button variant="text" size="md" class="!px-0" on:click={() => dispatch('connectSync')}>{text.syncAction}</Button>
         </div>
       </section>

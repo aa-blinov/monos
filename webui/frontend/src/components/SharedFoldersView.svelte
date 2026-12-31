@@ -961,9 +961,11 @@
               <span class="text-xs font-normal text-[var(--text-tertiary)]">({activeShare.ownerEmail}, {activeShare.permission})</span>
             </h2>
             {#if activeShare.permission === 'write'}
-              <form class="flex items-center gap-2" on:submit|preventDefault={createNoteInSharedFolder}>
-                <FieldControl type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="h-8 text-xs" />
-                <Button variant="primary" size="sm" type="submit" disabled={creatingNote || !newNoteTitle.trim()}>
+              <form class="flex flex-wrap items-center justify-end gap-2" on:submit|preventDefault={createNoteInSharedFolder}>
+                <div class="min-w-44 flex-1">
+                  <FieldControl type="text" bind:value={newNoteTitle} placeholder={labels.newNotePlaceholder} class="h-8 text-xs" />
+                </div>
+                <Button variant="primary" size="sm" type="submit" class="shrink-0" disabled={creatingNote || !newNoteTitle.trim()}>
                   <Plus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.newNoteBtn}
                 </Button>
               </form>
@@ -1126,15 +1128,15 @@
                     <p class="truncate text-sm font-medium text-[var(--text-primary)]">{s.title}</p>
                     <p class="truncate text-xs text-[var(--text-tertiary)]">{s.folderPath}{s.customDomain ? `, ${s.customDomain}` : ''}{s.hasPassword ? ` (${labels.protected})` : ''}</p>
                   </div>
-                  <div class="flex items-center gap-1.5">
-                    <Button variant="secondary" size="sm" on:click={() => copyPublicUrl(s.url, s.token)}>
-                      <Copy size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{copiedToken === s.token ? labels.copied : labels.copy}
+                  <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+                    <Button variant="text" size="sm" class="text-[var(--red-text)]" on:click={() => unpublishSection(s.folderPath)}>
+                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
                     </Button>
                     <a href={s.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                       <ExternalLink size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.open}
                     </a>
-                    <Button variant="text" size="sm" class="text-[var(--red-text)]" on:click={() => unpublishSection(s.folderPath)}>
-                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                    <Button variant="secondary" size="sm" on:click={() => copyPublicUrl(s.url, s.token)}>
+                      <Copy size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{copiedToken === s.token ? labels.copied : labels.copy}
                     </Button>
                   </div>
                 </div>

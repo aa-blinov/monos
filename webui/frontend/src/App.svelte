@@ -1714,12 +1714,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           <!-- A known address whose screen the current vault does not carry: say so
                instead of mounting a Local screen that would issue Local requests. -->
           <section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="route-unavailable">
-            <div class="mx-auto max-w-5xl">
-              <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.app.unavailable.title}</h1>
-              <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.app.unavailable.text}</p>
-              <div class="mt-6">
-                <Button variant="primary" size="lg" on:click={goHome} data-testid="route-unavailable-home">{$localizedText.app.notFound.home}</Button>
+            <div class="mx-auto flex max-w-5xl flex-wrap items-start justify-between gap-4">
+              <div class="min-w-0 max-w-xl">
+                <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.app.unavailable.title}</h1>
+                <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.app.unavailable.text}</p>
               </div>
+              <Button variant="primary" size="lg" class="shrink-0" on:click={goHome} data-testid="route-unavailable-home">{$localizedText.app.notFound.home}</Button>
             </div>
           </section>
         {:else}

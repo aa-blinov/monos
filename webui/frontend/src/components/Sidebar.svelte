@@ -1691,7 +1691,7 @@
                         size="sm"
                         type="button"
                         data-testid="sidebar-empty-create"
-                        class="mt-1 !px-0"
+                        class="mt-1 self-end !px-0"
                         on:click={() => dispatch('openCreateNote')}
                       >
                         {$localizedText.sidebar.emptyAction}
@@ -2097,7 +2097,7 @@
               size="sm"
               type="button"
               data-testid="sidebar-empty-create"
-              class="mt-1 !px-0"
+              class="mt-1 self-end !px-0"
               on:click={() => dispatch('openCreateNote')}
             >
               {$localizedText.sidebar.emptyAction}

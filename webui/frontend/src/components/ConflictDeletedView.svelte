@@ -30,16 +30,7 @@
       {deletedHere ? text.conflictDeletedHereTitle(otherDevice) : text.conflictDeletedThereTitle(otherDevice)}
     </p>
     <p class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{text.conflictDeletedHint}</p>
-    <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-      <Button variant="text" size="sm"
-        type="button"
-        data-testid="conflict-keep-note"
-        disabled={busy}
-        on:click={() => dispatch('keep', { side: keepSide })}
-        class="text-xs font-bold uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
-      >
-        {deletedHere ? text.conflictRestoreNote : text.conflictKeepNote}
-      </Button>
+    <div class="mt-3 flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
       <Button variant="text" size="sm"
         type="button"
         data-testid="conflict-delete-note"
@@ -48,6 +39,15 @@
         class="text-xs font-bold uppercase !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
       >
         {text.conflictDeleteNote}
+      </Button>
+      <Button variant="text" size="sm"
+        type="button"
+        data-testid="conflict-keep-note"
+        disabled={busy}
+        on:click={() => dispatch('keep', { side: keepSide })}
+        class="text-xs font-bold uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
+      >
+        {deletedHere ? text.conflictRestoreNote : text.conflictKeepNote}
       </Button>
     </div>
   </div>

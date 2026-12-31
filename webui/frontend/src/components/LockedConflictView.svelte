@@ -75,16 +75,17 @@
   {#if !opened}
     <form class="space-y-3" on:submit|preventDefault={openVersions}>
       <label for="locked-conflict-pass" class="block text-xs text-[var(--text-secondary)]">{text.lockedConflictPassLabel}</label>
-      <div class="flex flex-wrap items-center gap-3">
-        <FieldControl
-          id="locked-conflict-pass"
-          type="password"
-          autocomplete="off"
-          bind:value={passphrase}
-          disabled={opening || busy}
-          class="min-w-0 flex-1"
-        />
-        <Button type="submit" variant="primary" size="sm" data-testid="locked-conflict-open" disabled={!passphrase || opening || busy}>
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <div class="min-w-44 flex-1">
+          <FieldControl
+            id="locked-conflict-pass"
+            type="password"
+            autocomplete="off"
+            bind:value={passphrase}
+            disabled={opening || busy}
+          />
+        </div>
+        <Button type="submit" variant="primary" size="sm" class="shrink-0" data-testid="locked-conflict-open" disabled={!passphrase || opening || busy}>
           {text.lockedConflictOpen}
         </Button>
       </div>

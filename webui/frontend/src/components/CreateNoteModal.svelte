@@ -244,7 +244,7 @@
           </div>
         {/if}
       {/if}
-      <div class="mt-3 flex flex-wrap items-center gap-2">
+      <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Button
           type="button"
           variant="secondary"

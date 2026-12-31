@@ -147,22 +147,20 @@
             <div class="mt-auto pt-6 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
               {note.trashedAt ? $localizedText.trash.deletedOn(interfaceDateTime(new Date(note.trashedAt), $locale)) : ''}
             </div>
-            <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div class="mt-3 flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
               <!-- Spelled out: two bare icons on a card were a guess, and one of them deletes for good. -->
-              <div class="contents">
-                <Button variant="text" size="sm"
-                  type="button"
-                  class="text-xs font-bold uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
-                  disabled={busyPath === note.path}
-                  on:click={() => restore(note)}
-                >{$localizedText.trash.restore}</Button>
-                <Button variant="text" size="sm"
-                  type="button"
-                  class="whitespace-nowrap text-xs uppercase !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
-                  disabled={busyPath === note.path}
-                  on:click={() => requestDeleteForever(note)}
-                >{$localizedText.trash.deleteForever}</Button>
-              </div>
+              <Button variant="text" size="sm"
+                type="button"
+                class="whitespace-nowrap text-xs uppercase !text-[var(--red-text)] transition enabled:hover:opacity-70 disabled:opacity-30"
+                disabled={busyPath === note.path}
+                on:click={() => requestDeleteForever(note)}
+              >{$localizedText.trash.deleteForever}</Button>
+              <Button variant="text" size="sm"
+                type="button"
+                class="text-xs font-bold uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30"
+                disabled={busyPath === note.path}
+                on:click={() => restore(note)}
+              >{$localizedText.trash.restore}</Button>
             </div>
           </article>
         {/each}

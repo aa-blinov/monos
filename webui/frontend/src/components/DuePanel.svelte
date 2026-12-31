@@ -140,7 +140,7 @@
       />
     </div>
   {:else}
-    <div class="mt-1.5 border-t border-[var(--border-subtle)] pt-1.5">
+    <div class="mt-1.5 flex justify-end border-t border-[var(--border-subtle)] pt-1.5">
       <Button
         type="button"
         variant="quiet"
