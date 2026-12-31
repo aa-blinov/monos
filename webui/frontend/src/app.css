@@ -11,17 +11,17 @@
    `hover:`/`focus:` utilities, so the selected accent stays visible under the pointer. The label stays in
    ink (kit 3.5.1): the tint and the edge carry the state, not a coloured word. */
 .ui-selected.ui-selected.ui-selected {
-  border-color: var(--ui-accent-text);
-  background-color: color-mix(in srgb, var(--ui-accent) 18%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 30%, transparent);
+  border-color: color-mix(in srgb, var(--ui-ink) 12%, transparent);
+  background-color: color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  box-shadow: none;
   color: var(--ui-ink);
 }
 
 /* A selected surface whose text carries a status colour of its own, such as an overdue due date. */
 .ui-selected-surface.ui-selected-surface.ui-selected-surface {
-  border-color: var(--ui-accent-text);
-  background-color: color-mix(in srgb, var(--ui-accent) 18%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 30%, transparent);
+  border-color: color-mix(in srgb, var(--ui-ink) 12%, transparent);
+  background-color: color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  box-shadow: none;
 }
 
 /* Soft borderless active surface for popover rows and segmented micro-controls: keeps full

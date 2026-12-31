@@ -31,13 +31,13 @@
          never fired — the highlight followed arrows and clicks, never the pointer. -->
     <!-- svelte-ignore a11y-mouse-events-have-key-events a11y-no-static-element-interactions -->
     <span class="block" on:mouseenter={() => dispatch('hover', index)}>
-      <Button variant="text" size="sm"
+      <Button variant="quiet" size="sm"
         type="button"
         id="slash-option-{index}"
         tabindex="-1"
         role="option"
         aria-selected={activeIndex === index}
-        class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm border-0 max-sm:min-h-11 hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected' : ''}"
+        class="flex w-full items-center justify-between gap-3 rounded-ui px-3 py-2 text-left text-sm normal-case !tracking-normal border-0 max-sm:min-h-11 hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected !border-transparent' : ''}"
         on:click={() => dispatch('pick', slashCommand)}
       >
         <span>{$localizedText.richEditor.slashCommands[slashCommand.id]}</span>

@@ -33,12 +33,12 @@
          mouseenter never fired and the highlight followed arrows but never the pointer. -->
     <!-- svelte-ignore a11y-mouse-events-have-key-events a11y-no-static-element-interactions -->
     <span class="block" on:mouseenter={() => dispatch('hover', index)}>
-      <Button variant="text" size="sm"
+      <Button variant="quiet" size="sm"
         id={`wiki-option-${index}`}
         type="button"
         role="option"
         aria-selected={activeIndex === index}
-        class="flex sm:!min-h-0 max-sm:min-h-11 w-full flex-col !items-start !justify-start gap-0.5 rounded-ui px-2.5 py-1.5 text-left transition hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected' : ''}"
+        class="flex sm:!min-h-0 max-sm:min-h-11 w-full flex-col !items-start !justify-start gap-0.5 rounded-ui px-2.5 py-1.5 text-left normal-case !tracking-normal transition hover:bg-[var(--bg-secondary)] {activeIndex === index ? 'ui-selected !border-transparent' : ''}"
         on:click={() => dispatch('pick', suggestion)}
       >
         <span class="flex w-full items-center gap-1.5">
