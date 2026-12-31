@@ -3,7 +3,7 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ALargeSmall, ArrowLeft, CalendarDays, ChevronDown, Folder, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Tag } from 'lucide-svelte';
+  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Tag } from 'lucide-svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -90,8 +90,33 @@
   export let loading = false;
   export let inConflict = false;
   export let triggers = {};
+  export let customProperties = [];
+  export let propertiesAvailable = false;
   $: visibleTags = Array.isArray(tags) ? tags.slice(0, 4) : [];
   $: extraTagCount = Array.isArray(tags) && tags.length > 4 ? tags.length - 4 : 0;
+
+  let propsCollapsed = false;
+  let lastPropsPath = '';
+  $: if ((currentFile?.path || '') !== lastPropsPath) {
+    lastPropsPath = currentFile?.path || '';
+    propsCollapsed = false;
+  }
+  $: if (openPanel === 'properties' || openPanel === 'tags' || openPanel === 'due' || openPanel === 'related') {
+    propsCollapsed = false;
+  }
+  const SYSTEM_PROP_KEYS = new Set(['tags', 'title', 'pinned', 'due', 'monos-favorite', 'color', 'source', 'source_url']);
+  $: extraProps = (Array.isArray(customProperties) ? customProperties : [])
+    .filter((p) => p?.key && !SYSTEM_PROP_KEYS.has(String(p.key).toLowerCase()));
+  $: hasTasks = Boolean(taskProgress && taskProgress.total > 0);
+  $: filledPropCount = (visibleTags.length > 0 ? 1 : 0)
+    + (dueText ? 1 : 0)
+    + (hasTasks ? 1 : 0)
+    + (relatedCount > 0 ? 1 : 0)
+    + (safeSourceHost ? 1 : 0)
+    + extraProps.length;
+  $: saveLineTooltip = isCloud && fileInfo
+    ? [`${$localizedText.editorHeader.modified} ${formatDateTime(fileInfo.modified)}`, wordCharStats].filter(Boolean).join(', ')
+    : undefined;
   let titleFocused = false;
   let titleInput = null;
   let titleWrap = null;
@@ -235,7 +260,7 @@
       </div>
     {/if}
     {#if isCloud && !focusMode && saveLine}
-      <div class="hidden shrink-0 items-center gap-1.5 md:flex" data-testid="save-line" role="status">
+      <div class="hidden shrink-0 items-center gap-1.5 md:flex" data-testid="save-line" role="status" title={saveLineTooltip}>
         <span class="max-w-[14rem] truncate text-xs {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'}">{saveLine}</span>
         {#if saveFailed}
           <Button variant="text" size="sm" class="shrink-0 font-normal normal-case" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>
@@ -354,9 +379,6 @@
         {#if openPanel === 'share'}
           <slot name="share" />
         {/if}
-        {#if openPanel === 'properties'}
-          <slot name="properties" />
-        {/if}
         {#if openPanel === 'export'}
           <slot name="export" />
         {/if}
@@ -379,19 +401,35 @@
     <div class="flex-1 min-w-0" bind:this={titleWrap}>
       <!-- The note's title is the page's heading; the field below is how it is edited. -->
       <h1 class="sr-only">{editedTitle}</h1>
-      <FieldControl
-        bare
-        as="textarea"
-        rows="1"
-        bind:value={editedTitle}
-        bind:inputEl={titleInput}
-        readonly={titleLocked || undefined}
-        title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
-        aria-label={$localizedText.editorHeader.noteTitle}
-        placeholder={$localizedText.editorHeader.noteTitle}
-        class="block resize-none overflow-hidden text-xl lg:text-3xl leading-snug font-serif font-semibold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
-      />
-      {#if fileInfo}
+      <div class="flex items-start gap-2">
+        <FieldControl
+          bare
+          as="textarea"
+          rows="1"
+          bind:value={editedTitle}
+          bind:inputEl={titleInput}
+          readonly={titleLocked || undefined}
+          title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
+          aria-label={$localizedText.editorHeader.noteTitle}
+          placeholder={$localizedText.editorHeader.noteTitle}
+          class="block flex-1 min-w-0 resize-none overflow-hidden text-xl lg:text-3xl leading-snug font-serif font-semibold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
+        />
+        {#if isCloud && pinnedNow && !inConflict && !focusMode}
+          <IconButton
+            bare
+            type="button"
+            data-testid="property-pin"
+            pressed={pinnedNow}
+            label={$localizedText.editor.pinUnpin}
+            tooltipText={$localizedText.editor.pinUnpin}
+            on:click={onTogglePin}
+            class="mt-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--monos-cta)] transition hover:bg-[var(--bg-secondary)]"
+          >
+            <Pin size="14" strokeWidth="1.7" fill="currentColor" aria-hidden="true" />
+          </IconButton>
+        {/if}
+      </div>
+      {#if fileInfo && !isCloud}
         <!-- One sentence: the parts follow each other separated by commas. As plain text the line wraps
              like a sentence, so a narrow column never scatters the parts over several rows. -->
         <!-- On a short screen (a phone turned sideways) the line is the first thing to give way: the text needs the room. -->
@@ -453,92 +491,246 @@
         </div>
       {/if}
       {#if isCloud && currentFile && !inConflict && !focusMode}
-        <div class="mt-2 flex flex-wrap items-center gap-2 short:hidden" data-testid="note-properties" inert={loading || undefined}>
-          <div class="relative" data-panel-anchor="tags">
+        <div class="mt-2 short:hidden" data-testid="note-properties" inert={loading || undefined}>
+          {#if propsCollapsed && filledPropCount > 0}
             <button
               type="button"
-              data-testid="property-tags-button"
-              aria-haspopup="dialog"
-              aria-expanded={openPanel === 'tags'}
-              aria-label={tagsLabel || $localizedText.editor.footer.tags}
-              on:click={() => togglePanel('tags')}
-              class="inline-flex min-h-6 max-w-full flex-wrap items-center gap-1 rounded-ui px-2 py-0.5 text-xs transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : visibleTags.length > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}"
+              data-testid="properties-collapse-toggle"
+              aria-expanded="false"
+              on:click={() => { propsCollapsed = false; }}
+              class="inline-flex h-7 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
             >
-              <Tag size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-              {#if visibleTags.length > 0}
-                {#each visibleTags as tag (tag)}
-                  <span class="rounded-ui bg-[var(--bg-secondary)] px-1.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">#{tag}</span>
-                {/each}
-                {#if extraTagCount > 0}
-                  <span class="tabular-nums text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">+{extraTagCount}</span>
+              <ChevronRight size="14" strokeWidth="1.7" aria-hidden="true" />
+              <span>{$locale === 'ru' ? 'Свойства' : 'Properties'} ({filledPropCount})</span>
+            </button>
+          {:else}
+            {#if filledPropCount > 0}
+              <div class="space-y-0.5 text-xs">
+                {#if visibleTags.length > 0}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                    <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <Tag size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{$localizedText.editor.footer.tags}</span>
+                    </span>
+                    <div class="relative flex min-w-0 items-center" data-panel-anchor="tags">
+                      <button
+                        type="button"
+                        data-testid="property-tags-button"
+                        aria-haspopup="dialog"
+                        aria-expanded={openPanel === 'tags'}
+                        aria-label={tagsLabel || $localizedText.editor.footer.tags}
+                        on:click={() => togglePanel('tags')}
+                        class="inline-flex min-h-7 max-w-full flex-wrap items-center gap-1 rounded-ui px-2 py-0.5 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] {openPanel === 'tags' ? 'bg-[var(--bg-secondary)]' : ''}"
+                      >
+                        {#each visibleTags as tag (tag)}
+                          <span class="rounded-ui bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[var(--text-secondary)]">#{tag}</span>
+                        {/each}
+                        {#if extraTagCount > 0}
+                          <span class="tabular-nums text-[var(--text-tertiary)]">+{extraTagCount}</span>
+                        {/if}
+                      </button>
+                      {#if openPanel === 'tags'}
+                        <slot name="tags" />
+                      {/if}
+                    </div>
+                  </div>
                 {/if}
-              {:else}
-                <span>{$localizedText.editor.footer.tags}</span>
-              {/if}
-            </button>
-            {#if openPanel === 'tags'}
-              <slot name="tags" />
+                {#if dueText}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                    <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <CalendarDays size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{$localizedText.editor.footer.due}</span>
+                    </span>
+                    <div class="relative flex min-w-0 items-center" data-panel-anchor="due">
+                      <button
+                        type="button"
+                        data-testid="property-due-button"
+                        aria-haspopup="dialog"
+                        aria-expanded={openPanel === 'due'}
+                        aria-label={dueLabel || $localizedText.editor.footer.due}
+                        on:click={() => togglePanel('due')}
+                        class="inline-flex h-7 items-center rounded-ui px-2 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)]' : ''} {dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : 'text-[var(--text-primary)]'}"
+                      >
+                        <span>{dueText}</span>
+                      </button>
+                      {#if openPanel === 'due'}
+                        <slot name="due" />
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
+                {#if hasTasks}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                    <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <CheckSquare size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{$localizedText.sidebar.tasks}</span>
+                    </span>
+                    <div
+                      class="flex h-7 items-center gap-2 px-2 text-[var(--text-secondary)]"
+                      data-testid="task-progress"
+                      title={taskProgress.isComplete
+                        ? $localizedText.editorHeader.taskProgress.complete
+                        : $localizedText.editorHeader.taskProgress.percent(taskProgress.percent)}
+                    >
+                      <span
+                        class="h-1.5 w-12 overflow-hidden rounded-ui bg-[var(--bg-secondary)]"
+                        role="progressbar"
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                        aria-valuenow={taskProgress.percent}
+                      >
+                        <span
+                          class="block h-full rounded-ui transition-[width] duration-300"
+                          class:bg-[var(--green)]={taskProgress.isComplete}
+                          class:bg-[var(--text-tertiary)]={!taskProgress.isComplete}
+                          style={`width: ${taskProgress.percent}%`}
+                        ></span>
+                      </span>
+                      <span class="tabular-nums">
+                        {$localizedText.editorHeader.taskProgress.label(taskProgress.done, taskProgress.total)}
+                      </span>
+                    </div>
+                  </div>
+                {/if}
+                {#if relatedCount > 0}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                    <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <Link2 size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{$localizedText.editor.footer.links}</span>
+                    </span>
+                    <div class="relative flex min-w-0 items-center" data-panel-anchor="related">
+                      <button
+                        type="button"
+                        bind:this={triggers.related}
+                        data-testid="property-related-button"
+                        aria-haspopup="dialog"
+                        aria-expanded={openPanel === 'related'}
+                        aria-label={`${$localizedText.editor.localNavigation}: ${relatedCount}`}
+                        on:click={() => togglePanel('related')}
+                        class="inline-flex h-7 items-center rounded-ui px-2 tabular-nums text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] {openPanel === 'related' ? 'bg-[var(--bg-secondary)]' : ''}"
+                      >
+                        <span>{relatedCount}</span>
+                      </button>
+                      {#if openPanel === 'related'}
+                        <slot name="related" />
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
+                {#if safeSourceHost}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                    <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <Globe size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{$locale === 'ru' ? 'Источник' : 'Source'}</span>
+                    </span>
+                    <a
+                      href={sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="note-source-url"
+                      class="inline-flex h-7 items-center px-2 text-[var(--text-secondary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]"
+                    >{safeSourceHost}</a>
+                  </div>
+                {/if}
+                {#each extraProps as prop (prop.key)}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                    <span class="flex min-w-0 items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <SlidersHorizontal size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{prop.key}</span>
+                    </span>
+                    <button
+                      type="button"
+                      on:click={() => togglePanel('properties')}
+                      class="inline-flex h-7 max-w-full items-center truncate rounded-ui px-2 text-left text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
+                    >
+                      <span class="truncate">{prop.value}</span>
+                    </button>
+                  </div>
+                {/each}
+              </div>
             {/if}
-          </div>
-          <div class="relative" data-panel-anchor="due">
-            <button
-              type="button"
-              data-testid="property-due-button"
-              aria-haspopup="dialog"
-              aria-expanded={openPanel === 'due'}
-              aria-label={dueLabel || $localizedText.editor.footer.due}
-              on:click={() => togglePanel('due')}
-              class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : dueText ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}"
-            >
-              <CalendarDays size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-              <span>{dueText || $localizedText.editor.footer.due}</span>
-            </button>
-            {#if openPanel === 'due'}
-              <slot name="due" />
-            {/if}
-          </div>
-          {#if relatedCount > 0}
-            <div class="relative" data-panel-anchor="related">
-              <button
-                type="button"
-                bind:this={triggers.related}
-                data-testid="property-related-button"
-                aria-haspopup="dialog"
-                aria-expanded={openPanel === 'related'}
-                aria-label={`${$localizedText.editor.localNavigation}: ${relatedCount}`}
-                on:click={() => togglePanel('related')}
-                class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'related' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
-              >
-                <Link2 size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-                <span>{$localizedText.editor.localNavigation}</span>
-                <span class="tabular-nums text-[var(--text-tertiary)]">{relatedCount}</span>
-              </button>
-              {#if openPanel === 'related'}
-                <slot name="related" />
+            <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1">
+                {#if visibleTags.length === 0}
+                  <div class="relative" data-panel-anchor="tags">
+                    <button
+                      type="button"
+                      data-testid="property-tags-button"
+                      aria-haspopup="dialog"
+                      aria-expanded={openPanel === 'tags'}
+                      aria-label={tagsLabel || $localizedText.editor.footer.tags}
+                      on:click={() => togglePanel('tags')}
+                      class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+                    >
+                      <Plus size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span>{$localizedText.editor.footer.tags}</span>
+                    </button>
+                    {#if openPanel === 'tags'}
+                      <slot name="tags" />
+                    {/if}
+                  </div>
+                {/if}
+                {#if !dueText}
+                  <div class="relative" data-panel-anchor="due">
+                    <button
+                      type="button"
+                      data-testid="property-due-button"
+                      aria-haspopup="dialog"
+                      aria-expanded={openPanel === 'due'}
+                      aria-label={dueLabel || $localizedText.editor.footer.due}
+                      on:click={() => togglePanel('due')}
+                      class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+                    >
+                      <Plus size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span>{$localizedText.editor.footer.due}</span>
+                    </button>
+                    {#if openPanel === 'due'}
+                      <slot name="due" />
+                    {/if}
+                  </div>
+                {/if}
+                {#if propertiesAvailable}
+                  <div class="relative" data-panel-anchor="properties">
+                    <button
+                      type="button"
+                      data-testid="property-add-field"
+                      aria-haspopup="dialog"
+                      aria-expanded={openPanel === 'properties'}
+                      on:click={() => togglePanel('properties')}
+                      class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] opacity-75 transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100 {openPanel === 'properties' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] opacity-100' : ''}"
+                    >
+                      <Plus size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span>{$locale === 'ru' ? 'Добавить поле' : 'Add property'}</span>
+                    </button>
+                    {#if openPanel === 'properties'}
+                      <slot name="properties" />
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+              {#if filledPropCount > 0}
+                <button
+                  type="button"
+                  data-testid="properties-collapse-toggle"
+                  aria-expanded="true"
+                  on:click={() => { propsCollapsed = true; }}
+                  class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] opacity-75 transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100"
+                >
+                  <ChevronUp size="12" strokeWidth="1.7" aria-hidden="true" />
+                  <span>{$locale === 'ru' ? 'Свернуть' : 'Hide'}</span>
+                </button>
               {/if}
             </div>
+            {#if saveError && saveLine}
+              <div class="mt-1 flex items-center gap-1.5 text-xs text-[var(--red-text)] md:hidden" role="status">
+                <span>{saveLine}</span>
+                {#if saveFailed}
+                  <Button variant="text" size="sm" class="shrink-0 font-normal normal-case" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>
+                {/if}
+              </div>
+            {/if}
           {/if}
-          {#if pinnedNow}
-            <button
-              type="button"
-              data-testid="property-pin"
-              aria-pressed={pinnedNow}
-              aria-label={$localizedText.editor.pinUnpin}
-              on:click={onTogglePin}
-              class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <Pin size="12" strokeWidth="1.7" fill="currentColor" class="shrink-0 text-[var(--monos-cta)]" aria-hidden="true" />
-              <span>{$localizedText.editor.pinUnpin}</span>
-            </button>
-          {/if}
-          {#if saveError && saveLine}
-            <span class="inline-flex items-center gap-1.5 text-xs text-[var(--red-text)] md:hidden" role="status">
-              <span>{saveLine}</span>
-              {#if saveFailed}
-                <Button variant="text" size="sm" class="shrink-0 font-normal normal-case" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>
-              {/if}
-            </span>
-          {/if}
+          <div class="mt-3 border-b border-[color-mix(in_srgb,var(--border-subtle)_70%,transparent)]"></div>
         </div>
       {/if}
     </div>

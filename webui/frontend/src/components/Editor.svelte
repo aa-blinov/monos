@@ -2173,6 +2173,8 @@
     loading={isLoading}
     {inConflict}
     triggers={propertyTriggers}
+    {customProperties}
+    propertiesAvailable={can('notes.properties')}
   >
     <svelte:fragment slot="category">
       {#if !localMode && can('notes.move')}
@@ -2263,7 +2265,7 @@
         <PropertiesPanel
           filePath={loadedFilePath}
           properties={customProperties}
-          panelClass={cloudRightPanelClass}
+          panelClass={cloudPanelClass}
           labelClass={panelLabelClass}
           focusAction={focusFirstControl}
           on:changed={() => { propertiesChanged.update((n) => n + 1); loadFile(); }}
@@ -2334,7 +2336,9 @@
       />
     {/await}
   {/if}
-  <div class="border-b border-[var(--note-page-border)]"></div>
+  {#if localMode}
+    <div class="border-b border-[var(--note-page-border)]"></div>
+  {/if}
   <!-- Save-as-copy handoff: the copy is opening and every original-targeting write is
        suspended. The surface says so and stays read-only until the copy is adopted or the
        explicit conflict returns. -->
