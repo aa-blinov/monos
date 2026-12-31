@@ -8,7 +8,7 @@ import { isLockedNote } from '../lock.js';
 import { renderPrintableNote, renderPrintableTree } from '../print.js';
 import { buildZipBuffer, TRANSFER_MANIFEST_FILE } from '../archive.js';
 import { detectAndParseImportArchive } from '../importers.js';
-import { getAttachmentThumbnail, purgeOldThumbnails } from '../thumbnails.js';
+import { buildThumbCacheKey, clampThumbWidth, getAttachmentThumbnail, purgeOldThumbnails } from '../thumbnails.js';
 import { detectOcrAvailability, isOcrCandidate } from '../ocr.js';
 import { attachmentKind, attachmentMimeForPath } from '../../../../../shared/attachment-types.js';
 import {
@@ -28,6 +28,7 @@ export function createAttachmentsTransferService(ctx) {
     repo,
     objects,
     generateId,
+    jobClient = null,
     thumbCacheDir,
     readNow,
     ensureVaultId,
@@ -96,6 +97,15 @@ export function createAttachmentsTransferService(ctx) {
     const attachment = { id: attachmentId, vaultId, blobId, path: portablePath, name: finalName, size: finalSize, mime: attachmentMimeForPath(finalName), created: now, modified: now };
     await repo.insertAttachment({ vaultId, attachment });
     void enqueueOcr(vaultId, attachment);
+    if (jobClient && typeof jobClient.prewarmThumbnail === 'function') {
+      void jobClient.prewarmThumbnail({
+        vaultId,
+        blobId: attachment.blobId,
+        modified: attachment.modified,
+        name: attachment.name,
+        width: 480,
+      }).catch(() => {});
+    }
     publishChange(userId, { kind: 'attachments_changed' });
     return {
       id: attachment.id,
@@ -227,14 +237,59 @@ export function createAttachmentsTransferService(ctx) {
 
     async getAttachmentThumb({ userId, attachmentPath, width }) {
       const info = await getAttachmentStreamInfo({ userId, attachmentPath });
+      const safeWidth = clampThumbWidth(width);
+      const cacheKey = buildThumbCacheKey({
+        blobId: info.item.blobId,
+        modified: info.item.modified,
+        width: safeWidth,
+      });
+      if (typeof objects.getThumb === 'function') {
+        try {
+          const cached = await objects.getThumb({ vaultId: info.vaultId, key: cacheKey });
+          if (cached) {
+            return { ...info, thumb: { kind: 'resized', data: cached, mime: 'image/webp', width: safeWidth } };
+          }
+        } catch {
+          // cache read miss falls through to render/worker
+        }
+      }
+      if (jobClient && typeof jobClient.requestThumbnail === 'function') {
+        try {
+          const res = await jobClient.requestThumbnail({
+            vaultId: info.vaultId,
+            blobId: info.item.blobId,
+            modified: info.item.modified,
+            name: info.item.name,
+            width: safeWidth,
+          });
+          if (res?.kind === 'resized' && typeof objects.getThumb === 'function') {
+            const rendered = await objects.getThumb({ vaultId: info.vaultId, key: cacheKey });
+            if (rendered) {
+              return { ...info, thumb: { kind: 'resized', data: rendered, mime: 'image/webp', width: safeWidth } };
+            }
+            return { ...info, thumb: { kind: 'original' } };
+          }
+          return { ...info, thumb: res || { kind: 'original' } };
+        } catch {
+          const isPdf = info.item.name.toLowerCase().endsWith('.pdf');
+          return { ...info, thumb: isPdf ? { kind: 'none' } : { kind: 'original' } };
+        }
+      }
       const thumb = await getAttachmentThumbnail({
         blobPath: info.blobPath,
         readBuffer: info.readBuffer,
         name: info.item.name,
-        width,
+        width: safeWidth,
         cacheDir: thumbCacheDir,
         cacheKey: `${info.vaultId}-${info.item.blobId}-${info.item.modified || 0}`,
       });
+      if (thumb.kind === 'resized' && thumb.data && !thumbCacheDir && typeof objects.putThumb === 'function') {
+        try {
+          await objects.putThumb({ vaultId: info.vaultId, key: cacheKey, data: thumb.data });
+        } catch {
+          // non-fatal thumbnail cache write failure
+        }
+      }
       return { ...info, thumb };
     },
 
@@ -450,9 +505,14 @@ export function createAttachmentsTransferService(ctx) {
 
     async getOcrStatus({ userId }) {
       const vaultId = await ensureVaultId(userId);
-      const available = await detectOcrAvailability();
+      const available = jobClient && typeof jobClient.getOcrCapabilities === 'function'
+        ? await jobClient.getOcrCapabilities()
+        : await detectOcrAvailability();
       const stats = (await repo.listAttachmentTextStats?.(vaultId)) || { indexedCount: 0 };
-      return { available, indexedCount: stats.indexedCount, pendingCount: ocrQueue.filter((j) => j.vaultId === vaultId).length };
+      const pendingCount = jobClient && typeof jobClient.getPendingOcrCount === 'function'
+        ? await jobClient.getPendingOcrCount({ vaultId })
+        : ocrQueue.filter((j) => j.vaultId === vaultId).length;
+      return { available, indexedCount: stats.indexedCount, pendingCount };
     },
 
     async reindexOcr({ userId }) {
@@ -465,7 +525,10 @@ export function createAttachmentsTransferService(ctx) {
         if (!isOcrCandidate(att.name, att.mime) || await repo.getAttachmentText?.({ vaultId, blobId: att.blobId })) continue;
         if (await enqueueOcr(vaultId, att)) queued += 1;
       }
-      return { queued, pendingCount: ocrQueue.filter((j) => j.vaultId === vaultId).length };
+      const pendingCount = jobClient && typeof jobClient.getPendingOcrCount === 'function'
+        ? await jobClient.getPendingOcrCount({ vaultId })
+        : ocrQueue.filter((j) => j.vaultId === vaultId).length;
+      return { queued, pendingCount };
     },
 
     async runGarbageCollection({ maxTrashAgeMs = 30 * 24 * 60 * 60 * 1000, orphanMinAgeMs = 5 * 60 * 1000 } = {}) {
@@ -487,7 +550,11 @@ export function createAttachmentsTransferService(ctx) {
       const swept = (typeof objects.sweepOrphans === 'function' && refs)
         ? await objects.sweepOrphans({ isVersionReferenced: refs.isVersionReferenced, isBlobReferenced: refs.isBlobReferenced, minAgeMs: orphanMinAgeMs })
         : { removedVersions: 0, removedBlobs: 0 };
-      const removedThumbs = thumbCacheDir ? purgeOldThumbnails(thumbCacheDir) : 0;
+      const removedThumbs = thumbCacheDir
+        ? purgeOldThumbnails(thumbCacheDir)
+        : (typeof objects.purgeOldThumbnails === 'function'
+          ? await objects.purgeOldThumbnails({ maxAgeMs: maxTrashAgeMs })
+          : 0);
       return { removedExpiredBlobs, ...swept, removedThumbs };
     },
   };

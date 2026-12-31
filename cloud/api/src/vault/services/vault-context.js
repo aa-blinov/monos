@@ -188,6 +188,7 @@ export function createVaultContext({
   generateId,
   onDiagnostic,
   eventBus = null,
+  jobClient = null,
   thumbCacheDir = '',
   uploadTempDir = '',
   vapidSubject = 'mailto:admin@monos.local',
@@ -224,6 +225,20 @@ export function createVaultContext({
   async function enqueueOcr(vaultId, attachment) {
     if (stopped || !attachment?.blobId || !isOcrCandidate(attachment.name, attachment.mime)) return false;
     if (typeof repo?.upsertAttachmentText !== 'function') return false;
+    if (jobClient && typeof jobClient.enqueueOcr === 'function') {
+      if (await repo.getAttachmentText?.({ vaultId, blobId: attachment.blobId })) return false;
+      try {
+        return await jobClient.enqueueOcr({
+          vaultId,
+          blobId: attachment.blobId,
+          name: attachment.name,
+          mime: attachment.mime,
+        });
+      } catch {
+        diagnostic('ocr_enqueue_failed');
+        return false;
+      }
+    }
     const key = `${vaultId}:${attachment.blobId}`;
     if (ocrSeen.has(key) || await repo.getAttachmentText?.({ vaultId, blobId: attachment.blobId })) return false;
     ocrSeen.add(key);
@@ -648,6 +663,7 @@ export function createVaultContext({
     generateId,
     diagnostic,
     eventBus,
+    jobClient,
     thumbCacheDir,
     uploadTempDir: resolvedUploadTempDir,
     reservedHostSet,

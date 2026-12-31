@@ -57,13 +57,53 @@ function startMockSmtp(t) {
   });
 }
 
-test('production main() serves SPA with security headers, sends codes via SMTP, isolates users, and persists across restart', async (t) => {
+import { createPostgresClient } from './db/client.js';
+import { createRedisClients } from './adapters/redis-client.js';
+import { createS3NoteObjectStore } from './adapters/s3-note-object-store.js';
+
+const PG_URL = process.env.TEST_DATABASE_URL || '';
+const REDIS_URL = process.env.TEST_REDIS_URL || '';
+const S3_ENDPOINT = process.env.TEST_S3_ENDPOINT || '';
+const S3_KEY = process.env.TEST_S3_ACCESS_KEY_ID || 'monos';
+const S3_SECRET = process.env.TEST_S3_SECRET_ACCESS_KEY || 'monos-secret';
+
+test('production main() serves SPA with security headers, sends codes via SMTP, isolates users, and persists across restart', { skip: !PG_URL || !REDIS_URL || !S3_ENDPOINT }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monos-cloud-prod-'));
   const staticDir = path.join(dir, 'static');
   fs.mkdirSync(staticDir, { recursive: true });
   fs.writeFileSync(path.join(staticDir, 'cloud.html'), '<!doctype html><title>Monos Cloud Prod</title>');
   fs.writeFileSync(path.join(staticDir, 'cloud.webmanifest'), JSON.stringify({ name: 'Monos Cloud', display: 'standalone' }));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const pgClient = createPostgresClient({ connectionString: PG_URL, max: 4 });
+  await pgClient.migrate();
+  await pgClient.pool.query(`
+    TRUNCATE TABLE
+      users, codes, sessions, mcp_tokens, mcp_api_tokens, mcp_audit_log,
+      vaults, notes, note_versions, trashed_notes, folders, folder_configs,
+      attachments, attachment_trash, note_index, vault_kv, app_kv,
+      push_subscriptions, sent_reminders, note_shares, folder_shares,
+      inbound_email_tokens, attachment_text, note_comments,
+      folder_public_shares, notifications, note_user_shares
+    RESTART IDENTITY CASCADE
+  `);
+  await pgClient.close();
+
+  const redisClients = createRedisClients({ url: REDIS_URL });
+  await redisClients.command.flushdb();
+  await redisClients.close();
+
+  const bucket = `monos-prod-e2e-${Date.now()}`;
+  const s3Init = createS3NoteObjectStore({
+    endpoint: S3_ENDPOINT,
+    region: 'us-east-1',
+    bucket,
+    accessKeyId: S3_KEY,
+    secretAccessKey: S3_SECRET,
+    forcePathStyle: true,
+  });
+  await s3Init.ensureBucket();
+  s3Init.close();
 
   const smtp = await startMockSmtp(t);
   const ORIGIN = 'https://cloud.example.test';
@@ -73,8 +113,15 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
     CLOUD_PORT: '0',
     CLOUD_ALLOWED_ORIGINS: ORIGIN,
     CLOUD_BOOTSTRAP_TOKEN: 'prod-secret-token-value',
-    CLOUD_DATA_DIR: path.join(dir, 'data'),
     CLOUD_STATIC_DIR: staticDir,
+    CLOUD_DATABASE_URL: PG_URL,
+    CLOUD_REDIS_URL: REDIS_URL,
+    CLOUD_S3_ENDPOINT: S3_ENDPOINT,
+    CLOUD_S3_REGION: 'us-east-1',
+    CLOUD_S3_BUCKET: bucket,
+    CLOUD_S3_ACCESS_KEY_ID: S3_KEY,
+    CLOUD_S3_SECRET_ACCESS_KEY: S3_SECRET,
+    CLOUD_S3_FORCE_PATH_STYLE: 'true',
     CLOUD_MAIL_FROM: 'Monos Cloud <noreply@cloud.example.test>',
     CLOUD_SMTP_HOST: '127.0.0.1',
     CLOUD_SMTP_PORT: String(smtp.port),
@@ -108,6 +155,7 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
     const ownerSetCookie = boot.headers.get('set-cookie');
     assert.match(ownerSetCookie, /; Secure/);
     const ownerCookie = ownerSetCookie.split(';')[0];
+    env._ownerCookie = ownerCookie;
 
     // Invite member over real SMTP
     const inv = await fetch(`${s1.base}/api/cloud/auth/invitations`, {
@@ -202,9 +250,16 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
     const list = await (await fetch(`${s2.base}/api/cloud/notes`, { headers: { cookie } })).json();
     assert.equal(list.total, 1);
     const noteId = list.notes[0].id;
+    // The original session from s1 stays unlocked across API restart via Redis.
+    const readPrevSession = await (await fetch(`${s2.base}/api/cloud/notes/${noteId}`, { headers: { cookie: env._ownerCookie } })).json();
+    assert.equal(readPrevSession.note.locked, true);
+    assert.equal(readPrevSession.note.unlocked, true, 'Redis lock session survives API replica restart for the same session');
+    assert.ok(readPrevSession.note.content.includes('persistent-body'));
+
+    // A brand-new login session starts sealed and can unlock with the passphrase.
     const read = await (await fetch(`${s2.base}/api/cloud/notes/${noteId}`, { headers: { cookie } })).json();
     assert.equal(read.note.locked, true);
-    assert.equal(read.note.unlocked, false, 'locked note is re-sealed after restart');
+    assert.equal(read.note.unlocked, false, 'a new session starts sealed');
     assert.equal(read.note.content, '');
 
     const unlocked = await (await fetch(`${s2.base}/api/cloud/notes/${noteId}/unlock`, {

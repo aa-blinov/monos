@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test 'src/**/*.test.js' 'support/**/*.test.js'",
+    "test": "node --test --test-concurrency=1 'src/**/*.test.js' 'support/**/*.test.js'",
     "check": "for f in $(find src support -type f -name '*.js'); do node --check \"$f\" || exit 1; done",
     "start": "node src/server.js"
   },

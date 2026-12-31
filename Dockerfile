@@ -12,7 +12,43 @@ COPY package.json ./
 COPY webui/frontend ./webui/frontend
 RUN NODE_OPTIONS=--max-old-space-size=2048 npm --prefix webui/frontend run build:cloud
 
-FROM node:22-slim AS cloud
+FROM node:22-slim AS deps
+WORKDIR /app
+
+COPY cloud/api/package.json cloud/api/package-lock.json ./cloud/api/
+RUN npm --prefix cloud/api ci --omit=dev
+
+COPY package.json ./package.json
+COPY shared ./shared
+COPY cloud/api/drizzle ./cloud/api/drizzle
+COPY cloud/api/src ./cloud/api/src
+COPY webui/frontend/package.json ./webui/frontend/package.json
+COPY webui/frontend/src/lib/frontmatter.js ./webui/frontend/src/lib/frontmatter.js
+COPY webui/frontend/src/lib/card-excerpt.js ./webui/frontend/src/lib/card-excerpt.js
+
+FROM node:22-slim AS api
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    CLOUD_HOST=0.0.0.0 \
+    CLOUD_PORT=8001 \
+    CLOUD_STATIC_DIR=/app/webui/frontend/dist-cloud \
+    CLOUD_TRUST_PROXY=1
+
+COPY --from=deps /app /app
+COPY --from=frontend-build /app/webui/frontend/dist-cloud ./webui/frontend/dist-cloud
+
+RUN chown -R node:node /app
+USER node
+
+EXPOSE 8001
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.CLOUD_PORT || 8001) + '/api/cloud/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "cloud/api/src/server.js"]
+
+FROM node:22-slim AS worker
 WORKDIR /app
 
 RUN apt-get update \
@@ -20,30 +56,17 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production \
-    CLOUD_HOST=0.0.0.0 \
-    CLOUD_PORT=8001 \
-    CLOUD_DATA_DIR=/data \
-    CLOUD_STATIC_DIR=/app/webui/frontend/dist-cloud \
-    CLOUD_TRUST_PROXY=1
+    CLOUD_WORKER_HEALTH_HOST=0.0.0.0 \
+    CLOUD_WORKER_HEALTH_PORT=8002
 
-COPY cloud/api/package.json cloud/api/package-lock.json ./cloud/api/
-RUN npm --prefix cloud/api ci --omit=dev
+COPY --from=deps /app /app
 
-COPY package.json ./package.json
-COPY shared ./shared
-COPY cloud/api/src ./cloud/api/src
-COPY webui/frontend/package.json ./webui/frontend/package.json
-COPY webui/frontend/src/lib/frontmatter.js ./webui/frontend/src/lib/frontmatter.js
-COPY webui/frontend/src/lib/card-excerpt.js ./webui/frontend/src/lib/card-excerpt.js
-COPY --from=frontend-build /app/webui/frontend/dist-cloud ./webui/frontend/dist-cloud
-
-RUN mkdir -p /data && chown -R node:node /data /app
+RUN chown -R node:node /app
 USER node
 
-VOLUME ["/data"]
-EXPOSE 8001
+EXPOSE 8002
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.CLOUD_PORT || 8001) + '/api/cloud/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.CLOUD_WORKER_HEALTH_PORT || 8002) + '/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-CMD ["node", "cloud/api/src/server.js"]
+CMD ["node", "cloud/api/src/worker.js"]

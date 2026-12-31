@@ -37,6 +37,10 @@ export function clampThumbWidth(rawWidth) {
   return Math.min(THUMB_MAX, Math.max(THUMB_MIN, parsed));
 }
 
+export function buildThumbCacheKey({ blobId, modified = 0, width }) {
+  return `${safeCacheSegment(blobId)}-${Number(modified || 0)}-${clampThumbWidth(width)}`;
+}
+
 function safeCacheSegment(value) {
   return String(value ?? '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128);
 }
@@ -80,6 +84,50 @@ async function renderPdfFirstPage(sourceBufferOrPath, width) {
 }
 
 /**
+ * Renders a WebP thumbnail buffer without touching any local cache directory.
+ * Used directly by the dedicated background worker and by `getAttachmentThumbnail`.
+ */
+export async function generateAttachmentThumbnail({
+  blobPath = null,
+  readBuffer,
+  name,
+  width: rawWidth,
+}) {
+  const ext = path.extname(String(name ?? '')).toLowerCase();
+  if (ext === '.svg') return { kind: 'original' };
+  const isPdf = ext === '.pdf';
+  if (!isPdf && !RASTER_EXTS.has(ext)) return { kind: 'original' };
+
+  const width = clampThumbWidth(rawWidth);
+  try {
+    let outBuffer = null;
+    if (isPdf) {
+      const input = blobPath && fs.existsSync(blobPath)
+        ? blobPath
+        : (typeof readBuffer === 'function' ? await readBuffer() : null);
+      if (!input) return { kind: 'none' };
+      outBuffer = await renderPdfFirstPage(input, width);
+      if (!outBuffer) return { kind: 'none' };
+    } else {
+      const input = blobPath && fs.existsSync(blobPath)
+        ? blobPath
+        : (typeof readBuffer === 'function' ? await readBuffer() : null);
+      if (!input) return { kind: 'original' };
+      const image = sharp(input, { failOn: 'none' }).rotate();
+      const meta = await image.metadata().catch(() => null);
+      if (!meta?.width) return { kind: 'original' };
+      outBuffer = await image
+        .resize({ width, withoutEnlargement: true })
+        .webp({ quality: width > 800 ? 82 : 80 })
+        .toBuffer();
+    }
+    return { kind: 'resized', data: outBuffer, mime: 'image/webp', width };
+  } catch {
+    return isPdf ? { kind: 'none' } : { kind: 'original' };
+  }
+}
+
+/**
  * Generates or returns a cached WebP thumbnail for raster images and PDFs.
  * Returns:
  *   - `{ kind: 'resized', data: Buffer, mime: 'image/webp' }` on resize/render
@@ -115,39 +163,17 @@ export async function getAttachmentThumbnail({
   const existingJob = thumbsInFlight.get(flightKey);
   if (existingJob) return existingJob;
 
-  const job = (async () => {
-    let outBuffer = null;
-    if (isPdf) {
-      const input = blobPath && fs.existsSync(blobPath)
-        ? blobPath
-        : (typeof readBuffer === 'function' ? await readBuffer() : null);
-      if (!input) return { kind: 'none' };
-      outBuffer = await renderPdfFirstPage(input, width);
-      if (!outBuffer) return { kind: 'none' };
-    } else {
-      const input = blobPath && fs.existsSync(blobPath)
-        ? blobPath
-        : (typeof readBuffer === 'function' ? await readBuffer() : null);
-      if (!input) return { kind: 'original' };
-      const image = sharp(input, { failOn: 'none' }).rotate();
-      const meta = await image.metadata().catch(() => null);
-      if (!meta?.width) return { kind: 'original' };
-      outBuffer = await image
-        .resize({ width, withoutEnlargement: true })
-        .webp({ quality: width > 800 ? 82 : 80 })
-        .toBuffer();
-    }
-
-    if (targetPath && outBuffer) {
-      try {
-        writeAtomic(targetPath, outBuffer);
-      } catch {
-        // non-fatal cache write failure
+  const job = generateAttachmentThumbnail({ blobPath, readBuffer, name, width })
+    .then((res) => {
+      if (res.kind === 'resized' && targetPath && res.data) {
+        try {
+          writeAtomic(targetPath, res.data);
+        } catch {
+          // non-fatal cache write failure
+        }
       }
-    }
-    return { kind: 'resized', data: outBuffer, mime: 'image/webp', width };
-  })()
-    .catch(() => (isPdf ? { kind: 'none' } : { kind: 'original' }))
+      return res;
+    })
     .finally(() => { thumbsInFlight.delete(flightKey); });
 
   thumbsInFlight.set(flightKey, job);

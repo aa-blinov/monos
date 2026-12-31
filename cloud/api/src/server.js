@@ -32,7 +32,7 @@ function productionEntryPointUnavailable() {
   return new CloudError(
     500,
     'production_entry_point_unavailable',
-    'Production startup requires real repository, mailer, and rate-limit adapters and an HTTPS deployment; this entry point provides neither',
+    'Production startup requires CLOUD_DATABASE_URL, CLOUD_REDIS_URL, CLOUD_S3_*, and mail configuration',
   );
 }
 
@@ -88,11 +88,31 @@ export async function startServer({
   port = 0,
   host = LOOPBACK_HOST,
   staticDir,
+  pubsub = null,
+  redis = null,
+  instanceId,
+  readinessCheck = null,
+  jobClient = null,
+  disableBackgroundTimers = false,
   onStop,
   onServerError,
 } = {}) {
   assertValidPort(port);
-  const app = createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock, staticDir });
+  const app = createApp({
+    repo,
+    mailer,
+    rateLimitStore,
+    vaultRepo,
+    noteObjects,
+    config,
+    clock,
+    staticDir,
+    pubsub,
+    redis,
+    instanceId,
+    readinessCheck,
+    jobClient,
+  });
 
   // M-4: deliberate persistent post-listen lifecycle handling. Every 'error'
   // event is observed — through an injectable observer or a fixed, leak-free
@@ -125,15 +145,20 @@ export async function startServer({
   const { port: boundPort } = server.address();
   const base = `http://${host}:${boundPort}`;
 
-  const gcTimer = setTimeout(() => {
-    Promise.resolve(app.locals?.runGarbageCollection?.()).catch(() => {});
-  }, 5000);
-  gcTimer.unref?.();
+  const runLocalTimers = !disableBackgroundTimers && !jobClient;
+  const gcTimer = runLocalTimers
+    ? setTimeout(() => {
+      Promise.resolve(app.locals?.runGarbageCollection?.()).catch(() => {});
+    }, 5000)
+    : null;
+  gcTimer?.unref?.();
 
-  const reminderTimer = setInterval(() => {
-    Promise.resolve(app.locals?.checkDueReminders?.()).catch(() => {});
-  }, 60_000);
-  reminderTimer.unref?.();
+  const reminderTimer = runLocalTimers
+    ? setInterval(() => {
+      Promise.resolve(app.locals?.checkDueReminders?.()).catch(() => {});
+    }, 60_000)
+    : null;
+  reminderTimer?.unref?.();
 
   // M-3: stop() is idempotent and retryable. The latch is held only around the
   // actual close promise: concurrent or repeated calls share one in-flight
@@ -144,8 +169,8 @@ export async function startServer({
     if (stopPromise) return stopPromise;
     stopPromise = (async () => {
       try {
-        clearTimeout(gcTimer);
-        clearInterval(reminderTimer);
+        if (gcTimer) clearTimeout(gcTimer);
+        if (reminderTimer) clearInterval(reminderTimer);
         if (typeof app.locals?.closeCollab === 'function') app.locals.closeCollab();
         if (typeof app.locals?.closeEvents === 'function') app.locals.closeEvents();
         await new Promise((resolve, reject) => {
@@ -199,38 +224,70 @@ function resolveDefaultStaticDir() {
 export async function main(env = process.env) {
   const config = loadConfig(env);
   if (config.isProduction) {
-    // Production requires real persistent storage AND a real mail transport.
+    // Production is stateless and horizontally scalable: it requires PostgreSQL,
+    // Redis, S3-compatible object storage, and a real mail transport.
     // The development opt-in is never honored in production.
-    if (!config.dataDir || !config.mail) {
+    if (!config.databaseUrl || !config.redisUrl || !config.s3 || !config.mail) {
       throw productionEntryPointUnavailable();
     }
     const port = parseCloudPort(env);
-    const { openCloudDatabase } = await import('./adapters/sqlite-db.js');
-    const { createSqliteAuthRepository } = await import('./adapters/sqlite-auth-repository.js');
-    const { createSqliteVaultRepository } = await import('./adapters/sqlite-vault-repository.js');
-    const { createSqliteRateLimitStore } = await import('./adapters/sqlite-rate-limit-store.js');
-    const { createFsNoteObjectStore } = await import('./adapters/fs-note-object-store.js');
+    const { createPostgresClient } = await import('./db/client.js');
+    const { createDrizzleAuthRepository } = await import('./db/repositories/auth-repository.js');
+    const { createDrizzleVaultRepository } = await import('./db/repositories/vault-repository.js');
+    const { createS3NoteObjectStore } = await import('./adapters/s3-note-object-store.js');
+    const { createRedisClients } = await import('./adapters/redis-client.js');
+    const { createRedisRateLimitStore } = await import('./adapters/redis-rate-limit-store.js');
+    const { createRedisLockSessionStore } = await import('./adapters/redis-lock-session-store.js');
+    const { createRedisPubSub } = await import('./adapters/redis-pubsub.js');
+    const { createBullJobClient } = await import('./jobs/queue.js');
     const { createProductionMailer } = await import('./adapters/production-mailer.js');
 
-    const dbPath = path.join(config.dataDir, 'monos-cloud.sqlite');
-    const objectsDir = path.join(config.dataDir, 'objects');
-    const dbHandle = openCloudDatabase(dbPath);
+    const pgClient = createPostgresClient({ connectionString: config.databaseUrl });
+    const s3Store = createS3NoteObjectStore(config.s3);
+    const redisClients = createRedisClients({ url: config.redisUrl });
+    const pubsub = createRedisPubSub({ command: redisClients.command, subscriber: redisClients.subscriber });
+    const lockSessionStore = createRedisLockSessionStore({ redis: redisClients.command });
+    const rateLimitStore = createRedisRateLimitStore({ redis: redisClients.command });
+    const jobClient = createBullJobClient({ redisUrl: config.redisUrl, redis: redisClients.command });
+
+    const cleanupResources = async () => {
+      await Promise.allSettled([
+        jobClient.close(),
+        pubsub.close(),
+        redisClients.close(),
+        pgClient.close(),
+      ]);
+      s3Store.close();
+    };
+
     try {
+      await pgClient.migrate();
+      await s3Store.ensureBucket();
+      await redisClients.ping();
       const staticDir = config.staticDir || resolveDefaultStaticDir();
+      const instanceId = String(env.CLOUD_INSTANCE_ID || '').trim() || undefined;
       return await startServer({
-        repo: createSqliteAuthRepository(dbHandle),
+        repo: createDrizzleAuthRepository(pgClient),
         mailer: createProductionMailer(config.mail),
-        rateLimitStore: createSqliteRateLimitStore(dbHandle),
-        vaultRepo: createSqliteVaultRepository(dbHandle),
-        noteObjects: createFsNoteObjectStore({ rootDir: objectsDir }),
+        rateLimitStore,
+        vaultRepo: createDrizzleVaultRepository(pgClient, { lockSessionStore }),
+        noteObjects: s3Store,
         config,
         port,
         host: config.host,
         staticDir,
-        onStop: () => dbHandle.close(),
+        pubsub,
+        redis: redisClients.command,
+        instanceId,
+        jobClient,
+        disableBackgroundTimers: true,
+        readinessCheck: async () => {
+          await Promise.all([pgClient.ping(), redisClients.ping(), s3Store.ping()]);
+        },
+        onStop: cleanupResources,
       });
     } catch (err) {
-      dbHandle.close();
+      await cleanupResources();
       throw err;
     }
   }
