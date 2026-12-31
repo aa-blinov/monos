@@ -18,6 +18,7 @@
   export let danger = false;
 
   const dispatch = createEventDispatcher();
+  let cancelBtn = null;
 
   $: resolvedConfirm = confirmLabel || $localizedText.modal.confirm;
   $: resolvedCancel = cancelLabel || $localizedText.modal.cancel;
@@ -31,20 +32,23 @@
   }
 </script>
 
-<Portal><Modal open={true} closeLabel={$localizedText.modal.close} {title} widthClass="w-96" closeOnEscape={true} on:close={cancel}>
+<Portal><Modal open={true} closeLabel={$localizedText.modal.close} {title} role={danger ? 'alertdialog' : 'dialog'} initialFocus={danger ? cancelBtn : null} widthClass="w-[min(92vw,24rem)]" closeOnEscape={true} on:close={cancel}>
   {#if message}
     <p class="text-sm leading-relaxed text-[var(--text-secondary)] break-anywhere">{message}</p>
   {/if}
 
-  <div class="mt-6 flex items-center justify-end gap-2">
+  <div class="mt-6 flex flex-wrap items-center justify-end gap-2 max-sm:flex-col-reverse max-sm:items-stretch">
     <Button variant="secondary" size="sm"
       type="button"
+      bind:buttonEl={cancelBtn}
+      class="font-medium normal-case tracking-normal max-sm:min-h-11"
       on:click={cancel}
     >
       {resolvedCancel}
     </Button>
     <Button variant={danger ? 'danger' : 'primary'} size="sm"
       type="button"
+      class="font-semibold normal-case tracking-normal max-sm:min-h-11"
       on:click={confirm}
     >
       {resolvedConfirm}

@@ -6,6 +6,7 @@
   import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import { locale } from '../lib/strings.js';
+  import { interfaceDateTime } from '../lib/date-format.js';
 
   export let noteId = '';
   export let shareId = '';
@@ -54,6 +55,11 @@
         clearQuote: 'Убрать цитату',
         mentions: 'Упомянуть',
         jumpToQuote: 'Найти в заметке',
+        errLoad: 'Не удалось загрузить комментарии',
+        errPost: 'Не удалось отправить комментарий',
+        errReply: 'Не удалось отправить ответ',
+        errUpdate: 'Не удалось обновить комментарий',
+        errDelete: 'Не удалось удалить комментарий',
       }
     : {
         title: 'Comments',
@@ -75,6 +81,11 @@
         clearQuote: 'Clear quote',
         mentions: 'Mention',
         jumpToQuote: 'Find in note',
+        errLoad: 'Failed to load comments',
+        errPost: 'Failed to post comment',
+        errReply: 'Failed to reply',
+        errUpdate: 'Failed to update comment',
+        errDelete: 'Failed to delete comment',
       };
 
   $: effectiveCanWrite = Boolean(canWrite && serverCanWrite);
@@ -124,12 +135,27 @@
       dispatch('count', openList.length);
       dispatch('quotes', openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote })));
     } catch (err) {
-      if (seq === loadSeq) error = err?.body?.detail || err?.message || 'Failed to load comments';
+      if (seq === loadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
       if (seq === loadSeq) loading = false;
     }
   }
 
+  let lastTargetKey = '';
+  $: {
+    const key = `${noteId}|${shareId}|${noteShareId}`;
+    if (key !== lastTargetKey) {
+      lastTargetKey = key;
+      comments = [];
+      collaborators = [];
+      draftBody = '';
+      draftQuote = selectedQuote ? String(selectedQuote).trim().slice(0, 500) : '';
+      replyToId = '';
+      replyBody = '';
+      filter = 'open';
+      error = '';
+    }
+  }
   $: void loadComments(noteId, shareId, noteShareId, refreshTick);
 
   $: rootComments = comments.filter((c) => !c.parentId);
@@ -171,7 +197,7 @@
       filter = 'open';
       await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to post comment';
+      error = err?.body?.detail || err?.message || labels.errPost;
     } finally {
       busy = false;
     }
@@ -192,7 +218,7 @@
       replyToId = '';
       await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to reply';
+      error = err?.body?.detail || err?.message || labels.errReply;
     } finally {
       busy = false;
     }
@@ -209,7 +235,7 @@
       });
       await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to update comment';
+      error = err?.body?.detail || err?.message || labels.errUpdate;
     } finally {
       busy = false;
     }
@@ -224,7 +250,7 @@
       await runtime.adapter.cloudDel(`${endpointBase(noteId, shareId, noteShareId)}/${encodeURIComponent(comment.id)}`);
       await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to delete comment';
+      error = err?.body?.detail || err?.message || labels.errDelete;
     } finally {
       busy = false;
     }
@@ -232,15 +258,22 @@
 
   function shortTime(ts) {
     if (!ts) return '';
-    try {
-      return new Date(ts).toLocaleString(isRu ? 'ru-RU' : 'en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return '';
+    return interfaceDateTime(ts, $locale);
+  }
+  function handleKeydown(event) {
+    if (event.key !== 'Escape') return;
+    if (replyToId) {
+      event.preventDefault();
+      event.stopPropagation();
+      replyToId = '';
+      replyBody = '';
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
+    if (typeof document !== 'undefined') {
+      document.querySelector('[data-testid="comments-toggle"]')?.focus();
     }
   }
   function openReply(commentId) {
@@ -261,6 +294,7 @@
   }
 </script>
 
+<svelte:window on:keydown={handleKeydown} />
 <aside
   class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-l-0 max-md:pt-[var(--safe-top)] max-md:pb-[var(--safe-bottom)]"
   data-testid="comments-panel"
@@ -386,7 +420,7 @@
                       <span class="block text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{shortTime(reply.createdAt)}</span>
                     </div>
                     {#if reply.authorUserId === myUserId || isOwner}
-                      <button type="button" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)] sm:h-6 sm:w-6" aria-label={labels.delete} on:click={() => removeComment(reply)}>
+                      <button type="button" class="inline-flex h-10 w-10 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)]" aria-label={labels.delete} on:click={() => removeComment(reply)}>
                         <Trash2 size="12" strokeWidth="1.7" aria-hidden="true" />
                       </button>
                     {/if}
@@ -430,7 +464,7 @@
       {#if draftQuote}
         <div class="flex items-start justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2.5 py-1.5 text-xs italic text-[var(--text-secondary)]">
           <span class="line-clamp-2">{draftQuote}</span>
-          <button type="button" class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" aria-label={labels.clearQuote} on:click={() => { draftQuote = ''; }}>
+          <button type="button" class="inline-flex h-10 w-10 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" aria-label={labels.clearQuote} on:click={() => { draftQuote = ''; }}>
             <X size="12" strokeWidth="1.7" aria-hidden="true" />
           </button>
         </div>
@@ -438,7 +472,7 @@
       {#if mentionSuggestions.length > 0}
         <div class="flex flex-wrap gap-1">
           {#each mentionSuggestions as person (person.userId)}
-            <button type="button" class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-primary)]" on:click={() => insertMention(person.email)}>
+            <button type="button" class="min-h-10 sm:min-h-0 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 sm:px-2 py-1 sm:py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-primary)]" on:click={() => insertMention(person.email)}>
               @{person.email}
             </button>
           {/each}
@@ -455,7 +489,7 @@
               submitRoot();
             }
           }}
-          class="block min-h-[3.5rem] w-full resize-none bg-transparent px-1 py-0.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+          class="block min-h-[3.5rem] w-full resize-none border-0 bg-transparent px-1 py-0.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
         ></textarea>
         <div class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
           <span class="hidden text-[length:var(--text-whisper)] text-[var(--text-tertiary)] sm:inline">{labels.sendShortcut}</span>

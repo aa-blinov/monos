@@ -229,7 +229,7 @@
           aria-label={$localizedText.richEditor.blockTools.language}
           value={active.codeLanguage}
           on:change={(event) => setLanguage((event.detail ?? event).target.value)}
-          class="!h-7 !w-auto"
+          class="sm:!h-7 max-sm:h-10 !w-auto"
           options={codeLanguages.map((language) => ({ value: language, label: language || $localizedText.richEditor.blockTools.plainText }))}
         />
       </span>

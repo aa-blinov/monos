@@ -38,9 +38,12 @@ export function dismissTrashedNotice(id) {
 export async function undoTrash(notice, { restore = restoreNoteRequest, pin = pinNote } = {}) {
   const restored = [];
   for (const note of notice?.notes || []) {
-    await restore(note.path);
-    if (note.pinned) await pin(note.path, note.name);
-    restored.push({ path: note.path, name: note.name });
+    const res = await restore(note.path);
+    const nextPath = res?.path || note.path;
+    const nextName = res?.name || note.name;
+    const nextId = res?.id || note.id;
+    if (note.pinned) await pin(nextPath, nextName);
+    restored.push({ ...(nextId ? { id: nextId } : {}), path: nextPath, name: nextName });
   }
   dismissTrashedNotice(notice?.id);
   return restored;

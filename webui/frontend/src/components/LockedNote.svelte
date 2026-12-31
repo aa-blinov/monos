@@ -12,12 +12,20 @@
   export let fileRef = null;
   export let e2ee = false;
   export let ciphertext = '';
+  export let onBack = null;
 
   const dispatch = createEventDispatcher();
 
   let passphrase = '';
   let busy = false;
   let error = '';
+  let lastKey = '';
+  $: keyNow = `${fileRef?.id || ''}|${filePath || ''}`;
+  $: if (keyNow !== lastKey) {
+    lastKey = keyNow;
+    passphrase = '';
+    error = '';
+  }
 
   async function unlock() {
     if (!passphrase || busy) return;
@@ -57,10 +65,18 @@
     aria-label={$localizedText.lock.passphrase}
     class="text-center"
   />
-  <Button variant="secondary" size="sm"
-    type="submit"
-    disabled={busy || !passphrase}
-  >{$localizedText.lock.unlock}</Button>
+  <div class="flex flex-wrap items-center justify-center gap-2">
+    {#if onBack}
+      <Button variant="quiet" size="sm" type="button" class="normal-case tracking-normal font-medium max-sm:min-h-11" on:click={onBack}>
+        {$localizedText.header.back}
+      </Button>
+    {/if}
+    <Button variant="primary" size="sm"
+      type="submit"
+      class="monos-cta normal-case tracking-normal font-semibold max-sm:min-h-11"
+      disabled={busy || !passphrase}
+    >{$localizedText.lock.unlock}</Button>
+  </div>
   {#if error}
     <p role="alert" class="text-xs text-[var(--red-text)]">{error}</p>
   {/if}

@@ -115,6 +115,8 @@
 >
   {#if loading}
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.loading}</p>
+  {:else if error && !revisions.length}
+    <p role="alert" class="text-sm text-[var(--red-text)]">{error}</p>
   {:else if !tracked}
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.notSynced}</p>
     <!-- Not a dead end: the way to get a history is one click away. -->
@@ -149,12 +151,14 @@
                       on:click={() => openRevision(revision)}
                       class="mb-1 w-full justify-start px-3 py-2 normal-case {selected?.sha === revision.sha ? 'ui-selected' : ''}"
                     >
-                      <span class="flex items-baseline justify-between gap-2">
-                        <span class="text-xs font-bold text-[var(--text-primary)]">{revisionTitle(revision.message, $localizedText.history.messages) || $localizedText.history.noMessage}</span>
-                        <span class="shrink-0 text-[length:var(--text-whisper)] tabular-nums text-[var(--text-secondary)]">{formatTime(revision.date)}</span>
-                      </span>
-                      <span class="mt-1 block text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
-                        {revision.author}, {revision.short}{#if latest}{', '}{$localizedText.history.newest}{/if}
+                      <span class="flex w-full min-w-0 flex-col items-stretch text-left">
+                        <span class="flex items-baseline justify-between gap-2">
+                          <span class="truncate text-xs font-bold text-[var(--text-primary)]">{revisionTitle(revision.message, $localizedText.history.messages) || $localizedText.history.noMessage}</span>
+                          <span class="shrink-0 text-[length:var(--text-whisper)] tabular-nums text-[var(--text-secondary)]">{formatTime(revision.date)}</span>
+                        </span>
+                        <span class="mt-1 block text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
+                          {revision.author}, {revision.short || String(revision.sha || '').slice(0, 8)}{#if latest}{', '}{$localizedText.history.newest}{/if}
+                        </span>
                       </span>
                     </Button>
                   </li>
@@ -179,14 +183,16 @@
             <p class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">
               {$localizedText.history.diffTitle}
             </p>
-            <Button variant="primary" size="sm" on:click={restore} disabled={restoring || !selectedContent.changed}>
+            <Button variant="primary" size="sm" on:click={restore} disabled={restoring || selectedContent.changed === false || selectedContent.content == null}>
               {restoring ? $localizedText.history.restoring : $localizedText.history.restore}
             </Button>
           </div>
-          {#if !selectedContent.changed}
+          {#if selectedContent.changed === false}
             <p class="mt-2 text-xs text-[var(--text-tertiary)]">{$localizedText.history.unchanged}</p>
-          {:else}
+          {:else if selectedContent.diff}
             <pre class="rounded-ui mt-3 max-h-[52vh] overflow-auto border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)] p-3 font-mono text-xs leading-relaxed">{#each selectedContent.diff.split('\n') as line, i}<span class="block {lineClass(line)}">{line || ' '}</span>{/each}</pre>
+          {:else}
+            <pre class="rounded-ui mt-3 max-h-[52vh] overflow-auto border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)] p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">{selectedContent.content || ''}</pre>
           {/if}
         {/if}
       </div>

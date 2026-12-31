@@ -16,6 +16,7 @@
   export let user = null;
   export let verified = false;
   export let showSettings = true;
+  export let showInbox = true;
   export let variant = 'avatar'; // 'avatar' | 'workspace'
   export let isDark = false;
 
@@ -35,6 +36,7 @@
 
   $: canInvite = verified && user?.role === 'owner';
   $: canShowSettings = verified && showSettings;
+  $: canShowInbox = verified && showInbox;
   $: triggerLabel = user?.email || $localizedText.cloud.accountMenu;
 
   function updateMenuPosition() {
@@ -211,7 +213,7 @@
         aria-label={$localizedText.cloud.accountMenu}
         data-testid="cloud-account-menu"
         on:keydown={handleMenuKeydown}
-        class="fixed z-[120] min-w-60 w-max max-w-80 {menuPanelClass}"
+        class="fixed z-[120] min-w-60 w-max max-w-[min(20rem,calc(100vw-1rem))] {menuPanelClass}"
         style="top: {menuPos.top}px; {menuPos.left !== null ? `left: ${menuPos.left}px;` : `right: ${menuPos.right}px;`}"
       >
         <div class="flex items-center gap-2 px-3 py-2">
@@ -219,13 +221,15 @@
           <span class="min-w-0 flex-1 truncate text-xs font-medium text-ink" data-testid="cloud-account-email">{user?.email ?? ''}</span>
         </div>
         <div class={menuSeparatorClass} role="separator"></div>
-        <Button variant="quiet" size="md" type="button" role="menuitem" data-testid="cloud-menu-inbox" class={menuItemClass} disabled={busy} on:click={handleOpenInbox}>
-          <Bell size="14" strokeWidth="1.7" aria-hidden="true" />
-          <span class="flex-1 text-left">{$locale === 'ru' ? 'Входящие' : 'Inbox'}</span>
-          {#if $cloudUnreadCount > 0}
-            <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
-          {/if}
-        </Button>
+        {#if canShowInbox}
+          <Button variant="quiet" size="md" type="button" role="menuitem" data-testid="cloud-menu-inbox" class={menuItemClass} disabled={busy} on:click={handleOpenInbox}>
+            <Bell size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span class="flex-1 text-left">{$locale === 'ru' ? 'Входящие' : 'Inbox'}</span>
+            {#if $cloudUnreadCount > 0}
+              <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
+            {/if}
+          </Button>
+        {/if}
         {#if canInvite}
           <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={openInvite}>
             <UserPlus size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -241,7 +245,7 @@
             {/if}
           </Button>
         {/if}
-        {#if canInvite || canShowSettings}
+        {#if canShowInbox || canInvite || canShowSettings}
           <div class={menuSeparatorClass} role="separator"></div>
         {/if}
         <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={signOut}>
@@ -283,11 +287,11 @@
           {#if error}
             <Notice tone="danger">{error}</Notice>
           {/if}
-          <div class="flex justify-end gap-2 pt-1">
-            <Button variant="quiet" size="sm" type="button" disabled={busy} on:click={closeInvite}>
+          <div class="flex flex-wrap justify-end gap-2 pt-1 max-sm:flex-col-reverse max-sm:items-stretch">
+            <Button variant="quiet" size="sm" type="button" class="normal-case tracking-normal font-medium" disabled={busy} on:click={closeInvite}>
               {$localizedText.modal.close}
             </Button>
-            <Button variant="primary" size="sm" type="submit" disabled={busy} loading={busy}>
+            <Button variant="primary" size="sm" type="submit" class="monos-cta normal-case tracking-normal font-semibold" disabled={busy || !inviteEmail.trim()} loading={busy}>
               {$localizedText.cloud.inviteSend}
             </Button>
           </div>

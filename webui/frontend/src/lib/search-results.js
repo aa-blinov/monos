@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { post } from './api/client.js';
-import { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching } from '../stores.js';
+import { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching } from '../stores.js';
 import { getVaultRuntime, hasCapability, requireCapability } from './vault/runtime.js';
 import { noteKey } from './dashboard.js';
 
@@ -52,6 +52,7 @@ export function clearSearchResults() {
   searchHasMore.set(false);
   searchTotal.set(0);
   searchLoadingMore.set(false);
+  searchError.set('');
   isSearching.set(false);
 }
 
@@ -71,18 +72,21 @@ export async function runSearch(query) {
   const requestId = ++searchRequestId;
   isSearching.set(true);
   searchLoadingMore.set(false);
+  searchError.set('');
   try {
     const page = await fetchSearchPage(cleanQuery);
     if (requestId === searchRequestId && get(searchQuery) === cleanQuery) {
       searchResults.set(page.results);
       searchHasMore.set(page.hasMore);
       searchTotal.set(page.total);
+      searchError.set('');
     }
-  } catch {
+  } catch (err) {
     if (requestId === searchRequestId && get(searchQuery) === cleanQuery) {
       searchResults.set([]);
       searchHasMore.set(false);
       searchTotal.set(0);
+      searchError.set(err?.body?.detail || err?.message || 'search_failed');
     }
   } finally {
     if (requestId === searchRequestId) isSearching.set(false);

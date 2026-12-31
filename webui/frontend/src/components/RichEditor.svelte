@@ -294,6 +294,7 @@
     openFind();
     tick().then(() => {
       applyFindTerm(clean);
+      stepFind(false);
       const view = editor?.isDestroyed ? null : editor?.view;
       if (view) {
         const pos = view.state?.selection?.from;
@@ -352,7 +353,7 @@
       onSelectionUpdate: (...args) => { editorCallbacks.onSelectionUpdate?.(...args); updateBubbleBar(); },
       onTransaction: (...args) => { editorCallbacks.onTransaction?.(...args); updateBubbleBar(); },
       onFocus: (...args) => { editorFocused = true; editorCallbacks.onFocus?.(...args); updateBubbleBar(); },
-      onBlur: (...args) => { editorFocused = false; bubbleVisible = false; editorCallbacks.onBlur?.(...args); },
+      onBlur: (...args) => { editorFocused = false; bubbleVisible = false; slashMenu.close(); wikiSuggestionsCtl.close(); editorCallbacks.onBlur?.(...args); },
     });
     editor.mount(editorEl);
     contentSync.bind(editor, content || '');
@@ -730,6 +731,7 @@
       metaKey: event.metaKey,
       ctrlKey: event.ctrlKey,
       altKey: event.altKey,
+      inCodeBlock: Boolean(editor?.isActive?.('codeBlock')),
     });
     if (action === 'open-slash') {
       // The slash is inserted after this keydown, so the menu is placed on the next tick, under the caret.
@@ -965,7 +967,7 @@
       role="toolbar"
       aria-label={$locale === 'ru' ? 'Форматирование выделения' : 'Selection formatting'}
       data-testid="selection-bubble-bar"
-      class="absolute z-30 flex items-center gap-0.5 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 shadow-lg"
+      class="absolute z-30 flex max-w-[calc(100%-1rem)] overflow-x-auto items-center gap-0.5 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 shadow-lg"
       style={`left: ${bubblePos.left}px; top: ${bubblePos.top}px;`}
     >
       {#if bubbleToolbar && editable}
@@ -977,7 +979,7 @@
           aria-pressed={active.bold}
           on:mousedown|preventDefault
           on:click={cmd('toggleBold')}
-          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.bold ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.bold ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
         >
           <Bold size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
@@ -989,7 +991,7 @@
           aria-pressed={active.italic}
           on:mousedown|preventDefault
           on:click={cmd('toggleItalic')}
-          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.italic ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.italic ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
         >
           <Italic size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
@@ -1001,7 +1003,7 @@
           aria-pressed={active.strike}
           on:mousedown|preventDefault
           on:click={cmd('toggleStrike')}
-          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.strike ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.strike ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
         >
           <Strikethrough size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
@@ -1013,7 +1015,7 @@
           aria-pressed={active.code}
           on:mousedown|preventDefault
           on:click={cmd('toggleCode')}
-          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.code ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.code ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
         >
           <Code size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
@@ -1025,7 +1027,7 @@
           aria-pressed={active.highlight}
           on:mousedown|preventDefault
           on:click={cmd('toggleHighlight')}
-          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.highlight ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.highlight ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
         >
           <Highlighter size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
@@ -1037,7 +1039,7 @@
           aria-pressed={active.heading === 2}
           on:mousedown|preventDefault
           on:click={cmd('toggleHeading', { level: 2 })}
-          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.heading === 2 ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.heading === 2 ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
         >
           <Heading2 size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
@@ -1048,7 +1050,7 @@
           title={$localizedText.richEditor.addLink}
           on:mousedown|preventDefault
           on:click={cmd('link')}
-          class="inline-flex h-7 w-7 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
         >
           <Link size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
@@ -1064,10 +1066,10 @@
           title={$locale === 'ru' ? 'Комментировать' : 'Comment'}
           on:mousedown|preventDefault
           on:click={commentFromBubble}
-          class="inline-flex h-7 items-center gap-1 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+          class="inline-flex h-7 max-sm:h-9 max-sm:w-9 max-sm:justify-center max-sm:px-0 shrink-0 items-center gap-1 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
         >
           <MessageSquare size="14" strokeWidth="1.7" aria-hidden="true" />
-          <span>{$locale === 'ru' ? 'Комментировать' : 'Comment'}</span>
+          <span class="max-sm:hidden">{$locale === 'ru' ? 'Комментировать' : 'Comment'}</span>
         </button>
       {/if}
     </div>

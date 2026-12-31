@@ -77,7 +77,7 @@
           data-testid="clear-due"
           label={$localizedText.editor.dueClear}
           class="absolute right-1 h-6 w-6 text-[var(--text-secondary)] hover:text-[var(--text-primary)] max-sm:h-11 max-sm:w-11"
-          on:click={() => dispatch('clear')}
+          on:click={() => { timeOpen = false; dispatch('clear'); }}
         >
           <X size="12" strokeWidth="1.7" aria-hidden="true" />
         </IconButton>
@@ -135,7 +135,7 @@
         data-testid="due-time"
         value={parsedDue.time}
         aria-label={$locale === 'ru' ? 'Время напоминания' : 'Reminder time'}
-        class="h-7 w-28 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none"
+        class="h-7 w-28 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none max-sm:h-11"
         on:change={(event) => pickTime(event.currentTarget.value)}
       />
     </div>

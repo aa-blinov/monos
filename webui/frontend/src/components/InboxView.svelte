@@ -40,6 +40,8 @@
         permRead: 'Только чтение',
         permComment: 'Комментарии',
         permWrite: 'Чтение и запись',
+        errLoad: 'Не удалось загрузить уведомления',
+        errUpdate: 'Не удалось обновить уведомление',
       }
     : {
         title: 'Inbox',
@@ -57,6 +59,8 @@
         permRead: 'Read only',
         permComment: 'Can comment',
         permWrite: 'Can edit',
+        errLoad: 'Failed to load notifications',
+        errUpdate: 'Failed to update notification',
       };
 
   function permLabel(code) {
@@ -111,6 +115,9 @@
   }
 
   async function reload() {
+    if ($cloudUnreadCount === 0 && allItems.length > 0 && filter === 'unread') {
+      filter = 'all';
+    }
     loading = allItems.length === 0;
     error = '';
     try {
@@ -119,7 +126,7 @@
         filter = 'all';
       }
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to load notifications';
+      error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
       loading = false;
       emitReady();
@@ -144,7 +151,7 @@
     try {
       await markCloudNotificationRead(item.id);
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to update notification';
+      error = err?.body?.detail || err?.message || labels.errUpdate;
     } finally {
       busy = false;
     }
@@ -157,7 +164,7 @@
     try {
       await markAllCloudNotificationsRead();
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to update notifications';
+      error = err?.body?.detail || err?.message || labels.errUpdate;
     } finally {
       busy = false;
     }
@@ -270,7 +277,7 @@
           {#if !item.readAt}
             <IconButton
               bare
-              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+              class="inline-flex h-8 w-8 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
               label={labels.markRead}
               disabled={busy}
               on:click={() => markOneRead(item)}

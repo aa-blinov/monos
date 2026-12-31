@@ -42,6 +42,7 @@
     hiddenLibraryTemplateIds,
   } from '../lib/template-library.js';
   import { locale, localizedText } from '../lib/strings.js';
+  import { shortcutLabel } from '../lib/shortcut-label.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
 
   let isCloudSidebar = false;
@@ -49,6 +50,16 @@
     isCloudSidebar = getVaultRuntime().mode === 'cloud';
   } catch {
     isCloudSidebar = false;
+  }
+  function sharePermLabel(permission) {
+    if ($locale === 'ru') {
+      if (permission === 'write') return 'чтение и запись';
+      if (permission === 'comment') return 'комментарии';
+      return 'только чтение';
+    }
+    if (permission === 'write') return 'can edit';
+    if (permission === 'comment') return 'can comment';
+    return 'read only';
   }
 
   export let mobile = false;
@@ -1069,7 +1080,7 @@
   }
 
   // «Показать в Finder» есть только в приложении для компьютера: там оболочка умеет открыть папку.
-  const canRevealInFinder = typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
+  const canRevealInFinder = !isCloudSidebar && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
 
   function revealInFinder(path) {
     closeContextMenu();
@@ -1150,11 +1161,11 @@
         ? replacePathPrefix(selectedPath, target.path, data.path)
         : null;
 
+      await loadTree();
+      await loadDirectories();
       if (affectedSelectedPath) {
         navigateToPath(affectedSelectedPath, target.isDir && affectedSelectedPath === data.path);
       }
-      await loadTree();
-      await loadDirectories();
     } catch (err) {
       if (isTrashedNameClash(err)) {
         // The Trash holds that name: the dialog stays open and says so, with a way to bring that note back.
@@ -1383,8 +1394,8 @@
       await clearSelectedNotes();
       await loadTree();
       dispatch('bulkTagged', { tag, changed: result?.changed?.length ?? 0, missing: result?.missing?.length ?? 0 });
-    } catch (error) {
-      bulkError = error?.message || String(error);
+    } catch (err) {
+      error = err?.message || String(err);
     } finally {
       bulkBusy = false;
     }
@@ -1400,8 +1411,8 @@
       const created = await duplicateNoteRequest(target, $localizedText.sidebar.context.duplicateSuffix);
       await loadTree();
       dispatch('noteDuplicated', created);
-    } catch (error) {
-      bulkError = error?.message || String(error);
+    } catch (err) {
+      error = err?.message || String(err);
     } finally {
       bulkBusy = false;
     }
@@ -1513,7 +1524,7 @@
               on:click={() => dispatch('openQuickSwitcher')}
               class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] hover:text-[var(--text-primary)]"
               label={$locale === 'ru' ? 'Поиск' : 'Search'}
-              tooltipText={$locale === 'ru' ? 'Поиск (⌘K)' : 'Search (⌘K)'}
+              tooltipText={$locale === 'ru' ? `Поиск (${shortcutLabel('Ctrl+O')})` : `Search (${shortcutLabel('Ctrl+O')})`}
             >
               <Search size="16" strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
@@ -1781,7 +1792,7 @@
                   {#each incomingShares as s (s.id)}
                     <SidebarItem
                       data-testid="sidebar-shared-folder-item"
-                      title={`${s.ownerEmail} (${s.permission})`}
+                      title={`${s.ownerEmail} (${sharePermLabel(s.permission)})`}
                       on:click={() => {
                         dispatch('openShared', { shareId: s.id });
                         if (mobile) dispatch('toggleSidebar');
@@ -1797,7 +1808,7 @@
                   {#each incomingNoteShares as ns (ns.id)}
                     <SidebarItem
                       data-testid="sidebar-shared-note-item"
-                      title={`${ns.ownerEmail} (${ns.permission})`}
+                      title={`${ns.ownerEmail} (${sharePermLabel(ns.permission)})`}
                       on:click={() => {
                         dispatch('openShared', { noteShareId: ns.id });
                         if (mobile) dispatch('toggleSidebar');
@@ -2147,7 +2158,7 @@
             {#each incomingShares as s (s.id)}
               <SidebarItem
                 data-testid="sidebar-shared-folder-item"
-                title={`${s.ownerEmail} (${s.permission})`}
+                title={`${s.ownerEmail} (${sharePermLabel(s.permission)})`}
                 on:click={() => {
                   dispatch('openShared', { shareId: s.id });
                   if (mobile) dispatch('toggleSidebar');
@@ -2163,7 +2174,7 @@
             {#each incomingNoteShares as ns (ns.id)}
               <SidebarItem
                 data-testid="sidebar-shared-note-item"
-                title={`${ns.ownerEmail} (${ns.permission})`}
+                title={`${ns.ownerEmail} (${sharePermLabel(ns.permission)})`}
                 on:click={() => {
                   dispatch('openShared', { noteShareId: ns.id });
                   if (mobile) dispatch('toggleSidebar');
@@ -2483,6 +2494,7 @@
     {iconMap}
     {selectedColor}
     noneLabel={$localizedText.sidebar.modals.none}
+    showIcons={!(isCloudSidebar && !iconPickerIsDir)}
     on:close={() => showIconModal = false}
     on:color={(e) => setItemColor(e.detail)}
     on:icon={(e) => setFolderIcon(e.detail)}
@@ -2512,7 +2524,7 @@
 
 <!-- Templates Modal -->
 {#if showTemplatesModal}
-  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.templateLibrary} description={$localizedText.sidebar.templateLibrarySubtitle} widthClass="w-[min(94vw,68rem)] h-[88vh] max-h-[88vh] !overflow-hidden flex flex-col [&>.mt-4]:flex [&>.mt-4]:min-h-0 [&>.mt-4]:flex-1 [&>.mt-4]:flex-col" closeOnEscape={true} on:close={() => showTemplatesModal = false}>
+  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.templateLibrary} description={$localizedText.sidebar.templateLibrarySubtitle} widthClass="w-[min(94vw,68rem)] max-h-[88vh] lg:h-[88vh] lg:!overflow-hidden flex flex-col [&>.mt-4]:flex [&>.mt-4]:min-h-0 [&>.mt-4]:flex-1 [&>.mt-4]:flex-col" closeOnEscape={true} on:close={() => showTemplatesModal = false}>
     <div class="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.05fr)_minmax(20rem,0.95fr)]">
       <div class="min-h-0 flex flex-col overflow-hidden">
         <div class="mb-3">

@@ -102,7 +102,7 @@ function parseDecimalQueryValue(raw) {
 }
 
 const ALLOWED_LIST_QUERY_KEYS = new Set(['limit', 'offset', 'sort', 'tag', 'favorite']);
-const ALLOWED_SORTS = new Set(['recent', 'opened', 'title', 'name', 'created']);
+const ALLOWED_SORTS = new Set(['recent', 'modified', 'opened', 'title', 'name', 'created']);
 
 function validateListQuery(req, res, next) {
   const query = req.query ?? {};

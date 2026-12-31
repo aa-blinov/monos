@@ -92,7 +92,7 @@ export function buildFooterMenuItems({
     // The file itself has its own view, away from the reading mode: «Show file» is for seeing the exact
     // bytes, while «Text only» is a quiet place to read. They are not two names for the same choice.
     { value: 'raw', label: rawMode ? text.richMode : text.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
-    cloudMode && hasPath && !inConflict && !locked && Columns2
+    cloudMode && hasPath && !inConflict && !locked && !phone && Columns2
       ? { value: 'split', label: splitMode ? text.richMode : (text.splitMode || 'Split view'), icon: Columns2, testid: 'toggle-split-mode' }
       : null,
     // The file itself: a person who wants to open the note in vim, or to check it with `cat`, asks
@@ -141,7 +141,7 @@ export function pickFooterMenuAction(value) {
     case 'fields': return { type: 'panel', panel: 'properties', anchor: 'properties' };
     case 'export': return { type: 'panel', panel: 'export', anchor: 'export' };
     case 'related': return { type: 'panel', panel: 'related' };
-    case 'color': return { type: 'panel', panel: 'color' };
+    case 'color': return { type: 'panel', panel: 'color', anchor: 'color' };
     case 'focus': return { type: 'focus' };
     case 'raw': return { type: 'raw' };
     case 'split': return { type: 'split' };

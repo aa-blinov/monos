@@ -57,11 +57,14 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
   homeRecentLoading.set(true);
   try {
     // The runtime adapter owns the request and its semantics. Local keeps the
-    // recent+count pair with the persisted sort/tag (count only on the first
-    // page, a count failure answering total null without rejecting the list,
-    // append skipping the count); Cloud sends only limit/offset to
-    // /api/cloud/notes — the persisted Local sort and tag never leak across.
-    const page = await getVaultRuntime().adapter.listNotes({ limit: BOARD_PAGE_SIZE, offset });
+    // recent+count pair with the persisted sort/tag; Cloud forwards sort/tag
+    // only when full parity tags.list is granted and omits default 'recent'.
+    const page = await getVaultRuntime().adapter.listNotes({
+      limit: BOARD_PAGE_SIZE,
+      offset,
+      sort: get(boardSort),
+      tag: get(boardTag) || undefined,
+    });
     const nextNotes = Array.isArray(page?.notes) ? page.notes : [];
     if (append) {
       // Dedupe by the ref identity, never the display path or name.

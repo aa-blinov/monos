@@ -620,8 +620,12 @@ input[type="number"]::-webkit-outer-spin-button {
 
 /* The option list of a native <select> is drawn by the system: it follows the app's mode, not the system's.
    Only on the selects: `color-scheme` on the whole page slows rendering and unsettled the editor's caret. */
-html.dark select { color-scheme: dark; }
-html:not(.dark) select { color-scheme: light; }
+html.dark select,
+html.dark input[type="date"],
+html.dark input[type="time"] { color-scheme: dark; }
+html:not(.dark) select,
+html:not(.dark) input[type="date"],
+html:not(.dark) input[type="time"] { color-scheme: light; }
 
 /* `appearance-none` drops the native arrow, and the page sets no color-scheme, so the
    native one would be dark on the dark themes. A neutral arrow reads on both. */

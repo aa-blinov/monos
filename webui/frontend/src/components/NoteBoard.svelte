@@ -394,7 +394,7 @@
     </Menu>
     {/if}
     {#if showViewMenu}
-      <div class="relative shrink-0" bind:this={viewMenuRoot}>
+      <div class="sm:relative shrink-0" bind:this={viewMenuRoot}>
         <Button
           variant="text"
           size="sm"
@@ -416,7 +416,7 @@
             data-testid="board-view-menu"
             role="dialog"
             aria-label={$localizedText.app.board.viewLabel}
-            class="absolute left-0 top-full z-40 mt-2 w-60 space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-3 shadow-lg shadow-black/10"
+            class="absolute left-0 top-full z-40 mt-2 w-[min(15rem,calc(100vw-2rem))] max-sm:inset-x-0 max-sm:w-auto space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-3 shadow-lg shadow-black/10"
           >
             {#if caps.color || caps.tree}
               <div class="space-y-1">

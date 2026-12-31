@@ -2,9 +2,16 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { CloudError } from '../errors.js';
 import { extractAttachmentRefs } from './links.js';
-import { extractPlainExcerpt, markdownToSafeHtml, renderPrintableNote, wrapDocument } from './print.js';
+import {
+  extractPlainExcerpt,
+  markdownToSafeHtml,
+  renderMetaBar,
+  renderPrintableNote,
+  resolveNoteTitle,
+  stripLeadingH1,
+  wrapDocument,
+} from './print.js';
 import { isLockedNote } from './lock.js';
-import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
 
 function escapeHtml(text) {
   return String(text ?? '')
@@ -42,6 +49,7 @@ const PUBLIC_STRINGS = {
     noteNotFound: 'Заметка не найдена',
     pageNotFound: 'Страница не найдена',
     invalidLink: 'Ссылка недействительна, устарела или была отозвана',
+    backToSection: 'К разделу',
   },
   en: {
     publishedVia: 'Published via Monos Cloud',
@@ -68,6 +76,7 @@ const PUBLIC_STRINGS = {
     noteNotFound: 'Note not found',
     pageNotFound: 'Page not found',
     invalidLink: 'This link is invalid, expired, or has been revoked',
+    backToSection: 'Back to section',
   },
 };
 
@@ -155,21 +164,44 @@ function buildPublicOrigin(req, config) {
 function passwordPageHtml(actionUrl, { lang = 'ru', isSection = false, errorMessage = '' } = {}) {
   const t = getStrings(lang);
   const title = isSection ? t.protectedSection : t.protectedNote;
-  const err = errorMessage ? `<p style="color:#b52b27;margin:0 0 1rem;">${escapeHtml(errorMessage)}</p>` : '';
+  const err = errorMessage ? `<p class="pub-error" role="alert">${escapeHtml(errorMessage)}</p>` : '';
   return wrapDocument(
     title,
-    `<form method="POST" action="${escapeHtml(actionUrl)}" style="max-width:22rem;margin:4rem auto;padding:1.5rem;border:1px solid var(--pub-border);border-radius:10px;background:var(--pub-surface);">
-      <h1 style="font-size:1.3rem;margin:0 0 0.75rem;">${escapeHtml(title)}</h1>
-      <p style="color:var(--pub-muted);font-size:0.9rem;margin:0 0 1rem;">${escapeHtml(t.enterPassword)}</p>
+    `<form class="pub-card" method="POST" action="${escapeHtml(actionUrl)}">
+      <h1>${escapeHtml(title)}</h1>
+      <p>${escapeHtml(t.enterPassword)}</p>
       ${err}
-      <input type="password" name="password" autofocus required placeholder="${escapeHtml(t.passwordPlaceholder)}" style="width:100%;box-sizing:border-box;padding:0.55rem 0.75rem;border:1px solid var(--pub-border);background:var(--pub-bg);color:var(--pub-text);border-radius:6px;margin-bottom:0.75rem;font-size:1rem;">
-      <button type="submit" style="width:100%;padding:0.6rem 1rem;border:0;border-radius:6px;background:var(--pub-accent);color:#fff;font-size:0.95rem;cursor:pointer;">${escapeHtml(t.open)}</button>
+      <label for="share-password">${escapeHtml(t.passwordPlaceholder)}</label>
+      <input id="share-password" type="password" name="password" autofocus required placeholder="${escapeHtml(t.passwordPlaceholder)}" autocomplete="current-password">
+      <button type="submit">${escapeHtml(t.open)}</button>
     </form>`,
     {
       lang,
       meta: { title, type: 'website' },
     },
   );
+}
+
+function renderNotFoundHtml(heading, { lang = 'ru', backHref = '', backLabel = '' } = {}) {
+  const t = getStrings(lang);
+  const backLink = backHref
+    ? `<p style="margin:0;"><a href="${escapeHtml(backHref)}">&larr; ${escapeHtml(backLabel || t.backToSection)}</a></p>`
+    : '';
+  return wrapDocument(
+    t.notFoundTitle,
+    `<div class="pub-card"><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(t.invalidLink)}</p>${backLink}</div>`,
+    { lang },
+  );
+}
+
+function flattenTreeOrder(node, out = []) {
+  const dirNames = [...node.dirs.keys()].sort((a, b) => a.localeCompare(b));
+  for (const dirName of dirNames) {
+    flattenTreeOrder(node.dirs.get(dirName), out);
+  }
+  const sortedNotes = [...node.notes].sort((a, b) => a.title.localeCompare(b.title));
+  for (const item of sortedNotes) out.push(item);
+  return out;
 }
 
 function buildFolderTree(entries) {
@@ -251,37 +283,40 @@ function pickDefaultFolderEntry(entries) {
 }
 
 const SITE_CSS = `
-  .site-shell { display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 100vh; }
-  .site-nav { background: var(--pub-surface); border-right: 1px solid var(--pub-border); padding: 1.25rem 1rem; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.9rem; display: flex; flex-direction: column; gap: 0.85rem; }
+  .site-shell { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); min-height: 100vh; }
+  .site-nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: var(--pub-surface); border-right: 1px solid var(--pub-border); padding: 1.25rem 1rem; font-family: var(--pub-font-sans); font-size: 0.9rem; display: flex; flex-direction: column; gap: 0.85rem; }
   .site-nav-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-  .site-brand { font-family: Georgia, serif; font-size: 1.1rem; font-weight: 700; margin: 0; color: var(--pub-text-strong); text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-brand { font-family: var(--pub-font-serif); font-size: 1.1rem; font-weight: 700; margin: 0; color: var(--pub-text-strong); text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .site-search { display: flex; gap: 0.35rem; }
-  .site-search input { flex: 1; min-width: 0; padding: 0.35rem 0.55rem; font-size: 0.82rem; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text); }
-  .site-search button { padding: 0.35rem 0.6rem; font-size: 0.8rem; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text-strong); cursor: pointer; }
+  .site-search input { flex: 1; min-width: 0; min-height: 2.25rem; box-sizing: border-box; padding: 0.35rem 0.6rem; font-size: 0.85rem; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text); }
+  .site-search button { min-height: 2.25rem; padding: 0.35rem 0.65rem; font-size: 0.82rem; font-weight: 500; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text-strong); cursor: pointer; }
   .site-search button:hover { background: var(--pub-surface-hover); }
   .site-tree { list-style: none; padding: 0; margin: 0; }
   .site-tree .site-tree { padding-left: 0.9rem; margin-top: 0.25rem; }
-  .site-dir-name { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--pub-muted); margin: 0.75rem 0 0.25rem; }
-  .site-tree a { display: block; padding: 0.3rem 0.5rem; border-radius: 6px; color: var(--pub-text); text-decoration: none; }
+  .site-dir-name { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--pub-muted); margin: 0.75rem 0 0.25rem; }
+  .site-tree a { display: block; padding: 0.35rem 0.55rem; border-radius: 6px; color: var(--pub-text); text-decoration: none; overflow-wrap: anywhere; }
   .site-tree a:hover { background: var(--pub-surface-hover); }
   .site-tree a.active { background: var(--pub-surface-active); color: var(--pub-text-strong); font-weight: 600; }
-  .site-main { max-width: 48rem; width: 100%; margin: 0 auto; padding: 2.5rem 2rem; box-sizing: border-box; }
+  .site-main { max-width: 48rem; width: 100%; min-width: 0; overflow-wrap: anywhere; margin: 0 auto; padding: 2.5rem 2rem; box-sizing: border-box; }
   .site-search-results { display: flex; flex-direction: column; gap: 0.85rem; margin-top: 1.25rem; }
   .site-result-card { display: block; padding: 0.9rem 1rem; border-radius: 8px; border: 1px solid var(--pub-border); background: var(--pub-surface); text-decoration: none; color: inherit; }
   .site-result-card:hover { background: var(--pub-surface-hover); }
   .site-result-title { font-weight: 600; color: var(--pub-text-strong); margin: 0 0 0.25rem; }
-  .site-result-snippet { margin: 0; font-size: 0.9rem; color: var(--pub-muted); font-family: ui-sans-serif, system-ui, sans-serif; }
-  .site-reset { display: inline-block; margin-top: 0.5rem; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.85rem; }
-  .site-pager { display: flex; justify-content: space-between; gap: 1rem; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--pub-border); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.88rem; }
-  .site-pager a { color: var(--pub-accent); text-decoration: none; }
+  .site-result-snippet { margin: 0; font-size: 0.9rem; color: var(--pub-muted); font-family: var(--pub-font-sans); }
+  .site-reset { display: inline-block; margin-top: 0.5rem; font-family: var(--pub-font-sans); font-size: 0.85rem; }
+  .site-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem 1.25rem; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--pub-border); font-family: var(--pub-font-sans); font-size: 0.9rem; }
+  .site-pager a { color: var(--pub-accent); text-decoration: none; font-weight: 500; }
+  .site-pager a:hover { text-decoration: underline; }
   .site-copy { color: var(--pub-accent); text-decoration: none; font-weight: 500; }
   .site-mobile-menu { display: none; }
   @media (max-width: 780px) {
-    .site-shell { grid-template-columns: 1fr; }
-    .site-nav { border-right: 0; border-bottom: 1px solid var(--pub-border); padding: 0.85rem 1rem; }
+    .site-shell { grid-template-columns: minmax(0, 1fr); }
+    .site-nav { position: static; height: auto; overflow-y: visible; border-right: 0; border-bottom: 1px solid var(--pub-border); padding: 0.85rem 1rem; }
+    .site-search input, .site-search button { min-height: 2.75rem; font-size: 1rem; }
+    .site-tree a { padding: 0.6rem 0.65rem; }
     .site-desktop-tree { display: none; }
     .site-mobile-menu { display: block; }
-    .site-mobile-menu summary { cursor: pointer; font-weight: 600; color: var(--pub-text-strong); padding: 0.25rem 0; }
+    .site-mobile-menu summary { cursor: pointer; font-weight: 600; color: var(--pub-text-strong); padding: 0.6rem 0; min-height: 2.75rem; box-sizing: border-box; display: list-item; line-height: 1.55; }
     .site-main { padding: 1.5rem 1rem; }
   }
   @media print { .site-nav, .site-pager, .share-footer { display: none; } .site-shell { display: block; } }
@@ -337,7 +372,6 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
       const obj = await objects.getVersion({ vaultId: share.vaultId, noteId: rec.id, version: rec.currentVersion });
       if (!obj || typeof obj.content !== 'string' || isLockedNote(obj.content)) continue;
       const relPath = rec.path.slice(prefix.length);
-      const fm = parseFrontmatter(obj.content);
       const stem = relPath.split('/').pop().replace(/\.md$/i, '');
       entries.push({
         id: rec.id,
@@ -345,7 +379,7 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
         relPath,
         relNoExt: relPath.replace(/\.md$/i, ''),
         stem,
-        title: fm.title || stem,
+        title: resolveNoteTitle(obj.content, rec.path),
         content: obj.content,
       });
     }
@@ -375,7 +409,9 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
     const siteTitle = share.title || share.folderPath.split('/').pop() || 'Monos';
     const cleanQuery = String(query || '').trim();
     const homeHref = basePrefix || '/';
-    const treeHtml = renderTreeHtml(buildFolderTree(entries), basePrefix, cleanQuery ? '' : (activeEntry?.id || ''));
+    const tree = buildFolderTree(entries);
+    const orderedEntries = flattenTreeOrder(tree);
+    const treeHtml = renderTreeHtml(tree, basePrefix, cleanQuery ? '' : (activeEntry?.id || ''));
     const byRel = new Map();
     const byStem = new Map();
     for (const e of entries) {
@@ -429,11 +465,12 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
     } else if (!activeEntry) {
       mainHtml = `<article><h1>${escapeHtml(siteTitle)}</h1><p>${escapeHtml(t.emptySection)}</p></article>`;
     } else {
-      const idx = entries.findIndex((e) => e.id === activeEntry.id);
-      const prev = idx > 0 ? entries[idx - 1] : null;
-      const next = idx >= 0 && idx < entries.length - 1 ? entries[idx + 1] : null;
-      const body = markdownToSafeHtml(activeEntry.content, { resolveImage: resolveAsset, resolveLink, resolveWikiLink });
-      mainHtml = `<article><h1>${escapeHtml(activeEntry.title)}</h1>${body}</article>`;
+      const idx = orderedEntries.findIndex((e) => e.id === activeEntry.id);
+      const prev = idx > 0 ? orderedEntries[idx - 1] : null;
+      const next = idx >= 0 && idx < orderedEntries.length - 1 ? orderedEntries[idx + 1] : null;
+      const metaBar = renderMetaBar(activeEntry.content);
+      const body = markdownToSafeHtml(stripLeadingH1(activeEntry.content, activeEntry.title), { resolveImage: resolveAsset, resolveLink, resolveWikiLink });
+      mainHtml = `<article><h1>${escapeHtml(activeEntry.title)}</h1>${metaBar}${body}</article>`;
       if (prev || next) {
         pagerHtml = `<div class="site-pager"><span>${prev ? `<a href="${basePrefix}/p/${encodeURIComponent(prev.id)}">&larr; ${escapeHtml(prev.title)}</a>` : ''}</span><span>${next ? `<a href="${basePrefix}/p/${encodeURIComponent(next.id)}">${escapeHtml(next.title)} &rarr;</a>` : ''}</span></div>`;
       }
@@ -554,8 +591,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       const resolved = await helpers.resolveValidFolderShare(req.params.token);
       if (!resolved) {
         const lang = pickLang(null, req);
-        const t = getStrings(lang);
-        res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.sectionNotFound)}</h1><p>${escapeHtml(t.invalidLink)}</p>`, { lang }));
+        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).sectionNotFound, { lang }));
         return;
       }
       const lang = pickLang(resolved.share, req);
@@ -592,8 +628,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       }
       const resolved = await helpers.resolveValidFolderShare(req.params.token);
       if (!resolved) {
-        const t = getStrings(fallbackLang);
-        res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.sectionNotFound)}</h1>`, { lang: fallbackLang }));
+        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(fallbackLang).sectionNotFound, { lang: fallbackLang }));
         return;
       }
       const lang = pickLang(resolved.share, req);
@@ -623,8 +658,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       const resolved = await helpers.resolveValidFolderShare(req.params.token);
       if (!resolved) {
         const lang = pickLang(null, req);
-        const t = getStrings(lang);
-        res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.sectionNotFound)}</h1>`, { lang }));
+        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).sectionNotFound, { lang }));
         return;
       }
       const lang = pickLang(resolved.share, req);
@@ -635,8 +669,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       }
       const activeEntry = resolved.entries.find((e) => e.id === req.params.noteId);
       if (!activeEntry) {
-        const t = getStrings(lang);
-        res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.pageNotFound)}</h1>`, { lang }));
+        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).pageNotFound, { lang, backHref: `/s/f/${tokenEnc}` }));
         return;
       }
       res.status(200).type('text/html; charset=utf-8').send(helpers.renderFolderSitePage({
@@ -669,8 +702,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       const resolved = await resolveValidShare(req.params.token);
       if (!resolved) {
         const lang = pickLang(null, req);
-        const t = getStrings(lang);
-        res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.noteNotFound)}</h1><p>${escapeHtml(t.invalidLink)}</p>`, { lang }));
+        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(lang).noteNotFound, { lang }));
         return;
       }
       const lang = pickLang(resolved.share, req);
@@ -687,8 +719,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
         if (!m) return null;
         return `/s/${token}/asset/${encodeURIComponent(m[1])}`;
       };
-      const fm = parseFrontmatter(resolved.content);
-      const noteTitle = fm.title || resolved.note.path.split('/').pop().replace(/\.md$/i, '');
+      const noteTitle = resolveNoteTitle(resolved.content, resolved.note.path);
       const origin = buildPublicOrigin(req, config);
       const meta = resolved.share.passwordHash
         ? { title: t.protectedNote, type: 'website', siteName: 'Monos Cloud' }
@@ -731,8 +762,7 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
       }
       const resolved = await resolveValidShare(req.params.token);
       if (!resolved) {
-        const t = getStrings(fallbackLang);
-        res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.noteNotFound)}</h1>`, { lang: fallbackLang }));
+        res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(getStrings(fallbackLang).noteNotFound, { lang: fallbackLang }));
         return;
       }
       const lang = pickLang(resolved.share, req);
@@ -888,7 +918,7 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
         const noteId = safeDecode(pageMatch[1]);
         const activeEntry = resolved.entries.find((e) => e.id === noteId);
         if (!activeEntry) {
-          res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.pageNotFound)}</h1>`, { lang }));
+          res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(t.pageNotFound, { lang, backHref: '/' }));
           return;
         }
         res.status(200).type('text/html; charset=utf-8').send(helpers.renderFolderSitePage({
@@ -909,7 +939,7 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
         return;
       }
 
-      res.status(404).type('text/html; charset=utf-8').send(wrapDocument(t.notFoundTitle, `<h1>${escapeHtml(t.pageNotFound)}</h1>`, { lang }));
+      res.status(404).type('text/html; charset=utf-8').send(renderNotFoundHtml(t.pageNotFound, { lang, backHref: '/' }));
     } catch (err) {
       next(err);
     }

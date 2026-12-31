@@ -49,7 +49,8 @@
     { value: 'ru', label: 'RU' },
   ];
 
-  $: isDark = detectDarkMode($themeMode);
+  let systemDark = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
+  $: isDark = $themeMode === 'system' ? systemDark : detectDarkMode($themeMode);
 
   function setLocale(next) {
     if (isSupportedLocale(next)) locale.set(next);
@@ -75,8 +76,17 @@
   let code = '';
   let token = '';
   let busy = false;
+  let busyAction = '';
   let error = '';
   let notice = '';
+  let verifyError = '';
+  let verifyNotice = '';
+  let requestError = '';
+  let requestNotice = '';
+  let recoveryRequestError = '';
+  let recoveryRequestNotice = '';
+  let recoveryConfirmError = '';
+  let recoveryConfirmNotice = '';
 
   const desktopBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
     ? window.monosDesktop
@@ -86,14 +96,19 @@
   let serverBusy = false;
   let serverError = '';
 
-  onMount(async () => {
-    if (!desktopBridge) return;
-    try {
-      const cfg = await desktopBridge.getConfig();
-      if (cfg?.cloudUrl) serverUrl = cfg.cloudUrl;
-    } catch {
-      // keep window.location.origin fallback
+  onMount(() => {
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : null;
+    const onScheme = (e) => { systemDark = Boolean(e?.matches); };
+    if (mq) {
+      systemDark = Boolean(mq.matches);
+      mq.addEventListener?.('change', onScheme);
     }
+    if (desktopBridge) {
+      void desktopBridge.getConfig()
+        .then((cfg) => { if (cfg?.cloudUrl) serverUrl = cfg.cloudUrl; })
+        .catch(() => { /* keep window.location.origin fallback */ });
+    }
+    return () => { mq?.removeEventListener?.('change', onScheme); };
   });
 
   async function submitServerSwitch() {
@@ -124,58 +139,106 @@
     code = '';
     token = '';
     busy = false;
+    busyAction = '';
     error = '';
     notice = '';
+    verifyError = '';
+    verifyNotice = '';
+    requestError = '';
+    requestNotice = '';
+    recoveryRequestError = '';
+    recoveryRequestNotice = '';
+    recoveryConfirmError = '';
+    recoveryConfirmNotice = '';
   }
 
-  async function run(action, { successNotice = '', createsSession = false } = {}) {
-    error = '';
-    notice = '';
+  async function run(action, {
+    actionKey = 'default',
+    successNotice = '',
+    createsSession = false,
+    onError = (msg) => { error = msg; },
+    onNotice = (msg) => { notice = msg; },
+  } = {}) {
+    onError('');
+    onNotice('');
     busy = true;
+    busyAction = actionKey;
     try {
       const result = await action();
       if (createsSession && result?.status === 'verified') {
         dispatch('verified', result);
         return;
       }
-      if (successNotice) notice = successNotice;
+      if (successNotice) onNotice(successNotice);
     } catch (err) {
-      error = cloudErrorText(err, $localizedText);
+      onError(cloudErrorText(err, $localizedText));
     } finally {
       busy = false;
+      busyAction = '';
     }
   }
 
   function submitLogin() {
-    run(() => login({ email, password }), { createsSession: true });
+    run(() => login({ email, password }), { actionKey: 'login', createsSession: true });
   }
 
   function submitInvite() {
-    run(() => acceptInvite({ code, password }), { successNotice: $localizedText.cloud.inviteView.success });
+    run(() => acceptInvite({ code, password }), { actionKey: 'invite', successNotice: $localizedText.cloud.inviteView.success });
   }
 
   function submitVerify() {
-    run(() => verifyEmail({ code }), { createsSession: true });
+    requestError = '';
+    requestNotice = '';
+    run(() => verifyEmail({ code }), {
+      actionKey: 'verify',
+      createsSession: true,
+      onError: (msg) => { if (view === 'unverified') error = msg; else verifyError = msg; },
+      onNotice: (msg) => { if (view === 'unverified') notice = msg; else verifyNotice = msg; },
+    });
   }
 
   function submitRequestVerification() {
-    run(() => requestVerification({ email }), { successNotice: $localizedText.cloud.verifyView.requestSent });
+    verifyError = '';
+    verifyNotice = '';
+    run(() => requestVerification({ email }), {
+      actionKey: 'request-verify',
+      successNotice: $localizedText.cloud.verifyView.requestSent,
+      onError: (msg) => { requestError = msg; },
+      onNotice: (msg) => { requestNotice = msg; },
+    });
   }
 
   function submitUnverifiedRequest() {
-    run(() => requestVerification({ email: unverifiedUser?.email }), { successNotice: $localizedText.cloud.unverified.requestSent });
+    run(() => requestVerification({ email: unverifiedUser?.email }), {
+      actionKey: 'unverified-resend',
+      successNotice: $localizedText.cloud.unverified.requestSent,
+    });
   }
 
   function submitRecoveryRequest() {
-    run(() => requestRecovery({ email }), { successNotice: $localizedText.cloud.recoveryView.requestSent });
+    recoveryConfirmError = '';
+    recoveryConfirmNotice = '';
+    run(() => requestRecovery({ email }), {
+      actionKey: 'recovery-request',
+      successNotice: $localizedText.cloud.recoveryView.requestSent,
+      onError: (msg) => { recoveryRequestError = msg; },
+      onNotice: (msg) => { recoveryRequestNotice = msg; },
+    });
   }
 
   function submitRecoveryConfirm() {
-    run(() => confirmRecovery({ code, password }), { successNotice: $localizedText.cloud.recoveryView.confirmed });
+    recoveryRequestError = '';
+    recoveryRequestNotice = '';
+    run(() => confirmRecovery({ code, password }), {
+      actionKey: 'recovery-confirm',
+      successNotice: $localizedText.cloud.recoveryView.confirmed,
+      onError: (msg) => { recoveryConfirmError = msg; },
+      onNotice: (msg) => { recoveryConfirmNotice = msg; },
+    });
   }
 
   function submitBootstrap() {
-    run(() => bootstrapOwner({ bootstrapToken: token, email, password }), { createsSession: true });
+    run(() => bootstrapOwner({ bootstrapToken: token, email, password }), { actionKey: 'bootstrap', createsSession: true });
   }
 
   function go(target) {
@@ -184,10 +247,10 @@
 </script>
 
 <div class="flex min-h-full flex-1 flex-col bg-canvas text-ink">
-  <div class="safe-auth-shell monos-calm mx-auto flex w-full max-w-md flex-1 flex-col px-6 sm:justify-center sm:px-4" data-testid="cloud-auth-column">
+  <div class="{unverifiedUser ? 'py-4 sm:py-8' : 'safe-auth-shell'} monos-calm mx-auto flex w-full max-w-md flex-1 flex-col px-6 sm:justify-center sm:px-4" data-testid="cloud-auth-column">
     <div class="mb-6 flex items-center justify-between gap-3 sm:mb-4" data-testid="cloud-auth-header">
       <div class="flex items-center gap-3">
-        <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" data-testid="cloud-auth-brand-mark" class="h-16 w-16 -my-2 shrink-0 object-contain sm:h-[4.5rem] sm:w-[4.5rem] sm:-my-2.5" aria-hidden="true" />
+        <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" data-testid="cloud-auth-brand-mark" class="h-11 w-11 shrink-0 object-contain sm:h-16 sm:w-16" aria-hidden="true" />
         <span class="font-serif text-2xl font-semibold tracking-tight text-ink">Monos</span>
       </div>
       <div class="inline-flex items-center rounded-ui border border-line bg-surface p-0.5" data-testid="cloud-auth-controls">
@@ -323,45 +386,49 @@
       {/if}
 
       {#if view === 'verify'}
-        <div class="flex flex-1 flex-col gap-6 sm:flex-none">
-          <div class="space-y-6">
-            <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.verifyView.title}</h1>
-            <form data-testid="cloud-verify-form" class="space-y-4" on:submit|preventDefault={submitVerify}>
-              <TextField
-                id="cloud-verify-code"
-                variant="boxed"
-                size="md"
-                label={$localizedText.cloud.verifyView.code}
-                bind:value={code}
-                disabled={busy}
-                autocomplete="off"
-              />
-              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
-            </form>
-            <Separator />
-            <form class="space-y-4" on:submit|preventDefault={submitRequestVerification}>
-              <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.verifyView.requestTitle}</h2>
-              <TextField
-                id="cloud-verify-request-email"
-                type="email"
-                variant="boxed"
-                size="md"
-                label={$localizedText.cloud.verifyView.requestEmail}
-                bind:value={email}
-                disabled={busy}
-                autocomplete="username"
-              />
-              <div class="flex justify-end">
-                <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.verifyView.requestSubmit}</Button>
-              </div>
-            </form>
-            {#if error}
-              <Notice tone="danger">{error}</Notice>
+        <div class="flex flex-1 flex-col gap-5 sm:flex-none">
+          <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.verifyView.title}</h1>
+          <form data-testid="cloud-verify-form" class="space-y-4" on:submit|preventDefault={submitVerify}>
+            <TextField
+              id="cloud-verify-code"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.verifyView.code}
+              bind:value={code}
+              disabled={busy}
+              autocomplete="off"
+            />
+            {#if verifyError}
+              <Notice tone="danger">{verifyError}</Notice>
             {/if}
-            {#if notice}
-              <Notice tone="success">{notice}</Notice>
+            {#if verifyNotice}
+              <Notice tone="success">{verifyNotice}</Notice>
             {/if}
-          </div>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busyAction === 'verify'} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
+          </form>
+          <Separator />
+          <form class="space-y-4" on:submit|preventDefault={submitRequestVerification}>
+            <h2 class="text-sm font-bold text-ink">{$localizedText.cloud.verifyView.requestTitle}</h2>
+            <TextField
+              id="cloud-verify-request-email"
+              type="email"
+              variant="boxed"
+              size="md"
+              label={$localizedText.cloud.verifyView.requestEmail}
+              bind:value={email}
+              disabled={busy}
+              autocomplete="username"
+            />
+            {#if requestError}
+              <Notice tone="danger">{requestError}</Notice>
+            {/if}
+            {#if requestNotice}
+              <Notice tone="success">{requestNotice}</Notice>
+            {/if}
+            <div class="flex justify-end">
+              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busyAction === 'request-verify'} class="font-medium normal-case tracking-normal max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.verifyView.requestSubmit}</Button>
+            </div>
+          </form>
           <div class="mt-auto flex flex-col gap-3 pt-4 sm:mt-0 sm:pt-0">
             <Separator />
             <nav class="flex justify-end text-xs sm:justify-start">
@@ -386,8 +453,14 @@
               disabled={busy}
               autocomplete="username"
             />
+            {#if recoveryRequestError}
+              <Notice tone="danger">{recoveryRequestError}</Notice>
+            {/if}
+            {#if recoveryRequestNotice}
+              <Notice tone="success">{recoveryRequestNotice}</Notice>
+            {/if}
             <div class="flex justify-end">
-              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.recoveryView.requestSubmit}</Button>
+              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busyAction === 'recovery-request'} class="font-medium normal-case tracking-normal max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.recoveryView.requestSubmit}</Button>
             </div>
           </form>
           <Separator />
@@ -416,11 +489,11 @@
                 disabled={busy}
                 autocomplete="new-password"
               />
-              {#if error}
-                <Notice tone="danger">{error}</Notice>
+              {#if recoveryConfirmError}
+                <Notice tone="danger">{recoveryConfirmError}</Notice>
               {/if}
-              {#if notice}
-                <Notice tone="success">{notice}</Notice>
+              {#if recoveryConfirmNotice}
+                <Notice tone="success">{recoveryConfirmNotice}</Notice>
               {/if}
             </div>
             <div class="mt-auto flex flex-col gap-3 pt-4 sm:mt-0 sm:pt-0">
@@ -428,7 +501,7 @@
                 <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.recoveryView.toLogin}</Link>
               </nav>
               <Separator />
-              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.recoveryView.confirmSubmit}</Button>
+              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busyAction === 'recovery-confirm'} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.recoveryView.confirmSubmit}</Button>
             </div>
           </form>
         </div>
@@ -480,13 +553,13 @@
               <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.bootstrapView.toLogin}</Link>
             </nav>
             <Separator />
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.bootstrapView.submit}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.bootstrapView.submit}</Button>
           </div>
         </form>
       {/if}
 
       {#if view === 'unverified'}
-        <div data-testid="cloud-unverified" class="flex flex-1 flex-col gap-6 sm:flex-none">
+        <div data-testid="cloud-unverified" class="flex flex-1 flex-col gap-5 sm:flex-none">
           <div class="space-y-4">
             <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.unverified.title}</h1>
             <p class="text-sm leading-relaxed text-ink-soft">{$localizedText.cloud.unverified.hint(unverifiedUser?.email ?? '')}</p>
@@ -500,7 +573,7 @@
                 disabled={busy}
                 autocomplete="off"
               />
-              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
+              <Button variant="primary" size="md" type="submit" disabled={busy} loading={busyAction === 'verify'} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.verifyView.submit}</Button>
             </form>
             {#if error}
               <Notice tone="danger">{error}</Notice>
@@ -511,7 +584,7 @@
           </div>
           <div class="mt-auto pt-4 sm:mt-0 sm:pt-0">
             <form class="flex justify-end" on:submit|preventDefault={submitUnverifiedRequest}>
-              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busy} class="max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.unverified.requestSubmit}</Button>
+              <Button variant="secondary" size="sm" type="submit" disabled={busy} loading={busyAction === 'unverified-resend'} class="font-medium normal-case tracking-normal max-sm:min-h-11 max-sm:w-full">{$localizedText.cloud.unverified.requestSubmit}</Button>
             </form>
           </div>
         </div>

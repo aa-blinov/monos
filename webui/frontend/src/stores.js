@@ -112,6 +112,7 @@ export const searchResults = writable([]);
 export const searchHasMore = writable(false);
 export const searchTotal = writable(0);
 export const searchLoadingMore = writable(false);
+export const searchError = writable('');
 export const isSearching = writable(false);
 export const editorState = writable({ path: null, dirty: false, saving: false });
 export const editorAction = writable(null);

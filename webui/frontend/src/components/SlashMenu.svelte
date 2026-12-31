@@ -30,7 +30,7 @@
          lives on the wrapper: the kit button forwards click/focus/blur/keydown only, so its mouseenter
          never fired — the highlight followed arrows and clicks, never the pointer. -->
     <!-- svelte-ignore a11y-mouse-events-have-key-events a11y-no-static-element-interactions -->
-    <span class="block" on:mouseenter={() => dispatch('hover', index)}>
+    <span class="block" on:mouseenter={() => dispatch('hover', index)} on:mousedown|preventDefault>
       <Button variant="quiet" size="sm"
         type="button"
         id="slash-option-{index}"

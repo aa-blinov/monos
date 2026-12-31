@@ -26,6 +26,13 @@
         openNote: 'Открыть',
         todoBadge: 'Задача',
         openChecklists: 'открытых пунктов',
+        emptyFiltered: 'В этом разделе задач нет',
+        markComplete: 'Отметить выполненной',
+        markIncomplete: 'Снять отметку выполнения',
+        checkTask: 'Отметить пункт выполненным',
+        uncheckTask: 'Снять отметку пункта',
+        errLoad: 'Не удалось загрузить задачи',
+        errUpdate: 'Не удалось обновить задачу',
       }
     : {
         title: 'Tasks & Due Dates',
@@ -38,6 +45,13 @@
         openNote: 'Open',
         todoBadge: 'To-Do',
         openChecklists: 'open items',
+        emptyFiltered: 'No tasks in this view',
+        markComplete: 'Mark complete',
+        markIncomplete: 'Mark incomplete',
+        checkTask: 'Check task',
+        uncheckTask: 'Uncheck task',
+        errLoad: 'Failed to load tasks',
+        errUpdate: 'Failed to update task',
       };
 
   let readyDispatched = false;
@@ -47,8 +61,8 @@
     dispatch('ready');
   }
 
-  async function loadTasks() {
-    loading = true;
+  async function loadTasks({ silent = false } = {}) {
+    if (!silent) loading = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
@@ -60,9 +74,9 @@
         items = [];
       }
     } catch (err) {
-      error = err?.message || 'Failed to load tasks';
+      error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
-      loading = false;
+      if (!silent) loading = false;
       emitReady();
     }
   }
@@ -75,9 +89,9 @@
         lineIndex: task.lineIndex,
         checked: !task.checked,
       });
-      await loadTasks();
+      await loadTasks({ silent: true });
     } catch (err) {
-      error = err?.message || 'Failed to update task';
+      error = err?.body?.detail || err?.message || labels.errUpdate;
     }
   }
 
@@ -88,9 +102,9 @@
       await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(item.id)}/toggle-task`, {
         todoCompleted: !item.todoCompleted,
       });
-      await loadTasks();
+      await loadTasks({ silent: true });
     } catch (err) {
-      error = err?.message || 'Failed to update task';
+      error = err?.body?.detail || err?.message || labels.errUpdate;
     }
   }
 
@@ -158,7 +172,7 @@
   {#if loading}
     <PageLoader />
   {:else if filtered.length === 0}
-    <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{labels.empty}</p>
+    <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{items.length > 0 ? labels.emptyFiltered : labels.empty}</p>
   {:else}
     <div class="space-y-3">
       {#each filtered as item (item.id)}
@@ -168,7 +182,7 @@
               <button
                 type="button"
                 class="-ml-2.5 -my-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
-                aria-label={item.todoCompleted ? 'Mark incomplete' : 'Mark complete'}
+                aria-label={item.todoCompleted ? labels.markIncomplete : labels.markComplete}
                 on:click={() => toggleTodoDone(item)}
               >
                 {#if item.todoCompleted}
@@ -189,8 +203,9 @@
               <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-tertiary)]">
                 {#if item.category}<span>{item.category}</span>{/if}
                 {#if item.due}
-                  <span class="inline-flex items-center gap-1 rounded-ui px-1.5 py-0.5 {item.dueStatus === 'overdue' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : item.dueStatus === 'today' && !item.todoCompleted ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : ''}">
-                    {#if item.dueStatus === 'overdue' && !item.todoCompleted}<AlertCircle size="12" strokeWidth="1.7" />{:else}<CalendarDays size="12" strokeWidth="1.7" />{/if}
+                  {@const itemDone = isCompletedItem(item)}
+                  <span class="inline-flex items-center gap-1 rounded-ui px-1.5 py-0.5 {item.dueStatus === 'overdue' && !itemDone ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : item.dueStatus === 'today' && !itemDone ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : ''}">
+                    {#if item.dueStatus === 'overdue' && !itemDone}<AlertCircle size="12" strokeWidth="1.7" />{:else}<CalendarDays size="12" strokeWidth="1.7" />{/if}
                     {formatDue(item.due)}
                   </span>
                 {/if}
@@ -204,7 +219,7 @@
                   <button
                     type="button"
                     class="-ml-2.5 -my-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
-                    aria-label={task.checked ? 'Uncheck task' : 'Check task'}
+                    aria-label={task.checked ? labels.uncheckTask : labels.checkTask}
                     on:click={() => toggleChecklist(item, task)}
                   >
                     {#if task.checked}

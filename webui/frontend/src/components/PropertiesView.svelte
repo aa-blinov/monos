@@ -340,7 +340,7 @@
                 data-testid="properties-columns-trigger"
                 aria-haspopup="true"
                 aria-expanded={columnsMenuOpen}
-                class="h-9 px-3 text-xs font-medium normal-case tracking-normal"
+                class="h-9 max-sm:min-h-11 px-3 text-xs font-medium normal-case tracking-normal"
                 on:click={() => { columnsMenuOpen = !columnsMenuOpen; if (columnsMenuOpen) keyQuery = ''; }}
               >
                 <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />

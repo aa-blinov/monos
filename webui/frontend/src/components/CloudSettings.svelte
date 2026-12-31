@@ -9,8 +9,10 @@
     Checkbox,
     FieldControl,
     Notice,
+    PasswordField,
     SegmentedControl,
     SelectField,
+    Spinner,
     TextField,
   } from '@monos/ui';
   import { ChevronRight, ShieldAlert } from 'lucide-svelte';
@@ -85,6 +87,7 @@
   let navLockUntil = 0;
   let activeRaf = 0;
   let exportBusy = false;
+  let folderExportBusy = false;
   let dataStatus = '';
   let dataError = '';
   let importInput;
@@ -116,6 +119,8 @@
   let mcpTokenBusy = false;
   let mcpAudit = [];
   let mcpAuditLoading = false;
+  let mcpTokensError = '';
+  let mcpAuditError = '';
   let mcpSnippetOpen = false;
   let mcpTokensOpen = false;
   let mcpAuditOpen = false;
@@ -218,8 +223,10 @@
   let selectedExportFolder = '';
   let offlineBusy = false;
   let offlineStatus = '';
+  let offlineError = '';
   let ocrStatus = null;
   let ocrBusy = false;
+  let ocrError = '';
 
   let clipperToken = '';
   let clipperBusy = false;
@@ -229,7 +236,12 @@
   let emailBusy = false;
   let emailStatus = '';
   let emailError = '';
+  let confirmingEmailRotate = false;
 
+  const pushSupported = typeof window !== 'undefined'
+    && 'PushManager' in window
+    && 'Notification' in window
+    && 'serviceWorker' in navigator;
   let pushSubscribed = false;
   let pushBusy = false;
   let pushStatus = '';
@@ -239,6 +251,8 @@
   let e2eeBusy = false;
   let e2eeStatus = '';
   let e2eeError = '';
+  let e2eeProgress = '';
+  let confirmingE2eeAction = '';
 
   async function loadExtendedCloudState() {
     try {
@@ -266,51 +280,66 @@
   }
 
   async function exportSelectedFolder() {
-    if (!selectedExportFolder) return;
-    exportBusy = true;
+    if (!selectedExportFolder || folderExportBusy) return;
+    folderExportBusy = true;
     dataError = '';
     dataStatus = '';
     try {
       const runtime = getVaultRuntime();
       const res = await runtime.adapter.cloudFetchRaw(`/api/cloud/backup/export?folder=${encodeURIComponent(selectedExportFolder)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const disposition = res.headers?.get?.('content-disposition') || '';
+      const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+      const plainMatch = /filename="([^"]+)"/i.exec(disposition);
+      let fileName = `monos-folder-${selectedExportFolder.replace(/[^a-zA-Z0-9_-]+/g, '-')}.zip`;
+      if (utf8Match?.[1]) {
+        try { fileName = decodeURIComponent(utf8Match[1]); } catch { /* fallback */ }
+      } else if (plainMatch?.[1]) {
+        fileName = plainMatch[1];
+      }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `monos-folder-${selectedExportFolder.replace(/[^a-zA-Z0-9_-]+/g, '-')}.zip`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      dataStatus = a.download;
+      dataStatus = fileName;
     } catch (err) {
-      dataError = err?.message || 'Folder export failed';
+      dataError = err?.message || ($locale === 'ru' ? 'Не удалось экспортировать папку' : 'Folder export failed');
     } finally {
-      exportBusy = false;
+      folderExportBusy = false;
     }
   }
 
   async function runOfflineSync() {
     if (offlineBusy || !user?.id) return;
     offlineBusy = true;
+    offlineError = '';
     offlineStatus = '';
+    const phaseLabel = (phase) => {
+      if ($locale !== 'ru') return phase === 'attachments' ? 'Attachments' : 'Notes';
+      return phase === 'attachments' ? 'Вложения' : 'Заметки';
+    };
     try {
       const runtime = getVaultRuntime();
       const stats = await syncVaultForOffline(user.id, runtime.adapter, (p) => {
-        offlineStatus = `${p.phase}: ${p.done}/${p.total}`;
+        offlineStatus = `${phaseLabel(p.phase)}: ${p.done}/${p.total}`;
       });
       offlineStatus = $locale === 'ru'
         ? `Сохранено: ${stats.notesCached} заметок, ${stats.attachmentsCached} вложений`
         : `Cached ${stats.notesCached} notes, ${stats.attachmentsCached} attachments`;
     } catch (err) {
-      offlineStatus = err?.message || 'Offline sync failed';
+      offlineError = err?.message || ($locale === 'ru' ? 'Не удалось сохранить офлайн-кэш' : 'Offline sync failed');
     } finally {
       offlineBusy = false;
     }
   }
 
   async function clearOfflineData() {
+    offlineError = '';
     const res = await clearCloudCachedDataOnly();
     offlineStatus = res?.pendingPreserved > 0
       ? ($locale === 'ru'
@@ -322,11 +351,14 @@
   async function runOcrReindex() {
     if (ocrBusy) return;
     ocrBusy = true;
+    ocrError = '';
     try {
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudPost('/api/cloud/ocr/reindex', {});
       ocrStatus = await runtime.adapter.cloudGet('/api/cloud/ocr/status');
-    } catch { /* ignore */ } finally {
+    } catch (err) {
+      ocrError = err?.body?.detail || err?.message || ($locale === 'ru' ? 'Не удалось переиндексировать OCR' : 'OCR reindex failed');
+    } finally {
       ocrBusy = false;
     }
   }
@@ -369,6 +401,7 @@
   }
 
   async function rotateEmailToken() {
+    confirmingEmailRotate = false;
     if (emailBusy) return;
     emailBusy = true;
     emailError = '';
@@ -376,8 +409,9 @@
       const runtime = getVaultRuntime();
       const res = await runtime.adapter.cloudPost('/api/cloud/inbound-email/rotate', {});
       emailCfg = { ...emailCfg, ...res };
+      emailStatus = $locale === 'ru' ? 'Токен обновлён' : 'Webhook token rotated';
     } catch (err) {
-      emailError = err?.body?.detail || err?.message || 'Failed';
+      emailError = err?.body?.detail || err?.message || ($locale === 'ru' ? 'Не удалось обновить токен' : 'Failed to rotate webhook');
       emailCheckboxNonce += 1;
     } finally {
       emailBusy = false;
@@ -430,14 +464,26 @@
   }
 
   async function sendPushTest() {
+    if (pushBusy) return;
+    pushBusy = true;
     pushError = '';
     pushStatus = '';
     try {
       const runtime = getVaultRuntime();
       const res = await runtime.adapter.cloudPost('/api/cloud/push/test', {});
-      pushStatus = $locale === 'ru' ? `Отправлено: ${res.sent}` : `Sent: ${res.sent}`;
+      const sent = Number(res?.sent ?? 0);
+      const failed = Number(res?.failed ?? 0);
+      if (failed > 0 && sent === 0) {
+        pushError = $locale === 'ru' ? `Не удалось отправить уведомления: ${failed}` : `Failed to deliver notifications: ${failed}`;
+      } else {
+        pushStatus = failed > 0
+          ? ($locale === 'ru' ? `Отправлено: ${sent}, ошибок: ${failed}` : `Sent: ${sent}, failed: ${failed}`)
+          : ($locale === 'ru' ? `Отправлено: ${sent}` : `Sent: ${sent}`);
+      }
     } catch (err) {
-      pushError = err?.message || 'Failed';
+      pushError = err?.body?.detail || err?.message || ($locale === 'ru' ? 'Не удалось отправить тест' : 'Failed to send test');
+    } finally {
+      pushBusy = false;
     }
   }
 
@@ -447,21 +493,23 @@
     e2eeError = '';
     e2eeStatus = '';
     try {
-      await unlockE2eeSession(e2eePassphrase, { autoEncrypt: true });
+      await unlockE2eeSession(e2eePassphrase, { autoEncrypt: false });
       e2eePassphrase = '';
       e2eeStatus = $locale === 'ru' ? 'Ключ разблокирован в памяти браузера' : 'Master key unlocked in memory';
     } catch (err) {
-      e2eeError = err?.message || 'Unlock failed';
+      e2eeError = err?.message || ($locale === 'ru' ? 'Не удалось разблокировать ключ' : 'Unlock failed');
     } finally {
       e2eeBusy = false;
     }
   }
 
   async function batchEncryptAllE2ee() {
+    confirmingE2eeAction = '';
     const pass = getActiveE2eePassphrase();
     if (!pass || e2eeBusy) return;
     e2eeBusy = true;
     e2eeError = '';
+    e2eeProgress = '';
     let count = 0;
     try {
       const runtime = getVaultRuntime();
@@ -470,7 +518,10 @@
         const list = await runtime.adapter.listNotes({ limit: 100, offset });
         const batch = list.notes || [];
         if (batch.length === 0) break;
+        const total = Number(list.total || batch.length);
         for (const n of batch) {
+          offset += 1;
+          e2eeProgress = `${offset}/${total}`;
           if (n.locked) continue;
           const snap = await runtime.adapter.readNote(n);
           if (snap.info?.locked || isClientE2eeNote(snap.content)) continue;
@@ -482,22 +533,24 @@
           if (user?.id) await removeCachedNote(user.id, n.id);
           count += 1;
         }
-        offset += batch.length;
         if (!list.total || offset >= list.total) break;
       }
       e2eeStatus = $locale === 'ru' ? `Зашифровано заметок: ${count}` : `Encrypted ${count} notes`;
     } catch (err) {
-      e2eeError = err?.message || 'Batch encrypt failed';
+      e2eeError = err?.message || ($locale === 'ru' ? 'Не удалось зашифровать заметки' : 'Batch encrypt failed');
     } finally {
+      e2eeProgress = '';
       e2eeBusy = false;
     }
   }
 
   async function batchDecryptAllE2ee() {
+    confirmingE2eeAction = '';
     const pass = getActiveE2eePassphrase();
     if (!pass || e2eeBusy) return;
     e2eeBusy = true;
     e2eeError = '';
+    e2eeProgress = '';
     let count = 0;
     try {
       const runtime = getVaultRuntime();
@@ -506,7 +559,10 @@
         const list = await runtime.adapter.listNotes({ limit: 100, offset });
         const batch = list.notes || [];
         if (batch.length === 0) break;
+        const total = Number(list.total || batch.length);
         for (const n of batch) {
+          offset += 1;
+          e2eeProgress = `${offset}/${total}`;
           const res = await runtime.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(n.id)}`);
           const note = res?.note;
           if (!note?.e2ee || !note?.ciphertext) continue;
@@ -518,13 +574,13 @@
           runtime.adapter.untrackE2eeNote?.(n.id);
           count += 1;
         }
-        offset += batch.length;
         if (!list.total || offset >= list.total) break;
       }
       e2eeStatus = $locale === 'ru' ? `Расшифровано заметок: ${count}` : `Decrypted ${count} notes`;
     } catch (err) {
-      e2eeError = err?.message || 'Batch decrypt failed (check passphrase)';
+      e2eeError = err?.message || ($locale === 'ru' ? 'Не удалось расшифровать заметки (проверьте пароль)' : 'Batch decrypt failed (check passphrase)');
     } finally {
+      e2eeProgress = '';
       e2eeBusy = false;
     }
   }
@@ -825,15 +881,19 @@
 
   async function loadMcpTokensAndAudit() {
     mcpAuditLoading = true;
+    mcpTokensError = '';
+    mcpAuditError = '';
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
-      const [tokData, audData] = await Promise.all([
-        runtime.adapter.cloudGet('/api/cloud/mcp/tokens').catch(() => null),
-        runtime.adapter.cloudGet('/api/cloud/mcp/audit').catch(() => null),
+      const [tokRes, audRes] = await Promise.allSettled([
+        runtime.adapter.cloudGet('/api/cloud/mcp/tokens'),
+        runtime.adapter.cloudGet('/api/cloud/mcp/audit'),
       ]);
-      if (tokData?.tokens) mcpTokens = tokData.tokens;
-      if (audData?.items) mcpAudit = audData.items;
+      if (tokRes.status === 'fulfilled' && tokRes.value?.tokens) mcpTokens = tokRes.value.tokens;
+      else if (tokRes.status === 'rejected') mcpTokensError = cloudErrorText(tokRes.reason, $localizedText) || $localizedText.cloud.mcp.loadFailed;
+      if (audRes.status === 'fulfilled' && audRes.value?.items) mcpAudit = audRes.value.items;
+      else if (audRes.status === 'rejected') mcpAuditError = cloudErrorText(audRes.reason, $localizedText) || $localizedText.cloud.mcp.loadFailed;
     } finally {
       mcpAuditLoading = false;
     }
@@ -1058,7 +1118,7 @@
 
           <div class="space-y-2">
             <span class="block text-xs font-medium text-ink-soft">{$localizedText.settings.colorTheme}</span>
-            <div class="grid grid-cols-3 gap-2 sm:gap-3 xl:grid-cols-6">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-6">
               {#each Object.entries(themes) as [key, t]}
                 <Card
                   as="button"
@@ -1180,12 +1240,16 @@
                   <textarea
                     rows="5"
                     data-testid="cloud-user-css"
+                    aria-label={$locale === 'ru' ? 'Пользовательский CSS' : 'Custom CSS'}
                     value={$userCss}
                     on:input={(e) => {
                       userCss.set(e.currentTarget.value);
                     }}
+                    on:blur={(e) => {
+                      saveCloudPreference({ userCss: e.currentTarget.value });
+                    }}
                     placeholder="/* Custom styles (recover with ?safemode=1) */"
-                    class="w-full rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2.5 font-mono text-xs text-ink outline-none"
+                    class="w-full rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2.5 font-mono text-xs text-ink outline-none transition focus:border-ink"
                   ></textarea>
                   <div class="flex items-center justify-between gap-2 text-xs text-ink-soft">
                     <span>{$locale === 'ru' ? 'Безопасный режим: добавьте ?safemode=1 к адресу' : 'Safe mode: append ?safemode=1 to URL'}</span>
@@ -1248,7 +1312,7 @@
                         options={folderList.map((f) => ({ value: f, label: f }))}
                       />
                     </div>
-                    <Button variant="secondary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" disabled={exportBusy} on:click={exportSelectedFolder}>
+                    <Button variant="secondary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" disabled={folderExportBusy} loading={folderExportBusy} on:click={exportSelectedFolder}>
                       {$locale === 'ru' ? 'Экспорт папки (.zip)' : 'Export folder (.zip)'}
                     </Button>
                   </div>
@@ -1268,26 +1332,40 @@
                 <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {offlineOcrOpen ? 'rotate-90' : ''}" aria-hidden="true" />
               </button>
               {#if offlineOcrOpen}
-                <div class="space-y-2 pb-2 pt-2">
-                  <div class="flex flex-wrap items-center justify-end gap-2">
-                    <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={offlineBusy} on:click={clearOfflineData}>
-                      {$locale === 'ru' ? 'Очистить кэш' : 'Clear offline cache'}
-                    </Button>
-                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={ocrBusy} loading={ocrBusy} on:click={runOcrReindex}>
-                      {$locale === 'ru' ? 'Переиндексировать OCR' : 'Reindex OCR'}
-                    </Button>
-                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={offlineBusy} loading={offlineBusy} on:click={runOfflineSync}>
-                      {$locale === 'ru' ? 'Сохранить для офлайна' : 'Cache vault offline'}
-                    </Button>
+                <div class="space-y-3 pb-2 pt-2">
+                  <div class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-xs font-medium text-ink-soft">{$locale === 'ru' ? 'Офлайн-кэш заметок и вложений' : 'Offline notes and attachments cache'}</span>
+                      <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={offlineBusy} on:click={clearOfflineData}>
+                          {$locale === 'ru' ? 'Очистить кэш' : 'Clear offline cache'}
+                        </Button>
+                        <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={offlineBusy} loading={offlineBusy} on:click={runOfflineSync}>
+                          {$locale === 'ru' ? 'Сохранить для офлайна' : 'Cache vault offline'}
+                        </Button>
+                      </div>
+                    </div>
+                    {#if offlineStatus}<p class="text-xs text-ink-soft">{offlineStatus}</p>{/if}
+                    {#if offlineError}<Notice tone="danger">{offlineError}</Notice>{/if}
                   </div>
-                  {#if offlineStatus}<p class="text-xs text-ink-soft">{offlineStatus}</p>{/if}
-                  {#if ocrStatus}
-                    <p class="text-xs text-ink-soft">
-                      {$locale === 'ru'
-                        ? `OCR: PDF (${ocrStatus.available?.pdf ? 'да' : 'нет'}), изображения (${ocrStatus.available?.image ? 'да' : 'нет'}), в индексе: ${ocrStatus.indexedCount || 0}, в очереди: ${ocrStatus.pendingCount || 0}`
-                        : `OCR: PDF (${ocrStatus.available?.pdf ? 'yes' : 'no'}), images (${ocrStatus.available?.image ? 'yes' : 'no'}), indexed: ${ocrStatus.indexedCount || 0}, pending: ${ocrStatus.pendingCount || 0}`}
-                    </p>
-                  {/if}
+                  <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="min-w-0 space-y-0.5">
+                        <span class="block text-xs font-medium text-ink-soft">{$locale === 'ru' ? 'Распознавание текста (OCR)' : 'Text recognition (OCR)'}</span>
+                        {#if ocrStatus}
+                          <p class="text-xs text-ink-faint">
+                            {$locale === 'ru'
+                              ? `PDF (${ocrStatus.available?.pdf ? 'да' : 'нет'}), изображения (${ocrStatus.available?.image ? 'да' : 'нет'}), в индексе: ${ocrStatus.indexedCount || 0}, в очереди: ${ocrStatus.pendingCount || 0}`
+                              : `PDF (${ocrStatus.available?.pdf ? 'yes' : 'no'}), images (${ocrStatus.available?.image ? 'yes' : 'no'}), indexed: ${ocrStatus.indexedCount || 0}, pending: ${ocrStatus.pendingCount || 0}`}
+                          </p>
+                        {/if}
+                      </div>
+                      <Button variant="secondary" size="sm" class="ml-auto shrink-0 normal-case tracking-normal font-medium" disabled={ocrBusy} loading={ocrBusy} on:click={runOcrReindex}>
+                        {$locale === 'ru' ? 'Переиндексировать OCR' : 'Reindex OCR'}
+                      </Button>
+                    </div>
+                    {#if ocrError}<Notice tone="danger">{ocrError}</Notice>{/if}
+                  </div>
                 </div>
               {/if}
             </div>
@@ -1341,7 +1419,9 @@
               <p>{$localizedText.cloud.mcp.security}</p>
             </div>
 
-            {#if mcpStatus === 'error'}
+            {#if mcpStatus === 'loading'}
+              <div class="flex justify-center py-4"><Spinner size="sm" /></div>
+            {:else if mcpStatus === 'error'}
               <Notice tone="danger">{$localizedText.cloud.mcp.loadFailed}</Notice>
             {:else if mcpStatus === 'ready'}
               {#key mcpCheckboxNonce}
@@ -1433,7 +1513,7 @@
               type="button"
               data-testid="cloud-disclosure-mcp-tokens"
               aria-expanded={mcpTokensOpen}
-              class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+              class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
               on:click={() => { mcpTokensOpen = !mcpTokensOpen; }}
             >
               <div class="min-w-0">
@@ -1477,7 +1557,9 @@
                     <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
                   </div>
                 {/if}
-                {#if mcpTokens.length === 0}
+                {#if mcpTokensError}
+                  <Notice tone="danger">{mcpTokensError}</Notice>
+                {:else if mcpTokens.length === 0}
                   <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.noTokens}</p>
                 {:else}
                   <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)]">
@@ -1506,7 +1588,7 @@
               type="button"
               data-testid="cloud-disclosure-mcp-audit"
               aria-expanded={mcpAuditOpen}
-              class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+              class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
               on:click={() => { mcpAuditOpen = !mcpAuditOpen; }}
             >
               <div class="min-w-0">
@@ -1527,7 +1609,9 @@
                     {$localizedText.cloud.mcp.auditRefresh}
                   </Button>
                 </div>
-                {#if mcpAudit.length === 0}
+                {#if mcpAuditError}
+                  <Notice tone="danger">{mcpAuditError}</Notice>
+                {:else if mcpAudit.length === 0}
                   <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.auditEmpty}</p>
                 {:else}
                   <ul class="max-h-56 divide-y divide-[var(--monos-hairline)] overflow-y-auto rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
@@ -1588,8 +1672,8 @@
                 <div class="space-y-2 pb-2 pt-2">
                   <p class="text-xs text-ink-soft">
                     {$locale === 'ru'
-                      ? `Установите расширение из папки clipper/ и укажите адрес ${typeof window !== 'undefined' ? window.location.origin : ''} и токен ниже`
-                      : `Load the clipper/ browser extension and paste ${typeof window !== 'undefined' ? window.location.origin : ''} plus a token below`}
+                      ? `Подключите расширение Monos Web Clipper и укажите адрес ${typeof window !== 'undefined' ? window.location.origin : ''} и токен ниже`
+                      : `Connect the Monos Web Clipper extension using ${typeof window !== 'undefined' ? window.location.origin : ''} and a token below`}
                   </p>
                   <div class="flex flex-wrap items-center justify-end gap-2">
                     <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={clipperBusy} loading={clipperBusy} on:click={createClipperToken}>
@@ -1597,7 +1681,15 @@
                     </Button>
                   </div>
                   {#if clipperToken}
-                    <FieldControl variant="boxed" size="sm" type="text" readonly value={clipperToken} aria-label="Web Clipper token" class="font-mono text-xs" />
+                    <div class="space-y-1">
+                      <div class="flex gap-2">
+                        <FieldControl variant="boxed" size="sm" type="text" readonly value={clipperToken} aria-label="Web Clipper token" class="font-mono text-xs" />
+                        <Button variant="text" size="md" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(clipperToken, 'clipper')}>
+                          {mcpCopied === 'clipper' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                        </Button>
+                      </div>
+                      <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
+                    </div>
                   {/if}
                   {#if clipperError}<Notice tone="danger">{clipperError}</Notice>{/if}
                 </div>
@@ -1622,12 +1714,19 @@
                       {$locale === 'ru' ? 'Принимать входящие письма' : 'Accept inbound emails'}
                     </Checkbox>
                   {/key}
-                  <div class="flex flex-wrap items-center justify-end gap-2">
+                  <div class="flex flex-wrap items-end justify-end gap-2">
                     <div class="min-w-44 flex-1">
-                      <FieldControl variant="boxed" size="sm" type="text" bind:value={emailCfg.folder} placeholder="Inbox" class="text-xs" />
+                      <TextField
+                        id="cloud-email-folder"
+                        variant="boxed"
+                        size="sm"
+                        label={$locale === 'ru' ? 'Папка для писем' : 'Destination folder'}
+                        bind:value={emailCfg.folder}
+                        placeholder="Inbox"
+                      />
                     </div>
                     <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                      <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={emailBusy} on:click={rotateEmailToken}>
+                      <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={emailBusy} on:click={() => { confirmingEmailRotate = true; }}>
                         {$locale === 'ru' ? 'Новый токен' : 'Rotate webhook'}
                       </Button>
                       <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={emailBusy} on:click={() => saveEmailConfig(emailCfg.enabled)}>
@@ -1636,7 +1735,15 @@
                     </div>
                   </div>
                   {#if emailCfg.webhookUrl}
-                    <FieldControl variant="boxed" size="sm" type="text" readonly value={emailCfg.webhookUrl} aria-label="Inbound email webhook URL" class="font-mono text-xs" />
+                    <div class="space-y-1">
+                      <div class="flex gap-2">
+                        <FieldControl variant="boxed" size="sm" type="text" readonly value={emailCfg.webhookUrl} aria-label="Inbound email webhook URL" class="font-mono text-xs" />
+                        <Button variant="text" size="md" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(emailCfg.webhookUrl, 'email')}>
+                          {mcpCopied === 'email' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                        </Button>
+                      </div>
+                      <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
+                    </div>
                   {:else if emailCfg.tokenPrefix}
                     <p class="font-mono text-xs text-ink-soft">Token: {emailCfg.tokenPrefix}… ({emailCfg.webhookBase}/&lt;token&gt;)</p>
                   {/if}
@@ -1645,6 +1752,16 @@
                 </div>
               {/if}
             </div>
+            {#if confirmingEmailRotate}
+              <ConfirmModal
+                danger={true}
+                title={$locale === 'ru' ? 'Обновить токен Email-to-Note?' : 'Rotate Email-to-Note webhook?'}
+                message={$locale === 'ru' ? 'Старый адрес вебхука перестанет принимать письма' : 'The previous webhook URL will stop accepting emails'}
+                confirmLabel={$locale === 'ru' ? 'Обновить' : 'Rotate'}
+                on:confirm={rotateEmailToken}
+                on:cancel={() => { confirmingEmailRotate = false; }}
+              />
+            {/if}
           </Card>
         </section>
 
@@ -1684,10 +1801,10 @@
               </button>
               {#if passwordOpen}
                 <form class="space-y-3 pb-2 pt-3" on:submit|preventDefault={handleChangePassword} data-testid="cloud-password-form">
-                  <div class="grid gap-3 sm:grid-cols-3">
-                    <TextField id="cloud-pw-current" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.currentPassword} bind:value={currentPassword} disabled={passwordBusy} />
-                    <TextField id="cloud-pw-new" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.newPassword} bind:value={newPassword} disabled={passwordBusy} />
-                    <TextField id="cloud-pw-confirm" type="password" variant="boxed" size="sm" label={$localizedText.cloud.settings.confirmPassword} bind:value={confirmNewPassword} disabled={passwordBusy} />
+                  <div class="grid items-end gap-3 md:grid-cols-3">
+                    <PasswordField id="cloud-pw-current" variant="boxed" size="sm" label={$localizedText.cloud.settings.currentPassword} showLabel={$localizedText.cloud.showPassword} bind:value={currentPassword} disabled={passwordBusy} autocomplete="current-password" />
+                    <PasswordField id="cloud-pw-new" variant="boxed" size="sm" label={$localizedText.cloud.settings.newPassword} showLabel={$localizedText.cloud.showPassword} bind:value={newPassword} disabled={passwordBusy} autocomplete="new-password" />
+                    <PasswordField id="cloud-pw-confirm" variant="boxed" size="sm" label={$localizedText.cloud.settings.confirmPassword} showLabel={$localizedText.cloud.showPassword} bind:value={confirmNewPassword} disabled={passwordBusy} autocomplete="new-password" />
                   </div>
                   <div class="flex flex-wrap items-center justify-between gap-3">
                     <Checkbox id="cloud-pw-revoke-others" bind:checked={revokeOthersOnPassword} disabled={passwordBusy}>
@@ -1714,7 +1831,7 @@
                 type="button"
                 data-testid="cloud-disclosure-sessions"
                 aria-expanded={sessionsOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
                 on:click={() => { sessionsOpen = !sessionsOpen; }}
               >
                 <div class="min-w-0">
@@ -1737,9 +1854,9 @@
                       </Button>
                     </div>
                   {/if}
-                  {#if sessions.length === 0}
+                  {#if sessions.length === 0 && !sessionsError}
                     <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.sessionsEmpty}</p>
-                  {:else}
+                  {:else if sessions.length > 0}
                     <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
                       {#each sessions as sess (sess.id)}
                         <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
@@ -1779,7 +1896,7 @@
                   type="button"
                   data-testid="cloud-disclosure-users"
                   aria-expanded={usersOpen}
-                  class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                  class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
                   on:click={() => { usersOpen = !usersOpen; }}
                 >
                   <div class="min-w-0">
@@ -1828,9 +1945,9 @@
 
                     <div class="space-y-2">
                       <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.pendingInvites}</div>
-                      {#if adminInvitations.length === 0}
+                      {#if adminInvitations.length === 0 && !adminError}
                         <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.noPendingInvites}</p>
-                      {:else}
+                      {:else if adminInvitations.length > 0}
                         <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
                           {#each adminInvitations as inv (inv.id)}
                             <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
@@ -1897,18 +2014,26 @@
               </button>
               {#if pushOpen}
                 <div class="space-y-2 pb-2 pt-2">
-                  <div class="flex flex-wrap items-center justify-end gap-2">
-                    {#if pushSubscribed}
-                      <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={pushBusy} on:click={sendPushTest}>
-                        {$locale === 'ru' ? 'Тестовое уведомление' : 'Send test'}
+                  {#if !pushSupported}
+                    <Notice tone="info">
+                      {$locale === 'ru'
+                        ? 'Этот браузер не поддерживает Web Push уведомления'
+                        : 'This browser does not support Web Push notifications'}
+                    </Notice>
+                  {:else}
+                    <div class="flex flex-wrap items-center justify-end gap-2">
+                      {#if pushSubscribed}
+                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={pushBusy} on:click={sendPushTest}>
+                          {$locale === 'ru' ? 'Тестовое уведомление' : 'Send test'}
+                        </Button>
+                      {/if}
+                      <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={pushBusy} loading={pushBusy} on:click={togglePushSubscription}>
+                        {pushSubscribed
+                          ? ($locale === 'ru' ? 'Отключить уведомления' : 'Disable notifications')
+                          : ($locale === 'ru' ? 'Включить уведомления' : 'Enable notifications')}
                       </Button>
-                    {/if}
-                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={pushBusy} loading={pushBusy} on:click={togglePushSubscription}>
-                      {pushSubscribed
-                        ? ($locale === 'ru' ? 'Отключить уведомления' : 'Disable notifications')
-                        : ($locale === 'ru' ? 'Включить уведомления' : 'Enable notifications')}
-                    </Button>
-                  </div>
+                    </div>
+                  {/if}
                   {#if pushStatus}<p class="text-xs text-ink-soft">{pushStatus}</p>{/if}
                   {#if pushError}<Notice tone="danger">{pushError}</Notice>{/if}
                 </div>
@@ -1942,37 +2067,65 @@
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <div class="flex flex-wrap items-center gap-2">
                         <Badge tone="accent">{$locale === 'ru' ? 'Разблокирован' : 'Unlocked'} ({$e2eeSession.fingerprint})</Badge>
-                        <Checkbox id="cloud-e2ee-auto" checked={$e2eeSession.autoEncrypt} on:change={(e) => setE2eeAutoEncrypt(e.target.checked)}>
+                        <Checkbox id="cloud-e2ee-auto" checked={$e2eeSession.autoEncrypt} disabled={e2eeBusy} on:change={(e) => setE2eeAutoEncrypt(e.target.checked)}>
                           {$locale === 'ru' ? 'Шифровать новые заметки' : 'Auto-encrypt new notes'}
                         </Checkbox>
                       </div>
                       <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" on:click={() => { lockE2eeSession(); e2eeStatus = ''; }}>
+                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={() => { lockE2eeSession(); e2eeStatus = ''; }}>
                           {$locale === 'ru' ? 'Заблокировать' : 'Lock key'}
                         </Button>
-                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={batchDecryptAllE2ee}>
+                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} loading={e2eeBusy} on:click={() => { confirmingE2eeAction = 'decrypt'; }}>
                           {$locale === 'ru' ? 'Расшифровать все' : 'Decrypt all notes'}
                         </Button>
-                        <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={batchEncryptAllE2ee}>
+                        <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} loading={e2eeBusy} on:click={() => { confirmingE2eeAction = 'encrypt'; }}>
                           {$locale === 'ru' ? 'Зашифровать все' : 'Encrypt all notes'}
                         </Button>
                       </div>
                     </div>
                   {:else}
-                    <form class="flex flex-wrap items-center justify-end gap-2" on:submit|preventDefault={handleUnlockE2ee}>
+                    <form class="flex flex-wrap items-end justify-end gap-2" on:submit|preventDefault={handleUnlockE2ee}>
                       <div class="min-w-56 flex-1">
-                        <FieldControl variant="boxed" size="sm" type="password" bind:value={e2eePassphrase} placeholder={$locale === 'ru' ? 'Мастер-пароль E2EE' : 'E2EE master passphrase'} class="text-xs" />
+                        <PasswordField
+                          id="cloud-e2ee-passphrase"
+                          variant="boxed"
+                          size="sm"
+                          label={$locale === 'ru' ? 'Мастер-пароль E2EE' : 'E2EE master passphrase'}
+                          showLabel={$localizedText.cloud.showPassword}
+                          bind:value={e2eePassphrase}
+                          disabled={e2eeBusy}
+                          autocomplete="off"
+                        />
                       </div>
-                      <Button variant="primary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" type="submit" disabled={e2eeBusy || !e2eePassphrase}>
+                      <Button variant="primary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" type="submit" disabled={e2eeBusy || !e2eePassphrase} loading={e2eeBusy}>
                         {$locale === 'ru' ? 'Разблокировать ключ' : 'Unlock master key'}
                       </Button>
                     </form>
                   {/if}
+                  {#if e2eeProgress}<p class="text-xs tabular-nums text-ink-soft">{e2eeProgress}</p>{/if}
                   {#if e2eeStatus}<p class="text-xs text-ink-soft">{e2eeStatus}</p>{/if}
                   {#if e2eeError}<Notice tone="danger">{e2eeError}</Notice>{/if}
                 </div>
               {/if}
             </div>
+            {#if confirmingE2eeAction === 'encrypt'}
+              <ConfirmModal
+                title={$locale === 'ru' ? 'Зашифровать все заметки?' : 'Encrypt all notes?'}
+                message={$locale === 'ru' ? 'Все незашифрованные заметки будут зашифрованы текущим мастер-ключом. Без пароля прочитать их невозможно' : 'Every unlocked note will be encrypted with your current master key. Without the passphrase they cannot be read'}
+                confirmLabel={$locale === 'ru' ? 'Зашифровать' : 'Encrypt all'}
+                on:confirm={batchEncryptAllE2ee}
+                on:cancel={() => { confirmingE2eeAction = ''; }}
+              />
+            {:else if confirmingE2eeAction === 'decrypt'}
+              <ConfirmModal
+                danger={true}
+                title={$locale === 'ru' ? 'Расшифровать все заметки?' : 'Decrypt all notes?'}
+                message={$locale === 'ru' ? 'Все E2EE-заметки будут сохранены в обычном виде на сервере' : 'Every E2EE note will be restored to plaintext on the server'}
+                confirmLabel={$locale === 'ru' ? 'Расшифровать' : 'Decrypt all'}
+                on:confirm={batchDecryptAllE2ee}
+                on:cancel={() => { confirmingE2eeAction = ''; }}
+              />
+            {/if}
 
             {#if desktopBridge}
               <div class="space-y-3 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-desktop-section">

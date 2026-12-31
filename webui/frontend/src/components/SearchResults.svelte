@@ -11,6 +11,7 @@
   export let total = 0;
   export let loadingMore = false;
   export let isSearching = false;
+  export let error = '';
   export let mobile = false;
 
   const dispatch = createEventDispatcher();
@@ -48,8 +49,16 @@
     </div>
   {:else if isSearching}
     <PageLoader label={$localizedText.searchResults.searching} />
+  {:else if error}
+    <div class="flex min-h-32 py-8 flex-col items-center justify-center gap-3 px-4 text-center" role="alert" data-testid="search-error">
+      <p class="max-w-md text-sm text-[var(--red-text)]">{error === 'search_failed' ? $localizedText.cloud.errors.network : error}</p>
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => dispatch('retry')}>{$localizedText.cloud.retry}</Button>
+        <Button variant="text" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => dispatch('clear')}>{$localizedText.searchResults.clear}</Button>
+      </div>
+    </div>
   {:else}
-    <div class="flex h-32 flex-col items-center justify-center gap-3 px-4 text-center" role="status">
+    <div class="flex min-h-32 py-8 flex-col items-center justify-center gap-3 px-4 text-center" role="status">
       <span class="text-xs uppercase opacity-70 tracking-[0.12em]">{$localizedText.searchResults.noResults}</span>
       <p class="max-w-md text-sm text-[var(--text-secondary)]">{$localizedText.searchResults.noResultsHint}</p>
       <Button variant="text" size="md"

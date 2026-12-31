@@ -113,19 +113,128 @@ function splitTableCells(line) {
   return String(line).trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 }
 
+function plainHeadingText(raw) {
+  return String(raw ?? '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/[`*_~==]+/g, '')
+    .trim();
+}
+
+export function resolveNoteTitle(content, notePath = '') {
+  const fm = parseFrontmatter(content ?? '');
+  if (fm.title) return String(fm.title).trim();
+  const body = splitFrontmatter(String(content ?? '')).body;
+  const firstNonEmpty = body.split(/\r?\n/).find((line) => line.trim() !== '');
+  const h1 = firstNonEmpty ? /^#\s+(.+)$/.exec(firstNonEmpty.trim()) : null;
+  if (h1) {
+    const heading = plainHeadingText(h1[1]);
+    if (heading) return heading;
+  }
+  return String(notePath ?? '').split('/').pop().replace(/\.md$/i, '') || 'Monos';
+}
+
+export function stripLeadingH1(content, title = '') {
+  const body = splitFrontmatter(String(content ?? '')).body;
+  const lines = body.split(/\r?\n/);
+  const firstIdx = lines.findIndex((line) => line.trim() !== '');
+  if (firstIdx === -1) return body;
+  const h1 = /^#\s+(.+)$/.exec(lines[firstIdx].trim());
+  if (!h1) return body;
+  const heading = plainHeadingText(h1[1]).toLowerCase();
+  const wanted = String(title ?? '').trim().toLowerCase();
+  if (wanted && heading !== wanted) return body;
+  return lines.slice(firstIdx + 1).join('\n');
+}
+
+export function renderMetaBar(content) {
+  const fm = parseFrontmatter(content ?? '');
+  const extras = parseNoteExtras(content ?? '');
+  const parts = [];
+  if (fm.category) {
+    parts.push(`<span class="meta-pill">${escapeHtml(fm.category)}</span>`);
+  }
+  if (Array.isArray(fm.tags) && fm.tags.length > 0) {
+    for (const tag of fm.tags) {
+      parts.push(`<span class="meta-pill meta-tag">#${escapeHtml(tag)}</span>`);
+    }
+  }
+  if (extras.sourceUrl) {
+    try {
+      const u = new URL(String(extras.sourceUrl));
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        parts.push(`<a class="meta-pill meta-link" href="${escapeHtml(u.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(u.hostname)}</a>`);
+      }
+    } catch { /* ignore invalid source URL */ }
+  }
+  return parts.length ? `<div class="meta">${parts.join('')}</div>` : '';
+}
+
+const CALLOUT_TONES = {
+  tip: 'tip',
+  hint: 'tip',
+  important: 'tip',
+  success: 'tip',
+  warning: 'warning',
+  caution: 'warning',
+  attention: 'warning',
+  danger: 'danger',
+  error: 'danger',
+  bug: 'danger',
+  failure: 'danger',
+  note: 'note',
+  info: 'note',
+  todo: 'note',
+  abstract: 'note',
+  summary: 'note',
+  example: 'note',
+  question: 'note',
+  faq: 'note',
+  quote: 'note',
+};
+
 export function markdownToSafeHtml(content, options = {}) {
   const withoutFm = splitFrontmatter(String(content ?? '')).body;
   const lines = withoutFm.split(/\r?\n/);
   const html = [];
   let inCode = false;
+  let codeLines = [];
   let listTag = '';
-  let inQuote = false;
+  let quoteLines = [];
 
   const closeList = () => {
-    if (listTag) { html.push(`</${listTag}>`); listTag = ''; }
+    if (!listTag) return;
+    html.push(listTag === 'ol' ? '</ol>' : '</ul>');
+    listTag = '';
   };
   const closeQuote = () => {
-    if (inQuote) { html.push('</blockquote>'); inQuote = false; }
+    if (quoteLines.length === 0) return;
+    const block = quoteLines;
+    quoteLines = [];
+    const callout = /^\[!([a-zA-Z]+)\]([+-])?(?:\s+(.*))?$/.exec(block[0].trim());
+    if (callout) {
+      const rawKind = callout[1].toLowerCase();
+      const tone = CALLOUT_TONES[rawKind] || 'note';
+      const fold = callout[2] || '';
+      const heading = callout[3]?.trim() || `${callout[1].charAt(0).toUpperCase()}${callout[1].slice(1)}`;
+      const innerMd = block.slice(1).join('\n');
+      const innerHtml = innerMd.trim() ? markdownToSafeHtml(innerMd, options) : '';
+      if (fold === '+' || fold === '-') {
+        const openAttr = fold === '+' ? ' open' : '';
+        html.push(`<details class="callout callout-${tone}"${openAttr}><summary class="callout-title">${escapeHtml(heading)}</summary>${innerHtml ? `<div class="callout-body">${innerHtml}</div>` : ''}</details>`);
+      } else {
+        html.push(`<div class="callout callout-${tone}"><div class="callout-title">${escapeHtml(heading)}</div>${innerHtml ? `<div class="callout-body">${innerHtml}</div>` : ''}</div>`);
+      }
+      return;
+    }
+    html.push(`<blockquote>${block.map((l) => `<p>${inlineFormat(l, options)}</p>`).join('\n')}</blockquote>`);
+  };
+  const closeCode = () => {
+    if (!inCode) return;
+    html.push(`<pre><code>${codeLines.join('\n')}</code></pre>`);
+    codeLines = [];
+    inCode = false;
   };
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -133,12 +242,16 @@ export function markdownToSafeHtml(content, options = {}) {
     if (/^```/.test(line.trim())) {
       closeList();
       closeQuote();
-      if (!inCode) { html.push('<pre><code>'); inCode = true; }
-      else { html.push('</code></pre>'); inCode = false; }
+      if (!inCode) {
+        inCode = true;
+        codeLines = [];
+      } else {
+        closeCode();
+      }
       continue;
     }
     if (inCode) {
-      html.push(`${escapeHtml(line)}\n`);
+      codeLines.push(escapeHtml(line));
       continue;
     }
 
@@ -147,7 +260,7 @@ export function markdownToSafeHtml(content, options = {}) {
       closeList();
       closeQuote();
       const header = splitTableCells(line);
-      html.push('<table><thead><tr>');
+      html.push('<div class="table-wrap"><table><thead><tr>');
       for (const cell of header) html.push(`<th>${inlineFormat(cell, options)}</th>`);
       html.push('</tr></thead><tbody>');
       i += 2;
@@ -159,7 +272,7 @@ export function markdownToSafeHtml(content, options = {}) {
         i += 1;
       }
       i -= 1;
-      html.push('</tbody></table>');
+      html.push('</tbody></table></div>');
       continue;
     }
 
@@ -182,17 +295,16 @@ export function markdownToSafeHtml(content, options = {}) {
     const quote = /^>\s?(.*)$/.exec(line);
     if (quote) {
       closeList();
-      if (!inQuote) { html.push('<blockquote>'); inQuote = true; }
-      html.push(`<p>${inlineFormat(quote[1], options)}</p>`);
+      quoteLines.push(quote[1]);
       continue;
     }
     closeQuote();
 
     const task = /^[-*]\s+\[([ xX])\]\s+(.+)$/.exec(line);
     if (task) {
-      if (listTag !== 'ul') { closeList(); html.push('<ul class="tasks">'); listTag = 'ul'; }
+      if (listTag !== 'tasks') { closeList(); html.push('<ul class="tasks">'); listTag = 'tasks'; }
       const checked = task[1].toLowerCase() === 'x';
-      html.push(`<li class="task"><input type="checkbox" disabled${checked ? ' checked' : ''}> <span>${inlineFormat(task[2], options)}</span></li>`);
+      html.push(`<li class="task"><input type="checkbox" disabled${checked ? ' checked' : ''}><span>${inlineFormat(task[2], options)}</span></li>`);
       continue;
     }
 
@@ -219,7 +331,7 @@ export function markdownToSafeHtml(content, options = {}) {
   }
   closeList();
   closeQuote();
-  if (inCode) html.push('</code></pre>');
+  closeCode();
   return html.join('\n');
 }
 
@@ -252,13 +364,13 @@ export function wrapDocument(title, bodyHtml, {
 } = {}) {
   const printHint = autoPrint ? '<p class="print-note">Print / Save as PDF (Ctrl+P / Cmd+P)</p>' : '';
   const bodyCss = rawLayout
-    ? 'body { font-family: Georgia, "Times New Roman", serif; margin: 0; padding: 0; color: var(--pub-text); background: var(--pub-bg); line-height: 1.65; }'
-    : 'body { font-family: Georgia, "Times New Roman", serif; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.5rem; color: var(--pub-text); background: var(--pub-bg); line-height: 1.65; }';
+    ? 'body { font-family: var(--pub-font-sans); margin: 0; padding: 0; color: var(--pub-text); background: var(--pub-bg); line-height: 1.65; }'
+    : 'body { font-family: var(--pub-font-sans); max-width: 48rem; margin: 2.5rem auto; padding: 0 1.5rem; color: var(--pub-text); background: var(--pub-bg); line-height: 1.65; }';
   const themeInput = themeToggle
     ? '<input id="monos-theme-toggle" class="monos-theme-checkbox" type="checkbox" aria-label="Toggle theme">'
     : '';
   const inlineThemeBtn = themeToggle && !rawLayout
-    ? `<div class="pub-topbar"><label class="pub-theme-label" for="monos-theme-toggle">${escapeHtml(themeToggleLabel)}</label></div>`
+    ? `<div class="pub-topbar"><span class="pub-brand-mark">Monos</span><label class="pub-theme-label" for="monos-theme-toggle">${escapeHtml(themeToggleLabel)}</label></div>`
     : '';
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}">
@@ -268,7 +380,9 @@ export function wrapDocument(title, bodyHtml, {
 <title>${escapeHtml(title)}</title>${renderMetaTags(meta)}
 <style>
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
+    --pub-font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --pub-font-serif: Georgia, "Times New Roman", serif;
     --pub-bg: #fbf8f1;
     --pub-surface: #f2ece0;
     --pub-surface-hover: #e8dfd0;
@@ -276,14 +390,23 @@ export function wrapDocument(title, bodyHtml, {
     --pub-border: #ddd3c2;
     --pub-text: #2a241f;
     --pub-text-strong: #1c1714;
-    --pub-muted: #756b62;
-    --pub-accent: #b55319;
+    --pub-muted: #665d55;
+    --pub-accent: #a64a15;
+    --pub-accent-ink: #ffffff;
+    --pub-danger: #a62622;
+    --pub-tip-bg: #eef4ec;
+    --pub-tip-border: #4d7c4f;
+    --pub-warn-bg: #faf2df;
+    --pub-warn-border: #a67115;
+    --pub-danger-bg: #faeae8;
+    --pub-danger-border: #a62622;
     --pub-code: #f2ece0;
     --pub-mark: #f7e3a1;
     --pub-mark-text: #2a241f;
   }
   @media (prefers-color-scheme: dark) {
     :root {
+      color-scheme: dark;
       --pub-bg: #1f1d1a;
       --pub-surface: #282521;
       --pub-surface-hover: #332f29;
@@ -291,14 +414,23 @@ export function wrapDocument(title, bodyHtml, {
       --pub-border: #3d372f;
       --pub-text: #ebe3d3;
       --pub-text-strong: #f6f0e4;
-      --pub-muted: #a99d8d;
-      --pub-accent: #e08a4b;
+      --pub-muted: #b0a493;
+      --pub-accent: #e59356;
+      --pub-accent-ink: #1c1714;
+      --pub-danger: #f0897d;
+      --pub-tip-bg: #232d22;
+      --pub-tip-border: #78a87a;
+      --pub-warn-bg: #322a1b;
+      --pub-warn-border: #d9a441;
+      --pub-danger-bg: #352321;
+      --pub-danger-border: #e5796d;
       --pub-code: #2c2823;
       --pub-mark: #5b4922;
       --pub-mark-text: #f7ead0;
     }
   }
   :root:has(#monos-theme-toggle:checked) {
+    color-scheme: dark;
     --pub-bg: #1f1d1a;
     --pub-surface: #282521;
     --pub-surface-hover: #332f29;
@@ -306,14 +438,23 @@ export function wrapDocument(title, bodyHtml, {
     --pub-border: #3d372f;
     --pub-text: #ebe3d3;
     --pub-text-strong: #f6f0e4;
-    --pub-muted: #a99d8d;
-    --pub-accent: #e08a4b;
+    --pub-muted: #b0a493;
+    --pub-accent: #e59356;
+    --pub-accent-ink: #1c1714;
+    --pub-danger: #f0897d;
+    --pub-tip-bg: #232d22;
+    --pub-tip-border: #78a87a;
+    --pub-warn-bg: #322a1b;
+    --pub-warn-border: #d9a441;
+    --pub-danger-bg: #352321;
+    --pub-danger-border: #e5796d;
     --pub-code: #2c2823;
     --pub-mark: #5b4922;
     --pub-mark-text: #f7ead0;
   }
   @media (prefers-color-scheme: dark) {
     :root:has(#monos-theme-toggle:checked) {
+      color-scheme: light;
       --pub-bg: #fbf8f1;
       --pub-surface: #f2ece0;
       --pub-surface-hover: #e8dfd0;
@@ -321,43 +462,84 @@ export function wrapDocument(title, bodyHtml, {
       --pub-border: #ddd3c2;
       --pub-text: #2a241f;
       --pub-text-strong: #1c1714;
-      --pub-muted: #756b62;
-      --pub-accent: #b55319;
+      --pub-muted: #665d55;
+      --pub-accent: #a64a15;
+      --pub-accent-ink: #ffffff;
+      --pub-danger: #a62622;
+      --pub-tip-bg: #eef4ec;
+      --pub-tip-border: #4d7c4f;
+      --pub-warn-bg: #faf2df;
+      --pub-warn-border: #a67115;
+      --pub-danger-bg: #faeae8;
+      --pub-danger-border: #a62622;
       --pub-code: #f2ece0;
       --pub-mark: #f7e3a1;
       --pub-mark-text: #2a241f;
     }
   }
   .monos-theme-checkbox { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .pub-topbar { display: flex; justify-content: flex-end; margin-bottom: 1rem; font-family: ui-sans-serif, system-ui, sans-serif; }
-  .pub-theme-label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none; font-size: 0.8rem; color: var(--pub-muted); border: 1px solid var(--pub-border); background: var(--pub-surface); border-radius: 6px; padding: 0.25rem 0.6rem; }
+  .pub-topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--pub-border); font-family: var(--pub-font-sans); }
+  .pub-brand-mark { font-family: var(--pub-font-serif); font-size: 1.05rem; font-weight: 700; color: var(--pub-text-strong); letter-spacing: -0.01em; }
+  .pub-theme-label { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 2.25rem; box-sizing: border-box; cursor: pointer; user-select: none; font-size: 0.82rem; font-weight: 500; color: var(--pub-text); border: 1px solid var(--pub-border); background: var(--pub-surface); border-radius: 6px; padding: 0.25rem 0.75rem; }
   .pub-theme-label:hover { color: var(--pub-text-strong); background: var(--pub-surface-hover); }
+  body:has(#monos-theme-toggle:focus-visible) .pub-theme-label { outline: 2px solid var(--pub-accent); outline-offset: 2px; }
+  @media (max-width: 640px) {
+    .pub-theme-label { min-height: 2.75rem; padding: 0.4rem 0.9rem; }
+  }
   ${bodyCss}
-  h1, h2, h3, h4 { line-height: 1.25; margin-top: 1.6em; color: var(--pub-text-strong); }
-  h1 { margin-top: 0; font-size: 2rem; }
-  pre { background: var(--pub-code); padding: 1rem; overflow-x: auto; border-radius: 6px; border: 1px solid var(--pub-border); }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--pub-code); padding: 0.1em 0.3em; border-radius: 3px; }
-  pre code { background: none; padding: 0; }
-  blockquote { margin: 1em 0; padding: 0.2em 1em; border-left: 3px solid var(--pub-accent); color: var(--pub-muted); }
+  article, main { overflow-wrap: anywhere; }
+  h1, h2, h3, h4 { font-family: var(--pub-font-serif); line-height: 1.25; margin-top: 1.75em; margin-bottom: 0.6em; color: var(--pub-text-strong); letter-spacing: -0.01em; }
+  h1 { margin-top: 0; font-size: clamp(1.75rem, 3.5vw, 2.25rem); }
+  p { margin: 0.75rem 0; }
+  pre { background: var(--pub-code); padding: 1rem; overflow-x: auto; border-radius: 6px; border: 1px solid var(--pub-border); line-height: 1.5; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; background: var(--pub-code); padding: 0.12em 0.35em; border-radius: 4px; }
+  pre code { background: none; padding: 0; font-size: 0.86em; }
+  blockquote { margin: 1.25em 0; padding: 0.25em 1em; border-left: 3px solid var(--pub-accent); color: var(--pub-muted); }
+  .callout { margin: 1.25rem 0; padding: 0.85rem 1rem; border-radius: 6px; border: 1px solid var(--pub-border); border-left: 4px solid var(--pub-accent); background: var(--pub-surface); }
+  .callout-tip { border-left-color: var(--pub-tip-border); background: var(--pub-tip-bg); }
+  .callout-warning { border-left-color: var(--pub-warn-border); background: var(--pub-warn-bg); }
+  .callout-danger { border-left-color: var(--pub-danger-border); background: var(--pub-danger-bg); }
+  .callout-title { font-family: var(--pub-font-sans); font-size: 0.9rem; font-weight: 700; color: var(--pub-text-strong); }
+  summary.callout-title { cursor: pointer; }
+  .callout-body { margin-top: 0.45rem; }
+  .callout-body > :first-child { margin-top: 0; }
+  .callout-body > :last-child { margin-bottom: 0; }
   img { max-width: 100%; height: auto; border-radius: 6px; margin: 0.75rem 0; }
-  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.95em; }
-  th, td { border: 1px solid var(--pub-border); padding: 0.45rem 0.7rem; text-align: left; }
-  th { background: var(--pub-surface); }
-  ul.tasks { list-style: none; padding-left: 0.4rem; }
-  li.task input { margin-right: 0.4rem; }
-  hr { border: 0; border-top: 1px solid var(--pub-border); margin: 1.8rem 0; }
-  a { color: var(--pub-accent); }
-  mark { background: var(--pub-mark); color: var(--pub-mark-text); padding: 0 0.15em; border-radius: 2px; }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 1.15rem 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.93em; }
+  th, td { border: 1px solid var(--pub-border); padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+  th { background: var(--pub-surface); color: var(--pub-text-strong); font-weight: 600; white-space: nowrap; }
+  ul.tasks { list-style: none; padding-left: 0; }
+  li.task { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0.35rem 0; }
+  li.task input { margin: 0.3rem 0 0; flex-shrink: 0; accent-color: var(--pub-accent); }
+  li.task input:checked + span { text-decoration: line-through; color: var(--pub-muted); }
+  hr { border: 0; border-top: 1px solid var(--pub-border); margin: 2rem 0; }
+  a { color: var(--pub-accent); text-underline-offset: 2px; }
+  mark { background: var(--pub-mark); color: var(--pub-mark-text); padding: 0 0.15em; border-radius: 3px; }
   .wiki { text-decoration: underline dotted; }
   .note-section { page-break-after: always; }
   .note-section:last-child { page-break-after: auto; }
-  .meta { color: var(--pub-muted); font-size: 0.85em; margin-bottom: 1.5rem; font-family: ui-sans-serif, system-ui, sans-serif; }
-  .share-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--pub-border); color: var(--pub-muted); font-size: 0.8em; font-family: ui-sans-serif, system-ui, sans-serif; }
-  .print-note { font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.8em; color: var(--pub-muted); margin-bottom: 1.5rem; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; color: var(--pub-muted); font-size: 0.82rem; margin: -0.15rem 0 1.5rem; font-family: var(--pub-font-sans); }
+  .meta-pill { display: inline-flex; align-items: center; padding: 0.18rem 0.55rem; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-surface); color: var(--pub-text); text-decoration: none; }
+  .meta-tag { color: var(--pub-muted); }
+  .meta-link { color: var(--pub-accent); }
+  .meta-link:hover { background: var(--pub-surface-hover); }
+  .pub-card { max-width: 24rem; margin: 4rem auto; padding: 1.5rem; border: 1px solid var(--pub-border); border-radius: 10px; background: var(--pub-surface); font-family: var(--pub-font-sans); }
+  .pub-card h1 { font-size: 1.35rem; margin: 0 0 0.6rem; }
+  .pub-card p { color: var(--pub-muted); font-size: 0.92rem; margin: 0 0 1rem; }
+  .pub-card .pub-error { color: var(--pub-danger); font-weight: 500; }
+  .pub-card label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--pub-text-strong); margin-bottom: 0.35rem; }
+  .pub-card input[type="password"] { width: 100%; box-sizing: border-box; min-height: 2.75rem; padding: 0.55rem 0.75rem; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text); border-radius: 6px; margin-bottom: 0.85rem; font-size: 1rem; }
+  .pub-card input[type="password"]:focus-visible { outline: 2px solid var(--pub-accent); outline-offset: 1px; }
+  .pub-card button { width: 100%; min-height: 2.75rem; padding: 0.6rem 1rem; border: 0; border-radius: 6px; background: var(--pub-accent); color: var(--pub-accent-ink); font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+  .pub-card button:focus-visible { outline: 2px solid var(--pub-text-strong); outline-offset: 2px; }
+  .share-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--pub-border); color: var(--pub-muted); font-size: 0.82rem; font-family: var(--pub-font-sans); }
+  .print-note { font-family: var(--pub-font-sans); font-size: 0.82rem; color: var(--pub-muted); margin-bottom: 1.5rem; }
   @media print {
     body { background: #ffffff; color: #111111; max-width: none; margin: 0; padding: 0; }
     .print-note, .share-footer, .pub-topbar, .pub-theme-label { display: none; }
     pre { white-space: pre-wrap; }
+    .callout { break-inside: avoid; }
   }
   ${extraCss}
 </style>
@@ -369,22 +551,18 @@ ${themeInput}${inlineThemeBtn}${topActionHtml}${printHint}${bodyHtml}${footer ? 
 }
 
 export function renderPrintableNote(note, options = {}) {
-  const fm = parseFrontmatter(note.content ?? '');
-  const extras = parseNoteExtras(note.content ?? '');
-  const title = fm.title || note.path.split('/').pop().replace(/\.md$/i, '');
-  const metaParts = [];
-  if (fm.category) metaParts.push(fm.category);
-  if (fm.tags?.length) metaParts.push(fm.tags.map((t) => `#${t}`).join(' '));
-  if (extras.sourceUrl) metaParts.push(extras.sourceUrl);
-  const body = `<article><h1>${escapeHtml(title)}</h1>${metaParts.length ? `<div class="meta">${escapeHtml(metaParts.join('  '))}</div>` : ''}${markdownToSafeHtml(note.content, options)}</article>`;
+  const title = resolveNoteTitle(note.content, note.path);
+  const metaBar = renderMetaBar(note.content);
+  const bodyHtml = markdownToSafeHtml(stripLeadingH1(note.content, title), options);
+  const body = `<article><h1>${escapeHtml(title)}</h1>${metaBar}${bodyHtml}</article>`;
   return wrapDocument(title, body, options);
 }
 
 export function renderPrintableTree(notes, title = 'Monos Cloud', options = {}) {
   const sections = notes.map((note) => {
-    const fm = parseFrontmatter(note.content ?? '');
-    const noteTitle = fm.title || note.path.split('/').pop().replace(/\.md$/i, '');
-    return `<section class="note-section"><h1>${escapeHtml(noteTitle)}</h1><div class="meta">${escapeHtml(note.path)}</div>${markdownToSafeHtml(note.content, options)}</section>`;
+    const noteTitle = resolveNoteTitle(note.content, note.path);
+    const bodyHtml = markdownToSafeHtml(stripLeadingH1(note.content, noteTitle), options);
+    return `<section class="note-section"><h1>${escapeHtml(noteTitle)}</h1><div class="meta"><span class="meta-pill">${escapeHtml(note.path)}</span></div>${bodyHtml}</section>`;
   }).join('\n');
   return wrapDocument(title, sections, options);
 }

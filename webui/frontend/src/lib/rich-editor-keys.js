@@ -20,7 +20,7 @@
  *   `close-slash`, `slash-step-down`, `slash-step-up`, `slash-execute`, `open-slash`;
  *   null when the editor should handle the key itself
  */
-export function editorKeydownAction({ key, wikiOpen = false, slashOpen = false, metaKey = false, ctrlKey = false, altKey = false }) {
+export function editorKeydownAction({ key, wikiOpen = false, slashOpen = false, metaKey = false, ctrlKey = false, altKey = false, inCodeBlock = false }) {
   if (wikiOpen) {
     if (key === 'Escape') return 'close-wiki';
     if (key === 'ArrowDown') return 'wiki-step-down';
@@ -35,7 +35,7 @@ export function editorKeydownAction({ key, wikiOpen = false, slashOpen = false, 
     if (key === 'Enter' || key === 'Tab') return 'slash-execute';
   }
 
-  if (key === '/' && !metaKey && !ctrlKey && !altKey) return 'open-slash';
+  if (key === '/' && !metaKey && !ctrlKey && !altKey && !inCodeBlock) return 'open-slash';
   return null;
 }
 

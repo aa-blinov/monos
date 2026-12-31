@@ -41,6 +41,9 @@ function registerTreeRefs(node, adapter) {
   if (Array.isArray(node.items)) {
     for (const item of node.items) registerTreeRefs(item, adapter);
   }
+  if (Array.isArray(node.pinned)) {
+    for (const item of node.pinned) registerTreeRefs(item, adapter);
+  }
 }
 
 export const loadTreeData = async () => {
@@ -110,9 +113,15 @@ export const loadTagsRequest = () => {
   return get('/api/tags');
 };
 
-export const loadDirectoriesRequest = () => {
+export const loadDirectoriesRequest = async () => {
   const cloud = cloudRuntimeFor('tree.read');
-  if (cloud) return cloud.adapter.cloudGet('/api/cloud/directories');
+  if (cloud) {
+    const dirs = await cloud.adapter.cloudGet('/api/cloud/directories');
+    const normalized = (Array.isArray(dirs) ? dirs : [])
+      .map((d) => String(d ?? '').replace(/^notes\/?/, '').replace(/\/+$/, ''))
+      .filter(Boolean);
+    return ['', ...Array.from(new Set(normalized))];
+  }
   return get('/api/directories');
 };
 

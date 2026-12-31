@@ -128,6 +128,9 @@ export function createLoadLifecycle(deps) {
           deps.setDisplayedFile({ ...deps.getCurrentFile() });
           deps.dispatchOpened(filePath);
           deps.focusNoteBodyIf(filePath);
+          if (typeof deps.loadCloudConnections === 'function') {
+            void deps.loadCloudConnections(current.ref ?? current, requestId, filePath);
+          }
           return;
         }
 

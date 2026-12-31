@@ -69,7 +69,10 @@ export const loadFileContent = (ref) => {
 export const loadFileInfo = (ref) => {
   const runtime = getVaultRuntime();
   if (runtime?.mode === 'cloud') {
-    return runtime.adapter.readNote(ref).then((snapshot) => snapshot?.info ?? null);
+    const id = typeof ref === 'string' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)
+      ? runtime.adapter.requireResolvedId(ref)
+      : ref;
+    return runtime.adapter.readNote(id).then((snapshot) => snapshot?.info ?? null);
   }
   return get('/api/file-info', { path: localPathOf(ref) });
 };
@@ -104,6 +107,7 @@ export const loadNeighborsRequest = async (ref) => {
   if (cloud) {
     const id = cloud.adapter.requireResolvedId(ref);
     const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/neighbors`);
+    registerCloudItems(cloud.adapter, data?.nodes);
     registerCloudItems(cloud.adapter, data?.backlinks);
     registerCloudItems(cloud.adapter, data?.outgoing);
     registerCloudItems(cloud.adapter, data?.related);

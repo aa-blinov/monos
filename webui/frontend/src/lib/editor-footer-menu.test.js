@@ -210,7 +210,11 @@ test('runFooterMenuPick: якорная панель якорь ставится
 
   calls.length = 0;
   runFooterMenuPick('color', actions);
-  assert.deepEqual(calls, [['closeMenu'], ['togglePanel', 'color']]);
+  assert.deepEqual(calls, [['closeMenu'], ['anchorPanel', 'color'], ['togglePanel', 'color']]);
+
+  calls.length = 0;
+  runFooterMenuPick('related', actions);
+  assert.deepEqual(calls, [['closeMenu'], ['togglePanel', 'related']]);
 });
 
 test('runFooterMenuPick: сырой режим сначала отдаёт разметку редактора, потом переключается', () => {

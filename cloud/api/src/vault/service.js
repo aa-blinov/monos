@@ -1854,6 +1854,7 @@ export function createVaultService({
         tracked: true,
         revisions: versions.map((v) => ({
           sha: v.version,
+          short: String(v.version || '').slice(0, 8),
           version: v.version,
           date: new Date(v.createdAt).toISOString(),
           message: v.summary || 'edited',
@@ -1876,7 +1877,34 @@ export function createVaultService({
         if (!lockSession) throw lockedError();
         content = readWithSession(content, lockSession);
       }
-      return { version, content };
+      const curObj = await objects.getVersion({ vaultId, noteId, version: existing.currentVersion });
+      let currentContent = curObj?.content ?? '';
+      if (isLockedNote(currentContent)) {
+        const lockSession = sessionKey ? await repo.getLockSession?.({ sessionKey, vaultId, noteId }) : null;
+        if (lockSession) currentContent = readWithSession(currentContent, lockSession);
+      }
+      const changed = content !== currentContent;
+      let diff = '';
+      if (changed) {
+        const oldLines = content.split(/\r?\n/);
+        const newLines = currentContent.split(/\r?\n/);
+        const diffLines = [`--- revision ${String(version).slice(0, 8)}`, '+++ current'];
+        let prefix = 0;
+        while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix += 1;
+        let oldEnd = oldLines.length - 1;
+        let newEnd = newLines.length - 1;
+        while (oldEnd >= prefix && newEnd >= prefix && oldLines[oldEnd] === newLines[newEnd]) { oldEnd -= 1; newEnd -= 1; }
+        const ctxStart = Math.max(0, prefix - 2);
+        const oldCtxEnd = Math.min(oldLines.length - 1, oldEnd + 2);
+        const newCtxEnd = Math.min(newLines.length - 1, newEnd + 2);
+        diffLines.push(`@@ -${ctxStart + 1},${Math.max(0, oldCtxEnd - ctxStart + 1)} +${ctxStart + 1},${Math.max(0, newCtxEnd - ctxStart + 1)} @@`);
+        for (let i = ctxStart; i < prefix; i += 1) diffLines.push(` ${oldLines[i]}`);
+        for (let i = prefix; i <= oldEnd; i += 1) diffLines.push(`-${oldLines[i]}`);
+        for (let i = prefix; i <= newEnd; i += 1) diffLines.push(`+${newLines[i]}`);
+        for (let i = oldEnd + 1; i <= oldCtxEnd; i += 1) diffLines.push(` ${oldLines[i]}`);
+        diff = diffLines.join('\n');
+      }
+      return { version, content, changed, diff };
     },
 
     async restoreHistoryRevision({ userId, noteId, version, sessionKey = '' }) {

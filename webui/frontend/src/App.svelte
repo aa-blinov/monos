@@ -35,7 +35,7 @@ import { get } from 'svelte/store';
   import TitleBar from './components/TitleBar.svelte';
   import { startPreferenceSync, flushPreferences } from './lib/stores/persisted.js';
   import { isSupportedLocale, localizedText, locale } from './lib/strings.js';
-  import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
+  import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
   import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentLoaded, homeRecentError, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
 import { pickAndImport } from './lib/backup.js';
@@ -320,7 +320,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
 
     if (!localMode && !isTypingTarget && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      const hasOpenDialog = Boolean(showCreateNoteModal || $commandPaletteOpen || folderShareModal);
+      const hasOpenDialog = Boolean(
+        showCreateNoteModal
+        || $commandPaletteOpen
+        || folderShareModal
+        || (typeof document !== 'undefined' && document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')),
+      );
       if (!hasOpenDialog && (e.key === '[' || e.code === 'BracketLeft') && caps.tree) {
         pendingGoAt = 0;
         e.preventDefault();
@@ -392,9 +397,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       sidebarComponent?.startSync?.();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && key === 'n' && !e.shiftKey && !e.altKey) {
+    if (caps.create && (e.metaKey || e.ctrlKey) && key === 'n' && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       openNewNoteFlow();
+      return;
+    }
+    if (caps.settings && (e.metaKey || e.ctrlKey) && key === ',' && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      void openSettings();
       return;
     }
     if (caps.search && isDashboardRoute && (((e.metaKey || e.ctrlKey) && e.shiftKey && key === 'f') || (!isTypingTarget && key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey))) {
@@ -655,18 +665,22 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     'notePage', 'tasks', 'inbox', 'shared', 'trash', 'properties', 'favorites', 'attachments', 'map',
   ]);
   let loadedViews = {};
+  let viewLoadError = '';
   const pendingViews = new Map();
 
   function ensureView(key) {
     if (!key || loadedViews[key] || pendingViews.has(key)) return;
     const loader = VIEW_LOADERS[key];
     if (!loader) return;
+    viewLoadError = '';
     const flight = loader()
       .then((mod) => {
         loadedViews = { ...loadedViews, [key]: mod.default };
+        if (viewLoadError === key) viewLoadError = '';
       })
       .catch((err) => {
         console.error(`Failed to load view "${key}":`, err);
+        viewLoadError = key;
       })
       .finally(() => {
         pendingViews.delete(key);
@@ -787,9 +801,15 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       stopNoteChanges = listenForCloudEvents({
         onChanged: (event) => {
           if (event?.kind === 'due_reminder') {
-            showNotice(`${event.title || 'Reminder'} (${String(event.due || '').replace('T', ' ')})`);
+            const reminderTitle = event.title || ($locale === 'ru' ? 'Напоминание' : 'Reminder');
+            const dueText = String(event.due || '').replace('T', ' ');
+            showNotice(dueText ? `${reminderTitle} (${dueText})` : reminderTitle);
             if (typeof Notification === 'function' && Notification.permission === 'granted') {
-              try { new Notification(event.title || 'Monos Reminder', { body: `Due: ${String(event.due || '').replace('T', ' ')}` }); } catch { /* ignore */ }
+              try {
+                new Notification(event.title || ($locale === 'ru' ? 'Напоминание Monos' : 'Monos Reminder'), {
+                  body: dueText ? `${$locale === 'ru' ? 'Срок' : 'Due'}: ${dueText}` : '',
+                });
+              } catch { /* ignore */ }
             }
           } else if (event?.kind === 'notifications_changed') {
             void refreshCloudNotifications();
@@ -859,7 +879,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (!localMode && caps.settings) {
       try {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        if (tz) saveCloudPreference({ timeZone: tz });
+        if (tz) void sendPreferences({ timeZone: tz });
       } catch { /* ignore */ }
     }
     searchUrlReady.set(true);
@@ -988,7 +1008,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   function openCreatedNote(data, fallbackTitle) {
     // The created ref keeps its identity (id, portablePath); a Local path-only
     // answer stays compatible through toNavRef.
-    const ref = toNavRef(data ? { ...data, name: data.name || fallbackTitle } : null, localMode);
+    const resolved = data && !data.id && !localMode && data.path
+      ? { ...data, id: vault.adapter.resolveNoteId?.(data.path) }
+      : data;
+    const ref = toNavRef(resolved ? { ...resolved, name: resolved.name || fallbackTitle } : null, localMode);
     if (!ref) return;
     handleNavigate({ detail: ref });
   }
@@ -1087,8 +1110,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     }));
   }
   // Also when the board's own list arrives: an answer that was in flight during a pin carries the old marks.
-  // Gated by localMode: persisted Local pins must never rewrite Cloud board refs.
-  $: if (localMode && $pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
+  // Gated by localMode or notes.pins so unprivileged Cloud slices never rewrite board refs from Local pin state.
+  $: if ((localMode || caps.pins) && $pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
 
   function promoteRecentNote(note) {
     // Identity keyed by the ref id; a Local path-only event (quick note)
@@ -1784,7 +1807,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           sidebarOpen={$sidebarOpen}
           showCloudAccount={!sidebarShowsAccountMenu}
           newFolderInHeader={isDashboardRoute && isPhone && caps.tree && localMode}
-          newNoteInHeader={isDashboardRoute && isPhone && caps.create}
+          newNoteInHeader={isDashboardRoute && isPhone && caps.create && $homeRecentNotes.length === 0}
           on:newFolder={() => sidebarComponent?.openNewFolder?.()}
           on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
@@ -1793,7 +1816,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         />
         {/if}
       <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none">
-        {#if !activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2}
+        {#if !activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2 && !$menuState.focus}
           <NoteTabBar
             activeId={noteRouteParam(routePath) || ''}
             activePath={noteRouteParam(routePath) || ''}
@@ -1801,7 +1824,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             on:close={handleTabClose}
           />
         {/if}
-        {#if activeSearchQuery}
+        {#if viewLoadError && viewLoadError === activeViewKey}
+          <div class="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-8 text-center" role="alert" data-testid="view-load-error">
+            <p class="max-w-sm text-sm text-[var(--text-secondary)]">{$localizedText.cloud.errors.network}</p>
+            <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => ensureView(viewLoadError)}>{$localizedText.cloud.retry}</Button>
+          </div>
+        {:else if activeSearchQuery}
           {#if loadedViews.searchResults}
             <svelte:component
               this={loadedViews.searchResults}
@@ -1811,10 +1839,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               total={$searchTotal}
               loadingMore={$searchLoadingMore}
               isSearching={$isSearching}
+              error={$searchError}
               mobile={isMobile}
               on:openResult={(e) => handleNavigate({ detail: e.detail })}
               on:reveal={revealInTree}
               on:clear={clearSearch}
+              on:retry={() => runSearch(activeSearchQuery)}
               on:loadMore={loadMoreSearch}
             />
           {:else}
@@ -2103,10 +2133,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     {#await import('./components/SavedSearchesPanel.svelte') then savedSearchesModule}
       <svelte:component
         this={savedSearchesModule.default}
-        open={savedSearchPanelOpen}
+        bind:open={savedSearchPanelOpen}
         currentQuery={pendingSearchQuery}
         on:run={runSavedSearch}
         on:saved={() => { pendingSearchQuery = ''; }}
+        on:close={() => { savedSearchPanelOpen = false; }}
       />
     {/await}
   {/if}
@@ -2115,8 +2146,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     {#await import('./components/TagPanel.svelte') then tagPanelModule}
       <svelte:component
         this={tagPanelModule.default}
-        open={tagPanelOpen}
+        bind:open={tagPanelOpen}
         on:select={searchByTag}
+        on:close={() => { tagPanelOpen = false; }}
         on:changed={() => { if (headerComponent?.loadTags) headerComponent.loadTags(); if (sidebarComponent?.loadTree) sidebarComponent.loadTree(); }}
       />
     {/await}

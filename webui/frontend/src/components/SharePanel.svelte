@@ -62,6 +62,13 @@
         publishFolder: 'Опубликовать или открыть весь раздел',
         publicLinkHint: 'Создаст публичную ссылку только для чтения',
         moreOptions: 'Дополнительные параметры',
+        errLoad: 'Не удалось загрузить настройки доступа',
+        errAdd: 'Не удалось открыть доступ',
+        errUpdate: 'Не удалось обновить права',
+        errRemove: 'Не удалось отозвать доступ',
+        errInvite: 'Не удалось отправить приглашение',
+        errCreate: 'Не удалось создать ссылку',
+        errRevoke: 'Не удалось удалить ссылку',
       }
     : {
         title: 'Share note',
@@ -88,6 +95,13 @@
         publishFolder: 'Share or publish entire section',
         publicLinkHint: 'Creates a read-only public link',
         moreOptions: 'More options',
+        errLoad: 'Failed to load share state',
+        errAdd: 'Failed to share note',
+        errUpdate: 'Failed to update access',
+        errRemove: 'Failed to remove collaborator',
+        errInvite: 'Failed to send invitation',
+        errCreate: 'Failed to create share link',
+        errRevoke: 'Failed to revoke share link',
       };
 
   $: permissionOptions = [
@@ -121,7 +135,7 @@
       else shareLang = isRu ? 'ru' : 'en';
       collaborators = Array.isArray(collabRes?.collaborators) ? collabRes.collaborators : [];
     } catch (err) {
-      if (seq === loadSeq) error = err?.body?.detail || err?.message || 'Failed to load share state';
+      if (seq === loadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
       if (seq === loadSeq) loading = false;
     }
@@ -142,11 +156,12 @@
       });
       collabEmail = '';
       await loadShare(noteId);
+      dispatch('collaboratorsChanged', collaborators);
     } catch (err) {
       if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
         inviteCandidateEmail = email;
       }
-      error = err?.body?.detail || err?.message || 'Failed to share note';
+      error = err?.body?.detail || err?.message || labels.errAdd;
     } finally {
       busy = false;
     }
@@ -164,7 +179,7 @@
       );
       collaborators = collaborators.map((c) => (c.id === shareId ? { ...c, permission } : c));
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to update access';
+      error = err?.body?.detail || err?.message || labels.errUpdate;
     } finally {
       busy = false;
     }
@@ -180,8 +195,9 @@
         `/api/cloud/notes/${encodeURIComponent(noteId)}/collaborators/${encodeURIComponent(shareId)}`,
       );
       collaborators = collaborators.filter((c) => c.id !== shareId);
+      dispatch('collaboratorsChanged', collaborators);
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to remove collaborator';
+      error = err?.body?.detail || err?.message || labels.errRemove;
     } finally {
       busy = false;
     }
@@ -193,11 +209,11 @@
     error = '';
     status = '';
     try {
-      await invite(inviteCandidateEmail);
+      await invite({ email: inviteCandidateEmail });
       status = labels.invited(inviteCandidateEmail);
       inviteCandidateEmail = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to send invitation';
+      error = err?.body?.detail || err?.message || labels.errInvite;
     } finally {
       inviting = false;
     }
@@ -217,7 +233,7 @@
       });
       password = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to create share link';
+      error = err?.body?.detail || err?.message || labels.errCreate;
     } finally {
       busy = false;
     }
@@ -231,7 +247,7 @@
       const runtime = getVaultRuntime();
       share = await runtime.adapter.cloudDel(`/api/cloud/notes/${encodeURIComponent(noteId)}/share`);
     } catch (err) {
-      error = err?.message || 'Failed to revoke share link';
+      error = err?.body?.detail || err?.message || labels.errRevoke;
     } finally {
       busy = false;
     }
@@ -246,11 +262,26 @@
     } catch { /* ignore */ }
   }
 
-  $: void loadShare(noteId);
+  let lastLoadedNoteId = '';
+  $: {
+    if (noteId !== lastLoadedNoteId) {
+      lastLoadedNoteId = noteId;
+      tab = 'collab';
+      collabEmail = '';
+      inviteCandidateEmail = '';
+      password = '';
+      expiresInDays = '';
+      optionsOpen = false;
+      copied = false;
+      status = '';
+      error = '';
+    }
+    void loadShare(noteId);
+  }
 </script>
 
-<div use:focusAction role="dialog" aria-label={labels.title} data-testid="property-panel" data-panel="share" class="{panelClass} w-80 max-sm:w-auto sm:left-auto sm:right-0">
-  <p class={labelClass}><Link2 size="12" strokeWidth="1.7" class="mr-1 inline" aria-hidden="true" />{labels.title}</p>
+<div use:focusAction role="dialog" aria-label={labels.title} data-testid="property-panel" data-panel="share" class="{panelClass} max-h-[70vh] overflow-y-auto w-80 max-sm:w-auto sm:left-auto sm:right-0">
+  <p class="{labelClass} flex items-center gap-1.5"><Link2 size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" /><span>{labels.title}</span></p>
 
   <div class="mb-3 grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
     <button
@@ -258,7 +289,7 @@
       role="tab"
       aria-selected={tab === 'collab'}
       data-testid="share-panel-tab-collab"
-      class="inline-flex h-7 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+      class="inline-flex h-7 max-sm:h-10 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
       on:click={() => { tab = 'collab'; }}
     >
       <Users size="12" strokeWidth="1.7" aria-hidden="true" />
@@ -269,7 +300,7 @@
       role="tab"
       aria-selected={tab === 'link'}
       data-testid="share-panel-tab-link"
-      class="inline-flex h-7 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {tab === 'link' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+      class="inline-flex h-7 max-sm:h-10 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {tab === 'link' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
       on:click={() => { tab = 'link'; }}
     >
       <Globe size="12" strokeWidth="1.7" aria-hidden="true" />
@@ -318,7 +349,7 @@
             <div class="min-w-0 flex-1 space-y-1">
               <p class="truncate text-xs font-medium text-[var(--text-primary)]">{c.targetEmail}</p>
               <select
-                class="h-7 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs leading-none text-[var(--text-secondary)]"
+                class="h-7 max-sm:h-10 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs leading-none text-[var(--text-secondary)]"
                 value={c.permission}
                 disabled={busy}
                 aria-label={c.targetEmail}
@@ -331,7 +362,7 @@
             </div>
             <IconButton
               bare
-              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)] hover:text-[var(--red-text)]"
+              class="inline-flex h-7 w-7 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)] hover:text-[var(--red-text)]"
               label={labels.revoke}
               disabled={busy}
               on:click={() => removeCollaborator(c.id)}
@@ -366,15 +397,12 @@
   {:else}
     <form class="space-y-2.5" on:submit|preventDefault={createShare}>
       <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{labels.publicLinkHint}</p>
-      <div class="flex justify-end">
-        <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 font-medium normal-case tracking-normal">{labels.create}</Button>
-      </div>
       <div class="border-t border-[var(--border-subtle)] pt-1.5">
         <button
           type="button"
           data-testid="share-link-options-toggle"
           aria-expanded={optionsOpen}
-          class="flex h-7 w-full items-center justify-between gap-2 rounded-ui px-1 text-left text-xs text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+          class="flex h-7 max-sm:min-h-11 w-full items-center justify-between gap-2 rounded-ui px-1 text-left text-xs text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
           on:click={() => { optionsOpen = !optionsOpen; }}
         >
           <span>{labels.moreOptions}</span>
@@ -400,6 +428,9 @@
           </div>
         {/if}
       </div>
+      <div class="flex justify-end">
+        <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 max-sm:h-11 font-medium normal-case tracking-normal">{labels.create}</Button>
+      </div>
     </form>
   {/if}
 
@@ -424,7 +455,7 @@
     <button
       type="button"
       data-testid="share-panel-publish-folder"
-      class="mt-3 block w-full border-t border-[var(--border-subtle)] pt-2 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      class="mt-3 block w-full border-t border-[var(--border-subtle)] pt-2 max-sm:py-3 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       on:click={() => dispatch('openFolderShare', { folderPath, tab: 'publish' })}
     >{labels.publishFolder}</button>
   {/if}

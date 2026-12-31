@@ -2,6 +2,7 @@
   import { createEventDispatcher } from 'svelte';
   import { X } from 'lucide-svelte';
   import { openTabs } from '../lib/open-tabs.js';
+  import { locale } from '../lib/strings.js';
 
   export let activeId = '';
   export let activePath = '';
@@ -42,14 +43,14 @@
 {#if $openTabs.length >= 2}
   <div
     role="tablist"
-    aria-label="Open notes"
+    aria-label={$locale === 'ru' ? 'Открытые заметки' : 'Open notes'}
     data-testid="note-tab-bar"
-    class="flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2"
+    class="flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2 max-sm:h-11 max-sm:pt-[var(--safe-top)]"
   >
     {#each $openTabs as tab (tab.id || tab.path)}
       {@const active = isActive(tab)}
       <div
-        class="group flex h-7 max-w-[13rem] shrink-0 items-center border-b-2 px-2 text-xs transition {active ? 'border-[var(--monos-cta)] bg-[var(--bg-primary)] font-medium text-[var(--text-primary)]' : 'border-transparent text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] hover:text-[var(--text-primary)]'}"
+        class="group flex h-7 max-w-[13rem] shrink-0 items-center border-b-2 px-2 text-xs transition max-sm:h-10 {active ? 'border-[var(--monos-cta)] bg-[var(--bg-primary)] font-medium text-[var(--text-primary)]' : 'border-transparent text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] hover:text-[var(--text-primary)]'}"
         on:auxclick={(e) => handleAuxClick(e, tab)}
       >
         <button
@@ -64,8 +65,8 @@
         </button>
         <button
           type="button"
-          class="ml-1.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] opacity-70 hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100"
-          aria-label={`Close ${tab.title}`}
+          class="ml-1.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] opacity-70 hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100 max-sm:h-9 max-sm:w-9"
+          aria-label={$locale === 'ru' ? `Закрыть ${tab.title}` : `Close ${tab.title}`}
           on:click|stopPropagation={() => dispatch('close', tab)}
         >
           <X size="12" strokeWidth="1.7" aria-hidden="true" />

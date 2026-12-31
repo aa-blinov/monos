@@ -262,6 +262,7 @@
   });
   function toggleOutline() {
     if (!wideWindow) {
+      if (!outlineOpen) commentsOpen = false;
       outlineOpen = !outlineOpen;
       return;
     }
@@ -269,6 +270,7 @@
       if (localMode) outlineHidden.set(true);
       outlineRevealed = false;
     } else {
+      commentsOpen = false;
       if (localMode) outlineHidden.set(false);
       outlineRevealed = true;
     }
@@ -287,6 +289,11 @@
   let dueFocused = false;
   let dueInvalid = false;
   let footerMoreOpen = false;
+  let prevFooterMoreOpen = false;
+  $: {
+    if (footerMoreOpen && !prevFooterMoreOpen && propertyPanel) propertyPanels.close();
+    prevFooterMoreOpen = footerMoreOpen;
+  }
   // Меню «…» разбито на группы: тринадцать пунктов одной простынёй ставили «Закрепить» рядом со «Скопировать путь»,
   // а «В корзину» отличалась только красным цветом. Группы — состояние, сама заметка, файл, инструменты, вид, — и
   // разделитель между ними; на телефоне из файла остаются только те пункты, у которых на телефоне есть адресат.
@@ -683,6 +690,18 @@
     loadFileInfo: (path) => loadFileInfo(refForPath(path)),
     fetchBacklinks,
     fetchConnections,
+    loadCloudConnections: !localMode && (can('links.resolve') || can('map'))
+      ? async (_ref, _reqId, filePath) => {
+          const [nextBacklinks, nextConnections] = await Promise.all([
+            fetchBacklinks(filePath),
+            fetchConnections(filePath),
+          ]);
+          if (loadedFilePath !== filePath && currentFile?.path !== filePath) return;
+          backlinks = nextBacklinks;
+          unlinkedMentions = nextConnections.mentions;
+          neighborhood = nextConnections.graph;
+        }
+      : undefined,
   });
   const metadataSaver = createMetadataSaver({
     getCurrentFilePath: () => currentFile?.path,
@@ -888,6 +907,8 @@
     exportError = '';
     dueFocused = false;
     dueInvalid = false;
+    commentsQuote = '';
+    highlightCommentId = '';
   }
 
   // Нажатие вне окошка или меню закрывает его, как в обычных меню.
@@ -940,8 +961,15 @@
       } else if (format === 'html') {
         downloadFile(exportFileName(name, 'html'), await fetchNoteHtml(currentFile.path), 'text/html');
       } else {
-        if (localMode) await printNoteToPdf(currentFile.path);
-        else openPrintView({ scope: 'note', id: currentFile?.id || loadedRef?.id || '', path: currentFile.path, autoPrint: true });
+        if (localMode) {
+          await printNoteToPdf(currentFile.path);
+        } else {
+          const opened = openPrintView({ scope: 'note', id: currentFile?.id || loadedRef?.id || '', path: currentFile.path, autoPrint: true });
+          if (!opened) {
+            exportError = $locale === 'ru' ? 'Браузер заблокировал окно печати' : 'Browser blocked the print popup';
+            return;
+          }
+        }
       }
       if (propertyPanels.current === 'export') propertyPanels.close({ restoreFocus: true });
     } catch (error) {
@@ -958,8 +986,8 @@
 
   // Окошко над нижней панелью. На телефоне это широкая шторка над той же панелью.
   const panelClass = 'mobile-property-panel absolute bottom-full left-0 z-30 mb-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:w-auto';
-  const cloudPanelClass = 'mobile-property-panel absolute top-full left-0 sm:!left-0 sm:!right-auto z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
-  const cloudRightPanelClass = 'mobile-property-panel absolute top-full right-0 z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
+  const cloudPanelClass = 'mobile-property-panel absolute top-full left-0 sm:!left-0 sm:!right-auto z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
+  const cloudRightPanelClass = 'mobile-property-panel absolute top-full right-0 z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
   const panelLabelClass = 'mb-2 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]';
   function richEditorBody(noteContent) {
     return splitFrontmatter(noteContent).body;
@@ -1071,6 +1099,12 @@
         const data = await renameItemRequest(loadedRef || currentFile || filePath, `${next}.md`);
         announceNoteLinksUpdated(data);
         const nextId = data?.id || loadedRef?.id;
+        if (!localMode && data?.path && data.path !== filePath) {
+          loadedFilePath = data.path;
+          loadedRef = loadedRef ? { ...loadedRef, ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name } : { ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name };
+          if (displayedFile) displayedFile = { ...displayedFile, ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name };
+          if (currentFile?.path === filePath) currentFile = { ...currentFile, ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name };
+        }
         dispatch('renamed', { ...(nextId ? { id: nextId } : {}), oldPath: filePath, path: data.path, name: data.name, isDir: false });
       }
     } catch (error) {
@@ -1682,19 +1716,26 @@
   async function moveToFolder(event) {
     if (!can('notes.move')) return;
     const filePath = loadedFilePath || currentFile?.path;
-    const typed = String(event.detail || '').trim();
-    if (!filePath || !typed) return;
-    const known = folderOptions.find((option) => option.name.toLowerCase() === typed.toLowerCase());
-    const target = known ? known.raw : typed.replace(/\s*\/\s*/g, '/').replace(/^\/+|\/+$/g, '');
+    const rawTyped = String(event.detail || '').trim();
+    if (!filePath) return;
+    const isRoot = !rawTyped || rawTyped.toLowerCase() === String($localizedText.editor.noFolder || '').toLowerCase();
+    const known = isRoot ? { raw: '' } : folderOptions.find((option) => option.name.toLowerCase() === rawTyped.toLowerCase());
+    const target = isRoot ? '' : (known ? known.raw : rawTyped.replace(/\s*\/\s*/g, '/').replace(/^\/+|\/+$/g, ''));
     if (target === currentFolder) return;
     const name = filePath.split('/').pop();
     try {
       await flushPendingEdits();
-      if (!known) await createFolderRequest(`notes/${target}`);
+      if (!known && target) await createFolderRequest(`notes/${target}`);
       const moved = await moveItemRequest(loadedRef || currentFile || filePath, target ? `notes/${target}` : 'notes');
       propertyPanels.reset();
       const nextPath = moved?.path || (target ? `notes/${target}/${name}` : `notes/${name}`);
       const nextId = moved?.id || loadedRef?.id || currentFile?.id;
+      if (!localMode && nextPath !== filePath) {
+        loadedFilePath = nextPath;
+        loadedRef = loadedRef ? { ...loadedRef, ...(nextId ? { id: nextId } : {}), path: nextPath, name } : { ...(nextId ? { id: nextId } : {}), path: nextPath, name };
+        if (displayedFile) displayedFile = { ...displayedFile, ...(nextId ? { id: nextId } : {}), path: nextPath, name };
+        if (currentFile?.path === filePath) currentFile = { ...currentFile, ...(nextId ? { id: nextId } : {}), path: nextPath, name };
+      }
       dispatch('renamed', { ...(nextId ? { id: nextId } : {}), oldPath: filePath, path: nextPath, name, isDir: false });
       showToast($localizedText.editor.movedToFolder(folderLabel(target)));
     } catch (error) {
@@ -1774,6 +1815,7 @@
       dispatch('noteColorChanged', { path: filePath, color: nextColor || null });
     } catch (error) {
       console.error('Failed to recolor note:', error);
+      showToast($localizedText.properties.saveFailed, 4000);
     } finally {
       isColorSaving = false;
     }
@@ -1853,14 +1895,14 @@
       if (loadedFilePath && event.detail.updatedPaths.includes(loadedFilePath)) loadFile();
     };
     const reloadOnPull = () => { void reloadAfterPull(); };
+    window.addEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
     if (localMode) {
-      window.addEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
       window.addEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
     }
     window.addEventListener(NOTES_PULLED_EVENT, reloadOnPull);
     return () => {
+      window.removeEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
       if (localMode) {
-        window.removeEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
         window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
       }
       window.removeEventListener(NOTES_PULLED_EVENT, reloadOnPull);
@@ -1980,6 +2022,8 @@
       },
       onSaved: (msg) => {
         if (msg?.version) diskVersion = msg.version;
+        content = editedContent;
+        lastSaved = Date.now();
         saveMessage = $localizedText.editor.saved;
         saveFailed = false;
       },
@@ -2000,6 +2044,7 @@
   }
 
   onDestroy(() => {
+    const collabHandled = Boolean(collabSession);
     teardownCollab();
     flushEditorMarkdown();
     // The note is gone: the menu must not keep its checkmarks.
@@ -2008,7 +2053,7 @@
     // the board is the only one left.
     if (sidebarBeforeFocus !== null) setSidebarOpen(sidebarBeforeFocus);
     saveLifecycle.cancelAutosave();
-    saveWriter.saveOnDestroy();
+    if (!collabHandled) saveWriter.saveOnDestroy();
     editorState.set({ path: null, dirty: false, saving: false });
   });
 
@@ -2080,9 +2125,11 @@
   // The page the text is written on stays the theme's own, so the colour never sits under every line.
   // Focus mode narrows the column and drops the colour: only the text being written is left.
   const NEUTRAL_PAGE = '--note-page-bg: var(--bg-primary); --note-page-panel: var(--bg-primary); --note-page-border: var(--border-subtle);';
-  // The Structure column sits beside the text but not beside the header: the header leaves the same room, so the
+  // The Structure column or Comments drawer sits beside the text but not beside the header: the header leaves the same room, so the
   // title and the text are centred on one axis.
-  $: outlineInset = wideWindow && !focusMode && !inConflict && outlineColumnShown ? `min(${$outlineWidth}px, 45vw)` : '0px';
+  $: outlineInset = wideWindow && !focusMode && !inConflict
+    ? (commentsOpen && showCommentsButton ? '20rem' : (outlineColumnShown ? `min(${$outlineWidth}px, 45vw)` : '0px'))
+    : '0px';
   $: noteSurfaceStyle = `--outline-inset: ${outlineInset}; ${surfaceStyle}`;
   $: surfaceStyle = focusMode
     // About 68 characters at the default size: a book line, not a sheet of paper.
@@ -2130,7 +2177,10 @@
     {commentsOpen}
     {commentsCount}
     onToggleComments={() => {
-      commentsQuote = richEditor?.getSelectedText?.() || '';
+      if (!commentsOpen) {
+        outlineOpen = false;
+        commentsQuote = richEditor?.getSelectedText?.() || '';
+      }
       commentsOpen = !commentsOpen;
     }}
     sourceUrl={parseNoteExtras(editedContent).sourceUrl}
@@ -2256,6 +2306,7 @@
           filePath={loadedFilePath}
           locked={Boolean(fileInfo?.locked)}
           unlocked={Boolean(fileInfo?.unlocked)}
+          e2ee={Boolean(fileInfo?.e2ee)}
           panelClass={cloudRightPanelClass}
           focusAction={focusFirstControl}
           on:changed={() => loadFile()}
@@ -2295,6 +2346,9 @@
           panelClass={cloudRightPanelClass}
           labelClass={panelLabelClass}
           focusAction={focusFirstControl}
+          on:collaboratorsChanged={(e) => {
+            if (fileInfo) fileInfo = { ...fileInfo, sharedWith: Array.isArray(e.detail) ? e.detail : [] };
+          }}
           on:openFolderShare={(e) => {
             propertyPanels.reset();
             dispatch('openFolderShare', e.detail);
@@ -2308,12 +2362,13 @@
        the page's H1 (the note title), and the locked heading inside the overlay is an H2 under it. Before the
        header the outline read H2 then H1. -->
   {#if lockedFilePath}
-    <div class="absolute inset-0 z-40 flex items-center justify-center bg-[var(--note-page-bg)] p-6" data-testid="locked-overlay">
+    <div class="absolute inset-x-0 bottom-0 top-[calc(3.5rem+var(--safe-top))] z-40 flex items-center justify-center bg-[var(--note-page-bg)] p-6" data-testid="locked-overlay">
       <LockedNote
         filePath={lockedFilePath}
         fileRef={loadedRef || currentFile}
         e2ee={Boolean(fileInfo?.e2ee)}
         ciphertext={fileInfo?.ciphertext || ''}
+        onBack={() => dispatch('goHome')}
         on:unlocked={(e) => {
           lockedFilePath = null;
           if (e.detail?.e2ee) {
@@ -2509,7 +2564,21 @@
           refreshTick={commentsRefreshTick}
           on:count={(e) => { commentsCount = e.detail; }}
           on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
-          on:jumpQuote={(e) => { richEditor?.findText?.(e.detail); }}
+          on:jumpQuote={(e) => {
+            if (rawMode || splitMode) {
+              const rawEl = document.querySelector('[data-testid="raw-source"]');
+              const needle = String(e.detail || '').trim();
+              if (rawEl && needle) {
+                const idx = editedContent.toLowerCase().indexOf(needle.toLowerCase());
+                if (idx >= 0) {
+                  rawEl.focus();
+                  rawEl.setSelectionRange(idx, idx + needle.length);
+                }
+              }
+            } else {
+              richEditor?.findText?.(e.detail);
+            }
+          }}
           onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
         />
       {/if}
@@ -2631,6 +2700,7 @@
           filePath={loadedFilePath}
           locked={Boolean(fileInfo?.locked)}
           unlocked={Boolean(fileInfo?.unlocked)}
+          e2ee={Boolean(fileInfo?.e2ee)}
           panelClass={panelClass}
           focusAction={focusFirstControl}
           on:changed={() => loadFile()}
@@ -2707,7 +2777,10 @@
           label={$locale === 'ru' ? 'Комментарии' : 'Comments'}
           class="relative inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {commentsOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
           on:click={() => {
-            commentsQuote = richEditor?.getSelectedText?.() || '';
+            if (!commentsOpen) {
+              outlineOpen = false;
+              commentsQuote = richEditor?.getSelectedText?.() || '';
+            }
             commentsOpen = !commentsOpen;
           }}
         >
@@ -2782,6 +2855,9 @@
               panelClass={panelClass}
               labelClass={panelLabelClass}
               focusAction={focusFirstControl}
+              on:collaboratorsChanged={(e) => {
+                if (fileInfo) fileInfo = { ...fileInfo, sharedWith: Array.isArray(e.detail) ? e.detail : [] };
+              }}
               on:openFolderShare={(e) => {
                 propertyPanels.reset();
                 dispatch('openFolderShare', e.detail);

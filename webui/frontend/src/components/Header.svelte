@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, IconButton, SearchField } from '@monos/ui';
-  import { searchQuery, searchResults, searchHasMore, searchTotal, isSearching } from '../stores.js';
+  import { searchQuery, searchResults, searchHasMore, searchTotal, searchError, isSearching } from '../stores.js';
   import { fetchSearchPage } from '../lib/search-results.js';
   import { loadTagsRequest } from '../lib/sidebar-api.js';
   import { localizedText } from '../lib/strings.js';
@@ -60,19 +60,29 @@
       $searchResults = [];
       $searchHasMore = false;
       $searchTotal = 0;
+      $searchError = '';
       $isSearching = false;
       return;
     }
 
     $isSearching = true;
+    $searchError = '';
     try {
       const page = await fetchSearchPage(query);
       if (requestId === searchRequestId && query === $searchQuery) {
         $searchResults = page.results;
         $searchHasMore = page.hasMore;
         $searchTotal = page.total;
+        $searchError = '';
       }
-    } catch {} finally {
+    } catch (err) {
+      if (requestId === searchRequestId && query === $searchQuery) {
+        $searchResults = [];
+        $searchHasMore = false;
+        $searchTotal = 0;
+        $searchError = err?.body?.detail || err?.message || 'search_failed';
+      }
+    } finally {
       if (requestId === searchRequestId) $isSearching = false;
     }
   }
@@ -102,6 +112,7 @@
     $searchResults = [];
     $searchHasMore = false;
     $searchTotal = 0;
+    $searchError = '';
     $isSearching = false;
     // The kit's clear button leaves the DOM with the query, taking focus with it; hand it back to the field.
     searchInputEl?.focus();
@@ -196,16 +207,17 @@
     >
       <svelte:fragment slot="trailing">
         {#if $searchQuery}
-          <Button variant="text" size="sm"
-            type="button"
-            data-testid="save-current-search"
-            on:click={() => dispatch('saveSearch', $searchQuery)}
-            class="inline-flex h-6 w-6 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-tertiary)_35%,transparent)] hover:text-[var(--text-primary)]"
-            aria-label={$localizedText.savedSearches.save}
-            title={$localizedText.savedSearches.save}
-          >
-            <Bookmark size="12" strokeWidth="1.7" aria-hidden="true" />
-          </Button>
+          {#if can('savedSearches')}
+            <IconButton bare
+              type="button"
+              data-testid="save-current-search"
+              on:click={() => dispatch('saveSearch', $searchQuery)}
+              class="inline-flex h-6 w-6 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-tertiary)_35%,transparent)] hover:text-[var(--text-primary)] max-sm:h-9 max-sm:w-9"
+              label={$localizedText.savedSearches.save}
+            >
+              <Bookmark size="12" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+          {/if}
         {:else}
           <span class="hidden sm:inline-flex pointer-events-none select-none translate-x-6 items-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-1.5 py-0.5 font-mono text-[length:var(--text-whisper)] leading-none text-[var(--text-tertiary)]" aria-hidden="true">{searchShortcut}</span>
         {/if}

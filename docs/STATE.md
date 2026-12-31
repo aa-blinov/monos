@@ -54,7 +54,7 @@ Plain `writable()` stores in `stores.js`, never read from `localStorage` (the fr
 
 - `editorState` — the currently open file path and dirty status
 - `editorAction` and `editorViewCommand` — one-shot commands to the editor (save; the native menu's view toggles)
-- Search: `searchQuery`, `searchResults`, `searchHasMore`, `searchTotal`, `searchLoadingMore`, `isSearching`
+- Search: `searchQuery`, `searchResults`, `searchHasMore`, `searchTotal`, `searchLoadingMore`, `searchError`, `isSearching`
 - `menuState` — what the native menu mirrors about the window; `templateRequest` asks the sidebar to open the template library; `settingsSection` names the settings section to reveal
 - `noteSaveSignal` and `propertiesChanged` — pulses after a save so other surfaces refresh; `focusNoteBody` asks the editor to take focus
 - `themeMode` — a writable seeded from its persisted value (see the table above)

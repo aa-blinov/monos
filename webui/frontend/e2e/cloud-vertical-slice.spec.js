@@ -219,8 +219,8 @@ test('the full flow works at a 390px phone viewport', async ({ page, localAttemp
   await loginViaUi(page, OWNER);
   await waitForDashboard(page);
 
-  // Phone creation goes through the header button.
-  await page.getByTestId('header-new-note').click();
+  // Phone creation goes through the bottom FAB on a populated board (or header button when empty).
+  await page.getByTestId('mobile-fab-new-note').or(page.getByTestId('header-new-note')).first().click();
   await page.getByLabel('Name', { exact: true }).fill('Phone Slice Note');
   await page.getByRole('button', { name: /^Create$/ }).click();
   await expect(page.getByTestId('editor-shell')).toBeVisible({ timeout: 20000 });

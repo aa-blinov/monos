@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { Button, FieldControl, IconButton, Modal, Portal, SelectField, Spinner } from '@monos/ui';
+  import { Button, Checkbox, FieldControl, IconButton, Modal, Portal, SelectField, Spinner } from '@monos/ui';
   import { ChevronRight, Copy, ExternalLink, Globe, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
@@ -68,6 +68,13 @@
         open: 'Открыть',
         protected: 'Под паролем',
         moreOptions: 'Дополнительные параметры',
+        errLoad: 'Не удалось загрузить настройки доступа',
+        errShare: 'Не удалось открыть доступ к разделу',
+        errInvite: 'Не удалось отправить приглашение',
+        errUpdate: 'Не удалось обновить права',
+        errRemove: 'Не удалось отозвать доступ',
+        errPublish: 'Не удалось опубликовать раздел',
+        errUnpublish: 'Не удалось снять публикацию',
       }
     : {
         title: cleanFolder ? `Share "${cleanFolder}"` : 'Share folder',
@@ -98,6 +105,13 @@
         open: 'Open',
         protected: 'Password protected',
         moreOptions: 'More options',
+        errLoad: 'Failed to load shares',
+        errShare: 'Failed to share folder',
+        errInvite: 'Failed to send invitation',
+        errUpdate: 'Failed to update access',
+        errRemove: 'Failed to remove share',
+        errPublish: 'Failed to publish section',
+        errUnpublish: 'Failed to unpublish section',
       };
 
   async function loadFolderShares() {
@@ -119,7 +133,7 @@
         pubLang = isRu ? 'ru' : 'en';
       }
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to load shares';
+      error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
       loading = false;
     }
@@ -155,7 +169,7 @@
       if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
         inviteCandidateEmail = email;
       }
-      error = err?.body?.detail || err?.message || 'Failed to share folder';
+      error = err?.body?.detail || err?.message || labels.errShare;
     } finally {
       busy = false;
     }
@@ -167,11 +181,11 @@
     error = '';
     status = '';
     try {
-      await invite(inviteCandidateEmail);
+      await invite({ email: inviteCandidateEmail });
       status = labels.invited(inviteCandidateEmail);
       inviteCandidateEmail = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to send invitation';
+      error = err?.body?.detail || err?.message || labels.errInvite;
     } finally {
       inviting = false;
     }
@@ -187,7 +201,7 @@
       outgoing = outgoing.map((s) => (s.id === id ? { ...s, permission } : s));
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to update access';
+      error = err?.body?.detail || err?.message || labels.errUpdate;
     } finally {
       busy = false;
     }
@@ -200,7 +214,7 @@
       await loadFolderShares();
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to remove share';
+      error = err?.body?.detail || err?.message || labels.errRemove;
     }
   }
 
@@ -227,7 +241,7 @@
       await loadFolderShares();
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to publish section';
+      error = err?.body?.detail || err?.message || labels.errPublish;
     } finally {
       busy = false;
     }
@@ -243,7 +257,7 @@
       await loadFolderShares();
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to unpublish section';
+      error = err?.body?.detail || err?.message || labels.errUnpublish;
     } finally {
       busy = false;
     }
@@ -268,7 +282,7 @@
           role="tab"
           aria-selected={tab === 'collab'}
           data-testid="folder-share-tab-collab"
-          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-8 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { tab = 'collab'; }}
         >
           <Users size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -279,7 +293,7 @@
           role="tab"
           aria-selected={tab === 'publish'}
           data-testid="folder-share-tab-publish"
-          class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-8 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { tab = 'publish'; }}
         >
           <Globe size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -356,7 +370,7 @@
                   <div class="min-w-0 flex-1 space-y-1">
                     <p class="truncate text-sm font-medium text-[var(--text-primary)]">{s.targetEmail}</p>
                     <select
-                      class="h-7 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-secondary)]"
+                      class="h-7 max-sm:h-10 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-secondary)]"
                       value={s.permission}
                       disabled={busy}
                       aria-label={s.targetEmail}
@@ -369,7 +383,7 @@
                   </div>
                   <IconButton
                     bare
-                    class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)] hover:text-[var(--red-text)]"
+                    class="inline-flex h-8 w-8 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--red)_10%,transparent)] hover:text-[var(--red-text)]"
                     label={labels.revoke}
                     on:click={() => removeShare(s.id)}
                   >
@@ -408,15 +422,12 @@
       {:else}
         <form class="space-y-3" on:submit|preventDefault={publishSection}>
           <FieldControl variant="boxed" size="sm" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
-          <div class="flex justify-end">
-            <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
-          </div>
           <div class="border-t border-[var(--border-subtle)] pt-1.5">
             <button
               type="button"
               data-testid="folder-publish-options-toggle"
               aria-expanded={publishOptionsOpen}
-              class="flex h-7 w-full items-center justify-between gap-2 rounded-ui px-1 text-left text-xs text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+              class="flex h-7 max-sm:min-h-11 w-full items-center justify-between gap-2 rounded-ui px-1 text-left text-xs text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
               on:click={() => { publishOptionsOpen = !publishOptionsOpen; }}
             >
               <span>{labels.moreOptions}</span>
@@ -443,12 +454,14 @@
                   <FieldControl variant="boxed" size="sm" type="text" bind:value={pubCustomDomain} placeholder={labels.publishDomain} class="w-full" data-testid="folder-publish-domain" />
                   <p class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{labels.publishDomainHint}</p>
                 </div>
-                <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                  <input type="checkbox" bind:checked={pubAllowCopy} />
-                  <span>{labels.publishAllowCopy}</span>
-                </label>
+                <div class="flex min-h-7 max-sm:min-h-11 items-center">
+                  <Checkbox bind:checked={pubAllowCopy}>{labels.publishAllowCopy}</Checkbox>
+                </div>
               </div>
             {/if}
+          </div>
+          <div class="flex justify-end">
+            <Button variant="primary" size="sm" type="submit" disabled={busy} class="h-8 max-sm:h-11 font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
           </div>
         </form>
       {/if}

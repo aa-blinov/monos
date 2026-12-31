@@ -8,6 +8,7 @@
   export let iconMap = {};
   export let selectedColor = '';
   export let noneLabel = '';
+  export let showIcons = true;
 
   const dispatch = createEventDispatcher();
 
@@ -36,6 +37,7 @@
       </div>
     </fieldset>
   </div>
+  {#if showIcons}
   <div class="grid grid-cols-6 gap-1.5">
     <IconButton
       bare
@@ -56,6 +58,7 @@
       </IconButton>
     {/each}
   </div>
+  {/if}
   <div class="mt-4 flex justify-end">
     <Button variant="secondary" size="sm" on:click={() => dispatch('close')} class="h-8 px-3 text-xs font-medium normal-case tracking-normal">{$localizedText.sidebar.modals.cancel}</Button>
   </div>

@@ -85,7 +85,7 @@
         return;
       }
     }
-    searchField?.focus();
+    if (wide()) searchField?.focus();
   });
 
   // "/" focuses the search from anywhere in the Help; Esc in the search clears it.
@@ -93,7 +93,7 @@
     if (event.key === 'Escape' && query) { query = ''; return; }
     if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.target?.closest?.('input, textarea, select, [contenteditable]')) {
       event.preventDefault();
-      searchField?.focus();
+      if (wide()) searchField?.focus();
     }
   }
 
@@ -184,7 +184,7 @@
 
 <svelte:window on:keydown={helpKeys} />
 
-<div class="h-full overflow-y-auto md:flex md:min-h-0 md:flex-col md:overflow-hidden" data-testid="help-view" bind:this={rootEl} on:scroll={scheduleTrackSection}>
+<div class="safe-bottom-scroll h-full overflow-y-auto md:flex md:min-h-0 md:flex-col md:overflow-hidden" data-testid="help-view" bind:this={rootEl} on:scroll={scheduleTrackSection}>
   <div class="border-b border-[var(--border-subtle)] px-4 pb-4 pt-4 sm:pt-6 md:shrink-0 lg:px-12 lg:pt-8">
     <div class="mx-auto max-w-5xl">
       <h1 class="font-serif text-3xl tracking-tight">{$localizedText.help.title}</h1>
@@ -222,7 +222,7 @@
     {/if}
   </div>
 
-  <div class="px-4 py-6 md:min-h-0 md:flex-1 md:overflow-y-auto lg:px-12" bind:this={scroller} on:scroll={scheduleTrackSection}>
+  <div class="safe-bottom-scroll px-4 py-6 md:min-h-0 md:flex-1 md:overflow-y-auto lg:px-12" bind:this={scroller} on:scroll={scheduleTrackSection}>
     <div class="mx-auto flex max-w-5xl gap-8">
       <!-- Sections, in view while reading; hidden on a phone, where the search does the finding. -->
       <nav class="sticky top-6 hidden max-h-[calc(100vh-14rem)] w-56 shrink-0 self-start overflow-y-auto md:block" aria-label={$localizedText.help.sections}>
@@ -279,12 +279,12 @@
           {/if}
         {:else}
           {#each sections as section (section.id)}
-            <section id="help-{section.id}" class="mb-8 scroll-mt-6">
+            <section id="help-{section.id}" class="mb-8 scroll-mt-20 md:scroll-mt-6">
               <h2 class="font-serif text-2xl tracking-tight">{section.title}</h2>
               {#if section.summary}<p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{section.summary}</p>{/if}
               <div class="mt-6 space-y-6">
                 {#each section.items as item (item.id)}
-                  <article id="help-{section.id}-{item.id}" class="help-item scroll-mt-6 rounded-ui">
+                  <article id="help-{section.id}-{item.id}" class="help-item scroll-mt-20 md:scroll-mt-6 rounded-ui">
                     <h3 class="text-lg font-bold text-[var(--text-primary)]">{item.title}</h3>
                     <!-- The same measure as the note: one text read at three widths (95 characters in Help, 85 in a note,
                          62 in quiet mode) made a reader relearn the line on every screen. -->
@@ -315,6 +315,7 @@
   .help-body :global(strong) { color: var(--text-primary); }
   .help-body :global(code) { background: var(--bg-secondary); padding: var(--ui-space-hair) var(--ui-space-field); border-radius: var(--radius); font-size: 0.85em; color: var(--text-primary); }
   .help-body :global(table) { margin: 0 0 var(--ui-space-input); border-collapse: collapse; font-size: 0.8125rem; }
+  @media (max-width: 639px) { .help-body :global(table) { display: block; overflow-x: auto; max-width: 100%; } }
   .help-body :global(th),
   .help-body :global(td) { border: 1px solid var(--border-subtle); padding: var(--ui-space-tight) var(--ui-space-input); text-align: left; color: var(--text-secondary); }
   .help-body :global(th) { color: var(--text-primary); background: var(--bg-secondary); }

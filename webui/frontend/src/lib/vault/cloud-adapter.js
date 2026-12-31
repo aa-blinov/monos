@@ -189,7 +189,8 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       // Only forward sort/tag/favorite when full parity tags.list is granted;
       // the minimal 4-capability slice keeps exact limit/offset requests.
       if (granted.has('tags.list')) {
-        if (sort) query.sort = sort;
+        const cloudSort = sort === 'modified' ? 'recent' : sort;
+        if (cloudSort && cloudSort !== 'recent') query.sort = cloudSort;
         if (tag) query.tag = tag;
         if (favorite) query.favorite = '1';
       }

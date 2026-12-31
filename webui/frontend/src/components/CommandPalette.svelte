@@ -109,6 +109,7 @@
     pinnedNotes.subscribe((value) => { current = value; })();
     pinnedItems = current.map((note) => ({
       id: note.path,
+      ...(note.id ? { noteId: note.id } : {}),
       type: 'pinned',
       section: 'pinned',
       label: note.name?.replace(/\.md$/i, '') || note.path.split('/').at(-1)?.replace(/\.md$/i, '') || '',
@@ -297,7 +298,7 @@
     loadPinnedItems();
     await tick();
     inputEl?.focus();
-    if (!notes.length) loadNotes();
+    loadNotes();
     loadRecentItems();
   }
 

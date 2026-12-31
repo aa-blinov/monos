@@ -41,8 +41,13 @@ export function insertMarkdownBurst(editor, from, to, text) {
 export function applyUrlPrompt(editor, kind, url) {
   if (!editor || !kind || !url) return false;
   const c = editor.chain().focus();
-  if (kind === 'link') c.extendMarkRange('link').setLink({ href: url }).run();
-  else c.setImage({ src: url, alt: '' }).run();
+  if (kind === 'link') {
+    const empty = editor.state?.selection?.empty;
+    if (empty) c.insertContent({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }).run();
+    else c.extendMarkRange('link').setLink({ href: url }).run();
+  } else {
+    c.setImage({ src: url, alt: '' }).run();
+  }
   return true;
 }
 

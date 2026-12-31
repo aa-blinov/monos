@@ -37,7 +37,12 @@ export async function noteHistoryRequest(noteRefOrPath) {
   const cloud = cloudRuntimeForHistory();
   if (cloud) {
     const id = cloud.adapter.requireResolvedId(noteRefOrPath);
-    return cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history`);
+    const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history`);
+    const revisions = (Array.isArray(data?.revisions) ? data.revisions : []).map((rev) => ({
+      ...rev,
+      short: rev?.short || String(rev?.sha || rev?.version || '').slice(0, 8),
+    }));
+    return { ...data, revisions };
   }
   return readJson(`/api/git/history?path=${encodeURIComponent(localPathOf(noteRefOrPath) || '')}`);
 }
@@ -52,7 +57,12 @@ export async function noteRevisionRequest(noteRefOrPath, sha) {
   if (cloud) {
     const id = cloud.adapter.requireResolvedId(noteRefOrPath);
     const data = await cloud.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(id)}/history/${encodeURIComponent(sha)}`);
-    return { ...data, content: data?.content ?? '', diff: data?.diff ?? '' };
+    return {
+      ...data,
+      content: data?.content ?? '',
+      diff: data?.diff ?? '',
+      changed: typeof data?.changed === 'boolean' ? data.changed : true,
+    };
   }
   const query = `path=${encodeURIComponent(localPathOf(noteRefOrPath) || '')}&sha=${encodeURIComponent(sha)}`;
   return readJson(`/api/git/history/content?${query}`);
@@ -91,6 +101,11 @@ export function revisionTitle(message, words) {
   if (/^Agent edits on /.test(text)) return words.agent;
   if (/^Resolve conflicts?\b/.test(text)) return words.resolved;
   if (/^Merge\b/.test(text)) return words.merged;
+  if (text === 'edited' && words.edited) return words.edited;
+  if (text === 'created' && words.created) return words.created;
+  if (text === 'restored' && words.restored) return words.restored;
+  if (text === 'linked' && words.linked) return words.linked;
+  if (text === 'unlocked' && words.unlocked) return words.unlocked;
   return text;
 }
 

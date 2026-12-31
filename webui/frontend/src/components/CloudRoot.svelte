@@ -35,6 +35,8 @@
   export let loadApp = () => import('../App.svelte');
 
   let path = typeof window !== 'undefined' ? window.location.pathname : '/';
+  let conflictBannerDismissed = false;
+  $: if ($cloudOfflineState.conflictCount === 0) conflictBannerDismissed = false;
   let bootError = null;
   let bootFailed = false;
   let appReady = false;
@@ -144,35 +146,48 @@
 {#if $cloudSession.status === 'verified' && appReady}
   <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar title="Monos" />
-    {#if $cloudOfflineState.offline || $cloudOfflineState.syncing || $cloudOfflineState.pendingCount > 0 || $cloudOfflineState.conflictCount > 0}
-      <div class="shrink-0 border-b border-line bg-surface px-3 py-1 text-center text-xs text-ink-soft" role="status" data-testid="cloud-offline-banner">
-        {#if $cloudOfflineState.syncing}
-          {$localizedText.cloud.offline.syncingNotice($cloudOfflineState.pendingCount)}
-        {:else if $cloudOfflineState.offline}
-          {$localizedText.cloud.offline.offlineNotice}
-        {:else if $cloudOfflineState.pendingCount > 0}
-          {$localizedText.cloud.offline.pendingNotice($cloudOfflineState.pendingCount)}
-        {:else if $cloudOfflineState.conflictCount > 0}
-          {$localizedText.cloud.offline.conflictNotice($cloudOfflineState.conflictCount)}
+    {#if $cloudOfflineState.offline || $cloudOfflineState.syncing || $cloudOfflineState.pendingCount > 0 || ($cloudOfflineState.conflictCount > 0 && !conflictBannerDismissed)}
+      <div
+        class="flex shrink-0 items-center justify-center gap-3 border-b px-3 py-1 text-center text-xs {!$cloudOfflineState.syncing && !$cloudOfflineState.offline && $cloudOfflineState.pendingCount === 0 && $cloudOfflineState.conflictCount > 0 ? 'border-[color-mix(in_srgb,var(--yellow)_40%,transparent)] bg-[color-mix(in_srgb,var(--yellow)_12%,transparent)] text-[var(--yellow-text)]' : 'border-line bg-surface text-ink-soft'}"
+        role="status"
+        data-testid="cloud-offline-banner"
+      >
+        <span>
+          {#if $cloudOfflineState.syncing}
+            {$localizedText.cloud.offline.syncingNotice($cloudOfflineState.pendingCount)}
+          {:else if $cloudOfflineState.offline}
+            {$localizedText.cloud.offline.offlineNotice}
+          {:else if $cloudOfflineState.pendingCount > 0}
+            {$localizedText.cloud.offline.pendingNotice($cloudOfflineState.pendingCount)}
+          {:else if $cloudOfflineState.conflictCount > 0}
+            {$localizedText.cloud.offline.conflictNotice($cloudOfflineState.conflictCount)}
+          {/if}
+        </span>
+        {#if !$cloudOfflineState.syncing && !$cloudOfflineState.offline && $cloudOfflineState.pendingCount === 0 && $cloudOfflineState.conflictCount > 0}
+          <Button variant="quiet" size="sm" type="button" class="h-6 px-2 text-xs normal-case tracking-normal" on:click={() => { conflictBannerDismissed = true; }}>
+            {$localizedText.modal.close}
+          </Button>
         {/if}
       </div>
     {/if}
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
         <div class="pointer-events-none fixed right-0 top-0 opacity-0" aria-hidden="true">
-          <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} />
+          <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} showInbox={false} />
         </div>
         <PageLoader full immediate testid="cloud-app-loading" label={$localizedText.cloud.loading} />
       {:then appModule}
         <svelte:component this={appModule.default} embedded={true} />
       {:catch}
         <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
-          <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} />
+          <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} showInbox={false} />
         </div>
         <div class="flex flex-1 items-center justify-center px-4 py-8" data-testid="cloud-app-load-error">
           <Card padding="lg" class="w-full max-w-sm space-y-4">
             <Notice tone="danger">{$localizedText.cloud.errors.network}</Notice>
-            <Button variant="secondary" size="sm" on:click={reload}>{$localizedText.cloud.retry}</Button>
+            <div class="flex justify-end">
+              <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium max-sm:w-full" on:click={reload}>{$localizedText.cloud.retry}</Button>
+            </div>
           </Card>
         </div>
       {/await}
@@ -182,7 +197,7 @@
   <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar />
     <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
-      <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} />
+      <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} showInbox={false} />
     </div>
     <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <CloudAuthView {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />

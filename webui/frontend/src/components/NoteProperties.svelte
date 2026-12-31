@@ -115,10 +115,10 @@
   {:else}
     <ul class="space-y-1.5">
       {#each properties as property, index (property.key)}
-        <li class="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)_5.5rem_1.75rem] items-center gap-1.5" data-testid="note-property">
-          <span class="truncate text-xs text-[var(--text-secondary)]" title={property.key}>{property.key}</span>
+        <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[5.5rem_minmax(0,1fr)_5.5rem_1.75rem] items-center gap-1.5" data-testid="note-property">
+          <span class="truncate text-xs text-[var(--text-secondary)] max-sm:order-1" title={property.key}>{property.key}</span>
           {#if property.type === 'checkbox'}
-            <div class="flex h-7 items-center px-1">
+            <div class="flex min-h-7 items-center px-1 max-sm:order-3 max-sm:col-span-1">
               {#key checkboxNonce}
               <Checkbox
                 data-testid={`note-property-checkbox-${index}`}
@@ -136,7 +136,7 @@
               value={propertyInputText(property)}
               disabled={busy}
               aria-label={property.key}
-              class="min-w-0 !px-2"
+              class="min-w-0 !px-2 max-sm:order-3"
               on:change={(event) => saveValue(property, (event.detail ?? event).target.value)}
             />
           {/if}
@@ -148,7 +148,7 @@
             disabled={busy}
             aria-label={$localizedText.properties.type}
             options={typeOptions}
-            class="min-w-0 !px-2"
+            class="min-w-0 !px-2 max-sm:order-4"
             on:change={(event) => changeType(property, (event.detail ?? event).target.value)}
           />
           <IconButton
@@ -156,7 +156,7 @@
             tooltipText=""
             label={$localizedText.properties.remove.replace('{name}', property.key)}
             disabled={busy}
-            class="inline-flex h-7 w-7 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)]"
+            class="inline-flex h-7 w-7 max-sm:h-11 max-sm:w-11 max-sm:order-2 max-sm:justify-self-end items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)]"
             on:click={() => remove(property)}
           >
             <X size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -191,9 +191,8 @@
     </div>
     <div>
       {#if newType === 'checkbox'}
-        <div class="flex h-7 items-center gap-2 px-1 text-xs text-[var(--text-secondary)]">
-          <Checkbox bind:checked={newChecked} disabled={busy} />
-          <span>{$localizedText.properties.value}</span>
+        <div class="flex min-h-7 items-center px-1 text-xs text-[var(--text-secondary)]">
+          <Checkbox bind:checked={newChecked} disabled={busy}>{$localizedText.properties.value}</Checkbox>
         </div>
       {:else if newType === 'number'}
         <FieldControl

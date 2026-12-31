@@ -1650,7 +1650,7 @@ const enText = {
     newerEnd: 'Newer',
     olderEnd: 'Older',
     timeline: 'Versions of the note, newest first',
-    messages: { agent: 'Agent edits', synced: 'Sync', savedBeforePull: 'Edits saved before a sync', connected: 'Sync connected', resolved: 'Conflict resolved', merged: 'Edits from another device combined' },
+    messages: { agent: 'Agent edits', synced: 'Sync', savedBeforePull: 'Edits saved before a sync', connected: 'Sync connected', resolved: 'Conflict resolved', merged: 'Edits from another device combined', edited: 'Edited', created: 'Created', restored: 'Restored', linked: 'Linked', unlocked: 'Unlocked' },
   },
   editorHeader: {
     noteTitle: 'Note Title',
@@ -3417,7 +3417,7 @@ const ruText = {
     newerEnd: 'Новее',
     olderEnd: 'Старее',
     timeline: 'Версии заметки, сверху новые',
-    messages: { agent: 'Правки агента', synced: 'Синхронизация', savedBeforePull: 'Правки перед синхронизацией', connected: 'Подключена синхронизация', resolved: 'Разобран конфликт', merged: 'Объединены правки с другого устройства' },
+    messages: { agent: 'Правки агента', synced: 'Синхронизация', savedBeforePull: 'Правки перед синхронизацией', connected: 'Подключена синхронизация', resolved: 'Разобран конфликт', merged: 'Объединены правки с другого устройства', edited: 'Правка', created: 'Создана', restored: 'Восстановлена', linked: 'Добавлена ссылка', unlocked: 'Разблокирована' },
   },
   editorHeader: {
     noteTitle: 'Заголовок заметки',

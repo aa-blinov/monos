@@ -15,6 +15,7 @@
   import { attachmentsKind, attachmentsSort } from '../stores.js';
   import { interfaceDateTime, isoDate } from '../lib/date-format.js';
   import { attachmentExtension } from '../lib/attachments.js';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { openLocalPath } from '../lib/local-file-open.js';
   import EmptyState from './EmptyState.svelte';
   import PageLoader from './PageLoader.svelte';
@@ -177,7 +178,16 @@
   // application the system has for them, and the card says which kind it is.
   const isPicture = (item) => item?.kind === 'image' || item?.kind === 'pdf';
 
+  const isCloud = (() => {
+    try { return getVaultRuntime().mode === 'cloud'; } catch { return false; }
+  })();
+
   async function openFile(item) {
+    if (isCloud) {
+      const url = attachmentRawUrl(item.path);
+      if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
     const result = await openLocalPath(item.path);
     if (result?.ok) return;
     showNotice($localizedText.attachments.openFailed);
@@ -502,7 +512,7 @@
     on:mouseenter={() => { toastHover = true; clearTimeout(noticeTimer); }}
     on:mouseleave={() => { toastHover = false; noticeTimer = setTimeout(() => { notice = null; }, 6000); }}
     on:focusin={() => clearTimeout(noticeTimer)}
-    class="rounded-ui fixed inset-x-4 bottom-4 z-[120] mx-auto flex max-w-xl flex-wrap items-center gap-3 border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-xs text-[var(--text-secondary)] shadow-2xl"
+    class="rounded-ui safe-toast-bottom fixed inset-x-4 z-[120] mx-auto flex max-w-xl flex-wrap items-center gap-3 border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-xs text-[var(--text-secondary)] shadow-2xl"
   >
     <span class="min-w-0 flex-1">{notice.text}</span>
     {#if notice.batch}

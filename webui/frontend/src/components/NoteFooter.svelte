@@ -140,10 +140,12 @@
           class="relative font-normal normal-case max-sm:!h-12 max-sm:!min-h-12 max-sm:!w-auto max-sm:flex-1 max-sm:basis-0 max-sm:min-w-11 max-sm:!min-w-11 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:px-0 {openPanel === 'related' ? 'ui-selected' : ''}"
           on:click={() => togglePanel('related')}
         >
-          <Link2 size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
-        <span class={footerWord}>{$localizedText.editor.footer.links}{relatedCount ? ` ${relatedCount}` : ''}</span>
-          <span class="hidden lg:inline">{$localizedText.editor.localNavigation}</span>
-          <span class="tabular-nums max-sm:hidden">{relatedCount}</span>
+          <span class="inline-flex min-w-0 max-w-full items-center gap-1.5 max-sm:flex-col max-sm:gap-0.5">
+            <Link2 size="14" strokeWidth="1.7" aria-hidden="true" class="shrink-0" />
+            <span class={footerWord}>{$localizedText.editor.footer.links}{relatedCount ? ` ${relatedCount}` : ''}</span>
+            <span class="hidden lg:inline">{$localizedText.editor.localNavigation}</span>
+            <span class="tabular-nums max-sm:hidden">{relatedCount}</span>
+          </span>
         </Button>
         {#if openPanel === 'related'}
           <slot name="related" />

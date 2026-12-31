@@ -56,14 +56,14 @@ export function pinSyncMark() {
 
 /** The lazy root carries pins separately, so a pin in an unopened folder is still known. */
 export function setPinnedFromList(list, since = writeSeq) {
-  const next = Array.isArray(list) ? [...list] : [];
-  const apply = (path, pinned, name) => {
+  const next = Array.isArray(list) ? list.map((note) => ({ ...note })) : [];
+  const apply = (path, pinned, name, id) => {
     const at = next.findIndex((note) => samePath(note.path, path));
-    if (pinned && at < 0) next.unshift({ path, name: displayNoteName(name || basename(path)) });
+    if (pinned && at < 0) next.unshift({ ...(id ? { id } : {}), path, name: displayNoteName(name || basename(path)) });
     if (!pinned && at >= 0) next.splice(at, 1);
   };
   for (const [key, change] of lastChange) {
-    if (change.seq > since) apply(key, change.pinned, change.name);
+    if (change.seq > since) apply(key, change.pinned, change.name, change.id);
   }
   for (const [key, pinned] of pendingWrites) apply(key, pinned);
   pinnedNotes.set(next);
@@ -71,26 +71,26 @@ export function setPinnedFromList(list, since = writeSeq) {
 }
 
 /** A pin changed by a person: list, sequence and announcement in one place. */
-function recordPin(path, pinned, name) {
+function recordPin(path, pinned, name, id) {
   if (!path) return;
   writeSeq += 1;
-  lastChange.set(keyOf(path), { seq: writeSeq, pinned, name });
-  setPinnedInStore(path, pinned, name);
+  lastChange.set(keyOf(path), { seq: writeSeq, pinned, name, ...(id ? { id } : {}) });
+  setPinnedInStore(path, pinned, name, id);
   pinEvents.set({ path, pinned, seq: writeSeq });
 }
 
 /** Pinning from the open note, which writes the file itself: the other readers follow at once. */
-export function markPinned(path, pinned, name) {
-  recordPin(path, pinned, name);
+export function markPinned(path, pinned, name, id) {
+  recordPin(path, pinned, name, id);
 }
 
-function setPinnedInStore(path, pinned, name) {
+function setPinnedInStore(path, pinned, name, id) {
   pinsKnown.set(true);
   pinnedNotes.update((current) => (
     pinned
       ? current.some((note) => samePath(note.path, path))
         ? current
-        : [{ path, name: displayNoteName(name || basename(path)) }, ...current]
+        : [{ ...(id ? { id } : {}), path, name: displayNoteName(name || basename(path)) }, ...current]
       : current.filter((note) => !samePath(note.path, path))
   ));
 }

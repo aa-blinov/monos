@@ -37,8 +37,8 @@
   }
 </script>
 
-<div class="flex items-center gap-2 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))] px-4 py-1.5 lg:py-2" data-testid="note-find">
-  <div class="relative w-64 max-w-full">
+<div class="flex flex-wrap items-center gap-2 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))] px-4 py-1.5 lg:py-2" data-testid="note-find">
+  <div class="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
     <Search size={14} strokeWidth="1.7" class={SEARCH_ICON_COMPACT_CLASS} aria-hidden="true" />
     <FieldControl
       bind:inputEl
@@ -52,7 +52,9 @@
     />
   </div>
   <span class="shrink-0 text-xs tabular-nums text-[var(--text-tertiary)]" data-testid="note-find-count">{label}</span>
-  <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findPrevious} on:click={() => dispatch('step', { backwards: true })}><ChevronUp size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findNext} on:click={() => dispatch('step', { backwards: false })}><ChevronDown size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
-  <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findClose} on:click={() => dispatch('close')}><X size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  <div class="ml-auto flex shrink-0 items-center gap-1">
+    <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findPrevious} on:click={() => dispatch('step', { backwards: true })}><ChevronUp size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
+    <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findNext} on:click={() => dispatch('step', { backwards: false })}><ChevronDown size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
+    <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findClose} on:click={() => dispatch('close')}><X size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
+  </div>
 </div>

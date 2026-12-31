@@ -2,6 +2,7 @@
   import { createEventDispatcher, onDestroy } from 'svelte';
   import { Mic, Square } from 'lucide-svelte';
   import { IconButton } from '@monos/ui';
+  import { locale } from '../lib/strings.js';
 
   const dispatch = createEventDispatcher();
   const supported = typeof window !== 'undefined'
@@ -101,7 +102,9 @@
       bare
       type="button"
       data-testid="voice-record-button"
-      label={recording ? 'Stop voice recording' : 'Record voice memo'}
+      label={recording
+        ? ($locale === 'ru' ? 'Остановить запись голоса' : 'Stop voice recording')
+        : ($locale === 'ru' ? 'Записать голосовую заметку' : 'Record voice memo')}
       class="inline-flex h-7 items-center gap-1 rounded-ui px-1.5 text-xs transition {recording ? 'bg-[color-mix(in_srgb,var(--red)_18%,transparent)] text-[var(--red-text)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
       on:click={toggle}
     >

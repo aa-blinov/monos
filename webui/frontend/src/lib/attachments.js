@@ -372,7 +372,21 @@ export async function fetchAllAttachments() {
     ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/all')
     : await fetch('/api/attachments/all');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  const data = await response.json();
+  if (cloud && Array.isArray(data?.items)) {
+    const items = data.items.map((item) => {
+      const usedBy = (Array.isArray(item.usedBy) ? item.usedBy : []).map((note) => {
+        if (note?.id && note?.path) cloud.adapter.registerNoteRef({ id: note.id, path: note.path });
+        return {
+          ...note,
+          title: note?.title || note?.name || String(note?.path || '').split('/').pop().replace(/\.md$/i, ''),
+        };
+      });
+      return { ...item, usedBy };
+    });
+    return { ...data, items };
+  }
+  return data;
 }
 
 export const ATTACHMENT_SORTS = ['new', 'size', 'name', 'notes'];
@@ -472,6 +486,17 @@ export async function deleteAttachmentsRequest(paths) {
     : await fetch('/api/attachments/delete', init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  if (cloud) {
+    const trashed = Array.isArray(data?.trashed)
+      ? data.trashed
+      : (Array.isArray(data?.deleted) ? data.deleted : []);
+    return {
+      ...data,
+      batch: data?.batch || data?.batchId || null,
+      trashed,
+      bytes: typeof data?.bytes === 'number' ? data.bytes : null,
+    };
+  }
   return data;
 }
 
@@ -499,5 +524,16 @@ export async function fetchAttachmentTrash() {
     ? await cloud.adapter.cloudFetchRaw('/api/cloud/attachments/trash')
     : await fetch('/api/attachments/trash');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  const data = await response.json();
+  if (cloud && Array.isArray(data)) {
+    return {
+      batches: data.map((b) => ({
+        batch: b.batch || b.batchId,
+        at: b.at || b.deletedAt,
+        files: Array.isArray(b.files) ? b.files : (Array.isArray(b.items) ? b.items : []),
+      })),
+      days: 30,
+    };
+  }
+  return data;
 }

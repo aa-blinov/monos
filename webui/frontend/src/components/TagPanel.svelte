@@ -1,5 +1,5 @@
 <script>
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { createEventDispatcher, tick } from 'svelte';
   import { Button, FieldControl, IconButton, SearchField, Modal, Portal } from '@monos/ui';
   import ConfirmModal from './ConfirmModal.svelte';
   import { localizedText } from '../lib/strings.js';
@@ -16,9 +16,18 @@
   let error = '';
   let editing = null;
   let editValue = '';
+  let renameInputEl = null;
   let busy = false;
   // A tag removal rewrites every note that carries it, so it waits for confirmation.
   let pendingRemoval = null;
+
+  function close() {
+    open = false;
+    editing = null;
+    editValue = '';
+    pendingRemoval = null;
+    dispatch('close');
+  }
 
   $: visible = filterTagStats(stats, filter);
 
@@ -36,12 +45,20 @@
 
   // Панель открывают из боковой панели, и к этому моменту список уже мог
   // устареть: перечитываем при каждом открытии, а не один раз при загрузке.
-  $: if (open) refresh();
+  $: if (open) {
+    filter = '';
+    editing = null;
+    editValue = '';
+    pendingRemoval = null;
+    refresh();
+  }
 
-  function startRename(tag) {
+  async function startRename(tag) {
     editing = tag;
     editValue = tag;
     error = '';
+    await tick();
+    renameInputEl?.focus?.();
   }
 
   async function confirmRename() {
@@ -93,7 +110,7 @@
 
   function openTag(tag) {
     dispatch('select', { tag });
-    open = false;
+    close();
   }
 </script>
 
@@ -102,7 +119,7 @@
     title={$localizedText.tags.title}
     widthClass="w-[min(94vw,34rem)]"
     closeOnEscape={true}
-    on:close={() => open = false}
+    on:close={close}
   >
     <div class="space-y-3">
       <SearchField data-testid="tag-filter" placeholder={$localizedText.tags.filter} label={$localizedText.tags.filter} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" bind:value={filter} />
@@ -122,29 +139,33 @@
       {:else}
         <ul class="max-h-[26rem] divide-y divide-[var(--border-subtle)] overflow-y-auto">
           {#each visible as entry (entry.tag)}
-            <li class="flex items-center gap-2 py-1.5">
+            <li class="flex flex-wrap items-center gap-2 py-1.5">
               {#if editing === entry.tag}
-                <div class="min-w-0 flex-1">
+                <div class="min-w-0 w-full sm:w-auto sm:flex-1">
                   <FieldControl
                     data-testid="tag-rename-input"
                     type="text"
                     class="min-w-0"
+                    bind:inputEl={renameInputEl}
                     bind:value={editValue}
+                    aria-label={$localizedText.tags.rename(entry.tag)}
                     on:keydown={(e) => { if (e.key === 'Enter') confirmRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editing = null; } }}
                   />
                 </div>
-                <Button variant="secondary" size="sm" class="shrink-0" on:click={() => editing = null}>{$localizedText.tags.cancel}</Button>
-                <Button variant="primary" size="sm" class="shrink-0" data-testid="tag-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.tags.save}</Button>
+                <div class="ml-auto flex items-center gap-2">
+                  <Button variant="secondary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => editing = null}>{$localizedText.tags.cancel}</Button>
+                  <Button variant="primary" size="sm" class="shrink-0 normal-case tracking-normal font-semibold" data-testid="tag-rename-save" disabled={busy} on:click={confirmRename}>{$localizedText.tags.save}</Button>
+                </div>
               {:else}
                 <Button variant="text" size="sm" class="min-w-0 flex-1 justify-start gap-2 !px-2 normal-case" on:click={() => openTag(entry.tag)}>
                   <Hash size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
                   <span class="truncate text-sm text-[var(--text-primary)]">{entry.tag}</span>
                 </Button>
                 <span class="shrink-0 tabular-nums text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{entry.count}</span>
-                <IconButton bare tooltipText="" data-testid="tag-rename" label={$localizedText.tags.rename(entry.tag)} class="h-7 w-7 max-sm:h-11 max-sm:w-11 shrink-0 text-ink-soft" on:click={() => startRename(entry.tag)}>
+                <IconButton bare tooltipText="" data-testid="tag-rename" label={$localizedText.tags.rename(entry.tag)} class="inline-flex h-7 w-7 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-ui text-ink-soft hover:bg-[var(--bg-secondary)] hover:text-ink" on:click={() => startRename(entry.tag)}>
                   <Pencil size="14" strokeWidth="1.7" aria-hidden="true" />
                 </IconButton>
-                <IconButton bare tooltipText="" data-testid="tag-delete" label={$localizedText.tags.drop(entry.tag)} class="h-7 w-7 max-sm:h-11 max-sm:w-11 shrink-0 text-ink-soft text-danger-text" on:click={() => askRemove(entry)}>
+                <IconButton bare tooltipText="" data-testid="tag-delete" label={$localizedText.tags.drop(entry.tag)} class="inline-flex h-7 w-7 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-ui text-danger-text hover:bg-[var(--bg-secondary)]" on:click={() => askRemove(entry)}>
                   <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" />
                 </IconButton>
               {/if}

@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
-  import { Button, FieldControl, IconButton } from '@monos/ui';
+  import { Button, Checkbox, FieldControl, IconButton } from '@monos/ui';
   import PageLoader from './PageLoader.svelte';
   import { ALargeSmall, ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -131,6 +131,17 @@
         copied: 'Скопировано',
         open: 'Открыть',
         protected: 'Под паролем',
+        errCollab: 'Ошибка совместного сохранения',
+        errLoad: 'Не удалось загрузить общие разделы',
+        errOpen: 'Не удалось открыть общий элемент',
+        errShare: 'Не удалось открыть доступ к папке',
+        errInvite: 'Не удалось отправить приглашение',
+        errRemoveShare: 'Не удалось отозвать доступ',
+        errUpdateRole: 'Не удалось обновить права',
+        errPublish: 'Не удалось опубликовать раздел',
+        errUnpublish: 'Не удалось снять публикацию',
+        errCreateNote: 'Не удалось создать заметку',
+        errSave: 'Не удалось сохранить заметку',
       }
     : {
         title: 'Shared and Published',
@@ -174,6 +185,17 @@
         copied: 'Copied',
         open: 'Open',
         protected: 'Password protected',
+        errCollab: 'Collaboration save error',
+        errLoad: 'Failed to load shared folders',
+        errOpen: 'Failed to open shared item',
+        errShare: 'Failed to share folder',
+        errInvite: 'Failed to send invitation',
+        errRemoveShare: 'Failed to remove share',
+        errUpdateRole: 'Failed to update access',
+        errPublish: 'Failed to publish section',
+        errUnpublish: 'Failed to revoke section',
+        errCreateNote: 'Failed to create note',
+        errSave: 'Failed to save',
       };
 
   function parseSharedRoute(rawPath) {
@@ -254,7 +276,7 @@
         status = labels.saved;
       },
       onCommentsChanged: () => { commentsRefreshTick += 1; },
-      onError: (msg) => { error = msg?.detail || 'Collaboration save error'; },
+      onError: (msg) => { error = msg?.detail || labels.errCollab; },
     });
   }
 
@@ -324,8 +346,8 @@
     dispatch('ready');
   }
 
-  async function loadAll() {
-    loading = true;
+  async function loadAll({ silent = false } = {}) {
+    if (!silent) loading = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
@@ -354,9 +376,9 @@
       }
       pubLang = isRu ? 'ru' : 'en';
     } catch (err) {
-      error = err?.message || 'Failed to load shared folders';
+      error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
-      loading = false;
+      if (!silent) loading = false;
       if (parseSharedRoute(routePath).kind === 'none') emitReady();
     }
   }
@@ -453,7 +475,7 @@
       startCollabForNote({ share: activeShare, note: activeNote });
     } catch (err) {
       if (seq === routeSyncSeq) {
-        error = err?.body?.detail || err?.message || 'Failed to open shared item';
+        error = err?.body?.detail || err?.message || labels.errOpen;
       }
     } finally {
       if (seq === routeSyncSeq) emitReady();
@@ -480,13 +502,13 @@
         permission: sharePermission,
       });
       shareEmail = '';
-      await loadAll();
+      await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
       if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
         inviteCandidateEmail = email;
       }
-      error = err?.body?.detail || err?.message || 'Failed to share folder';
+      error = err?.body?.detail || err?.message || labels.errShare;
     } finally {
       busy = false;
     }
@@ -498,11 +520,11 @@
     error = '';
     status = '';
     try {
-      await invite(inviteCandidateEmail);
+      await invite({ email: inviteCandidateEmail });
       status = labels.invited(inviteCandidateEmail);
       inviteCandidateEmail = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to send invitation';
+      error = err?.body?.detail || err?.message || labels.errInvite;
     } finally {
       inviting = false;
     }
@@ -516,10 +538,10 @@
         teardownCollab();
         navigate('/shared');
       }
-      await loadAll();
+      await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.message || 'Failed to remove share';
+      error = err?.body?.detail || err?.message || labels.errRemoveShare;
     }
   }
 
@@ -527,10 +549,10 @@
     try {
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudPatch(`/api/cloud/shares/folders/${encodeURIComponent(id)}`, { permission });
-      await loadAll();
+      await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to update access';
+      error = err?.body?.detail || err?.message || labels.errUpdateRole;
     }
   }
 
@@ -542,10 +564,10 @@
         teardownCollab();
         navigate('/shared');
       }
-      await loadAll();
+      await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to remove shared note';
+      error = err?.body?.detail || err?.message || labels.errRemoveShare;
     }
   }
 
@@ -553,10 +575,10 @@
     try {
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudPatch(`/api/cloud/notes/${encodeURIComponent(noteId)}/collaborators/${encodeURIComponent(shareId)}`, { permission });
-      await loadAll();
+      await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to update access';
+      error = err?.body?.detail || err?.message || labels.errUpdateRole;
     }
   }
 
@@ -580,10 +602,10 @@
       pubPassword = '';
       pubDays = '';
       pubCustomDomain = '';
-      await loadAll();
+      await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to publish section';
+      error = err?.body?.detail || err?.message || labels.errPublish;
     } finally {
       busy = false;
     }
@@ -593,10 +615,10 @@
     try {
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudDel(`/api/cloud/shares/public-folders?path=${encodeURIComponent(folderPath)}`);
-      await loadAll();
+      await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to revoke section';
+      error = err?.body?.detail || err?.message || labels.errUnpublish;
     }
   }
 
@@ -648,7 +670,7 @@
         navigate(`/shared/${encodeURIComponent(activeShare.id)}/${encodeURIComponent(res.note.id)}`);
       }
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to create note';
+      error = err?.body?.detail || err?.message || labels.errCreateNote;
     } finally {
       creatingNote = false;
     }
@@ -690,7 +712,7 @@
       }
       status = labels.saved;
     } catch (err) {
-      error = err?.body?.detail || err?.message || 'Failed to save';
+      error = err?.body?.detail || err?.message || labels.errSave;
     } finally {
       savingNote = false;
     }
@@ -716,10 +738,7 @@
     const syncPhone = () => { isPhone = Boolean(mq?.matches); };
     syncPhone();
     mq?.addEventListener?.('change', syncPhone);
-    void loadAll().then(() => {
-      lastSyncedRoute = routePath;
-      void syncFromRoute(routePath);
-    });
+    void loadAll();
     const onCloudCommentsChanged = (event) => {
       if (!activeNote?.id || event?.detail?.noteId !== activeNote.id) return;
       commentsRefreshTick += 1;
@@ -1025,14 +1044,14 @@
         <p role="status" class="rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-3 py-2 text-xs text-[var(--text-primary)]">{status}</p>
       {/if}
 
-      {#if loading}
+      {#if loading || (parseSharedRoute(routePath).kind === 'folder' && !activeShare && !error)}
         <PageLoader />
       {:else if activeShare}
         <div class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
               <Folder size="16" strokeWidth="1.7" aria-hidden="true" /> {activeShare.folderPath}
-              <span class="text-xs font-normal text-[var(--text-tertiary)]">({activeShare.ownerEmail}, {activeShare.permission})</span>
+              <span class="text-xs font-normal text-[var(--text-tertiary)]">({activeShare.ownerEmail}, {permissionLabel(activeShare.permission)})</span>
             </h2>
             {#if activeShare.permission === 'write'}
               <form class="flex flex-wrap items-center justify-end gap-2" on:submit|preventDefault={createNoteInSharedFolder}>
@@ -1107,22 +1126,22 @@
               <p class="text-xs text-[var(--text-tertiary)]">{labels.empty}</p>
             {:else}
               {#each incoming as s (s.id)}
-                <div class="flex items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" on:click={() => openSharedFolder(s)}>
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openSharedFolder(s)}>
                     <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
                     <span class="text-xs text-[var(--text-tertiary)]">({s.ownerEmail}, {permissionLabel(s.permission)})</span>
                   </button>
-                  <Button variant="text" size="sm" on:click={() => removeShare(s.id)}>{labels.leave}</Button>
+                  <Button variant="text" size="sm" class="ml-auto shrink-0 font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeShare(s.id)}>{labels.leave}</Button>
                 </div>
               {/each}
               {#each incomingNotes as ns (ns.id)}
-                <div class="flex items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" on:click={() => openDirectSharedNote(ns)}>
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openDirectSharedNote(ns)}>
                     <span class="truncate text-sm font-medium text-[var(--text-primary)]">{ns.noteTitle}</span>
                     <span class="text-xs text-[var(--text-tertiary)]">({ns.ownerEmail}, {permissionLabel(ns.permission)})</span>
                   </button>
-                  <Button variant="text" size="sm" on:click={() => removeNoteShare(ns.id)}>{labels.leave}</Button>
+                  <Button variant="text" size="sm" class="ml-auto shrink-0 font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeNoteShare(ns.id)}>{labels.leave}</Button>
                 </div>
               {/each}
             {/if}
@@ -1135,35 +1154,39 @@
             {:else}
               {#each outgoing as s (s.id)}
                 <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" on:click={() => openSharedFolder(s)}>
+                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openSharedFolder(s)}>
                     <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
                     <span class="text-xs text-[var(--text-tertiary)]">({s.targetEmail})</span>
                   </button>
-                  <select class="h-8 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={s.permission} aria-label={s.targetEmail} on:change={(e) => updateFolderRole(s.id, e.currentTarget.value)}>
-                    <option value="read">{labels.readOnly}</option>
-                    <option value="comment">{labels.commentOnly}</option>
-                    <option value="write">{labels.readWrite}</option>
-                  </select>
-                  <Button variant="text" size="sm" on:click={() => removeShare(s.id)}>
-                    <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
-                  </Button>
+                  <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+                    <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={s.permission} aria-label={s.targetEmail} on:change={(e) => updateFolderRole(s.id, e.currentTarget.value)}>
+                      <option value="read">{labels.readOnly}</option>
+                      <option value="comment">{labels.commentOnly}</option>
+                      <option value="write">{labels.readWrite}</option>
+                    </select>
+                    <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeShare(s.id)}>
+                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                    </Button>
+                  </div>
                 </div>
               {/each}
               {#each outgoingNotes as ns (ns.id)}
                 <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" on:click={() => openDirectSharedNote(ns)}>
+                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openDirectSharedNote(ns)}>
                     <span class="truncate text-sm font-medium text-[var(--text-primary)]">{ns.noteTitle}</span>
                     <span class="text-xs text-[var(--text-tertiary)]">({ns.targetEmail})</span>
                   </button>
-                  <select class="h-8 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={ns.permission} aria-label={ns.targetEmail} on:change={(e) => updateNoteShareRole(ns.noteId, ns.id, e.currentTarget.value)}>
-                    <option value="read">{labels.readOnly}</option>
-                    <option value="comment">{labels.commentOnly}</option>
-                    <option value="write">{labels.readWrite}</option>
-                  </select>
-                  <Button variant="text" size="sm" on:click={() => removeNoteShare(ns.id)}>
-                    <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
-                  </Button>
+                  <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+                    <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={ns.permission} aria-label={ns.targetEmail} on:change={(e) => updateNoteShareRole(ns.noteId, ns.id, e.currentTarget.value)}>
+                      <option value="read">{labels.readOnly}</option>
+                      <option value="comment">{labels.commentOnly}</option>
+                      <option value="write">{labels.readWrite}</option>
+                    </select>
+                    <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeNoteShare(ns.id)}>
+                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                    </Button>
+                  </div>
                 </div>
               {/each}
             {/if}
@@ -1184,11 +1207,10 @@
               <FieldControl variant="boxed" size="md" type="text" bind:value={pubCustomDomain} placeholder={labels.publishDomain} class="w-full" />
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                <input type="checkbox" bind:checked={pubAllowCopy} />
-                <span>{labels.publishAllowCopy}</span>
-              </label>
-              <Button variant="primary" size="md" type="submit" disabled={busy || !pubFolder} class="ml-auto font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
+              <div class="flex min-h-7 max-sm:min-h-11 items-center">
+                <Checkbox bind:checked={pubAllowCopy}>{labels.publishAllowCopy}</Checkbox>
+              </div>
+              <Button variant="primary" size="md" type="submit" disabled={busy || !pubFolder} class="ml-auto font-medium normal-case tracking-normal max-sm:min-h-11">{labels.publishBtn}</Button>
             </div>
           </form>
 
@@ -1203,13 +1225,13 @@
                     <p class="truncate text-xs text-[var(--text-tertiary)]">{s.folderPath}{s.customDomain ? `, ${s.customDomain}` : ''}{s.hasPassword ? ` (${labels.protected})` : ''}</p>
                   </div>
                   <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-                    <Button variant="text" size="sm" class="text-[var(--red-text)]" on:click={() => unpublishSection(s.folderPath)}>
+                    <Button variant="text" size="sm" class="font-medium normal-case tracking-normal text-[var(--red-text)] max-sm:min-h-11" on:click={() => unpublishSection(s.folderPath)}>
                       <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
                     </Button>
-                    <a href={s.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                    <a href={s.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 max-sm:min-h-11 items-center rounded-ui px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                       <ExternalLink size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.open}
                     </a>
-                    <Button variant="secondary" size="sm" on:click={() => copyPublicUrl(s.url, s.token)}>
+                    <Button variant="secondary" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => copyPublicUrl(s.url, s.token)}>
                       <Copy size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{copiedToken === s.token ? labels.copied : labels.copy}
                     </Button>
                   </div>

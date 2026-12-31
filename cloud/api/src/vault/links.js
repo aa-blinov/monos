@@ -236,8 +236,10 @@ export function findUnlinkedMentions(rawNotes, targetId) {
       id: note.id,
       path: note.displayPath,
       name: note.title,
+      title: note.title,
       category: note.category,
       mention: found.term,
+      phrase: found.term,
       excerpt,
     });
   }
@@ -323,9 +325,13 @@ export function buildGraph(rawNotes, { includeOrphans = true } = {}) {
     }));
 
   const nodeIds = new Set(nodes.map((n) => n.id));
+  const orphanCount = notes.filter((n) => (degree.get(n.id) || 0) === 0).length;
   return {
     nodes,
     edges: edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target)),
+    noteCount: notes.length,
+    orphanCount,
+    truncated: false,
   };
 }
 
@@ -345,7 +351,10 @@ export function findNeighbors(rawNotes, targetId) {
   }
   return {
     center,
-    nodes: [...directIds].map((id) => nodeMap.get(id)).filter(Boolean),
+    nodes: [...directIds].map((id) => {
+      const node = nodeMap.get(id);
+      return node ? (id === targetId ? { ...node, center: true } : node) : null;
+    }).filter(Boolean),
     edges,
   };
 }
