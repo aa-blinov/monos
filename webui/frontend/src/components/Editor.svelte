@@ -112,6 +112,7 @@
   // These explicit signals let a failed copy route reach that still-mounted Editor.
   export let routeError = null;
   export let requestedRouteKey = '';
+  export let showCloudAccount = true;
 
   // The vault runtime decides the transport and which surfaces exist. It is
   // installed before App mounts (main.js, or the Cloud session after
@@ -2133,6 +2134,7 @@
     onEnterFocus={() => setFocusMode(true)}
     onOpenSettings={() => dispatch('openSettings')}
     onOpenInbox={() => dispatch('openInbox')}
+    {showCloudAccount}
     onBack={() => dispatch('goHome')}
     onTitleInput={() => { titleTouched = true; }}
     onCommitTitle={commitTitle}

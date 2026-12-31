@@ -50,6 +50,7 @@
   export let path = "";
   // A command from the native menu: the open note changes its view.
   export let editorCommand = null;
+  export let showCloudAccount = true;
   let currentFile = null;
   let initialSnapshot = null;
   let routeError = null;
@@ -101,6 +102,7 @@
         {currentFile}
         {editorCommand}
         {routeError}
+        {showCloudAccount}
         requestedRouteKey={path}
         {...editorSnapshot}
         on:navigate={(e) => dispatch('navigate', e.detail)}

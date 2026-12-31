@@ -1076,3 +1076,42 @@ test('Cloud: syncBoardPins не переписывает Cloud refs из Local p
   pinsKnown.set(false);
   pinnedNotes.set([]);
 });
+
+test('Cloud: Linear inset-sheet и горячие клавиши [, c, g→i (и игнор внутри input)', async () => {
+  const { sidebarOpen, setSidebarOpen } = await import('./lib/sidebar.js');
+  installCloudRuntime([...CLOUD_CAPS, 'tree.read']);
+  installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
+    'GET /api/cloud/notifications?limit=50': jsonResponse({ notifications: [], unreadCount: 0 }),
+    'GET /api/cloud/notifications?limit=100': jsonResponse({ notifications: [], unreadCount: 0 }),
+  });
+
+  render(App, { embedded: true });
+  await waitFor(() => expect(screen.getByTestId('cloud-inset-sheet')).toBeTruthy());
+  setSidebarOpen(true);
+
+  // Typing target ignores single-key [ shortcut.
+  const input = document.createElement('input');
+  document.body.appendChild(input);
+  input.focus();
+  await fireEvent.keyDown(input, { key: '[', code: 'BracketLeft' });
+  expect(get(sidebarOpen)).toBe(true);
+  input.remove();
+
+  // Outside typing target: [ toggles sidebar.
+  await fireEvent.keyDown(window, { key: '[', code: 'BracketLeft' });
+  expect(get(sidebarOpen)).toBe(false);
+  await fireEvent.keyDown(window, { key: '[', code: 'BracketLeft' });
+  expect(get(sidebarOpen)).toBe(true);
+
+  // c opens create note modal.
+  await fireEvent.keyDown(window, { key: 'c', code: 'KeyC' });
+  await waitFor(() => expect(screen.getByLabelText(uiText.sidebar.modals.title)).toBeTruthy());
+  await fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(screen.queryByLabelText(uiText.sidebar.modals.title)).toBeNull());
+
+  // g → i navigates to /inbox.
+  await fireEvent.keyDown(window, { key: 'g', code: 'KeyG' });
+  await fireEvent.keyDown(window, { key: 'i', code: 'KeyI' });
+  await waitFor(() => expect(window.location.pathname).toBe('/inbox'));
+});

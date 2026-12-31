@@ -9,7 +9,7 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
-  import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, Plus } from 'lucide-svelte';
+  import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, PanelLeft, Plus } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
 
@@ -23,6 +23,7 @@
   export let showBack = false;
   export let showSearch = true;
   export let sidebarOpen = false;
+  export let showCloudAccount = true;
   // The way to write, in the one bar a phone always shows: a floating button over the cards covered what it was
   // supposed to help with.
   export let newFolderInHeader = false;
@@ -139,7 +140,12 @@
       label={sidebarToggleLabel}
     >
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
-      <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
+      {#if isCloud}
+        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
+      {:else}
+        <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
+      {/if}
     </IconButton>
     {/if}
   {:else}
@@ -151,7 +157,12 @@
       label={sidebarToggleLabel}
     >
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
-      <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
+      {#if isCloud}
+        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
+      {:else}
+        <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
+      {/if}
     </IconButton>
     {/if}
   {/if}
@@ -264,7 +275,7 @@
     <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
   </IconButton>
   {/if}
-  {#if isCloud && $cloudSession.user}
+  {#if isCloud && showCloudAccount && $cloudSession.user}
     <CloudSessionBar
       user={$cloudSession.user}
       verified={$cloudSession.status === 'verified'}

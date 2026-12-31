@@ -114,6 +114,8 @@
   --monos-cta-ink: #ffffff;
   --monos-hairline: color-mix(in srgb, var(--border-subtle) 55%, transparent);
   --monos-sidebar-bg: color-mix(in srgb, var(--bg-secondary) 44%, var(--bg-primary));
+  --monos-substrate-bg: color-mix(in srgb, var(--bg-secondary) 82%, var(--bg-primary));
+  --monos-sheet-shadow: 0 1px 4px rgba(40, 32, 24, 0.06);
   --monos-card-border: color-mix(in srgb, var(--border-subtle) 65%, transparent);
   --monos-card-bg: #ffffff;
   --monos-card-shadow: 0 1px 2px rgba(40, 32, 24, 0.04), 0 4px 12px rgba(40, 32, 24, 0.03);
@@ -128,6 +130,8 @@
   --monos-cta-ink: #141211;
   --monos-hairline: color-mix(in srgb, var(--border-subtle) 62%, transparent);
   --monos-sidebar-bg: color-mix(in srgb, var(--bg-secondary) 52%, var(--bg-primary));
+  --monos-substrate-bg: color-mix(in srgb, black 22%, var(--bg-primary));
+  --monos-sheet-shadow: 0 1px 6px rgba(0, 0, 0, 0.32);
   --monos-card-border: color-mix(in srgb, var(--border-subtle) 72%, transparent);
   --monos-card-bg: color-mix(in srgb, var(--ui-surface) 62%, var(--ui-bg));
   --monos-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);

@@ -15,6 +15,7 @@
   import CommentsPanel from './CommentsPanel.svelte';
 
   export let routePath = '/shared';
+  export let showCloudAccount = true;
 
   const dispatch = createEventDispatcher();
 
@@ -737,7 +738,8 @@
         <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
       <IconButton bare on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel}>
-        <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
       {#if activeShare}
         <button
@@ -785,7 +787,7 @@
           {/if}
         </IconButton>
       {/if}
-      {#if $cloudSession.user}
+      {#if showCloudAccount && $cloudSession.user}
         <CloudSessionBar
           user={$cloudSession.user}
           verified={$cloudSession.status === 'verified'}

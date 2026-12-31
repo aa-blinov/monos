@@ -13,8 +13,10 @@
   import { loadPropertyTableRequest } from '../lib/editor-api.js';
   import RenameModal from './RenameModal.svelte';
   import IconPickerModal from './IconPickerModal.svelte';
-  import { Bell, Copy, FilePlus, FolderOpen, FolderPlus, Pencil, Pin, PinOff, Smile, Star, Tag, Trash2 } from 'lucide-svelte';
+  import { Bell, CheckSquare, ChevronRight, Copy, FilePlus, FolderOpen, FolderPlus, List, Pencil, Pin, PinOff, Plus, Search, Smile, SquarePen, Star, Tag, Trash2, Users, Waypoints } from 'lucide-svelte';
   import { cloudUnreadCount } from '../lib/cloud/notifications.js';
+  import { cloudSession } from '../lib/cloud/session.js';
+  import CloudSessionBar from './CloudSessionBar.svelte';
   import SidebarMoreMenu from './SidebarMoreMenu.svelte';
   import {
     isSameOrDescendant,
@@ -54,6 +56,27 @@
   /** The place behind the Library row that the open screen is, as the menu names it; empty when the screen is a note. */
   export let currentPlace = '';
   export let settingsOpen = false;
+  export let showAccountMenu = false;
+  export let isDark = false;
+  export let isDashboard = false;
+
+  let sectionsExpanded = true;
+  let workspaceExpanded = true;
+  let workspaceMoreExpanded = false;
+  let lastCurrentPlace = currentPlace;
+  const WORKSPACE_MORE_PLACES = new Set([
+    'openFavorites',
+    'openAttachments',
+    'openProperties',
+    'openSavedSearches',
+    'openTemplatesManager',
+    'openTrash',
+  ]);
+  $: if (currentPlace !== lastCurrentPlace) {
+    lastCurrentPlace = currentPlace;
+    if (WORKSPACE_MORE_PLACES.has(currentPlace)) workspaceMoreExpanded = true;
+  }
+  $: incomingShareCount = incomingShares.length + incomingNoteShares.length;
 
   import {
     createFolderRequest,
@@ -1418,10 +1441,528 @@
     width=""
     scroll={false}
     bordered={false}
-    class="relative overflow-hidden bg-[var(--monos-sidebar-bg)]"
+    class="relative overflow-hidden {isCloudSidebar ? (mobile ? 'bg-[var(--monos-sidebar-bg)]' : 'bg-[var(--monos-substrate-bg)]') : 'bg-[var(--monos-sidebar-bg)]'}"
     role="presentation"
     on:contextmenu={handleBackgroundRightClick}
   >
+    {#if isCloudSidebar}
+      <!-- Linear-inspired single-column borderless Cloud sidebar -->
+      {#if mobile}
+        <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 shrink-0 items-center justify-between gap-2 px-3">
+          <div class="flex min-w-0 items-center gap-2">
+            <IconButton
+              bare
+              on:click={() => dispatch('toggleSidebar')}
+              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+              label={$localizedText.sidebar.close}
+            >
+              <Icon.X class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+            <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
+            <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Monos</span>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+            <IconButton
+              bare
+              data-testid="sidebar-search-btn"
+              on:click={() => { dispatch('openQuickSwitcher'); dispatch('toggleSidebar'); }}
+              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+              label={$locale === 'ru' ? 'Поиск' : 'Search'}
+            >
+              <Search size="16" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              bare
+              data-testid="tree-new-note"
+              on:click={() => { dispatch('openCreateNote'); dispatch('toggleSidebar'); }}
+              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-[var(--text-primary)] transition hover:bg-[var(--bg-secondary)]"
+              label={$localizedText.app.board.newNoteAria}
+            >
+              <SquarePen size="16" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+          </div>
+        </div>
+      {:else}
+        <div class="window-sidebar-top window-drag-bar min-h-8 shrink-0 items-center px-3" aria-hidden="true"></div>
+        <div class="window-drag-bar flex min-h-14 shrink-0 items-center justify-between gap-1 px-3 pt-2">
+          {#if showAccountMenu && $cloudSession.user}
+            <CloudSessionBar
+              variant="workspace"
+              {isDark}
+              user={$cloudSession.user}
+              verified={$cloudSession.status === 'verified'}
+              on:openSettings={() => dispatch('openSettings')}
+              on:openInbox={() => dispatch('openInbox')}
+            />
+          {:else}
+            <button
+              type="button"
+              on:click={() => dispatch('goHome')}
+              class="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-ui px-1.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)]"
+            >
+              <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-5 w-5 shrink-0 object-contain" aria-hidden="true" />
+              <span class="truncate">Monos</span>
+            </button>
+          {/if}
+          <div class="flex shrink-0 items-center gap-1">
+            <IconButton
+              bare
+              data-testid="sidebar-search-btn"
+              on:click={() => dispatch('openQuickSwitcher')}
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] hover:text-[var(--text-primary)]"
+              label={$locale === 'ru' ? 'Поиск' : 'Search'}
+              tooltipText={$locale === 'ru' ? 'Поиск (⌘K)' : 'Search (⌘K)'}
+            >
+              <Search size="14" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              bare
+              data-testid="tree-new-note"
+              on:click={() => dispatch('openCreateNote')}
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm transition hover:bg-[var(--bg-secondary)]"
+              label={$localizedText.app.board.newNoteAria}
+              tooltipText={$locale === 'ru' ? 'Новая заметка (C)' : 'New note (C)'}
+            >
+              <SquarePen size="14" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+          </div>
+        </div>
+      {/if}
+
+      <!-- Primary Linear navigation stack -->
+      <div class="shrink-0 space-y-0.5 px-2 pb-1">
+        <SidebarItem
+          active={currentPlace === 'openInbox'}
+          data-testid="sidebar-inbox"
+          on:click={() => {
+            dispatch('openInbox');
+            if (mobile) dispatch('toggleSidebar');
+          }}
+          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+        >
+          <svelte:fragment slot="icon">
+            <Bell size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+          </svelte:fragment>
+          <span class="truncate">{$localizedText.sidebar?.inbox || ($locale === 'ru' ? 'Входящие' : 'Inbox')}</span>
+          <svelte:fragment slot="trailing">
+            {#if $cloudUnreadCount > 0}
+              <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-white" data-testid="sidebar-inbox-count">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
+            {/if}
+          </svelte:fragment>
+        </SidebarItem>
+        <SidebarItem
+          active={currentPlace === 'openTasks'}
+          data-testid="sidebar-tasks"
+          on:click={() => {
+            dispatch('openTasks');
+            if (mobile) dispatch('toggleSidebar');
+          }}
+          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+        >
+          <svelte:fragment slot="icon">
+            <CheckSquare size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+          </svelte:fragment>
+          <span class="flex-1 truncate">{$localizedText.sidebar.tasks}</span>
+        </SidebarItem>
+        <SidebarItem
+          active={isDashboard}
+          data-testid="sidebar-all-notes"
+          on:click={() => {
+            dispatch('goHome');
+            if (mobile) dispatch('toggleSidebar');
+          }}
+          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+        >
+          <svelte:fragment slot="icon">
+            <List size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+          </svelte:fragment>
+          <span class="flex-1 truncate">{$locale === 'ru' ? 'Все заметки' : 'All notes'}</span>
+        </SidebarItem>
+      </div>
+
+      <!-- Scrollable middle: Pinned, Sections, Workspace -->
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
+        {#if $pinnedNotes.length > 0}
+          <div class="mt-2">
+            <button
+              type="button"
+              data-testid="pinned-toggle"
+              aria-expanded={!$pinnedCollapsed}
+              on:click={() => pinnedCollapsed.update((value) => !value)}
+              class="flex h-7 w-full items-center gap-1 rounded-ui px-2 text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"
+            >
+              <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {!$pinnedCollapsed ? 'rotate-90' : ''}" aria-hidden="true" />
+              <span class="truncate">{$localizedText.sidebar.pinned}</span>
+            </button>
+            {#if !$pinnedCollapsed}
+              <div data-testid="pinned-list" class="space-y-0.5">
+                {#each visiblePinnedNotes as note (note.path)}
+                  <SidebarItem
+                    draggable="true"
+                    on:dragstart={(event) => writeNoteDragPayload(event.dataTransfer, [note.path])}
+                    on:click={() => handleSelectFile({ detail: { path: note.path, name: note.name, isDir: false } })}
+                    on:contextmenu={(event) => {
+                      event.preventDefault();
+                      handleRightClick({ detail: { x: event.clientX, y: event.clientY, path: note.path, name: note.name, isDir: false } });
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <Pin size="12" strokeWidth="1.7" class="shrink-0 text-[var(--monos-cta)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate">{note.name}</span>
+                  </SidebarItem>
+                {/each}
+                {#if mobile && $pinnedNotes.length > PINNED_PREVIEW}
+                  <Button
+                    variant="text"
+                    size="sm"
+                    type="button"
+                    data-testid="pinned-more"
+                    class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    on:click={() => (pinnedExpanded = !pinnedExpanded)}
+                  >
+                    {pinnedExpanded ? $localizedText.sidebar.pinnedFewer : $localizedText.sidebar.pinnedMore($pinnedNotes.length)}
+                  </Button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- Sections (folders & notes tree) -->
+        <div class="mt-2">
+          <div class="flex items-center justify-between gap-1 px-2">
+            <button
+              type="button"
+              aria-expanded={sectionsExpanded}
+              on:click={() => { sectionsExpanded = !sectionsExpanded; }}
+              class="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"
+            >
+              <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {sectionsExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
+              <span class="truncate">{$locale === 'ru' ? 'Разделы' : 'Sections'}</span>
+            </button>
+            <IconButton
+              bare
+              data-testid="tree-new-folder"
+              on:click={() => openNewFolder()}
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)]"
+              label={$localizedText.app.board.newFolderAria}
+              tooltipText={$localizedText.app.board.newFolderAria}
+            >
+              <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+          </div>
+          {#if sectionsExpanded}
+            <div
+              data-testid="tree-drop-zone"
+              class="rounded-ui"
+              class:bg-[var(--border-subtle)]={isDragOverRoot}
+              role="presentation"
+              on:contextmenu|self={handleBackgroundRightClick}
+              on:dragover={handleRootDragOver}
+              on:dragleave={handleRootDragLeave}
+              on:drop={handleRootDrop}
+            >
+              {#if isLoading}
+                <div class="flex h-20 items-center justify-center">
+                  <span class="text-xs uppercase motion-safe:animate-pulse tracking-[0.12em]">{$localizedText.sidebar.loading}</span>
+                </div>
+              {:else if tree}
+                <div class="space-y-0.5">
+                  {#if isDragOverRoot}
+                    <div
+                      class="mx-2 rounded-ui border-2 border-dashed border-[color-mix(in_srgb,var(--text-secondary)_30%,transparent)] py-3 text-center"
+                      role="presentation"
+                      on:dragover|preventDefault
+                      on:drop={handleRootDrop}
+                    >
+                      <span class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.dropToRoot}</span>
+                    </div>
+                  {/if}
+                  {#if (filteredTree.children || []).length === 0 && !tree.children_has_more && !isDragOverRoot}
+                    <div class="flex flex-col items-start gap-2 px-3 py-4" data-testid="sidebar-empty-hint">
+                      <p class="text-sm font-medium text-[var(--text-primary)]">{$localizedText.sidebar.emptyTitle}</p>
+                      <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.emptyHint}</p>
+                      <Button
+                        variant="text"
+                        size="sm"
+                        type="button"
+                        data-testid="sidebar-empty-create"
+                        class="mt-1 !px-0"
+                        on:click={() => dispatch('openCreateNote')}
+                      >
+                        {$localizedText.sidebar.emptyAction}
+                      </Button>
+                    </div>
+                  {:else}
+                    {#each filteredTree.children || [] as node (node.path)}
+                      <FileTree
+                        {node}
+                        {selectedPath}
+                        {selectedPaths}
+                        {expandedPaths}
+                        {sharedFolders}
+                        {publishedFolders}
+                        searchMode={false}
+                        expanded={expandedPaths.has(node.path)}
+                        on:navigate={handleSelectFile}
+                        on:toggleSelect={handleToggleSelectFile}
+                        on:toggleExpand={handleToggleExpand}
+                        on:rightClick={handleRightClick}
+                        on:moveFile={handleMoveFile}
+                        on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
+                      />
+                    {/each}
+                    {#if tree.children_has_more}
+                      <Button
+                        variant="text"
+                        size="sm"
+                        type="button"
+                        disabled={tree.children_loading}
+                        data-testid="tree-root-more"
+                        class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        on:click={() => loadChildren('notes', { append: true })}
+                      >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
+                    {/if}
+                  {/if}
+                </div>
+              {:else}
+                <div class="flex h-20 items-center justify-center">
+                  <span class="text-xs uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.empty}</span>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+
+        <!-- Workspace section -->
+        <div class="mt-3">
+          <div class="flex items-center gap-1 px-2">
+            <button
+              type="button"
+              aria-expanded={workspaceExpanded}
+              on:click={() => { workspaceExpanded = !workspaceExpanded; }}
+              class="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"
+            >
+              <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {workspaceExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
+              <span class="truncate">{$locale === 'ru' ? 'Пространство' : 'Workspace'}</span>
+            </button>
+          </div>
+          {#if workspaceExpanded}
+            <div class="space-y-0.5">
+              <SidebarItem
+                active={currentPlace === 'openShared'}
+                data-testid="open-shared"
+                on:click={() => {
+                  dispatch('openShared');
+                  if (mobile) dispatch('toggleSidebar');
+                }}
+                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+              >
+                <svelte:fragment slot="icon">
+                  <Users size="14" strokeWidth="1.7" class="shrink-0 text-[var(--blue)]" aria-hidden="true" />
+                </svelte:fragment>
+                <span class="truncate">{$locale === 'ru' ? 'Общие' : 'Shared'}</span>
+                <svelte:fragment slot="trailing">
+                  {#if incomingShareCount > 0}
+                    <span class="text-[length:var(--text-whisper)] font-medium text-[var(--text-tertiary)]">{incomingShareCount}</span>
+                  {/if}
+                </svelte:fragment>
+              </SidebarItem>
+              {#if incomingShareCount > 0}
+                <div class="space-y-0.5 pl-6" data-testid="sidebar-shared-with-me">
+                  {#each incomingShares as s (s.id)}
+                    <SidebarItem
+                      data-testid="sidebar-shared-folder-item"
+                      title={`${s.ownerEmail} (${s.permission})`}
+                      on:click={() => {
+                        dispatch('openShared', { shareId: s.id });
+                        if (mobile) dispatch('toggleSidebar');
+                      }}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    >
+                      <svelte:fragment slot="icon">
+                        <Icon.Folder size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+                      </svelte:fragment>
+                      <span class="truncate">{s.folderPath}</span>
+                    </SidebarItem>
+                  {/each}
+                  {#each incomingNoteShares as ns (ns.id)}
+                    <SidebarItem
+                      data-testid="sidebar-shared-note-item"
+                      title={`${ns.ownerEmail} (${ns.permission})`}
+                      on:click={() => {
+                        dispatch('openShared', { noteShareId: ns.id });
+                        if (mobile) dispatch('toggleSidebar');
+                      }}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    >
+                      <svelte:fragment slot="icon">
+                        <Icon.FileText size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+                      </svelte:fragment>
+                      <span class="truncate">{ns.noteTitle}</span>
+                    </SidebarItem>
+                  {/each}
+                </div>
+              {/if}
+              <SidebarItem
+                active={currentPlace === 'openMap'}
+                data-testid="open-map"
+                on:click={() => {
+                  dispatch('openMap');
+                  if (mobile) dispatch('toggleSidebar');
+                }}
+                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+              >
+                <svelte:fragment slot="icon">
+                  <Waypoints size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                </svelte:fragment>
+                <span class="truncate">{$localizedText.map.sidebar}</span>
+              </SidebarItem>
+              <SidebarItem
+                active={currentPlace === 'openTags'}
+                data-testid="open-tags"
+                on:click={() => {
+                  dispatch('openTags');
+                  if (mobile) dispatch('toggleSidebar');
+                }}
+                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+              >
+                <svelte:fragment slot="icon">
+                  <Icon.Hash size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                </svelte:fragment>
+                <span class="truncate">{$localizedText.tags.title}</span>
+              </SidebarItem>
+              <SidebarItem
+                data-testid="cloud-workspace-more"
+                aria-expanded={workspaceMoreExpanded}
+                aria-controls="cloud-workspace-more-list"
+                on:click={() => { workspaceMoreExpanded = !workspaceMoreExpanded; }}
+                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+              >
+                <svelte:fragment slot="icon">
+                  <ChevronRight size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)] transition-transform {workspaceMoreExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
+                </svelte:fragment>
+                <span class="truncate">{$locale === 'ru' ? 'Ещё' : 'More'}</span>
+              </SidebarItem>
+              {#if workspaceMoreExpanded}
+                <div id="cloud-workspace-more-list" data-testid="cloud-workspace-more-list" class="space-y-0.5 pl-4">
+                  <SidebarItem
+                    active={currentPlace === 'openFavorites'}
+                    data-testid="open-favorites"
+                    on:click={() => {
+                      dispatch('openFavorites');
+                      if (mobile) dispatch('toggleSidebar');
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <Icon.Star size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate">{$localizedText.favorites.sidebar}</span>
+                  </SidebarItem>
+                  <SidebarItem
+                    active={currentPlace === 'openAttachments'}
+                    data-testid="open-attachments"
+                    on:click={() => {
+                      dispatch('openAttachments');
+                      if (mobile) dispatch('toggleSidebar');
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <Icon.Paperclip size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate">{$localizedText.attachments.sidebar}</span>
+                  </SidebarItem>
+                  {#if showPropertiesLink}
+                    <SidebarItem
+                      active={currentPlace === 'openProperties'}
+                      data-testid="open-properties"
+                      on:click={() => {
+                        dispatch('openProperties');
+                        if (mobile) dispatch('toggleSidebar');
+                      }}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    >
+                      <svelte:fragment slot="icon">
+                        <Icon.SlidersHorizontal size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      </svelte:fragment>
+                      <span class="truncate">{$localizedText.properties.sidebar}</span>
+                    </SidebarItem>
+                  {/if}
+                  {#if showSavedSearchesLink}
+                    <SidebarItem
+                      active={currentPlace === 'openSavedSearches'}
+                      data-testid="open-saved-searches"
+                      on:click={() => {
+                        dispatch('openSavedSearches');
+                        if (mobile) dispatch('toggleSidebar');
+                      }}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    >
+                      <svelte:fragment slot="icon">
+                        <Icon.Bookmark size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      </svelte:fragment>
+                      <span class="truncate">{$localizedText.savedSearches.title}</span>
+                    </SidebarItem>
+                  {/if}
+                  <SidebarItem
+                    active={currentPlace === 'openTemplatesManager'}
+                    data-testid="open-templates"
+                    on:click={() => {
+                      dispatch('openTemplatesManager');
+                      if (mobile) dispatch('toggleSidebar');
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <Icon.LayoutTemplate size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate">{$localizedText.sidebar.templates}</span>
+                  </SidebarItem>
+                  <SidebarItem
+                    active={currentPlace === 'openTrash'}
+                    data-testid="open-trash"
+                    on:click={() => {
+                      dispatch('openTrash');
+                      if (mobile) dispatch('toggleSidebar');
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <Icon.Trash2 size="14" strokeWidth="1.7" class="shrink-0 text-[var(--red-text)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate text-[var(--red-text)]">{$localizedText.sidebar.trash}</span>
+                  </SidebarItem>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      </div>
+
+      {#if error}
+        <div class="flex shrink-0 items-start justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2" role="alert">
+          <p class="text-xs leading-relaxed text-[var(--red-text)]">{error}</p>
+          <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; }}>{$localizedText.modal.close}</Button>
+        </div>
+      {/if}
+
+      {#if mobile}
+        <div class="safe-sidebar-footer shrink-0 border-t border-[var(--monos-hairline)] px-3 pb-6 pt-2">
+          <SidebarItem
+            label={$localizedText.sidebar.settings}
+            active={settingsOpen}
+            on:click={() => { dispatch('openSettings'); dispatch('toggleSidebar'); }}
+            class="min-h-11 gap-2"
+          >
+            <svelte:fragment slot="icon"><Icon.Settings size="16" strokeWidth="1.7" aria-hidden="true" /></svelte:fragment>
+          </SidebarItem>
+        </div>
+      {/if}
+    {:else}
     <!-- Integrated macOS traffic-light spacer (visible only on desktop non-fullscreen macOS). -->
     <div class="window-sidebar-top window-drag-bar min-h-14 shrink-0 items-center px-4" aria-hidden="true"></div>
     <!-- Mobile Navigation Sheet Header -->
@@ -1435,28 +1976,6 @@
           <Icon.X class="mx-auto h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
         </IconButton>
     </div>
-
-  {#if isCloudSidebar}
-    <div class="mb-2 shrink-0 px-4">
-      <SidebarItem
-        active={currentPlace === 'openInbox'}
-        data-testid="sidebar-inbox"
-        on:click={() => {
-          dispatch('openInbox');
-          if (mobile) dispatch('toggleSidebar');
-        }}
-        class={mobile ? 'min-h-11 gap-2' : 'lg:text-xs'}
-      >
-        <svelte:fragment slot="icon">
-          <Bell size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-        </svelte:fragment>
-        <span class="flex-1 truncate">{$localizedText.sidebar?.inbox || ($locale === 'ru' ? 'Входящие' : 'Inbox')}</span>
-        {#if $cloudUnreadCount > 0}
-          <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-ui bg-[var(--monos-cta)] px-1 text-[length:var(--text-whisper)] font-semibold text-white" data-testid="sidebar-inbox-count">{$cloudUnreadCount > 99 ? '99+' : $cloudUnreadCount}</span>
-        {/if}
-      </SidebarItem>
-    </div>
-  {/if}
 
   <!-- Pinned Notes Section -->
   {#if $pinnedNotes.length > 0}
@@ -1822,6 +2341,7 @@
       </div>
     {/if}
     </div>
+    {/if}
 
   <!-- Context Menu -->
   {#if contextMenu.show}

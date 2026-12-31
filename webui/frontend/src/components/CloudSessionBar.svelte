@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher, tick } from 'svelte';
   import { Avatar, Button, Modal, Notice, Portal, TextField } from '@monos/ui';
-  import { Bell, LogOut, Settings, UserPlus } from 'lucide-svelte';
+  import { Bell, ChevronDown, LogOut, Settings, UserPlus } from 'lucide-svelte';
   import { menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { locale, localizedText } from '../lib/strings.js';
   import { cloudUnreadCount } from '../lib/cloud/notifications.js';
@@ -16,6 +16,8 @@
   export let user = null;
   export let verified = false;
   export let showSettings = true;
+  export let variant = 'avatar'; // 'avatar' | 'workspace'
+  export let isDark = false;
 
   const dispatch = createEventDispatcher();
 
@@ -23,7 +25,7 @@
   let triggerEl = null;
   let menuEl = null;
   let menuOpen = false;
-  let menuPos = { top: 0, right: 8 };
+  let menuPos = { top: 0, left: null, right: 8 };
 
   let inviteOpen = false;
   let inviteEmail = '';
@@ -38,8 +40,17 @@
   function updateMenuPosition() {
     if (!triggerEl || typeof window === 'undefined') return;
     const rect = triggerEl.getBoundingClientRect();
+    if (variant === 'workspace') {
+      menuPos = {
+        top: Math.max(8, Math.round(rect.bottom + 6)),
+        left: Math.max(8, Math.round(rect.left)),
+        right: null,
+      };
+      return;
+    }
     menuPos = {
       top: Math.max(8, Math.round(rect.bottom + 6)),
+      left: null,
       right: Math.max(8, Math.round(window.innerWidth - rect.right)),
     };
   }
@@ -155,23 +166,41 @@
   on:scroll|capture={handleWindowResizeOrScroll}
 />
 
-<div bind:this={rootEl} class="relative shrink-0" data-testid="cloud-session-bar">
-  <button
-    bind:this={triggerEl}
-    type="button"
-    data-testid="cloud-account-menu-trigger"
-    aria-label={triggerLabel}
-    title={triggerLabel}
-    aria-haspopup="menu"
-    aria-expanded={menuOpen}
-    on:click={toggleMenu}
-    class="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] lg:h-10 lg:w-10"
-  >
-    <Avatar name={user?.email ?? ''} size="sm" class="max-sm:!h-9 max-sm:!w-9" />
-    {#if $cloudUnreadCount > 0}
-      <span class="pointer-events-none absolute right-2 top-2 inline-block h-2 w-2 rounded-full bg-[var(--monos-cta)]" data-testid="cloud-unread-dot" aria-hidden="true"></span>
-    {/if}
-  </button>
+<div bind:this={rootEl} class="relative {variant === 'workspace' ? 'min-w-0' : 'shrink-0'}" data-testid="cloud-session-bar">
+  {#if variant === 'workspace'}
+    <button
+      bind:this={triggerEl}
+      type="button"
+      data-testid="cloud-account-menu-trigger"
+      aria-label={triggerLabel}
+      title={triggerLabel}
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      on:click={toggleMenu}
+      class="inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-ui px-1.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)]"
+    >
+      <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-5 w-5 shrink-0 object-contain" aria-hidden="true" />
+      <span class="truncate">Monos</span>
+      <ChevronDown size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+    </button>
+  {:else}
+    <button
+      bind:this={triggerEl}
+      type="button"
+      data-testid="cloud-account-menu-trigger"
+      aria-label={triggerLabel}
+      title={triggerLabel}
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      on:click={toggleMenu}
+      class="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] lg:h-10 lg:w-10"
+    >
+      <Avatar name={user?.email ?? ''} size="sm" class="max-sm:!h-9 max-sm:!w-9" />
+      {#if $cloudUnreadCount > 0}
+        <span class="pointer-events-none absolute right-2 top-2 inline-block h-2 w-2 rounded-full bg-[var(--monos-cta)]" data-testid="cloud-unread-dot" aria-hidden="true"></span>
+      {/if}
+    </button>
+  {/if}
 
   {#if menuOpen}
     <Portal>
@@ -183,7 +212,7 @@
         data-testid="cloud-account-menu"
         on:keydown={handleMenuKeydown}
         class="fixed z-[120] min-w-60 w-max max-w-80 {menuPanelClass}"
-        style="top: {menuPos.top}px; right: {menuPos.right}px;"
+        style="top: {menuPos.top}px; {menuPos.left !== null ? `left: ${menuPos.left}px;` : `right: ${menuPos.right}px;`}"
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <Avatar name={user?.email ?? ''} size="xs" />
@@ -207,6 +236,9 @@
           <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={handleOpenSettings}>
             <Settings size="14" strokeWidth="1.7" aria-hidden="true" />
             <span>{$localizedText.sidebar.settings}</span>
+            {#if variant === 'workspace'}
+              <kbd aria-hidden="true" class="ml-auto rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-secondary)] px-1 py-0.5 font-mono text-[length:var(--text-whisper)] leading-none text-[var(--text-tertiary)]">G S</kbd>
+            {/if}
           </Button>
         {/if}
         {#if canInvite || canShowSettings}

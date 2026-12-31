@@ -3,7 +3,7 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ArrowLeft, Maximize2, Menu, MessageSquare, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
+  import { ArrowLeft, Maximize2, Menu, MessageSquare, PanelLeft, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -62,6 +62,7 @@
   export let onEnterFocus = () => {};
   export let onOpenSettings = () => {};
   export let onOpenInbox = () => {};
+  export let showCloudAccount = true;
   let titleFocused = false;
   let titleInput = null;
   let titleWrap = null;
@@ -141,9 +142,13 @@
       <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
     <IconButton bare on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel}>
-      <!-- Three lines in both states: the toggle is navigation, and a panel drawn with a fold in it read as a
-           picture of two panes next to the outline's own panel icon. -->
-      <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+      <!-- Three lines in Local; PanelLeft on Cloud desktop matches Linear's sidebar toggle. -->
+      {#if isCloud}
+        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
+      {:else}
+        <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+      {/if}
     </IconButton>
     {#if folded}
       <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>
@@ -230,7 +235,7 @@
         {/if}
       </IconButton>
     {/if}
-    {#if isCloud && !focusMode && $cloudSession.user}
+    {#if isCloud && showCloudAccount && !focusMode && $cloudSession.user}
       <CloudSessionBar
         user={$cloudSession.user}
         verified={$cloudSession.status === 'verified'}

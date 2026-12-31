@@ -150,6 +150,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   $: isNoteOpen = routePath.startsWith('/notes/');
   $: isSharedNoteOpen = /^\/shared\/(?:note\/[^/]+|[^/]+\/[^/]+)\/?$/.test(routePath.split(/[?#]/)[0]);
   $: showHeaderBack = !isDashboardRoute;
+  $: sidebarShowsAccountMenu = !localMode && caps.tree && !isMobile && $sidebarOpen;
   // Which place behind the sidebar's Library row the open screen is, and whether it is the settings screen. The foot
   // marks both: without a mark the row looked the same on the board and inside the trash, and the place one had just
   // opened could not be found again.
@@ -303,6 +304,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (!isMobile) sidebarWidth.set(clampSidebarWidth($sidebarWidth));
   }
 
+  let pendingGoAt = 0;
+
   function handleKeydown(e) {
     // Escape closes the narrow-window menu, unless the palette or a dialog already used it.
     if (e.key === 'Escape' && isMobile && $sidebarOpen && !e.defaultPrevented) {
@@ -313,6 +316,37 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     const target = e.target;
     const isTypingTarget = target
       && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+
+    if (!localMode && !isTypingTarget && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const hasOpenDialog = Boolean(showCreateNoteModal || $commandPaletteOpen || folderShareModal);
+      if (!hasOpenDialog && (e.key === '[' || e.code === 'BracketLeft') && caps.tree) {
+        pendingGoAt = 0;
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
+      if (!hasOpenDialog && pendingGoAt > 0 && Date.now() - pendingGoAt < 800) {
+        const code = e.code;
+        pendingGoAt = 0;
+        if (code === 'KeyI' && caps.inbox) { e.preventDefault(); void openInbox(); return; }
+        if (code === 'KeyS' && caps.settings) { e.preventDefault(); void openSettings(); return; }
+        if (code === 'KeyT' && caps.tasks) { e.preventDefault(); void openTasks(); return; }
+        if (code === 'KeyH') { e.preventDefault(); goHome(); return; }
+      }
+      if (!hasOpenDialog && e.code === 'KeyG' && !e.shiftKey) {
+        pendingGoAt = Date.now();
+        return;
+      }
+      if (!hasOpenDialog && e.code === 'KeyC' && !e.shiftKey && caps.create) {
+        pendingGoAt = 0;
+        e.preventDefault();
+        openNewNoteFlow();
+        return;
+      }
+      pendingGoAt = 0;
+    } else if (e.key !== 'Shift') {
+      pendingGoAt = 0;
+    }
 
     if (caps.palette && (e.metaKey || e.ctrlKey) && key === 'k') {
       e.preventDefault();
@@ -601,6 +635,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
   onMount(() => {
     setSidebarOpen(true);
+    if (!localMode && typeof localStorage !== 'undefined' && !localStorage.getItem(SIDEBAR_CONSTANTS.WIDTH_KEY)) {
+      sidebarWidth.set(SIDEBAR_CONSTANTS.MIN_WIDTH);
+    }
     updateMobileState();
     syncLocation();
     setRoutePath(window.location.pathname);
@@ -1538,7 +1575,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       {/await}
     {/if}
 
-    <div class="flex flex-1 overflow-hidden relative">
+    <div class="flex flex-1 overflow-hidden relative {!localMode ? 'lg:bg-[var(--monos-substrate-bg)]' : ''}">
       {#if caps.tree && isMobile && $sidebarOpen}
         <button
           class="fixed inset-0 bg-black/40 backdrop-blur-sm z-40 transition-opacity"
@@ -1580,6 +1617,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:openQuickSwitcher={() => openCommandPalette('notes')}
           on:toggleSidebar={toggleSidebar}
           on:openCreateNote={openNewNoteFlow}
+          on:goHome={goHome}
           on:quickNoteSaved={(e) => { savedQuickNote = e.detail; promoteRecentNote(e.detail); if (isMobile) setSidebarOpen(false); }}
           on:quickNoteIssue={(e) => { quickNoteIssue = e.detail; if (isMobile) setSidebarOpen(false); }}
           on:syncError={(e) => { syncError = e.detail; if (isMobile) setSidebarOpen(false); }}
@@ -1589,9 +1627,14 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           gitConfigured={$gitConnected}
           {currentPlace}
           {settingsOpen}
+          showAccountMenu={sidebarShowsAccountMenu}
+          isDark={isDarkMode}
+          isDashboard={isDashboardRoute}
         />
         {#if !isMobile && $sidebarOpen}
-          <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-px bg-[var(--monos-hairline)]"></span>
+          {#if localMode}
+            <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-px bg-[var(--monos-hairline)]"></span>
+          {/if}
           <span role="presentation" on:pointerdown={startSidebarResize} on:mousedown={startSidebarResize} on:dblclick={resetSidebarWidth}>
             <IconButton
               bare
@@ -1609,7 +1652,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
       <!-- The sidebar runs the full height on every page; the bar above the content belongs to the content
            column, so opening a note (which brings its own header) does not shift the tree. -->
-      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div class="flex min-w-0 flex-1 flex-col overflow-hidden {!localMode ? ($sidebarOpen ? 'lg:py-2 lg:pr-2 lg:pl-0' : 'lg:p-2') : ''}">
+      <div class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-primary)] {!localMode ? 'lg:rounded-ui lg:border lg:border-[var(--monos-hairline)] lg:[box-shadow:var(--monos-sheet-shadow)]' : ''}" data-testid={!localMode ? 'cloud-inset-sheet' : undefined}>
         <!-- A note brings its own header (back, sidebar, trash beside the folder path); the app bar is for the rest. -->
         {#if !isNoteOpen && !isSharedNoteOpen}
         <Header
@@ -1620,6 +1664,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           showBack={showHeaderBack}
           showSearch={isDashboardRoute && caps.search}
           sidebarOpen={$sidebarOpen}
+          showCloudAccount={!sidebarShowsAccountMenu}
           newFolderInHeader={isDashboardRoute && isPhone && caps.tree && localMode}
           newNoteInHeader={isDashboardRoute && isPhone && caps.create}
           on:newFolder={() => sidebarComponent?.openNewFolder?.()}
@@ -1675,6 +1720,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               this={notePage.default}
               path={noteRouteParam(routePath)}
               editorCommand={$editorViewCommand}
+              showCloudAccount={!sidebarShowsAccountMenu}
               on:navigate={handleNavigate}
               on:goHome={goHome}
               on:renamed={handleNoteRenamed}
@@ -1739,7 +1785,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           {/await}
         {:else if routePath === '/shared' || routePath.startsWith('/shared/')}
           {#await import('./components/SharedFoldersView.svelte') then sharedModule}
-            <svelte:component this={sharedModule.default} {routePath} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} on:openInbox={openInbox} />
+            <svelte:component this={sharedModule.default} {routePath} showCloudAccount={!sidebarShowsAccountMenu} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} on:openInbox={openInbox} />
           {/await}
         {:else if routePath === '/trash'}
           {#await import('./components/TrashView.svelte') then trashModule}
@@ -1839,6 +1885,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           <svelte:component this={terminalModule.default} />
         {/await}
       {/if}
+      </div>
       </div>
     </div>
   </div>

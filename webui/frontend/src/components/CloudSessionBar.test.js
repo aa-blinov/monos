@@ -193,3 +193,18 @@ test('a logout network failure renders the error, keeps the session, and never r
   expect(get(cloudSession).status).toBe('verified');
   expect(getVaultRuntime().mode).toBe('cloud');
 });
+
+test('variant="workspace" renders the Monos trigger and opens the left-aligned menu with G S hint', async () => {
+  installFetch({});
+  render(CloudSessionBar, { user: owner, verified: true, variant: 'workspace' });
+  const trigger = screen.getByTestId('cloud-account-menu-trigger');
+  expect(trigger.textContent).toContain('Monos');
+  await fireEvent.click(trigger);
+  const menu = await waitFor(() => screen.getByTestId('cloud-account-menu'));
+  expect(menu.getAttribute('style')).toContain('left:');
+  expect(screen.getByTestId('cloud-account-email').textContent).toBe(owner.email);
+  expect(screen.getByRole('menuitem', { name: /Inbox/ })).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: uiText.cloud.invite })).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: /Settings/ }).textContent).toContain('G S');
+  expect(screen.getByRole('menuitem', { name: uiText.cloud.logout })).toBeTruthy();
+});
