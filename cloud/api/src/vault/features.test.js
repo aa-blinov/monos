@@ -14,7 +14,7 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
-async function startFixture(t) {
+async function startFixture(t, { clock = () => 1_760_000_000_000 } = {}) {
   const origin = 'http://127.0.0.1:5174';
   const config = loadConfig({
     NODE_ENV: 'test',
@@ -30,7 +30,7 @@ async function startFixture(t) {
     vaultRepo,
     noteObjects: createMemoryNoteObjectStore(),
     config,
-    clock: () => 1_760_000_000_000,
+    clock,
   });
   const server = createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -792,4 +792,39 @@ test('mention triggers listPushSubscriptionsForUser and shared raw SVG responses
   });
   assert.equal(commentRes.status, 201);
   assert.ok(lookedUp.includes(bobUser.json.user.id));
+});
+
+test('GET /api/cloud/notes/maintenance reports broken links, orphans and stale notes', async (t) => {
+  let nowMs = 1_760_000_000_000;
+  const f = await startFixture(t, { clock: () => nowMs });
+
+  const orphan = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: { path: 'Lonely.md', content: '# Lonely\n\nNo links here.\n' },
+  });
+  assert.equal(orphan.status, 201);
+
+  nowMs += 5 * 24 * 60 * 60 * 1000;
+
+  const target = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: { path: 'Hub.md', content: '# Hub\n\nLinked target.\n' },
+  });
+  assert.equal(target.status, 201);
+
+  const linker = await f.req('POST', '/api/cloud/notes', {
+    headers: f.headers,
+    body: { path: 'Linker.md', content: '# Linker\n\nSee [[Hub]] and [[Missing Note]].\n' },
+  });
+  assert.equal(linker.status, 201);
+
+  const res = await f.req('GET', '/api/cloud/notes/maintenance?staleDays=2', { headers: f.headers });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.broken.length, 1);
+  assert.equal(res.json.broken[0].target, 'Missing Note');
+  assert.equal(res.json.orphanCount, 1);
+  assert.equal(res.json.orphans[0].name, 'Lonely');
+  assert.equal(res.json.staleCount, 1);
+  assert.equal(res.json.stale[0].name, 'Lonely');
+  assert.equal(res.json.staleDays, 2);
 });

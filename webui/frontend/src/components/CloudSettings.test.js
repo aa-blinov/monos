@@ -258,3 +258,40 @@ test('scroll-spy marks the section filling the viewport as active on scroll', as
     window.requestAnimationFrame = originalRaf;
   }
 });
+
+test('vault health disclosure lazily loads /api/cloud/notes/maintenance and navigates on click', async () => {
+  const calls = [];
+  globalThis.fetch = vi.fn(async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (u === '/api/cloud/mcp') {
+      return mcpJson({ enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    }
+    if (u === '/api/cloud/notes/maintenance') {
+      return mcpJson({
+        broken: [{ id: 'n1', path: 'notes/Hub.md', name: 'Hub', target: 'Ghost' }],
+        orphans: [{ id: 'n2', path: 'notes/Lonely.md', name: 'Lonely', category: 'Inbox' }],
+        orphanCount: 1,
+        stale: [{ id: 'n2', path: 'notes/Lonely.md', name: 'Lonely', updatedAt: 1700000000000 }],
+        staleCount: 1,
+        staleDays: 180,
+      });
+    }
+    return new Response(null, { status: 204 });
+  });
+
+  const navEvents = [];
+  render(CloudSettings, {
+    events: { navigate: (e) => navEvents.push(e.detail) },
+  });
+
+  expect(calls.includes('/api/cloud/notes/maintenance')).toBe(false);
+  await fireEvent.click(screen.getByTestId('cloud-disclosure-health'));
+  await waitFor(() => {
+    expect(screen.getByTestId('cloud-vault-health').textContent).toContain('[[Ghost]]');
+    expect(screen.getByTestId('cloud-vault-health').textContent).toContain('Lonely');
+  });
+
+  await fireEvent.click(screen.getByText('Hub'));
+  expect(navEvents).toEqual([{ id: 'n1', path: 'notes/Hub.md', name: 'Hub', isDir: false }]);
+});

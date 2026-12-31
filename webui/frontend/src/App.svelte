@@ -1868,7 +1868,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             {/if}
           {:else}
             {#if loadedViews.cloudSettings}
-              <svelte:component this={loadedViews.cloudSettings} on:notesImported={handleNotesImported} />
+              <svelte:component this={loadedViews.cloudSettings} on:notesImported={handleNotesImported} on:navigate={handleNavigate} />
             {:else}
               <PageLoader />
             {/if}

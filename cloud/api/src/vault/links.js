@@ -280,6 +280,44 @@ export function findBrokenLinks(rawNotes) {
   return broken;
 }
 
+const MAINTENANCE_DAY_MS = 24 * 60 * 60 * 1000;
+const MAINTENANCE_LIST_LIMIT = 50;
+
+export function buildVaultMaintenance(rawNotes, { nowMs = Date.now(), staleDays = 180 } = {}) {
+  const safeStaleDays = Number.isInteger(staleDays) && staleDays >= 1 && staleDays <= 3650 ? staleDays : 180;
+  const graph = buildGraph(rawNotes, { includeOrphans: true });
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const broken = findBrokenLinks(rawNotes);
+  const cutoff = nowMs - safeStaleDays * MAINTENANCE_DAY_MS;
+  const orphans = [];
+  const stale = [];
+
+  for (const raw of rawNotes) {
+    const note = normalizeNote(raw);
+    if (note.locked) continue;
+    const graphNode = nodeById.get(note.id);
+    if ((graphNode?.degree || 0) === 0) {
+      orphans.push({ id: note.id, path: note.displayPath, name: note.title, category: note.category });
+    }
+    const updatedAt = Number(note.updatedAt) || 0;
+    if (updatedAt > 0 && updatedAt < cutoff) {
+      stale.push({ id: note.id, path: note.displayPath, name: note.title, updatedAt });
+    }
+  }
+
+  orphans.sort((a, b) => a.name.localeCompare(b.name));
+  stale.sort((a, b) => a.updatedAt - b.updatedAt);
+
+  return {
+    broken,
+    orphans: orphans.slice(0, MAINTENANCE_LIST_LIMIT),
+    orphanCount: orphans.length,
+    stale: stale.slice(0, MAINTENANCE_LIST_LIMIT),
+    staleCount: stale.length,
+    staleDays: safeStaleDays,
+  };
+}
+
 export function buildGraph(rawNotes, { includeOrphans = true } = {}) {
   const notes = rawNotes.map(normalizeNote);
   const resolve = buildLinkIndex(notes);

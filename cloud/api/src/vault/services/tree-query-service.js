@@ -10,6 +10,7 @@ import {
 } from '../frontmatter-ops.js';
 import {
   buildGraph,
+  buildVaultMaintenance,
   extractAttachmentRefs,
   findBacklinks,
   findBrokenLinks,
@@ -451,6 +452,11 @@ export function createTreeQueryService(ctx) {
 
     async getBrokenLinks({ userId, sessionKey = '' }) {
       return findBrokenLinks(await loadNotesForQuery(await ensureVaultId(userId), sessionKey));
+    },
+
+    async getMaintenance({ userId, sessionKey = '', staleDays = 180 }) {
+      const notes = await loadNotesForQuery(await ensureVaultId(userId), sessionKey);
+      return buildVaultMaintenance(notes, { nowMs: readNow(), staleDays });
     },
 
     async getGraph({ userId, includeOrphans = true, sessionKey = '' }) {

@@ -68,6 +68,11 @@ export function registerNotesRoutes(router, { service, session, verified, origin
     res.json(await service.getBrokenLinks({ userId: req.auth.user.id, sessionKey: sessionKeyOf(req) }));
   }));
 
+  router.get('/notes/maintenance', session, verified, asyncRoute(async (req, res) => {
+    const staleDays = req.query.staleDays === undefined ? 180 : Number(req.query.staleDays);
+    res.json(await service.getMaintenance({ userId: req.auth.user.id, sessionKey: sessionKeyOf(req), staleDays }));
+  }));
+
   router.get('/notes/table', session, verified, asyncRoute(async (req, res) => {
     const query = typeof req.query.query === 'string' ? req.query.query : '';
     const sort = typeof req.query.sort === 'string' ? req.query.sort : 'modified';

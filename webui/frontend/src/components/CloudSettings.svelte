@@ -231,6 +231,11 @@
   let typographyAdvancedOpen = false;
   let folderExportOpen = false;
   let offlineOcrOpen = false;
+  let healthOpen = false;
+  let healthLoaded = false;
+  let healthLoading = false;
+  let healthError = '';
+  let healthReport = { broken: [], orphans: [], orphanCount: 0, stale: [], staleCount: 0, staleDays: 180 };
   let clipperOpen = false;
   let emailOpen = false;
   let pushOpen = false;
@@ -381,6 +386,44 @@
     } finally {
       ocrBusy = false;
     }
+  }
+
+  async function loadVaultHealth() {
+    if (healthLoading) return;
+    healthLoading = true;
+    healthError = '';
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      const data = await runtime.adapter.cloudGet('/api/cloud/notes/maintenance');
+      healthReport = {
+        broken: Array.isArray(data?.broken) ? data.broken : [],
+        orphans: Array.isArray(data?.orphans) ? data.orphans : [],
+        orphanCount: Number(data?.orphanCount || 0),
+        stale: Array.isArray(data?.stale) ? data.stale : [],
+        staleCount: Number(data?.staleCount || 0),
+        staleDays: Number(data?.staleDays || 180),
+      };
+      healthLoaded = true;
+    } catch {
+      healthError = $localizedText.cloud.settings.healthError;
+    } finally {
+      healthLoading = false;
+    }
+  }
+
+  $: if (healthOpen && !healthLoaded && !healthLoading) {
+    void loadVaultHealth();
+  }
+
+  function openHealthNote(item) {
+    if (!item?.path) return;
+    dispatch('navigate', {
+      id: item.id,
+      path: item.path,
+      name: item.name || String(item.path).split('/').pop().replace(/\.md$/i, ''),
+      isDir: false,
+    });
   }
 
   async function createClipperToken() {
@@ -1356,6 +1399,81 @@
                     {#if ocrError}<Notice tone="danger">{ocrError}</Notice>{/if}
                   </div>
                 </div>
+            </SettingsDisclosure>
+
+            <SettingsDisclosure
+              bind:open={healthOpen}
+              bleed={true}
+              testid="cloud-disclosure-health"
+              title={$localizedText.cloud.settings.healthTitle}
+              hint={$localizedText.cloud.settings.healthHint}
+            >
+              <div class="space-y-3 pb-2 pt-2" data-testid="cloud-vault-health">
+                <div class="flex justify-end">
+                  <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={healthLoading} on:click={loadVaultHealth} data-testid="cloud-health-refresh">
+                    {$localizedText.cloud.settings.healthRefresh}
+                  </Button>
+                </div>
+                {#if healthLoading && !healthLoaded}
+                  <div class="flex justify-center py-2"><Spinner size="sm" /></div>
+                {:else if healthError}
+                  <Notice tone="danger">{healthError}</Notice>
+                {:else if healthReport.broken.length === 0 && healthReport.orphanCount === 0 && healthReport.staleCount === 0}
+                  <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.healthEmpty}</p>
+                {:else}
+                  {#if healthReport.broken.length > 0}
+                    <div class="space-y-1">
+                      <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.healthBroken} ({healthReport.broken.length})</div>
+                      <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
+                        {#each healthReport.broken as item (`${item.id}:${item.target}`)}
+                          <li>
+                            <button type="button" class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-surface-hover" on:click={() => openHealthNote(item)}>
+                              <span class="min-w-0 truncate font-medium text-ink">{item.name}</span>
+                              <span class="shrink-0 font-mono text-ink-faint">[[{item.target}]]</span>
+                            </button>
+                          </li>
+                        {/each}
+                      </ul>
+                    </div>
+                  {/if}
+                  {#if healthReport.orphans.length > 0}
+                    <div class="space-y-1">
+                      <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.healthOrphans} ({healthReport.orphanCount})</div>
+                      <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
+                        {#each healthReport.orphans as item (item.id)}
+                          <li>
+                            <button type="button" class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-surface-hover" on:click={() => openHealthNote(item)}>
+                              <span class="min-w-0 truncate font-medium text-ink">{item.name}</span>
+                              {#if item.category}<span class="shrink-0 text-ink-faint">{item.category}</span>{/if}
+                            </button>
+                          </li>
+                        {/each}
+                      </ul>
+                      {#if healthReport.orphanCount > healthReport.orphans.length}
+                        <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.healthMore(healthReport.orphans.length, healthReport.orphanCount)}</p>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if healthReport.stale.length > 0}
+                    <div class="space-y-1">
+                      <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.healthStale(healthReport.staleDays)} ({healthReport.staleCount})</div>
+                      <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
+                        {#each healthReport.stale as item (item.id)}
+                          <li>
+                            <button type="button" class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-surface-hover" on:click={() => openHealthNote(item)}>
+                              <span class="min-w-0 truncate font-medium text-ink">{item.name}</span>
+                              <span class="shrink-0 text-ink-faint">{formatMoment(item.updatedAt)}</span>
+                            </button>
+                          </li>
+                        {/each}
+                      </ul>
+                      {#if healthReport.staleCount > healthReport.stale.length}
+                        <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.healthMore(healthReport.stale.length, healthReport.staleCount)}</p>
+                      {/if}
+                    </div>
+                  {/if}
+                {/if}
+              </div>
             </SettingsDisclosure>
 
             {#if importPreview}
