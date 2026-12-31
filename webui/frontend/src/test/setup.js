@@ -141,6 +141,7 @@ beforeEach(async () => {
   const dashboard = await import('../lib/dashboard.js');
   dashboard.homeRecentNotes.set([]);
   dashboard.homeRecentLoading.set(false);
+  dashboard.homeRecentAppending.set(false);
   dashboard.homeRecentLoaded.set(false);
   dashboard.homeRecentError.set(null);
 });

@@ -124,6 +124,7 @@ test('load прерывается, когда прежняя заметка не
   const { lifecycle, state } = makeLoad({ savePendingLoadedFile: async () => false });
   await lifecycle.load();
   assert.ok(!names(state).includes('loadFileContent'));
+  assert.equal(state.failed, 'notes/a.md', 'failedLoadPath stops immediate retry loops');
   assert.equal(state.content, '');
   // Но loading всё равно снят последним запросом.
   assert.equal(state.isLoading, false);
@@ -684,4 +685,24 @@ test('Cloud load: заблокированная заметка ставит loc
   assert.equal(state.failed, 'notes/a.md');
   assert.equal(state.content, '');
   assert.ok(!cloudNames(state).includes('dispatchOpened'), 'locked note must not dispatchOpened');
+});
+
+test('metadata save flushes pending edits, cancels autosave, and waits while isSaving is true', async () => {
+  let saving = true;
+  const events = [];
+  const { saver, state } = makeSaver({
+    flushEditor: () => events.push('flush'),
+    cancelAutosave: () => events.push('cancelAutosave'),
+    isSaving: () => saving,
+    setSaving: (v) => { events.push(['setSaving', v]); saving = v; },
+  });
+  await saver.save();
+  assert.equal(state.calls.filter(([n]) => n === 'saveFileMetadata').length, 0, 'waits while save is active');
+  assert.ok(events.includes('flush'));
+  assert.ok(events.includes('cancelAutosave'));
+
+  saving = false;
+  await tick(180);
+  assert.equal(state.calls.filter(([n]) => n === 'saveFileMetadata').length, 1, 'retries once save completes');
+  assert.deepEqual(events.slice(-2), [['setSaving', true], ['setSaving', false]]);
 });

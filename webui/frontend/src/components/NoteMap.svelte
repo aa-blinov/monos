@@ -97,9 +97,23 @@
     dispatch('ready');
   }
 
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
+
   async function load() {
     const request = ++latest;
-    status = 'loading';
+    const cacheKey = `map:${showOrphans ? 'all' : 'linked'}`;
+    const cached = getViewCache(cacheKey);
+    if (cached && nodes.length === 0) {
+      info = cached.info;
+      nodes = cached.nodes.map((node) => ({ ...node }));
+      edges = cached.edges.slice();
+      adj = adjacency(edges);
+      status = nodes.length === 0 ? 'empty' : 'ready';
+      userMoved = false;
+      if (nodes.length) layout();
+    } else if (nodes.length === 0) {
+      status = 'loading';
+    }
     simulation?.stop();
     try {
       const data = await loadGraphRequest(showOrphans);
@@ -112,8 +126,11 @@
         showOrphans = true;
         return load();
       }
-      nodes = list.map((node) => ({ ...node }));
-      edges = (Array.isArray(data.edges) ? data.edges : []).filter((edge) => known.has(edge.from) && known.has(edge.to));
+      const nextNodes = list.map((node) => ({ ...node }));
+      const nextEdges = (Array.isArray(data.edges) ? data.edges : []).filter((edge) => known.has(edge.from) && known.has(edge.to));
+      setViewCache(cacheKey, { info, nodes: nextNodes, edges: nextEdges });
+      nodes = nextNodes;
+      edges = nextEdges;
       adj = adjacency(edges);
       status = nodes.length === 0 ? 'empty' : 'ready';
       userMoved = false;
@@ -121,7 +138,7 @@
     } catch (error) {
       if (request !== latest) return;
       console.error('Failed to load the map:', error);
-      status = 'error';
+      if (nodes.length === 0) status = 'error';
     } finally {
       if (request === latest) emitReady();
     }

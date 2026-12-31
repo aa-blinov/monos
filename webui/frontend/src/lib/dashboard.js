@@ -17,6 +17,7 @@ export function noteKey(note) {
 export const homeRecentNotes = writable([]);
 export const homeRecentHasMore = writable(true);
 export const homeRecentLoading = writable(false);
+export const homeRecentAppending = writable(false);
 export const homeRecentLoaded = writable(false);
 export const homeRecentError = writable(null);
 /** The tag the board is narrowed to ('' for all notes) and how many notes it holds in all. */
@@ -26,21 +27,25 @@ export const boardSort = persisted('boardSort', 'modified', { server: true });
 export const homeRecentTotal = writable(null);
 export const homeTags = writable([]);
 
-/** Every tag with its count, busiest first: the strip shows the top few and the list behind "more" all of them. Failing to load them only hides the strip. */
+let tagsRequestId = 0;
+
+/** Every tag with its count, busiest first: the strip shows the top few and the list behind "more" all of them. Failing to load them keeps the prior list instead of wiping the strip. */
 export async function loadHomeTags() {
   if (!hasCapability('tags.list')) {
     homeTags.set([]);
     return;
   }
+  const reqId = ++tagsRequestId;
   try {
     const runtime = getVaultRuntime();
     const stats = runtime.mode === 'cloud'
       ? await runtime.adapter.cloudGet('/api/cloud/tags/stats')
       : await apiGet('/api/tags/stats');
+    if (reqId !== tagsRequestId) return;
     const list = Array.isArray(stats) ? stats : stats?.tags;
     homeTags.set(Array.isArray(list) ? list : []);
   } catch {
-    homeTags.set([]);
+    // keep existing tags on transient error
   }
 }
 
@@ -52,9 +57,11 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
     if (queueIfBusy) reloadQueued = true;
     return;
   }
-  const current = get(homeRecentNotes);
-  const offset = append ? current.length : 0;
+  const reqSort = get(boardSort);
+  const reqTag = get(boardTag);
+  const offset = append ? get(homeRecentNotes).length : 0;
   homeRecentLoading.set(true);
+  if (append) homeRecentAppending.set(true);
   try {
     // The runtime adapter owns the request and its semantics. Local keeps the
     // recent+count pair with the persisted sort/tag; Cloud forwards sort/tag
@@ -62,19 +69,24 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
     const page = await getVaultRuntime().adapter.listNotes({
       limit: BOARD_PAGE_SIZE,
       offset,
-      sort: get(boardSort),
-      tag: get(boardTag) || undefined,
+      sort: reqSort,
+      tag: reqTag || undefined,
     });
+    // A sort/tag change arrived while this page was in flight: discard the stale
+    // answer and let the queued reload fetch the current filter.
+    if (get(boardSort) !== reqSort || get(boardTag) !== reqTag) {
+      reloadQueued = true;
+      return;
+    }
     const nextNotes = Array.isArray(page?.notes) ? page.notes : [];
     if (append) {
-      // Dedupe by the ref identity, never the display path or name.
-      const seen = new Set(current.map(noteKey));
+      // Read the live store after await so deletes, pins, and recolors during pagination survive.
+      const live = get(homeRecentNotes);
+      const seen = new Set(live.map(noteKey));
       homeRecentNotes.set([
-        ...current,
+        ...live,
         ...nextNotes.filter((note) => noteKey(note) && !seen.has(noteKey(note))),
       ]);
-      // An append answer carries no total of its own (Local skips the count):
-      // the caller keeps its prior total unless the page answered one.
       if (typeof page?.total === 'number') homeRecentTotal.set(page.total);
     } else {
       homeRecentNotes.set(nextNotes);
@@ -83,6 +95,10 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
     homeRecentHasMore.set(Boolean(page?.hasMore));
     homeRecentError.set(null);
   } catch (err) {
+    if (get(boardSort) !== reqSort || get(boardTag) !== reqTag) {
+      reloadQueued = true;
+      return;
+    }
     if (err instanceof ApiError) {
       homeRecentError.set(err.message || `HTTP ${err.status}`);
       console.error(`Failed to load recent notes: HTTP ${err.status}`);
@@ -93,6 +109,7 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
   } finally {
     homeRecentLoaded.set(true);
     homeRecentLoading.set(false);
+    if (append) homeRecentAppending.set(false);
     if (reloadQueued) {
       reloadQueued = false;
       void loadHomeRecentNotes();

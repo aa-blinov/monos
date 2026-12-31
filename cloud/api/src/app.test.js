@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { CloudError, errorHandler } from './errors.js';
@@ -335,4 +338,22 @@ test('the notes JSON parser refuses bodies above 20mb with 413 payload_too_large
   });
   assert.equal(response.status, 413);
   assert.deepEqual(await response.json(), { detail: 'Request body is too large', code: 'payload_too_large' });
+});
+
+test('missing /assets/* file returns 404 text/plain instead of falling back to cloud.html', async (t) => {
+  const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'monos-cloud-static-'));
+  fs.mkdirSync(path.join(staticDir, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(staticDir, 'cloud.html'), '<!doctype html><html><body>ok</body></html>');
+  t.after(() => fs.rmSync(staticDir, { recursive: true, force: true }));
+
+  const server = await bootTestServer({ ...memoryAdapters(), config: developmentConfig, staticDir });
+  t.after(() => server.stop());
+
+  const missingAsset = await fetch(`${server.base}/assets/missing-chunk.js`);
+  assert.equal(missingAsset.status, 404);
+  assert.match(String(missingAsset.headers.get('content-type') || ''), /text\/plain/);
+
+  const spaRoute = await fetch(`${server.base}/notes/some-id`);
+  assert.equal(spaRoute.status, 200);
+  assert.match(String(spaRoute.headers.get('content-type') || ''), /text\/html/);
 });

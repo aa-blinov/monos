@@ -6,6 +6,14 @@ import { noteKey } from './dashboard.js';
 
 export const SEARCH_PAGE_SIZE = 50;
 let searchRequestId = 0;
+let searchAbortController = null;
+
+function cancelInFlightSearch() {
+  if (searchAbortController) {
+    try { searchAbortController.abort(); } catch { /* ignore */ }
+    searchAbortController = null;
+  }
+}
 
 function normalizePage(payload, offset = 0) {
   if (Array.isArray(payload)) {
@@ -20,7 +28,7 @@ function normalizePage(payload, offset = 0) {
   };
 }
 
-export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset = 0 } = {}) {
+export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset = 0, signal } = {}) {
   // Fail closed before transport: without the search capability there is no
   // search endpoint to call.
   requireCapability('search');
@@ -30,7 +38,7 @@ export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset 
       query,
       limit,
       offset,
-    });
+    }, signal ? { signal } : {});
     const page = normalizePage(payload, offset);
     for (const item of page.results) {
       if (item?.id && item?.path) runtime.adapter.registerNoteRef({ id: item.id, path: item.path });
@@ -42,11 +50,12 @@ export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset 
     search_content: true,
     limit,
     offset,
-  });
+  }, signal ? { signal } : {});
   return normalizePage(payload, offset);
 }
 
 export function clearSearchResults() {
+  cancelInFlightSearch();
   searchRequestId += 1;
   searchResults.set([]);
   searchHasMore.set(false);
@@ -69,26 +78,31 @@ export async function runSearch(query) {
     return;
   }
 
+  cancelInFlightSearch();
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  searchAbortController = controller;
   const requestId = ++searchRequestId;
   isSearching.set(true);
   searchLoadingMore.set(false);
   searchError.set('');
   try {
-    const page = await fetchSearchPage(cleanQuery);
-    if (requestId === searchRequestId && get(searchQuery) === cleanQuery) {
+    const page = await fetchSearchPage(cleanQuery, controller ? { signal: controller.signal } : {});
+    if (requestId === searchRequestId && get(searchQuery).trim() === cleanQuery) {
       searchResults.set(page.results);
       searchHasMore.set(page.hasMore);
       searchTotal.set(page.total);
       searchError.set('');
     }
   } catch (err) {
-    if (requestId === searchRequestId && get(searchQuery) === cleanQuery) {
+    if (err?.aborted || err?.name === 'AbortError') return;
+    if (requestId === searchRequestId && get(searchQuery).trim() === cleanQuery) {
       searchResults.set([]);
       searchHasMore.set(false);
       searchTotal.set(0);
       searchError.set(err?.body?.detail || err?.message || 'search_failed');
     }
   } finally {
+    if (searchAbortController === controller) searchAbortController = null;
     if (requestId === searchRequestId) isSearching.set(false);
   }
 }
@@ -105,7 +119,7 @@ export async function loadMoreSearch() {
   searchLoadingMore.set(true);
   try {
     const page = await fetchSearchPage(query, { offset });
-    if (requestId !== searchRequestId || get(searchQuery) !== query) return;
+    if (requestId !== searchRequestId || get(searchQuery).trim() !== query) return;
     const seen = new Set(get(searchResults).map(noteKey));
     searchResults.set([...get(searchResults), ...page.results.filter((note) => !seen.has(noteKey(note)))]);
     searchHasMore.set(page.hasMore);

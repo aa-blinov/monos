@@ -26,14 +26,16 @@
           <div class="mt-1 text-sm text-[var(--text-secondary)]" role="status">{$localizedText.searchResults.matches(total || results.length, query)}</div>
         </div>
       </div>
-      <NoteBoard
-        notes={results}
-        {query}
-        highlight={true}
-        {mobile}
-        on:openFull={(e) => dispatch('openResult', e.detail)}
-        on:reveal={(e) => dispatch('reveal', e.detail)}
-      />
+      <div class="transition-opacity duration-150 {isSearching ? 'opacity-60' : 'opacity-100'}">
+        <NoteBoard
+          notes={results}
+          {query}
+          highlight={true}
+          {mobile}
+          on:openFull={(e) => dispatch('openResult', e.detail)}
+          on:reveal={(e) => dispatch('reveal', e.detail)}
+        />
+      </div>
       {#if hasMore}
         <div class="mt-6 flex justify-center">
           <Button

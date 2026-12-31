@@ -837,3 +837,40 @@ test('captureReturnTo preserves query parameters across auth paths', () => {
   assert.equal(consumeReturnTo(), '/?copyShare=tok123&kind=folder');
   assert.equal(consumeReturnTo(), '/');
 });
+
+test('login bumps session epoch so a late failing boot /me cannot clear the new session', async () => {
+  const bootMe = deferred();
+  installFetch({
+    [ME]: bootMe.promise,
+    '/api/cloud/auth/login': jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const bootPromise = bootstrapCloudSession();
+  const loginResult = await login({ email: 'owner@example.com', password: 'secret' });
+  assert.equal(loginResult.status, 'verified');
+  bootMe.resolve(jsonResponse(401, { detail: 'Authentication required', code: 'unauthorized' }));
+  await bootPromise;
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.equal(getVaultRuntime().mode, 'cloud');
+});
+
+test('cloud.html loads /theme-init.js and preloads Manrope and Golos Text fonts', () => {
+  const cloudHtmlPath = fileURLToPath(new URL('../../../cloud.html', import.meta.url));
+  const html = readFileSync(cloudHtmlPath, 'utf8');
+  assert.match(html, /<script\s+src="\/theme-init\.js"/);
+  assert.match(html, /\/fonts\/manrope-latin\.woff2/);
+  assert.match(html, /\/fonts\/manrope-cyrillic\.woff2/);
+  assert.match(html, /\/fonts\/golos-text-latin\.woff2/);
+  assert.match(html, /\/fonts\/golos-text-cyrillic\.woff2/);
+});
+
+test('cloud-sw.js precaches Manrope, Golos Text, brand marks, and guards non-navigate cache against text/html', async () => {
+  const module = await import('../../../vite.config.js');
+  const swText = module.buildCloudServiceWorker();
+  assert.match(swText, /\/theme-init\.js/);
+  assert.match(swText, /\/fonts\/manrope-cyrillic\.woff2/);
+  assert.match(swText, /\/fonts\/golos-text-cyrillic\.woff2/);
+  assert.match(swText, /\/brand-mark\.png\?v=3/);
+  assert.match(swText, /\/brand-mark-dark\.png\?v=3/);
+  assert.match(swText, /text\/html/);
+});

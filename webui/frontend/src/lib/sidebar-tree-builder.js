@@ -191,11 +191,27 @@ export async function buildSidebarTree({
   const requested = [...expandedPaths]
     .filter((path) => typeof path === 'string' && path.startsWith('notes/'))
     .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+  const byDepth = new Map();
   for (const folderPath of requested) {
-    const found = await ensurePath(folderPath);
-    if (!found.found || !found.node.is_dir) continue;
-    await folderState(folderPath, found.parentState);
-    nextExpanded.add(folderPath);
+    const depth = folderPath.split('/').length;
+    if (!byDepth.has(depth)) byDepth.set(depth, []);
+    byDepth.get(depth).push(folderPath);
+  }
+  const depths = [...byDepth.keys()].sort((a, b) => a - b);
+  for (const depth of depths) {
+    const group = byDepth.get(depth);
+    for (let i = 0; i < group.length; i += 4) {
+      const slice = group.slice(i, i + 4);
+      const resolved = await Promise.all(slice.map(async (folderPath) => {
+        const found = await ensurePath(folderPath);
+        if (!found.found || !found.node.is_dir) return null;
+        await folderState(folderPath, found.parentState);
+        return folderPath;
+      }));
+      for (const folderPath of resolved) {
+        if (folderPath) nextExpanded.add(folderPath);
+      }
+    }
   }
 
   let targetMissing = false;

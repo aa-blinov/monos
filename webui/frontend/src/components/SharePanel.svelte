@@ -1,10 +1,10 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onDestroy } from 'svelte';
   import { Button, FieldControl, IconButton, SelectField, Spinner } from '@monos/ui';
   import { ChevronRight, Copy, ExternalLink, Globe, Link2, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
-  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab-identity.js';
   import { locale } from '../lib/strings.js';
 
   const dispatch = createEventDispatcher();
@@ -32,6 +32,7 @@
   let expiresInDays = '';
   let shareLang = 'ru';
   let copied = false;
+  let copyTimer = null;
   let optionsOpen = false;
 
   $: isOwner = $cloudSession.user?.role === 'owner';
@@ -121,7 +122,7 @@
       loading = false;
       return;
     }
-    loading = true;
+    if (collaborators.length === 0 && !share?.shared) loading = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
@@ -258,9 +259,14 @@
     try {
       await navigator.clipboard.writeText(fullUrl);
       copied = true;
-      setTimeout(() => { copied = false; }, 1800);
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => { copied = false; copyTimer = null; }, 1800);
     } catch { /* ignore */ }
   }
+
+  onDestroy(() => {
+    if (copyTimer) clearTimeout(copyTimer);
+  });
 
   let lastLoadedNoteId = '';
   $: {

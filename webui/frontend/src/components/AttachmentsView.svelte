@@ -16,6 +16,7 @@
   import { interfaceDateTime, isoDate } from '../lib/date-format.js';
   import { attachmentExtension } from '../lib/attachments.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { openLocalPath } from '../lib/local-file-open.js';
   import EmptyState from './EmptyState.svelte';
   import PageLoader from './PageLoader.svelte';
@@ -27,9 +28,12 @@
   const dispatch = createEventDispatcher();
   const PAGE = 60;
 
-  let items = [];
-  let lockedNotes = 0;
-  let status = 'loading';
+  const cachedAtt = getViewCache('attachments');
+  let items = Array.isArray(cachedAtt?.items) ? cachedAtt.items : [];
+  let lockedNotes = Number(cachedAtt?.lockedNotes || 0);
+  let status = cachedAtt ? 'ready' : 'loading';
+  let loadSeq = 0;
+  let viewerLoaded = false;
   let query = session.query;
   let queryEl;
   let filter = session.filter;
@@ -66,18 +70,22 @@
   }
 
   async function load() {
+    const seq = ++loadSeq;
     try {
       const data = await fetchAllAttachments();
+      if (seq !== loadSeq) return;
       items = data.items || [];
       lockedNotes = data.lockedNotes || 0;
+      setViewCache('attachments', { items, lockedNotes });
       status = 'ready';
       await tick();
       if (scroller && session.scroll) scroller.scrollTop = session.scroll;
     } catch (error) {
+      if (seq !== loadSeq) return;
       console.error('Failed to load attachments:', error);
-      status = 'error';
+      if (items.length === 0) status = 'error';
     } finally {
-      emitReady();
+      if (seq === loadSeq) emitReady();
     }
   }
 
@@ -529,7 +537,10 @@
       {#if trashStatus === 'loading'}
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.loading}</p>
       {:else if trashStatus === 'error'}
-        <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.attachments.loadFailed}</p>
+        <div role="alert" class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--red-text)]">
+          <span>{$localizedText.attachments.loadFailed}</span>
+          <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void openTrash()}>{$localizedText.cloud.retry}</Button>
+        </div>
       {:else if !trashData || trashData.batches.length === 0}
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.removedEmpty}</p>
       {:else}
@@ -565,7 +576,7 @@
   <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={viewing.name.length > 48 ? `${viewing.name.slice(0, 30)}…${viewing.name.slice(-14)}` : viewing.name} widthClass="w-[min(94vw,56rem)]" on:close={() => { viewing = null; zoomed = false; }}>
     <div class="space-y-4" data-testid="attachment-viewer">
       <div class="relative">
-        <div class="flex max-h-[55vh] justify-center bg-[var(--bg-secondary)] {viewing.kind === 'pdf' || (viewerAspect < 0.5 && !zoomed) ? 'items-start overflow-y-auto' : zoomed ? 'items-center overflow-auto' : 'items-center overflow-hidden'}" data-testid="attachment-stage">
+        <div class="flex min-h-[40vh] max-h-[55vh] justify-center bg-[var(--bg-secondary)] {viewing.kind === 'pdf' || (viewerAspect < 0.5 && !zoomed) ? 'items-start overflow-y-auto' : zoomed ? 'items-center overflow-auto' : 'items-center overflow-hidden'}" data-testid="attachment-stage">
           {#if !isPicture(viewing)}
             <div class="flex flex-col items-center gap-3 p-8 text-center" data-testid="attachment-file-stage">
               {#if viewing.kind === 'video'}<Video size="24" strokeWidth="1.7" aria-hidden="true" />
@@ -576,13 +587,13 @@
             </div>
           {:else if viewing.kind === 'image' && !broken.has(viewing.path)}
             <IconButton bare tooltipText="" label={zoomed ? $localizedText.attachments.zoomOut : $localizedText.attachments.zoomIn} data-testid="attachment-zoom" class="m-0 {zoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'}" on:click={() => { zoomed = !zoomed; }}>
-              <img src={rawUrl(viewing)} alt={viewing.name} on:load={(event) => { viewerAspect = event.currentTarget.naturalWidth / (event.currentTarget.naturalHeight || 1); }} on:error={() => { broken = new Set([...broken, viewing.path]); }} class={zoomed ? 'max-w-none' : viewerAspect < 0.5 ? 'h-auto w-full' : 'max-h-[55vh] max-w-full object-contain'} />
+              <img src={rawUrl(viewing)} alt={viewing.name} decoding="async" on:load={(event) => { viewerAspect = event.currentTarget.naturalWidth / (event.currentTarget.naturalHeight || 1); viewerLoaded = true; }} on:error={() => { broken = new Set([...broken, viewing.path]); viewerLoaded = true; }} class="{zoomed ? 'max-w-none' : viewerAspect < 0.5 ? 'h-auto w-full' : 'max-h-[55vh] max-w-full object-contain'} transition-opacity duration-150 {viewerLoaded ? 'opacity-100' : 'opacity-0'}" />
             </IconButton>
           {:else if viewing.kind === 'image'}
             <p class="p-8 text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.brokenImage}</p>
           {:else if !broken.has(viewing.path)}
             <!-- The first page, as a picture: the page-in-a-page viewer does not draw inside the app's dialog. "Open file" shows the whole document. -->
-            <img src={thumbUrl(viewing, 1000)} alt={viewing.name} data-testid="attachment-pdf-page" on:error={() => { broken = new Set([...broken, viewing.path]); }} class="h-auto w-full max-w-full" />
+            <img src={thumbUrl(viewing, 1000)} alt={viewing.name} decoding="async" data-testid="attachment-pdf-page" on:error={() => { broken = new Set([...broken, viewing.path]); }} class="h-auto w-full max-w-full" />
           {:else}
             <p class="p-8 text-center text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.pdfNoPreview}</p>
           {/if}

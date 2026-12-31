@@ -8,7 +8,7 @@ import { createAuthRouter } from './auth/routes.js';
 import { createAuthService } from './auth/service.js';
 import { createVaultRouter } from './vault/routes.js';
 import { createVaultService } from './vault/service.js';
-import { createVaultEventBus } from './vault/events.js';
+import { createVaultEventBus, runWithEventClientId } from './vault/events.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
 import { createCloudClipRouter } from './vault/clip.js';
@@ -95,6 +95,11 @@ export function createApp(args) {
       res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     next();
+  });
+  app.use((req, res, next) => {
+    const clientId = String(req.get('x-monos-client-id') || '').trim().slice(0, 64);
+    if (!clientId) return next();
+    return runWithEventClientId(clientId, () => next());
   });
   app.use(createDynamicCompressionMiddleware());
   // Mount dedicated body parsers before the global 10kb JSON parser:
@@ -228,6 +233,9 @@ export function createApp(args) {
         immutable: true,
         maxAge: '365d',
       }));
+      app.use('/assets', (_req, res) => {
+        res.status(404).type('text/plain').send('Not found');
+      });
       app.use(express.static(resolvedStatic, {
         index: false,
         fallthrough: true,

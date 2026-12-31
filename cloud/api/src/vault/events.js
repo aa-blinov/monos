@@ -1,7 +1,16 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 // Lightweight per-user in-process event bus for Cloud Server-Sent Events.
 // Caps concurrent streams per user so a runaway tab loop cannot exhaust memory.
 
 const MAX_LISTENERS_PER_USER = 16;
+const clientContext = new AsyncLocalStorage();
+
+export function runWithEventClientId(clientId, fn) {
+  const clean = typeof clientId === 'string' ? clientId.trim().slice(0, 64) : '';
+  if (!clean) return fn();
+  return clientContext.run(clean, fn);
+}
 
 export function createVaultEventBus({ maxPerUser = MAX_LISTENERS_PER_USER } = {}) {
   const listenersByUser = new Map(); // userId -> Set<entry>
@@ -42,7 +51,8 @@ export function createVaultEventBus({ maxPerUser = MAX_LISTENERS_PER_USER } = {}
     if (!userId || !event) return;
     const set = listenersByUser.get(userId);
     if (!set || set.size === 0) return;
-    const payload = { ...event, ts: Date.now() };
+    const clientId = clientContext.getStore();
+    const payload = { ...event, ...(clientId && !event.clientId ? { clientId } : {}), ts: Date.now() };
     for (const entry of [...set]) {
       try {
         entry.listener(payload);

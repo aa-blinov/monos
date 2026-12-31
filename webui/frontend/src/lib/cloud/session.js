@@ -4,6 +4,8 @@ import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../v
 import { clearCloudOfflineCache, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
 import { lockE2eeSession } from './e2ee.js';
 import { clearTabs } from '../open-tabs.js';
+import { clearViewCache } from './view-cache.js';
+import { clearPendingPreferences } from '../stores/persisted.js';
 
 // The Cloud web session over the identity routes at /api/cloud/auth and the
 // vault answer at /api/cloud/vault. Every request is same-origin JSON with
@@ -60,6 +62,8 @@ function clearMemorySessionState() {
   configureVaultRuntime(null);
   lockE2eeSession();
   clearTabs();
+  clearViewCache();
+  clearPendingPreferences();
 }
 
 async function clearSessionState() {
@@ -239,20 +243,23 @@ export async function bootstrapCloudSession() {
 }
 
 export async function login({ email, password } = {}) {
+  const myEpoch = nextEpoch();
   const answer = await post(`${AUTH}/login`, { email, password }, SAME_ORIGIN);
-  return establishSession(answer?.user);
+  return establishSession(answer?.user, myEpoch);
 }
 
 // The development entry's owner bootstrap. The server creates the first owner
 // verified; a closed bootstrap or a wrong token rethrows with its code.
 export async function bootstrapOwner({ bootstrapToken, email, password } = {}) {
+  const myEpoch = nextEpoch();
   const answer = await post(`${AUTH}/bootstrap`, { bootstrapToken, email, password }, SAME_ORIGIN);
-  return establishSession(answer?.user);
+  return establishSession(answer?.user, myEpoch);
 }
 
 export async function verifyEmail({ code } = {}) {
+  const myEpoch = nextEpoch();
   const answer = await post(`${AUTH}/verify-email`, { code }, SAME_ORIGIN);
-  return establishSession(answer?.user);
+  return establishSession(answer?.user, myEpoch);
 }
 
 // Acceptance creates an unverified member and mails a verification code; it

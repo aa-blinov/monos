@@ -5,6 +5,7 @@ import {
   homeRecentNotes,
   homeRecentHasMore,
   homeRecentLoading,
+  homeRecentAppending,
   homeRecentLoaded,
   homeRecentError,
   homeRecentTotal,
@@ -352,4 +353,57 @@ test('колонки доски: предлагаются только те, ч�
   assert.equal(boardColumnCount('4', [2, 3, 4]), 4);
   assert.equal(boardColumnCount('2', [2, 3]), 2);
   assert.equal(boardColumnCount('3', []), 1);
+});
+
+test('homeRecentAppending toggles only on append, stale sort/tag responses are discarded, and append reads live store after await', async () => {
+  // Non-append keeps homeRecentAppending false.
+  let seenDuringRefresh = null;
+  installFetch((url) => {
+    seenDuringRefresh = get(homeRecentAppending);
+    if (url.startsWith('/api/notes/recent/count')) return jsonResponse(200, { total: 1 });
+    return jsonResponse(200, [{ path: 'notes/a.md', name: 'A' }]);
+  });
+  await loadHomeRecentNotes();
+  assert.equal(seenDuringRefresh, false);
+  assert.equal(get(homeRecentAppending), false);
+
+  // Append toggles homeRecentAppending true while in-flight and preserves live mutations after await.
+  let releaseAppend;
+  installFetch(() => new Promise((resolve) => {
+    releaseAppend = () => resolve(jsonResponse(200, [{ path: 'notes/c.md', name: 'C' }]));
+  }));
+  homeRecentNotes.set([{ id: 'notes/a.md', path: 'notes/a.md', name: 'A' }]);
+  const appendPromise = loadHomeRecentNotes({ append: true });
+  assert.equal(get(homeRecentAppending), true);
+  // Simulate live pin/recolor/delete occurring during pagination.
+  homeRecentNotes.set([{ id: 'notes/a.md', path: 'notes/a.md', name: 'A', pinned: true }]);
+  releaseAppend();
+  await appendPromise;
+  assert.equal(get(homeRecentAppending), false);
+  assert.equal(get(homeRecentNotes)[0].pinned, true, 'live store mutation survives append');
+  assert.deepEqual(get(homeRecentNotes).map((n) => n.path), ['notes/a.md', 'notes/c.md']);
+
+  // Stale sort/tag response is discarded and triggers a follow-up reload with the new filter.
+  let firstCall = true;
+  const requestedUrls = [];
+  let releaseFirst;
+  boardTag.set('old');
+  installFetch((url) => {
+    requestedUrls.push(url);
+    if (firstCall && url.startsWith('/api/notes/recent?')) {
+      firstCall = false;
+      return new Promise((resolve) => {
+        releaseFirst = () => resolve(jsonResponse(200, [{ path: 'notes/stale.md', name: 'Stale' }]));
+      });
+    }
+    if (url.startsWith('/api/notes/recent/count')) return jsonResponse(200, { total: 1 });
+    return jsonResponse(200, [{ path: 'notes/fresh.md', name: 'Fresh' }]);
+  });
+  const staleLoad = loadHomeRecentNotes();
+  boardTag.set('new');
+  releaseFirst();
+  await staleLoad;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(get(homeRecentNotes).map((n) => n.path), ['notes/fresh.md']);
+  assert.ok(requestedUrls.some((u) => u.includes('tag=new')));
 });

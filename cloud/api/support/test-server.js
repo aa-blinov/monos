@@ -16,9 +16,10 @@ export async function bootTestServer({
   noteObjects,
   config,
   clock = () => Date.now(),
+  staticDir,
   onServerError,
 } = {}) {
-  const app = createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock });
+  const app = createApp({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, config, clock, staticDir });
 
   const handleServerError = (err) => {
     if (typeof onServerError === 'function') {

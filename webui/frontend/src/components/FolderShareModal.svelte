@@ -4,7 +4,7 @@
   import { ChevronRight, Copy, ExternalLink, Globe, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
-  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab-identity.js';
   import { locale } from '../lib/strings.js';
 
   export let folderPath = '';
@@ -114,9 +114,12 @@
         errUnpublish: 'Failed to unpublish section',
       };
 
+  let loadFolderSeq = 0;
+
   async function loadFolderShares() {
     if (!cleanFolder) return;
-    loading = true;
+    const seq = ++loadFolderSeq;
+    if (outgoing.length === 0 && !publicShare) loading = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
@@ -124,6 +127,7 @@
         runtime.adapter.cloudGet('/api/cloud/shares/folders'),
         runtime.adapter.cloudGet('/api/cloud/shares/public-folders'),
       ]);
+      if (seq !== loadFolderSeq) return;
       outgoing = (shares?.outgoing || []).filter((s) => s.folderPath === cleanFolder);
       publicShare = (pub?.shares || []).find((s) => s.folderPath === cleanFolder) || null;
       if (publicShare) {
@@ -133,9 +137,9 @@
         pubLang = isRu ? 'ru' : 'en';
       }
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errLoad;
+      if (seq === loadFolderSeq) error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
-      loading = false;
+      if (seq === loadFolderSeq) loading = false;
     }
   }
 

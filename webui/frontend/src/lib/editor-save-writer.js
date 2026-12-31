@@ -92,6 +92,7 @@ export function createSaveWriter(deps) {
 
         adoptSaved(filePath, savedContent, savedTitle);
         deps.markFileSaved(filePath, saved);
+        deps.recordSaveSuccess?.();
         deps.showSaved();
         deps.stampSaved(now());
         deps.noteSaved();
@@ -99,6 +100,7 @@ export function createSaveWriter(deps) {
       } catch (error) {
         if (deps.onLocked?.(filePath, error)) return false;
         if (isUnloadAbort(error, deps)) return false;
+        deps.recordSaveFailure?.();
         // Stays on screen until the next save succeeds; the text is still in the editor.
         deps.showFailure(error);
         deps.logError('Save failed:', error);

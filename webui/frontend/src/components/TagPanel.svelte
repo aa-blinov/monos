@@ -31,15 +31,19 @@
 
   $: visible = filterTagStats(stats, filter);
 
+  let refreshSeq = 0;
+
   async function refresh() {
-    loading = true;
+    const seq = ++refreshSeq;
+    if (stats.length === 0) loading = true;
     error = '';
     try {
-      stats = await loadTagStats();
+      const loaded = await loadTagStats();
+      if (seq === refreshSeq) stats = loaded;
     } catch (loadError) {
-      error = loadError?.message || String(loadError);
+      if (seq === refreshSeq) error = loadError?.message || String(loadError);
     } finally {
-      loading = false;
+      if (seq === refreshSeq) loading = false;
     }
   }
 

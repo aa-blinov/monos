@@ -16,7 +16,9 @@
   import { boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { Button, IconButton, Menu } from '@monos/ui';
+  import { Button, IconButton, Menu, pop } from '@monos/ui';
+  import { get as getStore } from 'svelte/store';
+  import { sidebarOpen, sidebarWidth } from '../lib/sidebar.js';
 
   export let notes = [];
   export let query = '';
@@ -97,7 +99,9 @@
   // The board's own width, not the window's: the sidebar takes its share.
   let viewMenuOpen = false;
   let viewMenuRoot = null;
-  let boardWidth = 0;
+  let boardWidth = !mobile && typeof window !== 'undefined'
+    ? Math.max(0, window.innerWidth - (getStore(sidebarOpen) ? getStore(sidebarWidth) : 0) - 96)
+    : 0;
   const hydratedExcerptPaths = new Set();
 
   $: colorOptions = getNoteColorOptions($activeTheme);
@@ -150,7 +154,7 @@
     ['title', $localizedText.app.board.sortTitle],
   ];
 
-  onMount(() => { void loadHomeTags(); });
+  onMount(() => { if (!query.trim()) void loadHomeTags(); });
 
   function splitPinned(items, sort, text) {
     const pinned = items.filter((note) => note.pinned);
@@ -356,6 +360,17 @@
     if (!caps.context) return;
     const { note, x, y, byKeyboard = false, opener = null } = event.detail;
     menuOpener = opener;
+    if (typeof window !== 'undefined') {
+      contextMenuPos = computeContextMenuPosition({
+        x,
+        y,
+        menuWidth: 220,
+        menuHeight: 260,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        margin: CONTEXT_MENU_MARGIN,
+      });
+    }
     contextMenu = { show: true, note, x, y, byKeyboard };
   }
 
@@ -413,6 +428,7 @@
         </Button>
         {#if viewMenuOpen}
           <div
+            in:pop out:pop
             data-testid="board-view-menu"
             role="dialog"
             aria-label={$localizedText.app.board.viewLabel}

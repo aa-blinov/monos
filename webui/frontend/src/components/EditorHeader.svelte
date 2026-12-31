@@ -151,6 +151,9 @@
   $: editedTitle, folded, tick().then(autoSizeTitle);
   onMount(() => {
     void tick().then(autoSizeTitle);
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(autoSizeTitle);
+    }
     if (typeof ResizeObserver === 'undefined' || !titleWrap) return undefined;
     const observer = new ResizeObserver(autoSizeTitle);
     observer.observe(titleWrap);

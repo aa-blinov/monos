@@ -3,35 +3,15 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import { COLLAB_PALETTE, collabColorFor, collabDisplayName } from './collab-identity.js';
+
+export { COLLAB_PALETTE, collabColorFor, collabDisplayName };
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 const MSG_META = 2;
-
-export const COLLAB_PALETTE = [
-  '#b55319',
-  '#2f6f4e',
-  '#2b5f8c',
-  '#7d4e8d',
-  '#9a6b16',
-  '#a33b3b',
-];
-
-export function collabColorFor(userId) {
-  const s = String(userId || 'anon');
-  let hash = 0;
-  for (let i = 0; i < s.length; i += 1) {
-    hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
-  }
-  return COLLAB_PALETTE[Math.abs(hash) % COLLAB_PALETTE.length];
-}
-
-export function collabDisplayName(email) {
-  const raw = String(email || '').trim();
-  if (!raw) return 'Guest';
-  const at = raw.indexOf('@');
-  return at > 0 ? raw.slice(0, at) : raw;
-}
+const FATAL_CLOSE_CODES = new Set([4001, 4003, 4004, 1008]);
+const DISCONNECT_GRACE_MS = 2500;
 
 export function buildCollabWsUrl({ origin, noteId, shareId = '', noteShareId = '' }) {
   const base = String(origin || '').replace(/^http/i, 'ws').replace(/\/+$/, '');
@@ -86,9 +66,18 @@ export function createCollabSession({
   let permission = 'write';
   let reconnectAttempt = 0;
   let reconnectTimer = null;
+  let disconnectGraceTimer = null;
   let checkpointTimer = null;
   let pendingCheckpointBody = null;
   let status = 'connecting';
+  let fatalClosed = false;
+
+  function clearDisconnectGrace() {
+    if (disconnectGraceTimer) {
+      clearTimeout(disconnectGraceTimer);
+      disconnectGraceTimer = null;
+    }
+  }
 
   function setStatus(next) {
     if (status === next) return;
@@ -125,13 +114,15 @@ export function createCollabSession({
   awareness.on('update', onAwarenessUpdate);
 
   function scheduleReconnect() {
-    if (destroyed || reconnectTimer || !WebSocketImpl) return;
-    const delay = Math.min(15_000, 1000 * Math.pow(2, reconnectAttempt));
+    if (destroyed || fatalClosed || reconnectTimer || !WebSocketImpl) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const baseDelay = Math.min(15_000, 1000 * Math.pow(2, reconnectAttempt));
+    const jitter = Math.floor(Math.random() * 400);
     reconnectAttempt += 1;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       connect();
-    }, delay);
+    }, baseDelay + jitter);
   }
 
   function handleMessage(data) {
@@ -155,6 +146,7 @@ export function createCollabSession({
         const msg = JSON.parse(decoding.readVarString(decoder));
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'init') {
+          clearDisconnectGrace();
           permission = msg.permission === 'write'
             ? 'write'
             : (msg.permission === 'comment' ? 'comment' : 'read');
@@ -217,9 +209,25 @@ export function createCollabSession({
       }
     });
 
-    ws.addEventListener('close', () => {
+    ws.addEventListener('close', (event) => {
       if (destroyed) return;
-      setStatus('disconnected');
+      const code = Number(event?.code || 0);
+      if (FATAL_CLOSE_CODES.has(code)) {
+        fatalClosed = true;
+        clearDisconnectGrace();
+        onPeersChange?.([]);
+        setStatus('disconnected');
+        return;
+      }
+      if (!disconnectGraceTimer) {
+        setStatus('reconnecting');
+        disconnectGraceTimer = setTimeout(() => {
+          disconnectGraceTimer = null;
+          if (destroyed) return;
+          onPeersChange?.([]);
+          setStatus('disconnected');
+        }, DISCONNECT_GRACE_MS);
+      }
       scheduleReconnect();
     });
 
@@ -261,9 +269,25 @@ export function createCollabSession({
     }, checkpointDelayMs);
   }
 
+  const onOnline = () => {
+    if (destroyed || fatalClosed) return;
+    if (!ws || ws.readyState !== 1) {
+      reconnectAttempt = 0;
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      connect();
+    }
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', onOnline);
+  }
+
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', onOnline);
+    }
+    clearDisconnectGrace();
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (checkpointTimer) { clearTimeout(checkpointTimer); checkpointTimer = null; }
     doc.off('update', onDocUpdate);

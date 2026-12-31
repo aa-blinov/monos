@@ -33,9 +33,12 @@ export function createSidebarMutationQueue({ capture, build, commit, onError = (
       let result;
       try {
         snapshot = capture();
-        result = await build(snapshot);
+        result = await build(snapshot, {
+          isCancelled: () => destroyed || active !== run || snapshotRevision !== revision,
+        });
       } catch (error) {
         if (destroyed || active !== run) return cancelled();
+        if (snapshotRevision !== revision && error?.message === 'Tree build cancelled') continue;
         onError(error);
         return { ok: false, error };
       }

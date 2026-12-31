@@ -3,10 +3,11 @@ import { getVaultRuntime } from '../vault/runtime.js';
 
 export const cloudNotifications = writable([]);
 export const cloudUnreadCount = writable(0);
+export const cloudNotificationsLoaded = writable(false);
 
 let refreshSeq = 0;
 
-export async function refreshCloudNotifications({ unreadOnly = false, limit = 50 } = {}) {
+export async function refreshCloudNotifications({ unreadOnly = false, limit = 50, throwOnError = false } = {}) {
   const seq = ++refreshSeq;
   try {
     const runtime = getVaultRuntime();
@@ -19,8 +20,10 @@ export async function refreshCloudNotifications({ unreadOnly = false, limit = 50
     const unreadCount = Math.max(0, Number(data?.unreadCount) || 0);
     cloudNotifications.set(notifications);
     cloudUnreadCount.set(unreadCount);
+    cloudNotificationsLoaded.set(true);
     return { notifications, unreadCount };
-  } catch {
+  } catch (err) {
+    if (throwOnError) throw err;
     return { notifications: [], unreadCount: 0 };
   }
 }
@@ -54,4 +57,5 @@ export function clearCloudNotifications() {
   refreshSeq += 1;
   cloudNotifications.set([]);
   cloudUnreadCount.set(0);
+  cloudNotificationsLoaded.set(false);
 }

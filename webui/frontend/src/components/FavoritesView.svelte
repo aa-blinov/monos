@@ -5,14 +5,18 @@
   import { localizedText, locale } from '../lib/strings.js';
   import { isoDate } from '../lib/date-format.js';
   import { loadFavoriteNotes, setFavoriteRequest } from '../lib/favorites.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import EmptyState from './EmptyState.svelte';
   import PageLoader from './PageLoader.svelte';
 
   // The notes marked as favorites, apart from the pinned ones. A click opens a note; the star takes it off the list.
   const dispatch = createEventDispatcher();
 
-  let rows = [];
-  let status = 'loading';
+  const cachedFavorites = getViewCache('favorites');
+  let rows = Array.isArray(cachedFavorites) ? cachedFavorites : [];
+  let status = Array.isArray(cachedFavorites) ? 'ready' : 'loading';
+  let actionError = '';
+  let loadSeq = 0;
   let readyDispatched = false;
 
   function emitReady() {
@@ -22,25 +26,35 @@
   }
 
   async function load() {
+    const seq = ++loadSeq;
     try {
-      rows = await loadFavoriteNotes();
+      const loaded = await loadFavoriteNotes();
+      if (seq !== loadSeq) return;
+      rows = loaded;
+      setViewCache('favorites', loaded);
       status = 'ready';
     } catch (error) {
+      if (seq !== loadSeq) return;
       console.error('Failed to load favorites:', error);
-      status = 'error';
+      if (rows.length === 0) status = 'error';
+      else actionError = $localizedText.favorites.loadFailed;
     } finally {
-      emitReady();
+      if (seq === loadSeq) emitReady();
     }
   }
   onMount(load);
 
   async function remove(row) {
+    const prev = rows;
+    actionError = '';
     rows = rows.filter((item) => item.path !== row.path);
     try {
       await setFavoriteRequest(row.id ? row : row.path, false);
+      setViewCache('favorites', rows);
     } catch (error) {
       console.error('Failed to remove the favourite:', error);
-      await load();
+      rows = prev;
+      actionError = $localizedText.properties.saveFailed;
     }
   }
 
@@ -54,10 +68,20 @@
       <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.favorites.hint}</p>
     </div>
 
+    {#if actionError}
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+        <span>{actionError}</span>
+        <Button variant="text" size="sm" type="button" on:click={() => { actionError = ''; }}>{$localizedText.modal.close}</Button>
+      </div>
+    {/if}
+
     {#if status === 'loading'}
       <PageLoader label={$localizedText.favorites.loading} />
     {:else if status === 'error'}
-      <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.favorites.loadFailed}</p>
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+        <span>{$localizedText.favorites.loadFailed}</span>
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { status = 'loading'; void load(); }}>{$localizedText.cloud.retry}</Button>
+      </div>
     {:else if rows.length === 0}
       <EmptyState title={$localizedText.favorites.emptyTitle} hint={$localizedText.favorites.empty} />
     {:else}

@@ -62,6 +62,10 @@ const memoryQueue = new Map();
 let customStorage = null;
 let cacheEpoch = 0;
 
+export function getCacheEpoch() {
+  return cacheEpoch;
+}
+
 export function setOfflineStorageForTest(adapter) {
   customStorage = adapter || null;
 }
@@ -80,7 +84,15 @@ function openDb() {
       if (!db.objectStoreNames.contains(STORE_KV)) db.createObjectStore(STORE_KV);
       if (!db.objectStoreNames.contains(STORE_QUEUE)) db.createObjectStore(STORE_QUEUE);
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => { dbPromise = null; };
+      db.onversionchange = () => {
+        try { db.close(); } catch { /* ignore */ }
+        dbPromise = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => {
       dbPromise = null;
       reject(req.error || new Error('indexeddb_open_failed'));
@@ -263,14 +275,14 @@ export async function loadOfflineSession() {
   return saved;
 }
 
-export async function cacheNote(userId, noteId, snapshot) {
+export async function cacheNote(userId, noteId, snapshot, stamp = cacheEpoch) {
   if (!userId || !noteId || !snapshot) return;
   // Security invariant: never store plaintext of locked/E2EE notes in IndexedDB.
   if (isLockedSnapshot(snapshot)) return;
   await kvPut(`note:${userId}:${noteId}`, {
     snapshot,
     cachedAt: Date.now(),
-  }, cacheEpoch);
+  }, stamp);
 }
 
 export async function removeCachedNote(userId, noteId) {
@@ -301,9 +313,9 @@ export async function getCachedNote(userId, noteId) {
   return entry?.snapshot ?? null;
 }
 
-export async function cacheNoteList(userId, cacheKey, payload) {
+export async function cacheNoteList(userId, cacheKey, payload, stamp = cacheEpoch) {
   if (!userId || !payload) return;
-  await kvPut(`list:${userId}:${cacheKey}`, { payload, cachedAt: Date.now() });
+  await kvPut(`list:${userId}:${cacheKey}`, { payload, cachedAt: Date.now() }, stamp);
 }
 
 export async function getCachedNoteList(userId, cacheKey) {
@@ -312,9 +324,9 @@ export async function getCachedNoteList(userId, cacheKey) {
   return entry?.payload ?? null;
 }
 
-export async function cacheTree(userId, cacheKey, payload) {
+export async function cacheTree(userId, cacheKey, payload, stamp = cacheEpoch) {
   if (!userId || !payload) return;
-  await kvPut(`tree:${userId}:${cacheKey}`, { payload, cachedAt: Date.now() });
+  await kvPut(`tree:${userId}:${cacheKey}`, { payload, cachedAt: Date.now() }, stamp);
 }
 
 export async function getCachedTree(userId, cacheKey) {
@@ -402,6 +414,10 @@ export async function syncVaultForOffline(userId, adapter, onProgress = null) {
   const stamp = cacheEpoch;
   const list = await adapter.listNotes({ limit: 100, offset: 0 });
   if (stamp !== cacheEpoch) return { notesCached: 0, attachmentsCached: 0, skippedLocked: 0 };
+  // Warm the board page (limit: 36) and root sidebar tree page so offline cold boot renders immediately.
+  try { await adapter.listNotes({ limit: 36, offset: 0 }); } catch { /* non-fatal */ }
+  try { await adapter.cloudGet?.('/api/cloud/tree/children', { path: 'notes', offset: 0, limit: 50 }); } catch { /* non-fatal */ }
+  if (stamp !== cacheEpoch) return { notesCached: 0, attachmentsCached: 0, skippedLocked: 0 };
   const notes = [...(list?.notes || [])];
   let offset = notes.length;
   while (list?.total && offset < list.total && offset < 2000) {
@@ -485,7 +501,8 @@ export async function syncVaultForOffline(userId, adapter, onProgress = null) {
 async function notifySwClearPrivateCache() {
   if (typeof globalThis.navigator === 'undefined' || !globalThis.navigator.serviceWorker) return;
   try {
-    const reg = await globalThis.navigator.serviceWorker.getRegistration('/cloud-sw.js');
+    const reg = (await globalThis.navigator.serviceWorker.getRegistration('/'))
+      || (await globalThis.navigator.serviceWorker.getRegistration('/cloud-sw.js'));
     const worker = reg?.active || globalThis.navigator.serviceWorker.controller;
     if (!worker?.postMessage) return;
     if (typeof globalThis.MessageChannel === 'function') {

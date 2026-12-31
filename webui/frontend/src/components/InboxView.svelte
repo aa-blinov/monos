@@ -3,24 +3,27 @@
   import { Button, IconButton } from '@monos/ui';
   import PageLoader from './PageLoader.svelte';
   import { Bell, Check, CheckCheck, FileText, Folder, MessageSquare } from 'lucide-svelte';
+  import { get } from 'svelte/store';
   import {
     cloudNotifications,
+    cloudNotificationsLoaded,
     cloudUnreadCount,
     markAllCloudNotificationsRead,
     markCloudNotificationRead,
     refreshCloudNotifications,
   } from '../lib/cloud/notifications.js';
-  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab-identity.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import { navigate } from '../lib/router.js';
-  import { locale } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
 
   const dispatch = createEventDispatcher();
 
-  let loading = true;
+  const initialItems = get(cloudNotifications) || [];
+  let loading = !get(cloudNotificationsLoaded) && initialItems.length === 0;
   let busy = false;
   let error = '';
-  let filter = 'unread'; // 'unread' | 'all'
+  let filter = get(cloudUnreadCount) === 0 && initialItems.length > 0 ? 'all' : 'unread'; // 'unread' | 'all'
 
   $: isRu = $locale === 'ru';
   $: labels = isRu
@@ -120,10 +123,10 @@
     if ($cloudUnreadCount === 0 && allItems.length > 0 && filter === 'unread') {
       filter = 'all';
     }
-    loading = allItems.length === 0;
+    loading = !$cloudNotificationsLoaded && allItems.length === 0;
     error = '';
     try {
-      const data = await refreshCloudNotifications({ limit: 100 });
+      const data = await refreshCloudNotifications({ limit: 100, throwOnError: true });
       if ((data?.unreadCount || 0) === 0 && filter === 'unread' && (data?.notifications?.length || 0) > 0) {
         filter = 'all';
       }
@@ -172,7 +175,9 @@
     }
   }
 
-  let isPhone = false;
+  let isPhone = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? Boolean(window.matchMedia('(max-width: 639px)')?.matches)
+    : false;
   onMount(() => {
     const mq = typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 639px)') : null;
     const syncPhone = () => { isPhone = Boolean(mq?.matches); };
@@ -225,11 +230,16 @@
   </div>
 
   {#if error}
-    <p role="alert" class="rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+    <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+      <span>{error}</span>
+      <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void reload()}>{$localizedText.cloud.retry}</Button>
+    </div>
   {/if}
 
   {#if loading}
     <PageLoader />
+  {:else if error && visibleItems.length === 0}
+    <div></div>
   {:else if visibleItems.length === 0}
     <div class="flex flex-col items-center justify-center gap-2 py-8 text-center" data-testid="inbox-empty">
       <span class="inline-flex h-10 w-10 items-center justify-center rounded-ui bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">

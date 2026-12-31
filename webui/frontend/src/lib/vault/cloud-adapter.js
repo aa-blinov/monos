@@ -7,6 +7,7 @@ import {
   cacheNoteList,
   cacheTree,
   enqueueOfflineWrite,
+  getCacheEpoch,
   getCachedNote,
   getCachedNoteList,
   getCachedTree,
@@ -31,10 +32,23 @@ import {
 // and rethrows. Never falls back to Local.
 
 const SAME_ORIGIN = { credentials: 'same-origin' };
+const CLOUD_CLIENT_ID = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID()
+  : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+export function getCloudClientId() {
+  return CLOUD_CLIENT_ID;
+}
+
+function withClientHeader(options = {}) {
+  const headers = { ...(options.headers || {}), 'X-Monos-Client-Id': CLOUD_CLIENT_ID };
+  return { ...SAME_ORIGIN, ...options, headers };
+}
 
 export function createCloudAdapter({ capabilities = [], onUnauthorized = null, userId = null } = {}) {
   const granted = new Set(capabilities);
   const pathToId = new Map();
+  const idToPath = new Map();
 
   function requireCapability(name) {
     if (!granted.has(name)) throw capabilityRequired(name);
@@ -43,8 +57,29 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
   function registerNoteRef(ref) {
     if (!ref || typeof ref !== 'object') return;
     if (isCloudNoteId(ref.id) && ref.path) {
-      pathToId.set(displayPathOf(ref.path), ref.id);
+      const nextKey = displayPathOf(ref.path);
+      const prevKey = idToPath.get(ref.id);
+      if (prevKey && prevKey !== nextKey && pathToId.get(prevKey) === ref.id) {
+        pathToId.delete(prevKey);
+      }
+      idToPath.set(ref.id, nextKey);
+      pathToId.set(nextKey, ref.id);
     }
+  }
+
+  function evictNoteRef(pathOrId) {
+    if (!pathOrId) return;
+    if (typeof pathOrId === 'string' && isCloudNoteId(pathOrId)) {
+      const prev = idToPath.get(pathOrId);
+      if (prev && pathToId.get(prev) === pathOrId) pathToId.delete(prev);
+      idToPath.delete(pathOrId);
+      return;
+    }
+    const key = displayPathOf(typeof pathOrId === 'string' ? pathOrId : String(pathOrId.path || ''));
+    if (!key) return;
+    const id = pathToId.get(key);
+    pathToId.delete(key);
+    if (id && idToPath.get(id) === key) idToPath.delete(id);
   }
 
   function resolveNoteId(refOrPath) {
@@ -72,13 +107,15 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     }
   }
 
-  function cloudGet(path, params) {
+  function cloudGet(path, params, options = {}) {
     const isTree = typeof path === 'string' && (path === '/api/cloud/tree' || path.startsWith('/api/cloud/tree/'));
     const cacheKey = isTree ? `${path}?${JSON.stringify(params || {})}` : '';
+    const cacheStamp = getCacheEpoch();
     return call(async () => {
       try {
-        const data = await get(path, params, SAME_ORIGIN);
-        if (isTree && userId) void cacheTree(userId, cacheKey, data);
+        const data = await get(path, params, { ...SAME_ORIGIN, retries: 2, ...options });
+        setCloudOffline(false);
+        if (isTree && userId) void cacheTree(userId, cacheKey, data, cacheStamp);
         return data;
       } catch (err) {
         if (isTree && userId && err instanceof ApiError && err.status === 0) {
@@ -91,23 +128,62 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
   }
 
   function cloudPost(path, body, options = {}) {
-    return call(() => post(path, body, { ...SAME_ORIGIN, ...options }));
+    return call(async () => {
+      const data = await post(path, body, withClientHeader(options));
+      setCloudOffline(false);
+      return data;
+    });
   }
 
   function cloudPut(path, body, options = {}) {
-    return call(() => put(path, body, { ...SAME_ORIGIN, ...options }));
+    return call(async () => {
+      const data = await put(path, body, withClientHeader(options));
+      setCloudOffline(false);
+      return data;
+    });
   }
 
   function cloudPatch(path, body, options = {}) {
-    return call(() => patch(path, body, { ...SAME_ORIGIN, ...options }));
+    return call(async () => {
+      const data = await patch(path, body, withClientHeader(options));
+      setCloudOffline(false);
+      return data;
+    });
   }
 
   function cloudDel(path, options = {}) {
-    return call(() => del(path, { ...SAME_ORIGIN, ...options }));
+    return call(async () => {
+      const data = await del(path, withClientHeader(options));
+      setCloudOffline(false);
+      return data;
+    });
   }
 
   async function cloudFetchRaw(url, init = {}) {
-    const response = await fetch(url, { credentials: 'same-origin', ...init });
+    const { timeoutMs = 30_000, signal: callerSignal, ...rest } = init;
+    let controller = null;
+    let timer = null;
+    let onAbort = null;
+    let attemptSignal = callerSignal;
+    if (!callerSignal && timeoutMs > 0 && typeof AbortController === 'function') {
+      controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+      attemptSignal = controller.signal;
+    } else if (callerSignal && timeoutMs > 0 && typeof AbortController === 'function') {
+      controller = new AbortController();
+      onAbort = () => controller.abort(callerSignal.reason);
+      callerSignal.addEventListener('abort', onAbort, { once: true });
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+      attemptSignal = controller.signal;
+    }
+    let response;
+    try {
+      response = await fetch(url, { credentials: 'same-origin', ...rest, ...(attemptSignal ? { signal: attemptSignal } : {}) });
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (callerSignal && onAbort) callerSignal.removeEventListener('abort', onAbort);
+    }
+    setCloudOffline(false);
     if (response.status === 401 && typeof onUnauthorized === 'function') {
       onUnauthorized();
     }
@@ -155,8 +231,10 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
   }
 
   async function readNoteById(id) {
+    const cacheStamp = getCacheEpoch();
     try {
-      const data = await get(`/api/cloud/notes/${encodeURIComponent(id)}`, undefined, SAME_ORIGIN);
+      const data = await get(`/api/cloud/notes/${encodeURIComponent(id)}`, undefined, { ...SAME_ORIGIN, retries: 2 });
+      setCloudOffline(false);
       const note = data?.note;
       let decrypted = null;
       if (note?.e2ee && note?.ciphertext) {
@@ -166,7 +244,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         }
       }
       const snapshot = snapshotOf(note, decrypted);
-      if (userId && !note?.e2ee && !snapshot.info.locked) void cacheNote(userId, id, snapshot);
+      if (userId && !note?.e2ee && !snapshot.info.locked) void cacheNote(userId, id, snapshot, cacheStamp);
       else if (userId && (note?.e2ee || snapshot.info.locked)) void removeCachedNote(userId, id);
       return snapshot;
     } catch (err) {
@@ -195,15 +273,17 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         if (favorite) query.favorite = '1';
       }
       const cacheKey = JSON.stringify(query);
+      const cacheStamp = getCacheEpoch();
       try {
-        const data = await get('/api/cloud/notes', query, SAME_ORIGIN);
+        const data = await get('/api/cloud/notes', query, { ...SAME_ORIGIN, retries: 2 });
+        setCloudOffline(false);
         const notes = (Array.isArray(data?.notes) ? data.notes : []).map((dto) => {
           const ref = cloudNoteRef(dto);
           registerNoteRef(ref);
           return ref;
         });
         const payload = { notes, total: Number(data?.total) || 0, hasMore: Boolean(data?.hasMore) };
-        if (userId) void cacheNoteList(userId, cacheKey, payload);
+        if (userId) void cacheNoteList(userId, cacheKey, payload, cacheStamp);
         return payload;
       } catch (err) {
         if (userId && err instanceof ApiError && err.status === 0) {
@@ -244,7 +324,8 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         if (autoEnc && !isClientE2eeNote(body)) {
           try {
             const encryptedBody = await encryptE2eeNote(body, pass);
-            const data = await post('/api/cloud/notes', { path: portablePath, content: encryptedBody }, SAME_ORIGIN);
+            const data = await post('/api/cloud/notes', { path: portablePath, content: encryptedBody }, withClientHeader());
+            setCloudOffline(false);
             const ref = cloudNoteRef(data?.note);
             e2eeNoteIds.add(ref.id);
             registerNoteRef(ref);
@@ -261,7 +342,8 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
             throw err;
           }
         }
-        const data = await post('/api/cloud/notes', { title: cleanTitle, category, tags, content, openIfExists: true }, SAME_ORIGIN);
+        const data = await post('/api/cloud/notes', { title: cleanTitle, category, tags, content, openIfExists: true }, withClientHeader());
+        setCloudOffline(false);
         const ref = cloudNoteRef(data?.note);
         registerNoteRef(ref);
         return ref;
@@ -278,7 +360,8 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       const wireContent = autoEnc && !isClientE2eeNote(content)
         ? await encryptE2eeNote(content, pass)
         : content;
-      const data = await post('/api/cloud/notes', { path: portablePath, content: wireContent }, SAME_ORIGIN);
+      const data = await post('/api/cloud/notes', { path: portablePath, content: wireContent }, withClientHeader());
+      setCloudOffline(false);
       const ref = cloudNoteRef(data?.note);
       if (autoEnc) e2eeNoteIds.add(ref.id);
       registerNoteRef(ref);
@@ -302,17 +385,19 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       }
       const shouldEncrypt = e2eeNoteIds.has(id) && pass && !isClientE2eeNote(content);
       const wireContent = shouldEncrypt ? await encryptE2eeNote(content, pass) : content;
+      const cacheStamp = getCacheEpoch();
       try {
         const data = await put(
           `/api/cloud/notes/${encodeURIComponent(id)}`,
           { content: wireContent, baseVersion },
-          { ...SAME_ORIGIN, ...(keepalive ? { keepalive: true } : {}) },
+          withClientHeader(keepalive ? { keepalive: true } : {}),
         );
+        setCloudOffline(false);
         const note = data?.note;
         const nextRef = cloudNoteRef(note);
         registerNoteRef(nextRef);
         if (userId && note && !note.e2ee && !note.locked && !shouldEncrypt) {
-          void cacheNote(userId, id, snapshotOf(note));
+          void cacheNote(userId, id, snapshotOf(note), cacheStamp);
         } else if (userId && note && (note.e2ee || note.locked || shouldEncrypt)) {
           void removeCachedNote(userId, id);
         }
@@ -354,6 +439,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     createNoteAt,
     updateNote,
     registerNoteRef,
+    evictNoteRef,
     untrackE2eeNote,
     resolveNoteId,
     requireResolvedId,

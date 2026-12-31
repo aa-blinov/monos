@@ -70,6 +70,11 @@
   export let showAccountMenu = false;
   export let isDark = false;
   export let isDashboard = false;
+  export let onPrefetch = null;
+
+  function prefetch(key) {
+    if (typeof onPrefetch === 'function') onPrefetch(key);
+  }
 
   let sectionsExpanded = true;
   let workspaceExpanded = true;
@@ -619,14 +624,14 @@
     };
   }
 
-  function buildTreeSnapshot(snapshot) {
+  function buildTreeSnapshot(snapshot, ctx = null) {
     return buildSidebarTree({
       currentTree: snapshot.tree,
       expandedPaths: snapshot.expandedPaths,
       pendingPath: snapshot.targetPath,
       loadPage: (path, options) => loadTreeChildrenRequest(path, options),
       pageSize: TREE_CHILDREN_PAGE,
-      isCancelled: () => treeQueue.isDestroyed(),
+      isCancelled: () => (ctx?.isCancelled ? ctx.isCancelled() : treeQueue.isDestroyed()),
     });
   }
 
@@ -857,8 +862,7 @@
       await createFolderRequest(fullPath);
       showCreateFolderModal = false;
       newFolderNameInput = '';
-      await loadTree();
-      await loadDirectories();
+      await Promise.all([loadTree(), loadDirectories()]);
     } catch (err) {
       folderError = $localizedText.sidebar.errors.createFolder(err.message);
     } finally {
@@ -895,8 +899,7 @@
     showTemplatesModal = false;
     templateTitle = '';
     templateQuery = '';
-    await loadTree();
-    await loadDirectories();
+    await Promise.all([loadTree(), loadDirectories()]);
     dispatch('navigate', { path: data.path, name: title, isDir: false });
   }
 
@@ -1047,6 +1050,17 @@
     const { x, y, path, name, isDir, byKeyboard = false } = event.detail;
     const selectionPaths = selectedContextPaths(path, isDir);
     if (selectionPaths.length === 0) clearSelectedNotes();
+    if (typeof window !== 'undefined') {
+      contextMenuPos = computeContextMenuPosition({
+        x,
+        y,
+        menuWidth: 220,
+        menuHeight: 260,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        margin: CONTEXT_MENU_MARGIN,
+      });
+    }
     contextMenu = {
       show: true,
       x,
@@ -1072,6 +1086,17 @@
   function handleBackgroundRightClick(e) {
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
+    if (typeof window !== 'undefined') {
+      contextMenuPos = computeContextMenuPosition({
+        x: e.clientX,
+        y: e.clientY,
+        menuWidth: 220,
+        menuHeight: 200,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        margin: CONTEXT_MENU_MARGIN,
+      });
+    }
     contextMenu = { show: true, x: e.clientX, y: e.clientY, targetPath: 'notes', targetName: 'notes', isDir: true, selectionPaths: [] };
   }
 
@@ -1161,8 +1186,7 @@
         ? replacePathPrefix(selectedPath, target.path, data.path)
         : null;
 
-      await loadTree();
-      await loadDirectories();
+      await Promise.all([loadTree(), loadDirectories()]);
       if (affectedSelectedPath) {
         navigateToPath(affectedSelectedPath, target.isDir && affectedSelectedPath === data.path);
       }
@@ -1186,8 +1210,7 @@
       isCreating = true;
       await restoreNoteRequest(path);
       closeRenameModal();
-      await loadTree();
-      await loadDirectories();
+      await Promise.all([loadTree(), loadDirectories()]);
     } catch (err) {
       renameServerProblem = $localizedText.sidebar.errors.restoreFailed(err?.message || String(err));
       renameRestorePath = '';
@@ -1423,7 +1446,7 @@
     migrateLegacyPins().catch(() => {});
     loadTree();
     loadDirectories();
-    loadTags();
+    if (!isCloudSidebar) loadTags();
     void loadSavedSearches();
     if (isCloudSidebar) void refreshShares();
     window.addEventListener('click', closeContextMenu);
@@ -1471,7 +1494,7 @@
             >
               <Icon.X class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
-            <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
+            <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} width="24" height="24" decoding="async" alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
             <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Monos</span>
           </div>
           <div class="flex shrink-0 items-center gap-1">
@@ -1513,7 +1536,7 @@
               on:click={() => dispatch('goHome')}
               class="inline-flex h-9 min-w-0 items-center gap-2 rounded-ui px-2 text-base font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)]"
             >
-              <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
+              <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} width="24" height="24" decoding="async" alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
               <span class="truncate">Monos</span>
             </button>
           {/if}
@@ -1537,6 +1560,8 @@
         <SidebarItem
           active={currentPlace === 'openInbox'}
           data-testid="sidebar-inbox"
+          on:pointerenter={() => prefetch('inbox')}
+          on:focus={() => prefetch('inbox')}
           on:click={() => {
             dispatch('openInbox');
             if (mobile) dispatch('toggleSidebar');
@@ -1556,6 +1581,8 @@
         <SidebarItem
           active={currentPlace === 'openTasks'}
           data-testid="sidebar-tasks"
+          on:pointerenter={() => prefetch('tasks')}
+          on:focus={() => prefetch('tasks')}
           on:click={() => {
             dispatch('openTasks');
             if (mobile) dispatch('toggleSidebar');
@@ -1734,6 +1761,11 @@
                     {/if}
                   {/if}
                 </div>
+              {:else if error}
+                <div class="flex flex-col items-center justify-center gap-2 px-3 py-4 text-center" data-testid="sidebar-tree-error">
+                  <span class="text-xs text-[var(--red-text)]">{error}</span>
+                  <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { error = ''; isLoading = true; void loadTree(); }}>{$localizedText.cloud.retry}</Button>
+                </div>
               {:else}
                 <div class="flex h-20 items-center justify-center">
                   <span class="text-xs uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.empty}</span>
@@ -1761,6 +1793,8 @@
               <SidebarItem
                 active={currentPlace === 'openShared'}
                 data-testid="open-shared"
+                on:pointerenter={() => prefetch('shared')}
+                on:focus={() => prefetch('shared')}
                 on:click={() => {
                   dispatch('openShared');
                   if (mobile) dispatch('toggleSidebar');
@@ -1830,6 +1864,8 @@
                   <SidebarItem
                     active={currentPlace === 'openMap'}
                     data-testid="open-map"
+                    on:pointerenter={() => prefetch('map')}
+                    on:focus={() => prefetch('map')}
                     on:click={() => {
                       dispatch('openMap');
                       if (mobile) dispatch('toggleSidebar');
@@ -1858,6 +1894,8 @@
                   <SidebarItem
                     active={currentPlace === 'openFavorites'}
                     data-testid="open-favorites"
+                    on:pointerenter={() => prefetch('favorites')}
+                    on:focus={() => prefetch('favorites')}
                     on:click={() => {
                       dispatch('openFavorites');
                       if (mobile) dispatch('toggleSidebar');
@@ -1872,6 +1910,8 @@
                   <SidebarItem
                     active={currentPlace === 'openAttachments'}
                     data-testid="open-attachments"
+                    on:pointerenter={() => prefetch('attachments')}
+                    on:focus={() => prefetch('attachments')}
                     on:click={() => {
                       dispatch('openAttachments');
                       if (mobile) dispatch('toggleSidebar');
@@ -1887,6 +1927,8 @@
                     <SidebarItem
                       active={currentPlace === 'openProperties'}
                       data-testid="open-properties"
+                      on:pointerenter={() => prefetch('properties')}
+                      on:focus={() => prefetch('properties')}
                       on:click={() => {
                         dispatch('openProperties');
                         if (mobile) dispatch('toggleSidebar');
@@ -1918,6 +1960,8 @@
                   <SidebarItem
                     active={currentPlace === 'openTemplatesManager'}
                     data-testid="open-templates"
+                    on:pointerenter={() => prefetch('templates')}
+                    on:focus={() => prefetch('templates')}
                     on:click={() => {
                       dispatch('openTemplatesManager');
                       if (mobile) dispatch('toggleSidebar');
@@ -1932,6 +1976,8 @@
                   <SidebarItem
                     active={currentPlace === 'openTrash'}
                     data-testid="open-trash"
+                    on:pointerenter={() => prefetch('trash')}
+                    on:focus={() => prefetch('trash')}
                     on:click={() => {
                       dispatch('openTrash');
                       if (mobile) dispatch('toggleSidebar');
@@ -1953,7 +1999,12 @@
       {#if error}
         <div class="flex shrink-0 items-start justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2" role="alert">
           <p class="text-xs leading-relaxed text-[var(--red-text)]">{error}</p>
-          <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; }}>{$localizedText.modal.close}</Button>
+          <div class="flex shrink-0 items-center gap-1">
+            {#if !tree}
+              <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; isLoading = true; void loadTree(); }}>{$localizedText.cloud.retry}</Button>
+            {/if}
+            <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; }}>{$localizedText.modal.close}</Button>
+          </div>
         </div>
       {/if}
 

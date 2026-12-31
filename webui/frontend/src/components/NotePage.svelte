@@ -41,6 +41,7 @@
 
 <script>
   import { createEventDispatcher } from 'svelte';
+  import { Button } from '@monos/ui';
   import Editor from './Editor.svelte';
   import PageLoader from './PageLoader.svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -55,6 +56,7 @@
   let currentFile = null;
   let initialSnapshot = null;
   let routeError = null;
+  let switching = false;
   let openSeq = 0;
   let readyDispatched = false;
 
@@ -72,9 +74,11 @@
       // An empty address intentionally unmounts the editor.
       currentFile = null;
       initialSnapshot = null;
+      switching = false;
       emitReady();
       return;
     }
+    if (currentFile) switching = true;
     try {
       const opened = await openNoteRoute(getVaultRuntime(), cleanPath);
       if (seq !== openSeq) return;
@@ -90,10 +94,13 @@
       // vault can open. Say so without destroying the previous editor.
       routeError = err;
       emitReady();
+    } finally {
+      if (seq === openSeq) switching = false;
     }
   }
 
   $: open(path);
+  $: canRetryRoute = Boolean(routeError && routeError.code !== 'note_ref_required' && routeError.status !== 404);
 
   // The Editor adopts a Cloud initialSnapshot once (Task 6); the spread hands it
   // over only when a Cloud open produced one. Local always passes null.
@@ -101,11 +108,17 @@
 </script>
 
 {#if currentFile}
-  <div class="flex h-full flex-col">
+  <div class="relative flex h-full flex-col">
+    {#if switching}
+      <div class="monos-loader-fade pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5 bg-[var(--monos-cta)] opacity-70" aria-hidden="true"></div>
+    {/if}
     {#if routeError}
       <!-- The previous note stays open; the refused address says so above it. -->
-      <section class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-3" data-testid="note-route-unavailable">
+      <section class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3" data-testid="note-route-unavailable">
         <p class="text-sm text-[var(--text-secondary)]">{$localizedText.app.unavailable.noteText}</p>
+        {#if canRetryRoute}
+          <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void open(path)}>{$localizedText.cloud.retry}</Button>
+        {/if}
       </section>
     {/if}
     <div class="min-h-0 flex-1">
@@ -132,11 +145,18 @@
     </div>
   </div>
 {:else if routeError}
-  <section class="flex h-full flex-col items-center justify-center gap-3 px-4 py-8" data-testid="note-route-unavailable">
+  <section class="flex h-full flex-col items-center justify-center gap-3 px-4 py-8 text-center" data-testid="note-route-unavailable">
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.app.unavailable.noteText}</p>
+    <div class="flex flex-wrap items-center justify-center gap-2">
+      {#if canRetryRoute}
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void open(path)}>{$localizedText.cloud.retry}</Button>
+      {/if}
+      <Button variant="text" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => dispatch('goHome')}>{$localizedText.app.notFound.home}</Button>
+    </div>
   </section>
 {:else}
   <div class="flex h-full flex-col">
+    <div class="min-h-14 shrink-0 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)]" aria-hidden="true"></div>
     <PageLoader full />
   </div>
 {/if}

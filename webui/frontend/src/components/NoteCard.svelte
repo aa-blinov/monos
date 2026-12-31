@@ -129,7 +129,7 @@
 >
   {#if hasCustomColor}
     <span class="pointer-events-none absolute inset-0 bg-[var(--note-tint)] opacity-75 transition group-hover:opacity-100"></span>
-    <span class="pointer-events-none absolute -right-12 -top-16 h-32 w-32 rounded-full bg-[var(--note-glow)] blur-2xl"></span>
+    <span class="pointer-events-none absolute inset-0" style="background: radial-gradient(circle at 100% 0%, var(--note-glow), transparent 62%);"></span>
   {/if}
 
   <!-- `line-clamp` sets its own display: a `block` beside it wins and the title runs to any length. -->

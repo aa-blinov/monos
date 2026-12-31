@@ -5,31 +5,55 @@
   import { ALargeSmall, ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
-  import { createCollabSession } from '../lib/cloud/collab.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { replaceFrontmatterBody, parseFrontmatter, upsertFrontmatter } from '../lib/frontmatter.js';
   import { navigate } from '../lib/router.js';
   import { locale, localizedText } from '../lib/strings.js';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
-  import RichEditor from './RichEditor.svelte';
   import CollabPresenceBar from './CollabPresenceBar.svelte';
   import CloudSessionBar from './CloudSessionBar.svelte';
-  import CommentsPanel from './CommentsPanel.svelte';
+
+  let RichEditorComp = null;
+  let CommentsPanelComp = null;
+  let createCollabSessionFn = null;
+  let sharedModulesPromise = null;
+
+  function ensureSharedEditorModules() {
+    if (RichEditorComp && CommentsPanelComp && createCollabSessionFn) return Promise.resolve();
+    if (sharedModulesPromise) return sharedModulesPromise;
+    sharedModulesPromise = Promise.all([
+      import('./RichEditor.svelte'),
+      import('./CommentsPanel.svelte'),
+      import('../lib/cloud/collab.js'),
+    ]).then(([richMod, commentsMod, collabMod]) => {
+      RichEditorComp = richMod.default;
+      CommentsPanelComp = commentsMod.default;
+      createCollabSessionFn = collabMod.createCollabSession;
+    }).catch((err) => {
+      sharedModulesPromise = null;
+      throw err;
+    });
+    return sharedModulesPromise;
+  }
 
   export let routePath = '/shared';
   export let showCloudAccount = true;
 
   const dispatch = createEventDispatcher();
 
-  let loading = true;
+  const cachedShared = getViewCache('shared:lists');
+  let loading = !cachedShared;
   let error = '';
   let status = '';
   let tab = 'collab';
-  let outgoing = [];
-  let incoming = [];
-  let outgoingNotes = [];
-  let incomingNotes = [];
-  let publicSections = [];
-  let folders = [];
+  let outgoing = Array.isArray(cachedShared?.outgoing) ? cachedShared.outgoing : [];
+  let incoming = Array.isArray(cachedShared?.incoming) ? cachedShared.incoming : [];
+  let outgoingNotes = Array.isArray(cachedShared?.outgoingNotes) ? cachedShared.outgoingNotes : [];
+  let incomingNotes = Array.isArray(cachedShared?.incomingNotes) ? cachedShared.incomingNotes : [];
+  let publicSections = Array.isArray(cachedShared?.publicSections) ? cachedShared.publicSections : [];
+  let folders = Array.isArray(cachedShared?.folders) ? cachedShared.folders : [];
+  let listLoadSeq = 0;
+  let quoteLoadSeq = 0;
 
   let shareFolder = '';
   let shareEmail = '';
@@ -63,6 +87,7 @@
   let collabSession = null;
   let collabPeers = [];
   let collabStatus = '';
+  let collabReady = false;
   let pendingSeedBody = null;
   let commentsOpen = false;
   let commentsCount = 0;
@@ -236,6 +261,7 @@
     }
     collabPeers = [];
     collabStatus = '';
+    collabReady = false;
     pendingSeedBody = null;
   }
 
@@ -256,20 +282,20 @@
   function startCollabForNote({ share = null, noteShare = null, note }) {
     teardownCollab();
     if ((!share?.id && !noteShare?.id) || !note?.id) return;
-    collabSession = createCollabSession({
+    if (!createCollabSessionFn) return;
+    collabSession = createCollabSessionFn({
       shareId: share?.id || '',
       noteShareId: noteShare?.id || '',
       noteId: note.id,
       user: $cloudSession.user,
       onSeed: (initialBody) => {
-        if (richEditor?.seedMarkdown) {
-          richEditor.seedMarkdown(initialBody, () => collabSession?.markSeeded());
-        } else {
-          pendingSeedBody = initialBody;
-        }
+        pendingSeedBody = initialBody;
       },
       onPeersChange: (peers) => { collabPeers = peers; },
-      onStatusChange: (next) => { collabStatus = next; },
+      onStatusChange: (next) => {
+        collabStatus = next;
+        if (next === 'connected') collabReady = true;
+      },
       onTitleChange: (msg) => { applyRemoteTitle(msg?.title, msg?.version); },
       onSaved: (msg) => {
         if (activeNote && msg?.version) {
@@ -282,11 +308,14 @@
     });
   }
 
-  $: if (richEditor && pendingSeedBody !== null && collabSession) {
+  $: if (richEditor && pendingSeedBody !== null && collabSession && collabReady) {
     const body = pendingSeedBody;
+    const session = collabSession;
     pendingSeedBody = null;
     void tick().then(() => {
-      richEditor?.seedMarkdown?.(body, () => collabSession?.markSeeded());
+      if (collabSession === session) {
+        richEditor?.seedMarkdown?.(body, () => session.markSeeded(), session.roomKey);
+      }
     });
   }
 
@@ -349,7 +378,8 @@
   }
 
   async function loadAll({ silent = false } = {}) {
-    if (!silent) loading = true;
+    const seq = ++listLoadSeq;
+    if (!silent && !cachedShared && outgoing.length === 0 && incoming.length === 0 && publicSections.length === 0 && folders.length === 0) loading = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
@@ -360,12 +390,14 @@
         runtime.adapter.cloudGet('/api/cloud/shares/public-folders'),
         runtime.adapter.cloudGet('/api/cloud/directories'),
       ]);
+      if (seq !== listLoadSeq) return;
       outgoing = shares?.outgoing || [];
       incoming = shares?.incoming || [];
       outgoingNotes = noteShares?.outgoing || [];
       incomingNotes = noteShares?.incoming || [];
       publicSections = pub?.shares || [];
       folders = (Array.isArray(dirs) ? dirs : []).map((d) => String(d).replace(/^notes\/?/, '')).filter(Boolean);
+      setViewCache('shared:lists', { outgoing, incoming, outgoingNotes, incomingNotes, publicSections, folders });
       const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const paramFolder = params?.get('folder') || '';
       if (params?.get('tab') === 'publish') tab = 'publish';
@@ -378,10 +410,12 @@
       }
       pubLang = isRu ? 'ru' : 'en';
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errLoad;
+      if (seq === listLoadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
-      if (!silent) loading = false;
-      if (parseSharedRoute(routePath).kind === 'none') emitReady();
+      if (seq === listLoadSeq) {
+        loading = false;
+        if (parseSharedRoute(routePath).kind === 'none') emitReady();
+      }
     }
   }
 
@@ -396,16 +430,19 @@
   }
 
   async function preloadQuotes({ shareId = '', noteShareId = '', noteId = '' }) {
+    const seq = ++quoteLoadSeq;
+    const expectedNoteId = activeNote?.id || noteId;
     try {
       const runtime = getVaultRuntime();
       const url = noteShareId
         ? `/api/cloud/shared-notes/${encodeURIComponent(noteShareId)}/comments`
         : `/api/cloud/shared/${encodeURIComponent(shareId)}/notes/${encodeURIComponent(noteId)}/comments`;
       const data = await runtime.adapter.cloudGet(url);
+      if (seq !== quoteLoadSeq || (expectedNoteId && activeNote?.id !== expectedNoteId)) return;
       const list = Array.isArray(data?.comments) ? data.comments : [];
       commentQuotes = list.filter((c) => !c.parentId && !c.resolvedAt && c.quote).map((c) => ({ id: c.id, quote: c.quote }));
     } catch {
-      commentQuotes = [];
+      if (seq === quoteLoadSeq && (!expectedNoteId || activeNote?.id === expectedNoteId)) commentQuotes = [];
     }
   }
 
@@ -432,7 +469,10 @@
         sharedNotes = [];
         if (activeNoteShare?.id === parsed.noteShareId && activeNote && collabSession) return;
         status = '';
-        const noteData = await runtime.adapter.cloudGet(`/api/cloud/shared-notes/${encodeURIComponent(parsed.noteShareId)}`);
+        const [noteData] = await Promise.all([
+          runtime.adapter.cloudGet(`/api/cloud/shared-notes/${encodeURIComponent(parsed.noteShareId)}`),
+          ensureSharedEditorModules(),
+        ]);
         if (seq !== routeSyncSeq) return;
         activeNoteShare = noteData.share;
         activeNote = noteData.note;
@@ -461,11 +501,15 @@
         commentQuotes = [];
         highlightCommentId = '';
         commentsOpen = false;
+        void ensureSharedEditorModules().catch(() => {});
         return;
       }
       if (activeNote?.id === noteId && collabSession) return;
       status = '';
-      const noteData = await runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(shareId)}/notes/${encodeURIComponent(noteId)}`);
+      const [noteData] = await Promise.all([
+        runtime.adapter.cloudGet(`/api/cloud/shared/${encodeURIComponent(shareId)}/notes/${encodeURIComponent(noteId)}`),
+        ensureSharedEditorModules(),
+      ]);
       if (seq !== routeSyncSeq) return;
       activeNote = noteData.note;
       sharedTitle = noteData.note.name || stemOf(noteData.note.path);
@@ -484,7 +528,7 @@
     }
   }
 
-  $: if (!loading && routePath !== lastSyncedRoute) {
+  $: if (routePath !== lastSyncedRoute && (!loading || parseSharedRoute(routePath).kind !== 'none')) {
     lastSyncedRoute = routePath;
     void syncFromRoute(routePath);
   }
@@ -734,7 +778,9 @@
     }
   }
 
-  let isPhone = false;
+  let isPhone = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? Boolean(window.matchMedia('(max-width: 639px)')?.matches)
+    : false;
   onMount(() => {
     const mq = typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 639px)') : null;
     const syncPhone = () => { isPhone = Boolean(mq?.matches); };
@@ -742,15 +788,17 @@
     mq?.addEventListener?.('change', syncPhone);
     void loadAll();
     const onCloudCommentsChanged = (event) => {
-      if (!activeNote?.id || event?.detail?.noteId !== activeNote.id) return;
+      const targetNoteId = activeNote?.id || '';
+      if (!targetNoteId || event?.detail?.noteId !== targetNoteId) return;
       commentsRefreshTick += 1;
       if (!commentsOpen && (activeShare?.id || activeNoteShare?.id)) {
         const runtime = getVaultRuntime();
         const url = activeNoteShare?.id
           ? `/api/cloud/shared-notes/${encodeURIComponent(activeNoteShare.id)}/comments`
-          : `/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(activeNote.id)}/comments`;
+          : `/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(targetNoteId)}/comments`;
         void runtime.adapter.cloudGet(url)
           .then((data) => {
+            if (activeNote?.id !== targetNoteId) return;
             const list = Array.isArray(data?.comments) ? data.comments : [];
             const openList = list.filter((c) => !c.parentId && !c.resolvedAt);
             commentsCount = openList.length;
@@ -908,14 +956,16 @@
             </div>
           {/if}
           <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <RichEditor
+            {#if RichEditorComp}
+            <svelte:component
+              this={RichEditorComp}
               bind:this={richEditor}
               content={editContent}
               editable={canEditActive}
               showToolbar={canEditActive && sharedToolbarOpen}
               bubbleToolbar={canEditActive}
               commentSelectionEnabled={canCommentActive}
-              collab={collabSession}
+              collab={collabReady ? collabSession : null}
               {commentQuotes}
               notePath={activeNote.path}
               linksResolve={!activeIsNoteShare}
@@ -937,10 +987,14 @@
                 if (canEditActive) collabSession?.sendCheckpoint(md);
               }}
             />
+            {:else}
+              <PageLoader />
+            {/if}
           </div>
         </div>
-        {#if commentsOpen}
-          <CommentsPanel
+        {#if commentsOpen && CommentsPanelComp}
+          <svelte:component
+            this={CommentsPanelComp}
             noteId={activeNote.id}
             shareId={activeShare?.id || ''}
             noteShareId={activeNoteShare?.id || ''}
@@ -1010,7 +1064,10 @@
       {/if}
     {:else if error}
       <div class="flex flex-1 items-start justify-center p-4 lg:p-8">
-        <p role="alert" class="w-full max-w-lg rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+        <div role="alert" class="flex w-full max-w-lg flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+          <span>{error}</span>
+          <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void syncFromRoute(routePath)}>{$localizedText.cloud.retry}</Button>
+        </div>
       </div>
     {:else}
       <PageLoader />
@@ -1030,7 +1087,12 @@
 
       {#if error}
         <div role="alert" class="space-y-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
-          <p>{error}</p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p>{error}</p>
+            {#if !inviteCandidateEmail}
+              <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void (activeShare ? syncFromRoute(routePath) : loadAll())}>{$localizedText.cloud.retry}</Button>
+            {/if}
+          </div>
           {#if inviteCandidateEmail}
             <div class="flex justify-end">
               <Button variant="secondary" size="sm" disabled={inviting} data-testid="shared-invite-fallback" on:click={sendInviteFallback}>
@@ -1047,6 +1109,8 @@
 
       {#if loading || (parseSharedRoute(routePath).kind === 'folder' && !activeShare && !error)}
         <PageLoader />
+      {:else if error && !activeShare && outgoing.length === 0 && incoming.length === 0 && outgoingNotes.length === 0 && incomingNotes.length === 0 && publicSections.length === 0 && folders.length === 0}
+        <div></div>
       {:else if activeShare}
         <div class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">

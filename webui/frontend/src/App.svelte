@@ -17,6 +17,7 @@
 
 <script>
   import { onDestroy, onMount, tick } from 'svelte';
+  import { fade } from 'svelte/transition';
   import { Plus } from 'lucide-svelte';
 import { get } from 'svelte/store';
   import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
@@ -37,7 +38,9 @@ import { get } from 'svelte/store';
   import { isSupportedLocale, localizedText, locale } from './lib/strings.js';
   import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
-  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentLoaded, homeRecentError, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
+  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
+  import { getCloudClientId } from './lib/vault/cloud-adapter.js';
+  import { isChunkLoadError, tryChunkReloadOnce } from './lib/chunk-reload.js';
 import { pickAndImport } from './lib/backup.js';
 import { focusNoteBody, settingsSection } from './stores.js';
 import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyncPolicy, setBusyCheck, startAutoSync, stopAutoSync } from './lib/git-sync.js';
@@ -45,7 +48,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { commandPaletteOpen, commandPaletteMode, openCommandPalette, closeCommandPalette } from './lib/command-palette.js';
   import { urlSearchQuery, searchUrlReady, restoredInitialUrlSearch, searchParamFromUrl, syncSearchUrl } from './lib/search-query.js';
   import { loadShellSettings } from './lib/shell-settings.js';
-  import { runSearch, loadMoreSearch } from './lib/search-results.js';
+  import { runSearch, loadMoreSearch, clearSearchResults } from './lib/search-results.js';
   import { renameItemRequest } from './lib/sidebar-api.js';
   import { getVaultRuntime } from './lib/vault/runtime.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
@@ -91,6 +94,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     map: can('map'),
     attachments: can('attachments'),
     favorites: can('favorites'),
+    pins: can('notes.pins'),
     properties: can('notes.properties'),
     savedSearches: can('savedSearches'),
     tasks: !localMode && can('notes.read'),
@@ -116,6 +120,20 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // A phone hides the board's creation row, so the header carries folder and note creation in that order; from the
   // tablet width up the board bar has room for both.
   let isPhone = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
+  // Set Cloud sidebar width and mobile collapsed state before the first render to eliminate mount-time CLS.
+  if (!localMode && typeof localStorage !== 'undefined') {
+    const migrated = localStorage.getItem('cloudSidebarScaleV1');
+    const saved = localStorage.getItem(SIDEBAR_CONSTANTS.WIDTH_KEY);
+    if (!migrated) {
+      if (!saved || Number(saved) >= 300) {
+        setSidebarWidth(SIDEBAR_CONSTANTS.CLOUD_DEFAULT_WIDTH);
+      }
+      localStorage.setItem('cloudSidebarScaleV1', '1');
+    } else if (!saved) {
+      sidebarWidth.set(SIDEBAR_CONSTANTS.CLOUD_DEFAULT_WIDTH);
+    }
+  }
+  if (isMobile) setSidebarOpen(false);
   let headerComponent;
   let sidebarComponent;
   // Подсказка в углу: она говорит, что произошло, и молчит через несколько секунд.
@@ -234,8 +252,19 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   // The palette's code loads on first open, then it stays mounted: its query and list state survive
   // between opens exactly as they did when it was imported statically. The board opens without it.
   let paletteModule = null;
-  $: if (caps.palette && $commandPaletteOpen && !paletteModule) {
-    import('./components/CommandPalette.svelte').then((module) => { paletteModule = module.default; });
+  let paletteLoading = false;
+  $: if (caps.palette && $commandPaletteOpen && !paletteModule && !paletteLoading) {
+    paletteLoading = true;
+    import('./components/CommandPalette.svelte')
+      .then((module) => { paletteModule = module.default; })
+      .catch((err) => {
+        console.error('Failed to load CommandPalette:', err);
+        closeCommandPalette();
+        if (!(isChunkLoadError(err) && tryChunkReloadOnce())) {
+          showNotice($localizedText.cloud.errors.network);
+        }
+      })
+      .finally(() => { paletteLoading = false; });
   }
 
   $: isDarkMode = typeof window !== 'undefined' ? (systemThemeSignal, detectDarkMode($themeMode)) : false;
@@ -687,7 +716,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (!key || loadedViews[key] || pendingViews.has(key)) return;
     const loader = VIEW_LOADERS[key];
     if (!loader) return;
-    viewLoadError = '';
+    if (viewLoadError === key) viewLoadError = '';
     const flight = loader()
       .then((mod) => {
         loadedViews = { ...loadedViews, [key]: mod.default };
@@ -695,12 +724,47 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       })
       .catch((err) => {
         console.error(`Failed to load view "${key}":`, err);
+        if (isChunkLoadError(err) && tryChunkReloadOnce()) return;
         viewLoadError = key;
       })
       .finally(() => {
         pendingViews.delete(key);
       });
     pendingViews.set(key, flight);
+  }
+
+  function prefetchView(key) {
+    if (!key || localMode) return;
+    if (typeof navigator !== 'undefined' && (navigator.onLine === false || navigator.connection?.saveData)) return;
+    if (loadedViews[key] || pendingViews.has(key)) return;
+    const loader = VIEW_LOADERS[key];
+    if (!loader) return;
+    const flight = loader()
+      .then((mod) => {
+        loadedViews = { ...loadedViews, [key]: mod.default };
+      })
+      .catch(() => { /* ignore background prefetch error */ })
+      .finally(() => {
+        pendingViews.delete(key);
+      });
+    pendingViews.set(key, flight);
+  }
+
+  let idlePrefetchScheduled = false;
+  function scheduleIdlePrefetch() {
+    if (localMode || idlePrefetchScheduled || typeof window === 'undefined') return;
+    if (typeof navigator !== 'undefined' && (navigator.onLine === false || navigator.connection?.saveData)) return;
+    idlePrefetchScheduled = true;
+    const run = () => {
+      for (const key of ['notePage', 'tasks', 'inbox', 'shared', 'cloudSettings', 'searchResults']) {
+        prefetchView(key);
+      }
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 2500 });
+    } else {
+      setTimeout(run, 1200);
+    }
   }
 
   $: activeViewKey = activeSearchQuery
@@ -741,7 +805,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   function markBootRouteReady() {
     bootRouteReady = true;
   }
-  $: initialReady = unavailableRoute || activeSearchQuery
+  $: initialReady = unavailableRoute || activeSearchQuery || Boolean(viewLoadError)
     ? true
     : routePath === '/'
       ? ($homeRecentLoaded || Boolean($homeRecentError))
@@ -754,27 +818,16 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       clearTimeout(bootCurtainTimer);
       bootCurtainTimer = null;
     }
+    scheduleIdlePrefetch();
   }
 
   onMount(() => {
-    setSidebarOpen(true);
+    if (!isMobile) setSidebarOpen(true);
     if (embedded && bootCurtainActive) {
       bootCurtainTimer = setTimeout(() => {
         bootCurtainActive = false;
         bootCurtainTimer = null;
       }, 3500);
-    }
-    if (!localMode && typeof localStorage !== 'undefined') {
-      const migrated = localStorage.getItem('cloudSidebarScaleV1');
-      const saved = localStorage.getItem(SIDEBAR_CONSTANTS.WIDTH_KEY);
-      if (!migrated) {
-        if (!saved || Number(saved) >= 300) {
-          setSidebarWidth(SIDEBAR_CONSTANTS.CLOUD_DEFAULT_WIDTH);
-        }
-        localStorage.setItem('cloudSidebarScaleV1', '1');
-      } else if (!saved) {
-        sidebarWidth.set(SIDEBAR_CONSTANTS.CLOUD_DEFAULT_WIDTH);
-      }
     }
     updateMobileState();
     syncLocation();
@@ -814,7 +867,12 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     } else {
       void refreshCloudNotifications();
       stopNoteChanges = listenForCloudEvents({
+        selfClientId: getCloudClientId(),
+        focusThrottleMs: 10000,
         onChanged: (event) => {
+          if (event?.kind === 'preferences_changed' || event?.kind === 'templates_changed' || event?.kind === 'saved_searches_changed') {
+            return;
+          }
           if (event?.kind === 'due_reminder') {
             const reminderTitle = event.title || ($locale === 'ru' ? 'Напоминание' : 'Reminder');
             const dueText = String(event.due || '').replace('T', ' ');
@@ -866,7 +924,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
             void sidebarComponent?.refreshShares?.();
             return;
           }
-          void loadHomeRecentNotes();
+          void loadHomeRecentNotes({ queueIfBusy: true });
           void sidebarComponent?.loadTree?.();
         },
       });
@@ -891,12 +949,6 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       if (onThisComputer) void startAutoSyncWithSavedChoices();
     }
     if (caps.search) restoreSearchFromUrl();
-    if (!localMode && caps.settings) {
-      try {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        if (tz) void sendPreferences({ timeZone: tz });
-      } catch { /* ignore */ }
-    }
     searchUrlReady.set(true);
     const handlePopState = () => {
       setRoutePath(window.location.pathname);
@@ -951,17 +1003,19 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (!localMode && settings?.locale && isSupportedLocale(settings.locale) && get(locale) !== settings.locale) {
       locale.set(settings.locale);
     }
+    if (!localMode && caps.settings) {
+      try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz && settings?.all?.timeZone !== tz) void sendPreferences({ timeZone: tz });
+      } catch { /* ignore */ }
+    }
     applyTheme($activeTheme, isDarkMode);
   }
 
   function clearSearch() {
     urlSearchQuery.set('');
     $searchQuery = '';
-    $searchResults = [];
-    $searchHasMore = false;
-    $searchTotal = 0;
-    $searchLoadingMore = false;
-    $isSearching = false;
+    clearSearchResults();
   }
 
   async function runRestoredSearch(query) {
@@ -1011,8 +1065,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     undoTrashError = '';
     try {
       const restored = await undoTrash(notice);
+      void loadHomeRecentNotes({ queueIfBusy: true });
       if (sidebarComponent) await sidebarComponent.loadTree();
-      void loadHomeRecentNotes();
       if (restored.length === 1) openCreatedNote(restored[0], restored[0].name);
     } catch (error) {
       console.error('Failed to restore the note:', error);
@@ -1034,8 +1088,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function handleNoteCreated(data, title) {
     if (data?.path) focusNoteBody.set(data.path);
     if (isMobile) setSidebarOpen(false);
-    if (sidebarComponent) await sidebarComponent.loadTree();
-    await loadHomeRecentNotes();
+    await Promise.all([
+      sidebarComponent ? sidebarComponent.loadTree() : Promise.resolve(),
+      loadHomeRecentNotes({ queueIfBusy: true }),
+    ]);
     openCreatedNote(data, title);
   }
 
@@ -1178,7 +1234,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function showDashboard({ refreshTree = false, replace = false, closeSidebar = true, skipFlush = false } = {}) {
     const leave = canLeaveNote({ skipFlush });
     if (leave !== true && !(await leave)) return;
-    const shouldRestoreBoardScroll = isNoteOpen && !refreshTree;
+    const wasDashboard = isDashboardRoute;
+    const shouldRestoreBoardScroll = !wasDashboard && !refreshTree;
     $noteView = 'board';
     // The tree stays where the user left it on a wide screen; only the narrow menu closes here.
     if (closeSidebar && isMobile) setSidebarOpen(false);
@@ -1188,7 +1245,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     if (shouldRestoreBoardScroll) {
       enterDashboardFromNote();
     } else {
-      void loadHomeRecentNotes();
+      void loadHomeRecentNotes({ queueIfBusy: true });
     }
     if (refreshTree && sidebarComponent) sidebarComponent.loadTree();
   }
@@ -1196,6 +1253,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openSettings() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/settings');
     clearSearch();
     navigate('/settings');
@@ -1210,6 +1268,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     const wanted = typeof topic === 'string' ? topic : '';
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/help');
     clearSearch();
     navigate(wanted ? `/help?topic=${wanted}` : '/help');
@@ -1217,6 +1276,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openTrash() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/trash');
     clearSearch();
     navigate('/trash');
@@ -1224,6 +1284,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openTasks() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/tasks');
     clearSearch();
     navigate('/tasks');
@@ -1285,6 +1346,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openInbox() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/inbox');
     clearSearch();
     navigate('/inbox');
@@ -1293,6 +1355,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openShared(event = null) {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     const shareId = typeof event?.detail?.shareId === 'string' ? event.detail.shareId.trim() : '';
     const noteShareId = typeof event?.detail?.noteShareId === 'string' ? event.detail.noteShareId.trim() : '';
     const noteId = typeof event?.detail?.noteId === 'string' ? event.detail.noteId.trim() : '';
@@ -1342,6 +1405,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openTemplatesManager() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/templates');
     clearSearch();
     navigate('/templates');
@@ -1350,6 +1414,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openPropertiesView() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/properties');
     clearSearch();
     navigate('/properties');
@@ -1358,6 +1423,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openFavorites() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/favorites');
     clearSearch();
     navigate('/favorites');
@@ -1366,6 +1432,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openAttachments() {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/attachments');
     clearSearch();
     navigate('/attachments');
@@ -1375,6 +1442,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   async function openMap(focus = '') {
     const leave = canLeaveNote();
     if (leave !== true && !(await leave)) return;
+    if (isDashboardRoute) rememberBoardScrollPosition();
     setRoutePath('/map');
     clearSearch();
     navigate(focus ? `/map?focus=${encodeURIComponent(focus)}` : '/map');
@@ -1728,13 +1796,16 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           onOpenNote={openRecentNote}
           onOpenAll={openAllRecentNotes}
         />
+      {:catch err}
+        {(() => { continueWorkOpen = false; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
       {/await}
     {/if}
 
     <div class="flex flex-1 overflow-hidden relative {!localMode ? 'lg:bg-[var(--monos-substrate-bg)]' : ''}">
       {#if caps.tree && isMobile && $sidebarOpen}
         <button
-          class="fixed inset-0 bg-scrim backdrop-blur-sm z-40 transition-opacity"
+          transition:fade={{ duration: 150 }}
+          class="fixed inset-0 bg-scrim z-40"
           on:click={toggleSidebar}
           aria-label={$localizedText.app.closeMenu}
         ></button>
@@ -1744,6 +1815,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       <nav
         aria-label={$localizedText.app.sidebarLabel}
         class="{isMobile ? 'fixed inset-y-0 left-0 z-50 w-full flex flex-col' : 'relative shrink-0 flex flex-col'}
+               {isMobile ? (sidebarDragX !== 0 ? 'transition-none' : 'transition-transform duration-200 ease-out') : ''}
                {!$sidebarOpen ? (isMobile ? '-translate-x-full' : 'w-0') : ''}
                overflow-hidden"
         data-testid="sidebar-shell"
@@ -1753,6 +1825,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       >
         <Sidebar
           bind:this={sidebarComponent}
+          onPrefetch={prefetchView}
           on:navigate={handleNavigate}
           on:itemsDeleted={(event) => dropFromBoard(event.detail)}
           on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false, skipFlush: true })}
@@ -1824,7 +1897,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           sidebarOpen={$sidebarOpen}
           showCloudAccount={!sidebarShowsAccountMenu}
           newFolderInHeader={isDashboardRoute && isPhone && caps.tree && localMode}
-          newNoteInHeader={isDashboardRoute && isPhone && caps.create && $homeRecentNotes.length === 0}
+          newNoteInHeader={isDashboardRoute && isPhone && caps.create && $homeRecentLoaded && $homeRecentNotes.length === 0}
           on:newFolder={() => sidebarComponent?.openNewFolder?.()}
           on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
@@ -1923,7 +1996,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:openFolderShare={openFolderShareModal}
             />
           {:else}
-            <PageLoader />
+            <div class="flex h-full flex-col">
+              <div class="min-h-14 shrink-0 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)]" aria-hidden="true"></div>
+              <PageLoader />
+            </div>
           {/if}
         {:else if routePath === '/settings'}
           {#if localMode}
@@ -2028,6 +2104,23 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   </div>
                 {:else if $homeRecentLoading || !$homeRecentLoaded}
                   <PageLoader label={$localizedText.sidebar.loading} />
+                {:else if $boardTag}
+                  <h1 class="sr-only">{$localizedText.app.board.homeHeading}</h1>
+                  <NoteBoard
+                    notes={[]}
+                    mobile={isMobile}
+                    showCreateCard={false}
+                    on:createFolder={() => sidebarComponent?.openNewFolder?.()}
+                    on:createNote={openNewNoteFlow}
+                  />
+                  <div class="flex min-h-32 flex-col items-center justify-center gap-3 px-4 py-8 text-center" data-testid="board-tag-empty">
+                    <p class="text-sm text-[var(--text-secondary)]">
+                      {$locale === 'ru' ? `Нет заметок с тегом #${$boardTag}` : `No notes tagged #${$boardTag}`}
+                    </p>
+                    <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { $boardTag = ''; void loadHomeRecentNotes({ queueIfBusy: true }); }}>
+                      {$locale === 'ru' ? 'Сбросить фильтр' : 'Clear filter'}
+                    </Button>
+                  </div>
                 {:else}
                   <FirstRunWelcome
                     mobile={isMobile}
@@ -2054,7 +2147,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   on:reveal={revealInTree}
                   on:noteTouched={(e) => promoteRecentNote(e.detail)}
                 />
-                {#if $homeRecentLoading}
+                {#if $homeRecentAppending}
                   <div class="flex justify-center py-6 text-[var(--text-tertiary)]">
                     <Spinner size="sm" label={$localizedText.sidebar.loading} />
                   </div>
@@ -2089,6 +2182,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         <!-- Loaded only when the terminal is first asked for: xterm is a large module, and most launches never open it. -->
         {#await import('./components/TerminalPanel.svelte') then terminalModule}
           <svelte:component this={terminalModule.default} />
+        {:catch err}
+          {(() => { terminalWanted = false; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
         {/await}
       {/if}
       </div>
@@ -2106,6 +2201,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         onCreated={handleNoteCreated}
         onPickTemplate={handlePickTemplate}
       />
+    {:catch err}
+      {(() => { showCreateNoteModal = false; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
     {/await}
   {/if}
 
@@ -2117,6 +2214,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         on:close={() => savedQuickNote = null}
         on:open={handleOpenQuickNote}
       />
+    {:catch err}
+      {(() => { savedQuickNote = null; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
     {/await}
   {/if}
 
@@ -2130,6 +2229,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         on:close={() => quickNoteIssue = ''}
         on:primary={() => quickNoteIssue = ''}
       />
+    {:catch}
+      {(() => { quickNoteIssue = ''; return ''; })()}
     {/await}
   {/if}
 
@@ -2143,6 +2244,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         on:close={() => syncError = ''}
         on:primary={() => syncError = ''}
       />
+    {:catch}
+      {(() => { syncError = ''; return ''; })()}
     {/await}
   {/if}
 
@@ -2156,6 +2259,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         on:saved={() => { pendingSearchQuery = ''; }}
         on:close={() => { savedSearchPanelOpen = false; }}
       />
+    {:catch err}
+      {(() => { savedSearchPanelOpen = false; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
     {/await}
   {/if}
 
@@ -2168,6 +2273,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
         on:close={() => { tagPanelOpen = false; }}
         on:changed={() => { if (headerComponent?.loadTags) headerComponent.loadTags(); if (sidebarComponent?.loadTree) sidebarComponent.loadTree(); }}
       />
+    {:catch err}
+      {(() => { tagPanelOpen = false; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
     {/await}
   {/if}
   <!-- The notices stand at the bottom centre, a little above the foot of the page: in the corner they covered the
@@ -2226,6 +2333,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
       onClose={() => { folderShareModal = null; }}
       on:changed={() => sidebarComponent?.refreshShares?.()}
     />
+  {:catch err}
+    {(() => { folderShareModal = null; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
   {/await}
 {/if}
 

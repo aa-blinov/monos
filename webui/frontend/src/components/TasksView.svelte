@@ -1,17 +1,21 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
+  import { Button } from '@monos/ui';
   import PageLoader from './PageLoader.svelte';
   import { CheckSquare, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { localizedText, locale } from '../lib/strings.js';
   import { dueLabel } from '../lib/frontmatter.js';
 
   const dispatch = createEventDispatcher();
-  let loading = true;
+  const cachedTasks = getViewCache('tasks');
+  let loading = !cachedTasks;
   let error = '';
-  let items = [];
-  let counts = { overdue: 0, today: 0, upcoming: 0, openChecklists: 0, completed: 0 };
+  let items = Array.isArray(cachedTasks?.items) ? cachedTasks.items : [];
+  let counts = cachedTasks?.counts || { overdue: 0, today: 0, upcoming: 0, openChecklists: 0, completed: 0 };
   let filter = 'all'; // 'all' | 'overdue' | 'today' | 'upcoming' | 'completed'
+  let loadSeq = 0;
 
   $: isRu = $locale === 'ru';
   function pluralRu(n, one, few, many) {
@@ -70,48 +74,71 @@
   }
 
   async function loadTasks({ silent = false } = {}) {
-    if (!silent) loading = true;
+    const seq = ++loadSeq;
+    if (!silent && items.length === 0) loading = true;
     error = '';
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode === 'cloud') {
         const data = await runtime.adapter.cloudGet('/api/cloud/tasks');
+        if (seq !== loadSeq) return;
         items = Array.isArray(data?.items) ? data.items : [];
         counts = data?.counts || counts;
+        setViewCache('tasks', { items, counts });
       } else {
         items = [];
       }
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errLoad;
+      if (seq === loadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
-      if (!silent) loading = false;
-      emitReady();
+      if (seq === loadSeq) {
+        loading = false;
+        emitReady();
+      }
     }
   }
 
   async function toggleChecklist(item, task) {
+    const prevItems = items;
+    const prevCounts = counts;
+    const nextChecked = !task.checked;
+    items = items.map((entry) => (
+      entry.id !== item.id
+        ? entry
+        : {
+            ...entry,
+            tasks: entry.tasks.map((t) => (t.lineIndex === task.lineIndex ? { ...t, checked: nextChecked } : t)),
+          }
+    ));
+    counts = { ...counts, openChecklists: Math.max(0, Number(counts.openChecklists || 0) + (nextChecked ? -1 : 1)) };
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
       await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(item.id)}/toggle-task`, {
         lineIndex: task.lineIndex,
-        checked: !task.checked,
+        checked: nextChecked,
       });
       await loadTasks({ silent: true });
     } catch (err) {
+      items = prevItems;
+      counts = prevCounts;
       error = err?.body?.detail || err?.message || labels.errUpdate;
     }
   }
 
   async function toggleTodoDone(item) {
+    const prevItems = items;
+    const nextDone = !item.todoCompleted;
+    items = items.map((entry) => (entry.id === item.id ? { ...entry, todoCompleted: nextDone } : entry));
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
       await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(item.id)}/toggle-task`, {
-        todoCompleted: !item.todoCompleted,
+        todoCompleted: nextDone,
       });
       await loadTasks({ silent: true });
     } catch (err) {
+      items = prevItems;
       error = err?.body?.detail || err?.message || labels.errUpdate;
     }
   }
@@ -147,8 +174,8 @@
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">{labels.title}</h1>
-      <p class="mt-0.5 text-xs text-[var(--text-tertiary)]">
-        {labels.openItems(counts.openChecklists)}
+      <p class="mt-0.5 min-h-4 text-xs text-[var(--text-tertiary)]">
+        {#if !loading || items.length > 0}{labels.openItems(counts.openChecklists)}{/if}
       </p>
     </div>
     <div class="flex max-w-full flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1 sm:flex-nowrap" role="tablist">
@@ -167,18 +194,25 @@
           on:click={() => { filter = tab.id; }}
         >
           <span>{tab.label}</span>
-          <span class="tabular-nums text-[var(--text-tertiary)]">{tab.count}</span>
+          {#if !loading || items.length > 0}
+            <span class="tabular-nums text-[var(--text-tertiary)]">{tab.count}</span>
+          {/if}
         </button>
       {/each}
     </div>
   </div>
 
   {#if error}
-    <p role="alert" class="rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+    <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+      <span>{error}</span>
+      <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void loadTasks()}>{$localizedText.cloud.retry}</Button>
+    </div>
   {/if}
 
   {#if loading}
     <PageLoader />
+  {:else if error && items.length === 0}
+    <div></div>
   {:else if filtered.length === 0}
     <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{items.length > 0 ? labels.emptyFiltered : labels.empty}</p>
   {:else}

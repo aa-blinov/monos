@@ -33,8 +33,27 @@ export function listenForNoteChanges({ onFiles = () => {}, onReview = () => {}, 
  * @param {{ onChanged?: (event: object) => void, EventSourceImpl?: typeof EventSource, doc?: Document, win?: Window, debounceMs?: number, focusThrottleMs?: number, now?: () => number }} options
  * @returns {() => void}
  */
+const SELF_SUPPRESSIBLE_KINDS = new Set([
+  'note_updated',
+  'note_created',
+  'note_deleted',
+  'note_moved',
+  'note_renamed',
+  'folder_created',
+  'folder_deleted',
+  'folder_renamed',
+  'folder_moved',
+  'preferences_changed',
+  'templates_changed',
+  'saved_searches_changed',
+  'comments_changed',
+]);
+
 export function listenForCloudEvents({
   onChanged = () => {},
+  onReconnect = null,
+  onUnauthorized = null,
+  selfClientId = '',
   EventSourceImpl = globalThis.EventSource,
   doc = globalThis.document,
   win = globalThis.window,
@@ -45,6 +64,7 @@ export function listenForCloudEvents({
   let timer = null;
   let lastFocusAt = 0;
   let closed = false;
+  let hasOpened = false;
 
   const notify = (event) => {
     if (closed) return;
@@ -64,16 +84,42 @@ export function listenForCloudEvents({
   let source = null;
   if (typeof EventSourceImpl === 'function') {
     source = new EventSourceImpl('/api/cloud/events', { withCredentials: true });
+    source.onopen = () => {
+      if (closed) return;
+      if (!hasOpened) {
+        hasOpened = true;
+        return;
+      }
+      scheduleNotify({ type: 'sse_reconnect' });
+      onReconnect?.();
+    };
+    source.onerror = () => {
+      if (closed) return;
+      if (typeof onUnauthorized === 'function' && source.readyState === 2) {
+        onUnauthorized();
+      }
+    };
     source.onmessage = (message) => {
       let event;
       try { event = JSON.parse(message.data); } catch { return; }
       if (event?.type !== 'vault_changed') return;
+      if (selfClientId && event.clientId === selfClientId && SELF_SUPPRESSIBLE_KINDS.has(event.kind)) {
+        return;
+      }
+      if (event.kind === 'preferences_changed' || event.kind === 'templates_changed' || event.kind === 'saved_searches_changed') {
+        return;
+      }
+      if (event.kind === 'comments_changed' || event.kind === 'shares_changed' || event.kind === 'notifications_changed') {
+        onChanged(event);
+        return;
+      }
       scheduleNotify(event);
     };
   }
 
   const refreshOnFocus = () => {
     if (closed) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const t = now();
     if (lastFocusAt > 0 && t - lastFocusAt < focusThrottleMs) return;
     lastFocusAt = t;

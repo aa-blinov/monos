@@ -93,6 +93,20 @@ function queuePreference(key, raw) {
   sendTimer = setTimeout(flushPreferences, SEND_DELAY);
 }
 
+/** Clear unsent preference queue on logout/account switch so choices never leak across accounts. */
+export function clearPendingPreferences() {
+  clearTimeout(sendTimer);
+  sendTimer = null;
+  for (const key of Object.keys(unsent)) delete unsent[key];
+  preferencesReady = false;
+  sendPreferences = null;
+  try {
+    storage()?.removeItem(PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Send what has changed now, not after the pause: the window is closing. */
 export function flushPreferences() {
   clearTimeout(sendTimer);
@@ -104,7 +118,19 @@ export function flushPreferences() {
     payload[key] = unsent[key];
     delete unsent[key];
   }
-  Promise.resolve(sendPreferences(payload)).then((response) => settle(payload, response)).catch(() => {});
+  const restoreUnsent = () => {
+    for (const [key, raw] of Object.entries(payload)) {
+      if (unsent[key] === undefined) unsent[key] = raw;
+    }
+  };
+  Promise.resolve(sendPreferences(payload))
+    .then((response) => {
+      if (response && response.ok === false) restoreUnsent();
+      settle(payload, response);
+    })
+    .catch(() => {
+      restoreUnsent();
+    });
 }
 
 /**

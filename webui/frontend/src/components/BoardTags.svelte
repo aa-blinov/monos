@@ -9,7 +9,7 @@
   import { boardTag, homeTags } from '../lib/dashboard.js';
   import { filterTagStats } from '../lib/tags.js';
   import { localizedText } from '../lib/strings.js';
-  import { Button, FilterChip, SearchField } from '@monos/ui';
+  import { Button, FilterChip, SearchField, pop } from '@monos/ui';
 
   const dispatch = createEventDispatcher();
 
@@ -76,6 +76,7 @@
       </FilterChip>
       {#if open}
         <div
+          in:pop out:pop
           class="absolute right-0 sm:left-0 sm:right-auto top-full z-40 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2 shadow-lg shadow-black/10"
           data-testid="board-tags-menu"
           role="dialog"

@@ -76,7 +76,7 @@ test('Header показывает поиск, грузит теги и запу�
 
   const searchCall = fetchMock.mock.calls.find(([url]) => url === '/api/search');
   expect(JSON.parse(searchCall[1].body)).toEqual({
-    query: '#alpha ',
+    query: '#alpha',
     search_content: true,
     limit: 50,
     offset: 0,
@@ -108,7 +108,8 @@ test('Header выполняет обычный поиск по вводу и о�
 
   const input = screen.getByPlaceholderText(uiText.header.search);
   await fireEvent.input(input, { target: { value: 'beta' } });
-  expect(get(isSearching)).toBe(true);
+  // Stay calm during debounce so typing does not flash the results spinner before the request fires.
+  expect(get(isSearching)).toBe(false);
 
   await vi.advanceTimersByTimeAsync(300);
   await waitFor(() => expect(get(searchResults)).toEqual([

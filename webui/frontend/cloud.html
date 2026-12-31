@@ -14,17 +14,30 @@
     <meta name="apple-mobile-web-app-title" content="Monos" />
     <meta name="description" content="Your notes in the browser" />
     <title>Monos Cloud</title>
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/manrope-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/manrope-cyrillic.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/golos-text-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/golos-text-cyrillic.woff2" crossorigin />
+    <link rel="preload" as="image" href="/brand-mark.png?v=3" />
+    <script src="/theme-init.js"></script>
     <style>
-      html, body {
+      html:not([data-theme]), html:not([data-theme]) body {
         margin: 0;
         background: #fbf8f1;
-        color: #756b62;
+        color: #6b6057;
+      }
+      body {
+        margin: 0;
       }
       @media (prefers-color-scheme: dark) {
-        html, body {
-          background: #141211;
-          color: #9c9288;
+        html:not([data-theme]):not([data-mode="light"]), html:not([data-theme]):not([data-mode="light"]) body {
+          background: #1e1c1a;
+          color: #aba191;
         }
+      }
+      html:not([data-theme])[data-mode="dark"], html:not([data-theme])[data-mode="dark"] body {
+        background: #1e1c1a;
+        color: #aba191;
       }
       .boot-splash {
         min-height: 100dvh;

@@ -1,12 +1,14 @@
 <script>
-  import { createEventDispatcher, tick } from 'svelte';
+  import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { Button, IconButton, Spinner } from '@monos/ui';
   import { Check, CornerDownRight, MessageSquare, RotateCcw, Send, Trash2, X } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab-identity.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { cloudSession } from '../lib/cloud/session.js';
-  import { locale } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
+  import { scrollBehavior } from '../lib/motion.js';
 
   export let noteId = '';
   export let shareId = '';
@@ -21,11 +23,20 @@
 
   let loading = true;
   let loadSeq = 0;
+  let highlightTimer = null;
+  let refreshDebounceTimer = null;
+  let lastManualLoadAt = 0;
+  let lastSeenRefreshTick = 0;
   let comments = [];
   let collaborators = [];
   let serverCanWrite = true;
   let error = '';
   let filter = 'open';
+
+  onDestroy(() => {
+    if (highlightTimer) clearTimeout(highlightTimer);
+    if (refreshDebounceTimer) clearTimeout(refreshDebounceTimer);
+  });
 
   let draftBody = '';
   let draftQuote = '';
@@ -96,12 +107,15 @@
     draftQuote = String(selectedQuote).trim().slice(0, 500);
   }
 
-  $: if (highlightCommentId) {
+  $: if (highlightCommentId && !loading && comments.length > 0) {
     const target = comments.find((c) => c.id === highlightCommentId);
     if (target) filter = target.resolvedAt ? 'resolved' : 'open';
     if (typeof document !== 'undefined') {
-      setTimeout(() => {
-        document.querySelector(`[data-comment-id="${CSS.escape ? CSS.escape(highlightCommentId) : highlightCommentId}"]`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      if (highlightTimer) clearTimeout(highlightTimer);
+      const targetId = highlightCommentId;
+      highlightTimer = setTimeout(() => {
+        highlightTimer = null;
+        document.querySelector(`[data-comment-id="${CSS.escape ? CSS.escape(targetId) : targetId}"]`)?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
       }, 40);
     }
   }
@@ -113,7 +127,7 @@
       : `/api/cloud/notes/${encodeURIComponent(id)}/comments`;
   }
 
-  async function loadComments(id, shId, nShId, _tick) {
+  async function loadComments(id, shId, nShId, { manual = false } = {}) {
     const seq = ++loadSeq;
     if (!id && !nShId) {
       comments = [];
@@ -121,7 +135,16 @@
       loading = false;
       return;
     }
-    loading = comments.length === 0;
+    const cacheKey = `comments:${id}|${shId}|${nShId}`;
+    const cached = getViewCache(cacheKey);
+    if (cached && comments.length === 0) {
+      comments = cached.comments;
+      collaborators = cached.collaborators;
+      serverCanWrite = cached.serverCanWrite;
+      loading = false;
+    } else {
+      loading = comments.length === 0;
+    }
     error = '';
     try {
       const runtime = getVaultRuntime();
@@ -131,6 +154,8 @@
       comments = Array.isArray(data?.comments) ? data.comments : [];
       collaborators = Array.isArray(data?.collaborators) ? data.collaborators : [];
       serverCanWrite = data?.canWrite !== false;
+      setViewCache(cacheKey, { comments, collaborators, serverCanWrite });
+      if (manual) lastManualLoadAt = Date.now();
       const openList = comments.filter((c) => !c.parentId && !c.resolvedAt);
       dispatch('count', openList.length);
       dispatch('quotes', openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote })));
@@ -146,17 +171,30 @@
     const key = `${noteId}|${shareId}|${noteShareId}`;
     if (key !== lastTargetKey) {
       lastTargetKey = key;
-      comments = [];
-      collaborators = [];
+      const cached = getViewCache(`comments:${key}`);
+      comments = cached ? cached.comments : [];
+      collaborators = cached ? cached.collaborators : [];
+      serverCanWrite = cached ? cached.serverCanWrite : true;
       draftBody = '';
       draftQuote = selectedQuote ? String(selectedQuote).trim().slice(0, 500) : '';
       replyToId = '';
       replyBody = '';
       filter = 'open';
       error = '';
+      lastSeenRefreshTick = refreshTick;
+      void loadComments(noteId, shareId, noteShareId);
     }
   }
-  $: void loadComments(noteId, shareId, noteShareId, refreshTick);
+  $: if (refreshTick !== lastSeenRefreshTick) {
+    lastSeenRefreshTick = refreshTick;
+    if (Date.now() - lastManualLoadAt >= 300) {
+      if (refreshDebounceTimer) clearTimeout(refreshDebounceTimer);
+      refreshDebounceTimer = setTimeout(() => {
+        refreshDebounceTimer = null;
+        void loadComments(noteId, shareId, noteShareId);
+      }, 200);
+    }
+  }
 
   $: rootComments = comments.filter((c) => !c.parentId);
   $: repliesByParent = comments.reduce((acc, c) => {
@@ -195,7 +233,7 @@
       draftBody = '';
       draftQuote = '';
       filter = 'open';
-      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
+      await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
       error = err?.body?.detail || err?.message || labels.errPost;
     } finally {
@@ -216,7 +254,7 @@
       });
       replyBody = '';
       replyToId = '';
-      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
+      await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
       error = err?.body?.detail || err?.message || labels.errReply;
     } finally {
@@ -233,7 +271,7 @@
       await runtime.adapter.cloudPatch(`${endpointBase(noteId, shareId, noteShareId)}/${encodeURIComponent(comment.id)}`, {
         resolved: !comment.resolvedAt,
       });
-      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
+      await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
       error = err?.body?.detail || err?.message || labels.errUpdate;
     } finally {
@@ -248,7 +286,7 @@
     try {
       const runtime = getVaultRuntime();
       await runtime.adapter.cloudDel(`${endpointBase(noteId, shareId, noteShareId)}/${encodeURIComponent(comment.id)}`);
-      await loadComments(noteId, shareId, noteShareId, refreshTick + 1);
+      await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
       error = err?.body?.detail || err?.message || labels.errDelete;
     } finally {
@@ -261,7 +299,8 @@
     return interfaceDateTime(ts, $locale);
   }
   function handleKeydown(event) {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
     if (replyToId) {
       event.preventDefault();
       event.stopPropagation();
@@ -282,7 +321,7 @@
     if (typeof document !== 'undefined') {
       void tick().then(() => {
         const selector = `[data-comment-reply-form="${CSS.escape ? CSS.escape(commentId) : commentId}"]`;
-        document.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+        document.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
       });
     }
   }
@@ -339,12 +378,17 @@
   </div>
 
   {#if error}
-    <p role="alert" class="mx-4 mt-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
+    <div role="alert" class="mx-4 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+      <span>{error}</span>
+      <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void loadComments(noteId, shareId, noteShareId, { manual: true })}>{$localizedText.cloud.retry}</Button>
+    </div>
   {/if}
 
   <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
     {#if loading}
       <div class="flex justify-center py-8"><Spinner size="sm" /></div>
+    {:else if error && visibleRoots.length === 0}
+      <div></div>
     {:else if visibleRoots.length === 0}
       <div class="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">
         <span class="inline-flex h-10 w-10 items-center justify-center rounded-ui bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">

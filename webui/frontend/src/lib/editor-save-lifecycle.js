@@ -15,6 +15,7 @@ export const AUTOSAVE_DELAY = 1250;
 export const SAVED_MESSAGE_MS = 3000;
 export const FLUSH_WAIT_MS = 3000;
 export const FLUSH_POLL_MS = 50;
+const FAILURE_BACKOFF_MS = [3000, 6000, 15000];
 
 /**
  * @param {object} options
@@ -45,6 +46,7 @@ export function createSaveLifecycleController({
 }) {
   let autosaveTimer = null;
   let savedMessageTimer = null;
+  let failureCount = 0;
 
   const cancelAutosave = () => {
     if (autosaveTimer) {
@@ -62,17 +64,29 @@ export function createSaveLifecycleController({
 
   return {
     /** Arms the autosave once (repeated calls while armed, saving, clean, or file-less are no-ops). */
-    scheduleAutosave() {
+    scheduleAutosave(delayOverride = null) {
       if (!hasPath() || !hasUnsavedChanges() || isSaving()) return;
       if (autosaveTimer) return;
+      const delay = typeof delayOverride === 'number'
+        ? delayOverride
+        : failureCount > 0
+          ? FAILURE_BACKOFF_MS[Math.min(failureCount - 1, FAILURE_BACKOFF_MS.length - 1)]
+          : autosaveDelay;
       autosaveTimer = setTimeout(() => {
         autosaveTimer = null;
         void save();
-      }, autosaveDelay);
+      }, delay);
+    },
+    recordSaveFailure() {
+      failureCount = Math.min(failureCount + 1, FAILURE_BACKOFF_MS.length);
+    },
+    recordSaveSuccess() {
+      failureCount = 0;
     },
     cancelAutosave,
     /** (Re)starts the «saved» message's fade: it clears itself only if it still says «saved». */
     noteSaved() {
+      failureCount = 0;
       cancelSavedMessageTimer();
       savedMessageTimer = setTimeout(() => {
         savedMessageTimer = null;

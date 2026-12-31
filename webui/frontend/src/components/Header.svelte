@@ -2,7 +2,8 @@
   import { createEventDispatcher } from 'svelte';
   import { Button, IconButton, SearchField } from '@monos/ui';
   import { searchQuery, searchResults, searchHasMore, searchTotal, searchError, isSearching } from '../stores.js';
-  import { fetchSearchPage } from '../lib/search-results.js';
+  import { runSearch, clearSearchResults } from '../lib/search-results.js';
+  import { pop } from '@monos/ui';
   import { loadTagsRequest } from '../lib/sidebar-api.js';
   import { localizedText } from '../lib/strings.js';
   import { isMacPlatform } from '../lib/shortcut-label.js';
@@ -36,16 +37,17 @@
   export let newNoteInHeader = false;
 
   let searchTimer;
-  let searchRequestId = 0;
   let searchInputEl;
   let allTags = [];
+  let tagsRequestId = 0;
 
   async function loadTags() {
     // Tag suggestions need tags.list; without the capability no request is made.
     if (!caps.tags) return;
+    const reqId = ++tagsRequestId;
     try {
       const list = await loadTagsRequest();
-      allTags = Array.isArray(list) ? list : [];
+      if (reqId === tagsRequestId) allTags = Array.isArray(list) ? list : [];
     } catch {}
   }
 
@@ -55,67 +57,24 @@
 
   async function doSearch() {
     if (!caps.search) return;
-    const query = $searchQuery;
-    const requestId = ++searchRequestId;
-
-    if (!query.trim()) {
-      $searchResults = [];
-      $searchHasMore = false;
-      $searchTotal = 0;
-      $searchError = '';
-      $isSearching = false;
-      return;
-    }
-
-    $isSearching = true;
-    $searchError = '';
-    try {
-      const page = await fetchSearchPage(query);
-      if (requestId === searchRequestId && query === $searchQuery) {
-        $searchResults = page.results;
-        $searchHasMore = page.hasMore;
-        $searchTotal = page.total;
-        $searchError = '';
-      }
-    } catch (err) {
-      if (requestId === searchRequestId && query === $searchQuery) {
-        $searchResults = [];
-        $searchHasMore = false;
-        $searchTotal = 0;
-        $searchError = err?.body?.detail || err?.message || 'search_failed';
-      }
-    } finally {
-      if (requestId === searchRequestId) $isSearching = false;
-    }
+    await runSearch($searchQuery);
   }
 
   function handleSearchInput() {
     clearTimeout(searchTimer);
-    searchRequestId += 1;
 
     if (!$searchQuery.trim()) {
-      $searchResults = [];
-      $searchHasMore = false;
-      $searchTotal = 0;
-      $isSearching = false;
+      clearSearchResults();
       return;
     }
 
-    $searchHasMore = false;
-    $searchTotal = 0;
-    $isSearching = true;
     searchTimer = setTimeout(doSearch, 300);
   }
 
   function clearSearch() {
     clearTimeout(searchTimer);
-    searchRequestId += 1;
     $searchQuery = '';
-    $searchResults = [];
-    $searchHasMore = false;
-    $searchTotal = 0;
-    $searchError = '';
-    $isSearching = false;
+    clearSearchResults();
     // The kit's clear button leaves the DOM with the query, taking focus with it; hand it back to the field.
     searchInputEl?.focus();
   }
@@ -229,7 +188,7 @@
       <!-- A labelled group of buttons, not a listbox: there is no activedescendant here (focus stays
            in the field and the tags are tabbed to), so option roles would promise a pattern the
            interaction does not implement. -->
-      <div id="header-tag-suggestions" role="group" aria-label={$localizedText.tags.title} class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
+      <div in:pop out:pop id="header-tag-suggestions" role="group" aria-label={$localizedText.tags.title} class="absolute top-full left-0 mt-2 bg-[var(--bg-primary)] border border-[var(--border-subtle)] shadow-lg z-50 max-h-48 overflow-y-auto w-full rounded-ui">
         <div class="px-3 pb-1 pt-2.5 text-[length:var(--text-whisper-lg)] font-bold uppercase text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.tags.title}</div>
         {#each filteredTags as tag}
           <Button variant="text" size="sm"

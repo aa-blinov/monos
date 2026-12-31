@@ -18,6 +18,8 @@
   import {
     cloudOfflineState,
     flushOfflineWrites,
+    listOfflineConflicts,
+    refreshPendingCount,
     registerCloudServiceWorker,
     setCloudOffline,
   } from '../lib/cloud/offline.js';
@@ -49,6 +51,22 @@
     return typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/';
   }
 
+  let lastRevalidateAt = 0;
+
+  async function syncOfflineQueueFor(userId) {
+    if (!userId) return;
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      const result = await flushOfflineWrites(userId, (item) =>
+        runtime.adapter.updateNote(item.noteId, { content: item.content, baseVersion: item.baseVersion, allowOfflineQueue: false }),
+      );
+      if (result.synced > 0 || result.conflicts > 0) announceNotesPulled();
+    } catch {
+      // retry on next online event
+    }
+  }
+
   function applyVerified(result) {
     if (result?.status !== 'verified') return;
     const target = consumeReturnTo();
@@ -57,6 +75,18 @@
     }
     path = target.split(/[?#]/)[0] || '/';
     appReady = true;
+    const userId = result.user?.id;
+    if (userId) {
+      void refreshPendingCount(userId);
+      void listOfflineConflicts(userId).then((conflicts) => {
+        if (conflicts?.length) {
+          cloudOfflineState.update((state) => ({ ...state, conflictCount: Math.max(state.conflictCount, conflicts.length) }));
+        }
+      }).catch(() => {});
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        void syncOfflineQueueFor(userId);
+      }
+    }
   }
 
   function handleVerified(event) {
@@ -95,6 +125,10 @@
 
     const revalidate = () => {
       if (get(cloudSession).status !== 'verified') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (lastRevalidateAt > 0 && now - lastRevalidateAt < 1000) return;
+      lastRevalidateAt = now;
       revalidateCloudSession().catch((err) => {
         console.error('Cloud session revalidation failed:', err);
       });
@@ -105,16 +139,7 @@
     const syncOfflineQueue = async () => {
       const current = get(cloudSession);
       if (current.status !== 'verified' || !current.user?.id) return;
-      try {
-        const runtime = getVaultRuntime();
-        if (runtime.mode !== 'cloud') return;
-        const result = await flushOfflineWrites(current.user.id, (item) =>
-          runtime.adapter.updateNote(item.noteId, { content: item.content, baseVersion: item.baseVersion, allowOfflineQueue: false }),
-        );
-        if (result.synced > 0 || result.conflicts > 0) announceNotesPulled();
-      } catch {
-        // retry on next online event
-      }
+      await syncOfflineQueueFor(current.user.id);
     };
     const onOnline = () => {
       setCloudOffline(false);
@@ -127,7 +152,7 @@
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setCloudOffline(true);
     }
-    void registerCloudServiceWorker();
+    if (import.meta.env.PROD) void registerCloudServiceWorker();
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', revalidate);
     window.addEventListener('online', onOnline);

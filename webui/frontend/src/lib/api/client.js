@@ -60,42 +60,104 @@ function withBody(method, body, options = {}) {
   return { init, query };
 }
 
+const DEFAULT_TIMEOUT_MS = 20_000;
+const RETRYABLE_GET_STATUSES = new Set([502, 503, 504]);
+
+function isAbortError(err) {
+  return Boolean(err && (err.name === 'AbortError' || err.code === 20));
+}
+
+function waitMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Single point that talks to fetch. Defaults to GET, normalises errors
  * into ApiError, and parses JSON for both success and failure bodies.
  * A 204 or empty success body resolves to null.
  *
  * @param {string} path - URL or path (proxy-aware)
- * @param {RequestInit} [init]
+ * @param {RequestInit & { timeoutMs?: number, retries?: number }} [init]
  * @returns {Promise<*>} parsed JSON, or null when the success body is empty
  */
 export async function request(path, init = {}) {
-  const finalInit = { method: 'GET', ...init };
-  let response;
-  try {
-    response = await fetch(path, finalInit);
-  } catch (err) {
-    throw new ApiError(0, null, err?.message || 'Network error');
-  }
+  const { timeoutMs, retries = 0, signal: callerSignal, ...rest } = init;
+  const finalInit = { method: 'GET', ...rest };
+  const method = String(finalInit.method || 'GET').toUpperCase();
+  const maxRetries = method === 'GET' && Number.isInteger(retries) && retries > 0 ? retries : 0;
+  const effectiveTimeout = typeof timeoutMs === 'number'
+    ? timeoutMs
+    : (!finalInit.keepalive && typeof AbortController === 'function' ? DEFAULT_TIMEOUT_MS : 0);
 
-  if (!response.ok) {
-    let body = null;
-    try {
-      body = await response.json();
-    } catch {
-      body = await response.text().catch(() => null);
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    let controller = null;
+    let timer = null;
+    let timedOut = false;
+    let onCallerAbort = null;
+    let attemptSignal = callerSignal;
+
+    if (effectiveTimeout > 0 && typeof AbortController === 'function') {
+      controller = new AbortController();
+      if (callerSignal) {
+        if (callerSignal.aborted) {
+          controller.abort(callerSignal.reason);
+        } else {
+          onCallerAbort = () => controller.abort(callerSignal.reason);
+          callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+        }
+      }
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, effectiveTimeout);
+      attemptSignal = controller.signal;
     }
-    throw new ApiError(response.status, body, `HTTP ${response.status}`);
-  }
 
-  // A 204 or an empty success body carries nothing to parse: resolve to null
-  // instead of throwing. Responses that only implement json() (as many existing
-  // test doubles do) keep the exact previous behavior.
-  if (response.status === 204) return null;
-  if (typeof response.text !== 'function') return response.json();
-  const text = await response.text();
-  if (!text) return null;
-  return JSON.parse(text);
+    const requestInit = attemptSignal ? { ...finalInit, signal: attemptSignal } : finalInit;
+    let response;
+    try {
+      response = await fetch(path, requestInit);
+    } catch (err) {
+      if (timedOut) {
+        throw new ApiError(0, { code: 'timeout' }, 'Request timed out');
+      }
+      if (callerSignal?.aborted || isAbortError(err)) {
+        const abortErr = new ApiError(0, null, err?.message || 'Request aborted');
+        abortErr.name = 'AbortError';
+        abortErr.aborted = true;
+        throw abortErr;
+      }
+      throw new ApiError(0, null, err?.message || 'Network error');
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (callerSignal && onCallerAbort) callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+
+    if (!response.ok) {
+      if (attempt < maxRetries && RETRYABLE_GET_STATUSES.has(response.status)) {
+        const jitter = Math.floor(Math.random() * 120);
+        await waitMs(250 * (2 ** attempt) + jitter);
+        continue;
+      }
+      let body = null;
+      try {
+        body = await response.json();
+      } catch {
+        body = await response.text().catch(() => null);
+      }
+      throw new ApiError(response.status, body, `HTTP ${response.status}`);
+    }
+
+    // A 204 or an empty success body carries nothing to parse: resolve to null
+    // instead of throwing. Responses that only implement json() (as many existing
+    // test doubles do) keep the exact previous behavior.
+    if (response.status === 204) return null;
+    if (typeof response.text !== 'function') return response.json();
+    const text = await response.text();
+    if (!text) return null;
+    return JSON.parse(text);
+  }
+  throw new ApiError(0, null, 'Request failed');
 }
 
 /** GET with optional query params. */

@@ -88,6 +88,8 @@ const AttachmentImage = Image.extend({
     const attachmentPath = this.options.resolveImagePath(rawSrc);
     const attrs = {
       src,
+      loading: 'lazy',
+      decoding: 'async',
       'data-raw-src': rawSrc,
       ...(HTMLAttributes.wiki ? { 'data-wiki': 'true' } : {}),
       ...(attachmentPath ? { 'data-attachment-path': attachmentPath } : {}),

@@ -88,17 +88,23 @@ const BASE_CLOUD_SHELL_URLS = [
   "/",
   "/cloud.html",
   "/cloud.webmanifest",
+  "/theme-init.js",
   "/favicon.ico",
   "/apple-touch-icon.png",
+  "/brand-mark.png?v=3",
+  "/brand-mark-dark.png?v=3",
   "/icon.svg",
+  "/icon.svg?v=3",
   "/icon-192.png",
   "/icon-512.png",
   "/icon-maskable-512.png",
-  "/fonts/ibm-plex-sans-latin.woff2",
-  "/fonts/ibm-plex-sans-cyrillic.woff2",
+  "/fonts/manrope-latin.woff2",
+  "/fonts/manrope-cyrillic.woff2",
+  "/fonts/golos-text-latin.woff2",
+  "/fonts/golos-text-cyrillic.woff2",
 ];
 
-const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|CloudSettings|CreateNoteModal|CommandPalette|SearchResults|EmptyState|Checkbox|motion|note-mode|note-format|search|properties|chevron-left|minus|local-file-open|preview-html)-.+\.(js|css)$/;
+const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|CloudSettings|CreateNoteModal|CommandPalette|SearchResults|TasksView|InboxView|SharedFoldersView|TrashView|FavoritesView|AttachmentsView|PropertiesView|NoteMap|HelpView|RichEditor|CommentsPanel|collab|collab-identity|EmptyState|Checkbox|motion|note-mode|note-format|search|properties|chevron-left|minus|local-file-open|preview-html)-.+\.(js|css)$/;
 
 export function buildCloudServiceWorker(outDir = null) {
   const urls = new Set(BASE_CLOUD_SHELL_URLS);
@@ -197,12 +203,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  if (url.pathname.startsWith('/src/') || url.pathname.startsWith('/node_modules/') || url.pathname.startsWith('/@')) return;
+
   if (url.pathname === '/api/cloud/attachments/thumb' || url.pathname === '/api/cloud/attachments/raw') {
     event.respondWith(
       caches.open(ATTACH_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
-        try {
-          const res = await fetch(req);
+        const refresh = fetch(req).then(async (res) => {
           if (res.status === 401) {
             await caches.delete(ATTACH_CACHE);
             return res;
@@ -216,9 +223,12 @@ self.addEventListener('fetch', (event) => {
             cache.put(req, res.clone()).catch(() => {});
           }
           return res;
-        } catch {
-          return cached || Response.error();
+        }).catch(() => cached || Response.error());
+        if (cached) {
+          event.waitUntil(refresh.catch(() => {}));
+          return cached;
         }
+        return refresh;
       }),
     );
     return;
@@ -237,18 +247,20 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/cloud.html').then((cached) => cached || Response.error())),
+        .catch(() => caches.open(SHELL_CACHE).then((c) => c.match('/cloud.html')).then((cached) => cached || Response.error())),
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.open(SHELL_CACHE).then(async (cache) => {
+      const cached = await cache.match(req);
+      if (cached && url.pathname.startsWith('/assets/')) return cached;
       const net = fetch(req)
         .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          const ct = String(res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && !ct.includes('text/html')) {
+            cache.put(req, res.clone()).catch(() => {});
           }
           return res;
         })

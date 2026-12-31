@@ -1,4 +1,4 @@
-import { themes, normalizeThemeName } from './themes.js';
+import { themes, codeColorRoles, normalizeThemeName } from './themes.js';
 import { UI_FONT_FAMILY } from './fonts.js';
 
 export function themeColorFor(activeTheme, isDarkMode) {
@@ -10,8 +10,32 @@ export function applyTheme(activeTheme, isDarkMode, doc = typeof document !== 'u
   if (!doc?.documentElement) return;
   const root = doc.documentElement;
   const resolved = normalizeThemeName(activeTheme);
+  const nextMode = isDarkMode ? 'dark' : 'light';
+  const prevTheme = root.dataset.theme;
+  const prevMode = root.dataset.mode;
+  const changed = Boolean(prevTheme && prevMode && (prevTheme !== resolved || prevMode !== nextMode));
+
+  if (changed && root.classList?.add && typeof requestAnimationFrame === 'function') {
+    root.classList.add('monos-theme-switching');
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      root.classList?.remove?.('monos-theme-switching');
+    }));
+  }
+
   root.dataset.theme = resolved;
-  root.dataset.mode = isDarkMode ? 'dark' : 'light';
+  root.dataset.mode = nextMode;
+  root.classList?.toggle?.('dark', Boolean(isDarkMode));
+  // Release any inline pre-paint colors written by /theme-init.js once CSS tokens own the palette.
+  if (root.style) {
+    root.style.backgroundColor = '';
+    root.style.color = '';
+    const palette = themes[resolved]?.[nextMode];
+    if (palette && typeof root.style.setProperty === 'function') {
+      for (const role of codeColorRoles) {
+        if (palette[role]) root.style.setProperty(role, palette[role]);
+      }
+    }
+  }
   const meta = doc.querySelector?.('meta[name="theme-color"]');
   meta?.setAttribute?.('content', themeColorFor(resolved, isDarkMode));
 }

@@ -18,6 +18,7 @@
   import PageLoader from './PageLoader.svelte';
   import { Check, SlidersHorizontal } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { localizedText, locale } from '../lib/strings.js';
   import { loadPropertyTableRequest, setPropertyRequest } from '../lib/editor-api.js';
   import { isoDate } from '../lib/date-format.js';
@@ -38,10 +39,8 @@
   let query = session.query;
   let sort = typeof saved.sort === 'string' ? saved.sort : 'modified';
   let dir = saved.dir === 'asc' ? 'asc' : 'desc';
-  let keys = [];
   // The shown property columns: the person's last choice, or (when there is none) the well-known fields first.
   let columns = Array.isArray(saved.columns) ? saved.columns : null;
-  let total = 0;
   let showAllKeys = false;
   let keyQuery = '';
   let columnsMenuOpen = false;
@@ -61,12 +60,19 @@
     // Without well-known fields (an imported vault with plugin keys) the most used three.
     return (known.length ? known : list.map((item) => item.key)).slice(0, 3);
   }
-  let rows = [];
-  let status = 'loading';
+  const cachedProps = getViewCache(`properties:${query.trim()}:${sort}:${dir}`);
+  let rows = Array.isArray(cachedProps?.rows) ? cachedProps.rows : [];
+  let keys = Array.isArray(cachedProps?.keys) ? cachedProps.keys : [];
+  let total = Number(cachedProps?.total) || rows.length;
+  let status = cachedProps ? 'ready' : 'loading';
+  let refreshError = '';
   let timer;
   let latest = 0;
 
-  onMount(() => { load(); });
+  onMount(() => {
+    if (columns === null && keys.length) columns = defaultColumns(keys);
+    load();
+  });
   onDestroy(() => { clearTimeout(timer); session.query = query; });
 
   let readyDispatched = false;
@@ -78,6 +84,7 @@
 
   async function load() {
     const request = ++latest;
+    refreshError = '';
     try {
       const data = await loadPropertyTableRequest({ query: query.trim(), sort, dir });
       if (request !== latest) return;
@@ -87,11 +94,13 @@
       if (columns === null) columns = defaultColumns(keys);
       else columns = columns.filter((key) => keys.some((item) => item.key === key));
       if (!columns.length && keys.length) columns = defaultColumns(keys);
+      setViewCache(`properties:${query.trim()}:${sort}:${dir}`, { rows, keys, total });
       status = 'ready';
     } catch (error) {
       if (request !== latest) return;
       console.error('Failed to load properties:', error);
-      status = 'error';
+      if (rows.length > 0 || status === 'ready') refreshError = $localizedText.properties.loadFailed;
+      else status = 'error';
     } finally {
       if (request === latest) emitReady();
     }
@@ -447,10 +456,20 @@
       </div>
     {/if}
 
+    {#if refreshError}
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+        <span>{refreshError}</span>
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void load()}>{$localizedText.cloud.retry}</Button>
+      </div>
+    {/if}
+
     {#if status === 'loading'}
       <PageLoader label={$localizedText.properties.loading} />
     {:else if status === 'error'}
-      <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.properties.loadFailed}</p>
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
+        <span>{$localizedText.properties.loadFailed}</span>
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { status = 'loading'; void load(); }}>{$localizedText.cloud.retry}</Button>
+      </div>
     {:else if keys.length === 0 && !query.trim()}
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.properties.noProperties}</p>
     {:else if rows.length === 0}

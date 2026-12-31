@@ -318,3 +318,50 @@ test('request still serves a json-only response through response.json()', async 
 
   assert.deepEqual(await request('/api/file?path=notes/a.md'), { path: 'notes/a.md' });
 });
+
+test('request maps timeoutMs abort into ApiError(0, { code: "timeout" })', async () => {
+  globalThis.fetch = async (_url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  });
+
+  await assert.rejects(
+    request('/api/slow', { timeoutMs: 15 }),
+    (err) => {
+      assert.ok(err instanceof ApiError);
+      assert.equal(err.status, 0);
+      assert.deepEqual(err.body, { code: 'timeout' });
+      return true;
+    },
+  );
+});
+
+test('request retries GET only on 502/503/504 when retries is set', async () => {
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts += 1;
+    if (attempts === 1) return jsonResponse(502, { detail: 'bad gateway' });
+    if (attempts === 2) return jsonResponse(503, { detail: 'unavailable' });
+    return jsonResponse(200, { ok: true });
+  };
+  const data = await request('/api/notes', { retries: 2 });
+  assert.deepEqual(data, { ok: true });
+  assert.equal(attempts, 3);
+
+  for (const status of [400, 500]) {
+    attempts = 0;
+    globalThis.fetch = async () => {
+      attempts += 1;
+      return jsonResponse(status, { detail: 'no retry' });
+    };
+    await assert.rejects(request('/api/notes', { retries: 2 }), (err) => err.status === status);
+    assert.equal(attempts, 1, `status ${status} must not retry`);
+  }
+
+  attempts = 0;
+  globalThis.fetch = async () => {
+    attempts += 1;
+    throw new TypeError('offline');
+  };
+  await assert.rejects(request('/api/notes', { retries: 2 }), (err) => err.status === 0);
+  assert.equal(attempts, 1, 'network error status 0 must not retry');
+});

@@ -69,21 +69,28 @@
     return result;
   }
 
+  let notesLoadSeq = 0;
+  let recentLoadSeq = 0;
+
   async function loadNotes() {
-    isLoading = true;
+    const seq = ++notesLoadSeq;
+    if (notes.length === 0) isLoading = true;
     error = '';
     try {
-      notes = collectNotes(await loadTreeData()).sort((a, b) => a.label.localeCompare(b.label));
+      const loaded = collectNotes(await loadTreeData()).sort((a, b) => a.label.localeCompare(b.label));
+      if (seq === notesLoadSeq) notes = loaded;
     } catch (err) {
-      error = $localizedText.commandPalette.loadFailed(err.message);
+      if (seq === notesLoadSeq && notes.length === 0) error = $localizedText.commandPalette.loadFailed(err.message);
     } finally {
-      isLoading = false;
+      if (seq === notesLoadSeq) isLoading = false;
     }
   }
 
   async function loadRecentItems() {
+    const seq = ++recentLoadSeq;
     try {
       const recent = await loadRecentNotesRequest();
+      if (seq !== recentLoadSeq) return;
       recentItems = recent.map((note) => ({
         id: note.path,
         ...(note.id ? { noteId: note.id } : {}),
@@ -95,7 +102,7 @@
         name: note.name,
       }));
     } catch {
-      recentItems = [];
+      if (seq === recentLoadSeq && recentItems.length === 0) recentItems = [];
     }
   }
 

@@ -613,7 +613,7 @@ test('Sidebar после sync заново загружает дерево и д
 
   const treeCallsAfterSync = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/tree/children')).length;
 
-  expect(fetchMock).toHaveBeenCalledWith('/api/git/sync', { method: 'POST' });
+  expect(fetchMock).toHaveBeenCalledWith('/api/git/sync', expect.objectContaining({ method: 'POST' }));
   expect(treeCallsAfterSync).toBeGreaterThan(treeCallsBeforeSync);
 });
 
@@ -632,7 +632,7 @@ test('Sidebar блокирует sync при несохранённой теку
   expect(syncButton.disabled).toBe(true);
   await fireEvent.click(syncButton);
 
-  expect(fetchMock).not.toHaveBeenCalledWith('/api/git/sync', { method: 'POST' });
+  expect(fetchMock).not.toHaveBeenCalledWith('/api/git/sync', expect.objectContaining({ method: 'POST' }));
 });
 
 test('Sidebar после rename открытой заметки навигирует на новый путь', async () => {
@@ -673,7 +673,7 @@ test('Sidebar после удаления открытой заметки сбр
 
   // One note goes to the trash without a question; the notice offers to undo it.
   await waitFor(() => expect(deletedHandler).toHaveBeenCalledTimes(1));
-  expect(fetchMock).toHaveBeenCalledWith('/api/file?path=notes%2FWork%2FAlpha.md', { method: 'DELETE' });
+  expect(fetchMock).toHaveBeenCalledWith('/api/file?path=notes%2FWork%2FAlpha.md', expect.objectContaining({ method: 'DELETE' }));
   expect(screen.queryByRole('button', { name: uiText.modal.confirm })).toBeNull();
   await waitFor(() => expect(get(trashedNotice)?.notes[0].path).toBe('notes/Work/Alpha.md'));
   trashedNotice.set(null);

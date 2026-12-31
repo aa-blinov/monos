@@ -166,7 +166,7 @@ test('invite → unverified denial → verification, with codes read only from t
   await page.getByTestId('cloud-account-menu').getByRole('menuitem', { name: 'Invite' }).click();
   await page.locator('#cloud-invite-email').fill(MEMBER.email);
   await page.getByTestId('cloud-invite-form').getByRole('button', { name: 'Send invite' }).click();
-  await expect(page.getByTestId('cloud-invite-form').getByRole('status')).toBeVisible();
+  await expect(page.getByTestId('cloud-invite-form').getByText('The invite was sent')).toBeVisible();
   await page.keyboard.press('Escape');
 
   // The invite code exists only in the explicit development outbox.
@@ -184,7 +184,7 @@ test('invite → unverified denial → verification, with codes read only from t
   await page.locator('#cloud-invite-code').fill(inviteCode);
   await page.locator('#cloud-invite-password').fill(MEMBER.password);
   await page.locator('[data-testid="cloud-invite-form"] button[type="submit"]').click();
-  await expect(page.getByTestId('cloud-invite-form').getByRole('status')).toBeVisible();
+  await expect(page.getByTestId('cloud-invite-form').getByText('The account was created', { exact: false })).toBeVisible();
 
   // Unverified denial: login is refused with email_not_verified, no session is
   // created, and the vault routes answer 401 without one.

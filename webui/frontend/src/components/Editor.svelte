@@ -596,6 +596,8 @@
       return true;
     },
     markFileSaved: (path, saved) => markFileSaved(refForPath(path), saved),
+    recordSaveFailure: () => saveLifecycle.recordSaveFailure(),
+    recordSaveSuccess: () => saveLifecycle.recordSaveSuccess(),
     beginSave: () => { saveFailed = false; saveMessage = $localizedText.editor.saving; },
     showSaved: () => { saveMessage = $localizedText.editor.saved; },
     showFailure: (error) => { saveMessage = saveFailureMessage(error); saveFailed = true; },
@@ -622,10 +624,20 @@
   // Opening a note (previous-note save gate, staleness checks, locked/conflict branches) and the
   // debounced metadata save live in the tested module (lib/editor-load-lifecycle.js); fetches and
   // state writes stay here as hooks.
+  let cloudConnectionsSeq = 0;
+  let lastRichEmittedContent = null;
   const loadLifecycle = createLoadLifecycle({
     getCurrentFile: () => currentFile,
     getLoadedFilePath: () => loadedFilePath,
     isConflicted: (p) => can('localGit') && $conflictedNotes.has(p),
+    peekSyncSnapshot: localMode ? undefined : (noteRef) => {
+      const snapshot = initialSnapshot;
+      if (!snapshot || snapshot === consumedSnapshot) return null;
+      const id = noteRef?.id ?? noteRef?.path ?? null;
+      const snapshotId = snapshot.ref?.id ?? snapshot.ref?.path ?? null;
+      if (id && snapshotId && id !== snapshotId) return null;
+      return snapshot;
+    },
     // Cloud loads one readNote snapshot (adopting the openRoute snapshot once);
     // Local keeps the established loadFileContent/loadFileInfo sequence below.
     readNote: localMode ? undefined : (noteRef) => {
@@ -639,6 +651,12 @@
         return answer;
       });
     },
+    onTransientLoadError: (error) => {
+      const msg = saveFailureMessage(error);
+      saveMessage = msg;
+      saveFailed = true;
+      showToast(msg, 5000);
+    },
     hasDisplayedFile: () => Boolean(displayedFile),
     getRawModeState: () => ({ rawMode, rawForHtml, rawModeBeforeHtml }),
     setLoadingFilePath: (p) => { loadingFilePath = p; },
@@ -648,8 +666,11 @@
     setConflictCheckedFor: (p) => { conflictCheckedFor = p; },
     setLockedFilePath: (p) => { lockedFilePath = p; },
     setLoadedFilePath: (p) => {
+      const changed = Boolean(p && p !== loadedFilePath);
       loadedFilePath = p;
+      lastRichEmittedContent = null;
       if (localMode) loadedRef = p ? localNoteRef(p) : null;
+      if (changed) void tick().then(() => richEditor?.resetScroll?.());
     },
     setDisplayedFile: (f) => { displayedFile = f; },
     setContent: (t) => { content = t; },
@@ -692,11 +713,12 @@
     fetchConnections,
     loadCloudConnections: !localMode && (can('links.resolve') || can('map'))
       ? async (_ref, _reqId, filePath) => {
+          const seq = ++cloudConnectionsSeq;
           const [nextBacklinks, nextConnections] = await Promise.all([
             fetchBacklinks(filePath),
             fetchConnections(filePath),
           ]);
-          if (loadedFilePath !== filePath && currentFile?.path !== filePath) return;
+          if (seq !== cloudConnectionsSeq || (loadedFilePath !== filePath && currentFile?.path !== filePath)) return;
           backlinks = nextBacklinks;
           unlinkedMentions = nextConnections.mentions;
           neighborhood = nextConnections.graph;
@@ -708,6 +730,10 @@
     getFileInfo: () => fileInfo,
     hasMetadataChanges,
     inConflict: () => inConflict,
+    flushEditor: flushEditorMarkdown,
+    cancelAutosave: () => saveLifecycle.cancelAutosave(),
+    isSaving: () => isSaving,
+    setSaving: (value) => { isSaving = value; },
     getEditedContent: () => editedContent,
     setEditedContent: (t) => { editedContent = t; },
     getEditedTitle: () => editedTitle,
@@ -773,7 +799,7 @@
   // Reloading the open note after a sync pulled changes (guarded before and after the read) lives
   // in the same tested module as the load lifecycle.
   const reloadAfterPullCtl = createReloadAfterPull({
-    getLoadedFilePath: () => loadedFilePath,
+    getLoadedFilePath: () => (collabSession ? '' : loadedFilePath),
     flushEditor: flushEditorMarkdown,
     hasUnsavedChanges,
     isSaving: () => isSaving,
@@ -1061,7 +1087,7 @@
   // scrolls is never folded.
   const HEADER_FOLD_AFTER = 48;
   const HEADER_UNFOLD_BEFORE = 8;
-  const HEADER_FOLD_MIN_ROOM = 240;
+  const HEADER_FOLD_MIN_ROOM = 380;
   let headerCompact = false;
   function updateHeaderCompact({ top, room }) {
     if (!headerCompact && top > HEADER_FOLD_AFTER && room > HEADER_FOLD_MIN_ROOM) headerCompact = true;
@@ -1222,9 +1248,14 @@
     if (!can('attachments')) return null;
     const filePath = visibleFile?.path || currentFile?.path;
     if (!filePath) return null;
+    formatToast = $locale === 'ru' ? 'Загрузка изображения…' : 'Uploading image…';
+    if (formatToastTimer) clearTimeout(formatToastTimer);
     try {
       const converted = await convertImageToWebp(file, { name: imageNameFor(file) });
       const uploaded = await uploadAttachment(filePath, converted, converted.name);
+      formatToast = '';
+      // Do not insert into a different note if the user switched while uploading.
+      if ((visibleFile?.path || currentFile?.path) !== filePath) return null;
       return uploaded;
     } catch (error) {
       console.error('Image upload failed:', error);
@@ -1419,6 +1450,9 @@
       if (!cloudConflictIsCurrent(conflict)) return;
       adoptCloudSnapshot(snapshot);
       cloudConflict = null;
+      if (failedLoadPath && currentFile?.path === failedLoadPath && loadedFilePath !== currentFile.path) {
+        failedLoadPath = null;
+      }
     } catch (error) {
       if (!cloudConflictIsCurrent(conflict)) return;
       cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.loadLatestFailed };
@@ -1844,8 +1878,8 @@
     // saves before it closes, and a prompt there would keep the window from closing.
     const inDesktopShell = /Electron\//.test(navigator.userAgent);
     const warnBeforeLeaving = (event) => {
-      isPageUnloading = true;
-      if (!hasUnsavedChanges() || isSaving) return;
+      flushEditorMarkdown();
+      if (!hasUnsavedChanges() && !isSaving) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -1854,6 +1888,13 @@
     // goes (a keepalive request outlives it), and when the tab is only hidden the ordinary save runs.
     const saveOnPageHide = (event) => {
       isPageUnloading = true;
+      if (collabSession) {
+        try {
+          const body = richEditor?.getMarkdown?.() ?? splitFrontmatter(editedContent).body;
+          collabSession.flushCheckpoint(body);
+        } catch { /* ignore */ }
+        return;
+      }
       if (event.persisted) { void flushPendingEdits(); return; }
       const filePath = loadedFilePath;
       if (!filePath || inConflict) return;
@@ -1868,7 +1909,9 @@
       }
     };
     const saveWhenHidden = () => {
-      if (document.visibilityState === 'hidden' && hasUnsavedChanges() && !isSaving && !inConflict) void flushPendingEdits();
+      if (document.visibilityState !== 'hidden') return;
+      flushEditorMarkdown();
+      if (hasUnsavedChanges() && !isSaving && !inConflict && !collabSession) void flushPendingEdits();
     };
     if (!inDesktopShell) {
       window.addEventListener('beforeunload', warnBeforeLeaving);
@@ -1914,6 +1957,7 @@
   let collabNoteId = '';
   let collabPeers = [];
   let collabStatus = '';
+  let collabReady = false;
   let pendingCollabSeed = null;
   let commentsOpen = false;
   let commentsCount = 0;
@@ -1921,21 +1965,26 @@
   let commentsQuote = '';
   let commentQuotes = [];
   let highlightCommentId = '';
-  let lastCommentCountInfo = null;
+  let lastCommentQuotesNoteId = '';
+  let commentsPreloadSeq = 0;
   let lastCommentsQueryNote = '';
 
-  $: if (fileInfo && fileInfo !== lastCommentCountInfo) {
-    lastCommentCountInfo = fileInfo;
-    commentsCount = Number(fileInfo.openCommentsCount || 0);
-    if (activeCloudNoteId && commentsCount > 0 && !commentsOpen) {
-      void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(activeCloudNoteId)}/comments`)
+  $: if (activeCloudNoteId !== lastCommentQuotesNoteId) {
+    lastCommentQuotesNoteId = activeCloudNoteId;
+    commentsCount = Number(fileInfo?.openCommentsCount || 0);
+    commentQuotes = [];
+    const targetId = activeCloudNoteId;
+    if (targetId && commentsCount > 0 && !commentsOpen) {
+      const seq = ++commentsPreloadSeq;
+      void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(targetId)}/comments`)
         .then((data) => {
+          if (seq !== commentsPreloadSeq || activeCloudNoteId !== targetId) return;
           const list = Array.isArray(data?.comments) ? data.comments : [];
-          commentQuotes = list.filter((c) => !c.parentId && !c.resolvedAt && c.quote).map((c) => ({ id: c.id, quote: c.quote }));
+          const openList = list.filter((c) => !c.parentId && !c.resolvedAt);
+          commentsCount = openList.length;
+          commentQuotes = openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote }));
         })
         .catch(() => {});
-    } else if (commentsCount === 0) {
-      commentQuotes = [];
     }
   }
 
@@ -1957,10 +2006,15 @@
       if (!activeCloudNoteId || noteId !== activeCloudNoteId) return;
       commentsRefreshTick += 1;
       if (!commentsOpen) {
-        void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(activeCloudNoteId)}/comments`)
+        const targetId = activeCloudNoteId;
+        const seq = ++commentsPreloadSeq;
+        void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(targetId)}/comments`)
           .then((data) => {
+            if (seq !== commentsPreloadSeq || activeCloudNoteId !== targetId) return;
             const list = Array.isArray(data?.comments) ? data.comments : [];
-            commentsCount = list.filter((c) => !c.parentId && !c.resolvedAt).length;
+            const openList = list.filter((c) => !c.parentId && !c.resolvedAt);
+            commentsCount = openList.length;
+            commentQuotes = openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote }));
           })
           .catch(() => {});
       }
@@ -1981,6 +2035,7 @@
     collabNoteId = '';
     collabPeers = [];
     collabStatus = '';
+    collabReady = false;
     pendingCollabSeed = null;
   }
 
@@ -2005,14 +2060,13 @@
       noteId: activeCloudNoteId,
       user: $cloudSession.user,
       onSeed: (initialBody) => {
-        if (richEditor?.seedMarkdown) {
-          richEditor.seedMarkdown(initialBody, () => collabSession?.markSeeded());
-        } else {
-          pendingCollabSeed = initialBody;
-        }
+        pendingCollabSeed = initialBody;
       },
       onPeersChange: (peers) => { collabPeers = peers; },
-      onStatusChange: (next) => { collabStatus = next; },
+      onStatusChange: (next) => {
+        collabStatus = next;
+        if (next === 'connected') collabReady = true;
+      },
       onTitleChange: (msg) => {
         if (msg?.title) {
           title = msg.title;
@@ -2028,15 +2082,19 @@
         saveFailed = false;
       },
       onCommentsChanged: () => { commentsRefreshTick += 1; },
+      onError: (msg) => { showToast(msg?.detail || $localizedText.cloud.errors.network, 5000); },
     });
   } else if (!wantCollab && collabSession) {
     teardownCollab();
   }
-  $: if (richEditor && pendingCollabSeed !== null && collabSession) {
+  $: if (richEditor && pendingCollabSeed !== null && collabSession && collabReady) {
     const body = pendingCollabSeed;
+    const session = collabSession;
     pendingCollabSeed = null;
     void tick().then(() => {
-      richEditor?.seedMarkdown?.(body, () => collabSession?.markSeeded());
+      if (collabSession === session) {
+        richEditor?.seedMarkdown?.(body, () => session.markSeeded(), session.roomKey);
+      }
     });
   }
   $: if (!showCommentsButton && commentsOpen) {
@@ -2047,12 +2105,17 @@
     const collabHandled = Boolean(collabSession);
     teardownCollab();
     flushEditorMarkdown();
+    if (formatToastTimer) {
+      clearTimeout(formatToastTimer);
+      formatToastTimer = null;
+    }
+    metadataSaver.cancel();
     // The note is gone: the menu must not keep its checkmarks.
     updateMenuState({ hasNote: false, focus: false, outline: false, notePath: '', noteTitle: '' });
     // Leaving the note in text mode gives the sidebar back as it was: the next note opens alone, and the sidebar of
     // the board is the only one left.
     if (sidebarBeforeFocus !== null) setSidebarOpen(sidebarBeforeFocus);
-    saveLifecycle.cancelAutosave();
+    saveLifecycle.dispose();
     if (!collabHandled) saveWriter.saveOnDestroy();
     editorState.set({ path: null, dirty: false, saving: false });
   });
@@ -2088,7 +2151,7 @@
   // A subscription, not a `$:` statement: the note's own reactive marks must run after the change, not in the same pass.
   // Pin events are a Local store; Cloud pins live in the frontmatter alone.
   onMount(() => {
-    if (!localMode) return undefined;
+    if (!localMode && !can('notes.pins')) return undefined;
     return pinEvents.subscribe(followPinEvent);
   });
 
@@ -2100,7 +2163,16 @@
     try {
       if (!(await flushOpenNote())) return;
       await setFavoriteRequest(loadedFilePath, on);
-      await loadFile();
+      if (fileInfo) {
+        const currentProps = Array.isArray(fileInfo.properties) ? fileInfo.properties : [];
+        const rest = currentProps.filter((p) => String(p?.key || '').toLowerCase() !== 'favorite');
+        const nextProps = on ? [...rest, { key: 'favorite', value: true, type: 'checkbox' }] : rest;
+        fileInfo = {
+          ...fileInfo,
+          properties: nextProps,
+          metadata: { ...(fileInfo.metadata || {}), favorite: on },
+        };
+      }
       showToast(on ? $localizedText.editor.favoriteToast : $localizedText.editor.unfavoriteToast);
     } catch (error) {
       console.error('Failed to change the favourite mark:', error);
@@ -2111,10 +2183,9 @@
   $: if (currentFile?.path && !currentFile.isDir && currentFile.path !== loadedFilePath && currentFile.path !== loadingFilePath && currentFile.path !== failedLoadPath) loadFile();
   $: visibleFile = displayedFile || currentFile;
 
-  let ignoreRichUpdate = false;
   $: richContentForEditor = richEditorBody(editedContent);
 
-  $: if (richEditor && !ignoreRichUpdate && !collabSession) {
+  $: if (richEditor && !collabSession && editedContent !== lastRichEmittedContent) {
     const md = richEditor.getMarkdown();
     if (md !== richContentForEditor) {
       richEditor.setMarkdown(richContentForEditor);
@@ -2517,7 +2588,7 @@
           bind:this={richEditor}
           content={richContentForEditor}
           editable={!cloudCopyHandoff}
-          collab={collabSession}
+          collab={collabReady ? collabSession : null}
           {commentQuotes}
           focus={focusMode}
           showToolbar={localMode ? true : formatToolbarOpen}
@@ -2533,9 +2604,9 @@
           resolveImageSrc={resolveEditorImageSrc}
           resolveImagePath={resolveEditorImagePath}
           onUpdate={(md) => {
-            ignoreRichUpdate = true;
-            editedContent = replaceFrontmatterBody(editedContent, md);
-            ignoreRichUpdate = false;
+            const next = replaceFrontmatterBody(editedContent, md);
+            lastRichEmittedContent = next;
+            editedContent = next;
             if (collabSession) collabSession.sendCheckpoint(md);
           }}
           on:imageClick={openImageRename}

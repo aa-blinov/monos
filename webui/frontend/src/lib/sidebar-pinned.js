@@ -41,8 +41,8 @@ export function isPinned(path, list) {
  * whose write is still out, win over the tree's older answer.
  */
 let writeSeq = 0;
-const lastChange = new Map(); // normalised path -> { seq, pinned, name }
-const pendingWrites = new Map(); // normalised path -> pinned, while the request is out
+const lastChange = new Map(); // normalised path -> { seq, pinned, name, id }
+const pendingWrites = new Map(); // normalised path -> { seq, pinned, name, id }
 
 const keyOf = (path) => String(path || '').replace(/^notes\//, '');
 
@@ -65,18 +65,20 @@ export function setPinnedFromList(list, since = writeSeq) {
   for (const [key, change] of lastChange) {
     if (change.seq > since) apply(key, change.pinned, change.name, change.id);
   }
-  for (const [key, pinned] of pendingWrites) apply(key, pinned);
+  for (const [key, pending] of pendingWrites) apply(key, pending.pinned, pending.name, pending.id);
   pinnedNotes.set(next);
   pinsKnown.set(true);
 }
 
 /** A pin changed by a person: list, sequence and announcement in one place. */
 function recordPin(path, pinned, name, id) {
-  if (!path) return;
+  if (!path) return 0;
   writeSeq += 1;
-  lastChange.set(keyOf(path), { seq: writeSeq, pinned, name, ...(id ? { id } : {}) });
+  const seq = writeSeq;
+  lastChange.set(keyOf(path), { seq, pinned, name, ...(id ? { id } : {}) });
   setPinnedInStore(path, pinned, name, id);
-  pinEvents.set({ path, pinned, seq: writeSeq });
+  pinEvents.set({ path, pinned, seq });
+  return seq;
 }
 
 /** Pinning from the open note, which writes the file itself: the other readers follow at once. */
@@ -109,19 +111,28 @@ async function writePin(refOrPath, pinned) {
   await put('/api/file/metadata', { pinned }, { query: { path } });
 }
 
-async function writeChange(path, pinned, name) {
+async function writeChange(path, pinned, name, id = null) {
   if (!path) return;
-  recordPin(path, pinned, name);
-  pendingWrites.set(keyOf(path), pinned);
+  let resolvedId = id;
+  if (!resolvedId) {
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode === 'cloud') resolvedId = runtime.adapter.resolveNoteId?.(path) || null;
+    } catch { /* ignore */ }
+  }
+  const key = keyOf(path);
+  const mySeq = recordPin(path, pinned, name, resolvedId);
+  pendingWrites.set(key, { seq: mySeq, pinned, name, id: resolvedId });
   try {
-    await writePin(path, pinned);
+    await writePin(resolvedId ? { id: resolvedId, path } : path, pinned);
   } catch (error) {
-    // Put it back as it was, everywhere: a pin that moved quietly is worse than an error.
-    recordPin(path, !pinned, name);
+    // Only revert if no newer toggle superseded this write.
+    if (pendingWrites.get(key)?.seq === mySeq) {
+      recordPin(path, !pinned, name, resolvedId);
+    }
     throw error;
   } finally {
-    // Only the newest write of a path may clear its pending mark.
-    if (pendingWrites.get(keyOf(path)) === pinned) pendingWrites.delete(keyOf(path));
+    if (pendingWrites.get(key)?.seq === mySeq) pendingWrites.delete(key);
   }
 }
 

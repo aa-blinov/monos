@@ -154,3 +154,17 @@ test('dispose снимает оба таймера', async () => {
   assert.deepEqual(state.saves, []);
   assert.equal(state.cleared, 0);
 });
+
+test('scheduleAutosave applies failure backoff and resets on success', async () => {
+  const { lifecycle, state } = makeLifecycle({ autosaveDelay: 15 });
+  lifecycle.recordSaveFailure();
+  lifecycle.scheduleAutosave();
+  await tick(50);
+  assert.equal(state.saves.length, 0, 'failure backoff delays retry past base autosaveDelay');
+  lifecycle.cancelAutosave();
+
+  lifecycle.recordSaveSuccess();
+  lifecycle.scheduleAutosave();
+  await tick(40);
+  assert.equal(state.saves.length, 1, 'success resets delay back to autosaveDelay');
+});

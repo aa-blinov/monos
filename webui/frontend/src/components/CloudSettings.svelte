@@ -28,6 +28,7 @@
   } from '../lib/fonts.js';
   import { applyWritingPreset as applyWritingPresetToStores, WRITING_PRESET } from '../lib/writing-preset.js';
   import { isSupportedLocale, locale, localeOptions, localizedText } from '../lib/strings.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import {
     activeTheme,
     themeMode,
@@ -103,9 +104,10 @@
   let logoutBusy = false;
   let logoutError = '';
 
-  let mcp = { enabled: false, hasToken: false, tokenPrefix: null, url: '', updatedAt: null };
+  const cachedSettings = getViewCache('cloud-settings') || {};
+  let mcp = cachedSettings.mcp || { enabled: false, hasToken: false, tokenPrefix: null, url: '', updatedAt: null };
   let mcpIssuedToken = '';
-  let mcpStatus = 'loading';
+  let mcpStatus = cachedSettings.mcp ? 'ready' : 'loading';
   let mcpBusy = false;
   let mcpError = '';
   let mcpCheckboxNonce = 0;
@@ -113,11 +115,11 @@
   let mcpCopied = '';
   let mcpCopyTimer;
   let confirmingMcpRenew = false;
-  let mcpTokens = [];
+  let mcpTokens = Array.isArray(cachedSettings.mcpTokens) ? cachedSettings.mcpTokens : [];
   let mcpNewTokenName = '';
   let mcpNewTokenSecret = '';
   let mcpTokenBusy = false;
-  let mcpAudit = [];
+  let mcpAudit = Array.isArray(cachedSettings.mcpAudit) ? cachedSettings.mcpAudit : [];
   let mcpAuditLoading = false;
   let mcpTokensError = '';
   let mcpAuditError = '';
@@ -136,15 +138,28 @@
   let passwordStatus = '';
   let passwordError = '';
 
-  let sessions = [];
+  let sessions = Array.isArray(cachedSettings.sessions) ? cachedSettings.sessions : [];
+  let sessionsLoading = false;
   let sessionsError = '';
   let sessionsStatus = '';
   let sessionsBusy = false;
 
-  let adminUsers = [];
-  let adminInvitations = [];
+  let adminUsers = Array.isArray(cachedSettings.adminUsers) ? cachedSettings.adminUsers : [];
+  let adminInvitations = Array.isArray(cachedSettings.adminInvitations) ? cachedSettings.adminInvitations : [];
+  let adminLoading = false;
   let adminError = '';
   let adminBusy = false;
+
+  function persistSettingsCache() {
+    setViewCache('cloud-settings', {
+      mcp,
+      mcpTokens,
+      mcpAudit,
+      sessions,
+      adminUsers,
+      adminInvitations,
+    });
+  }
 
   const desktopBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
     ? window.monosDesktop
@@ -270,7 +285,8 @@
       if (ocr.status === 'fulfilled' && ocr.value) ocrStatus = ocr.value;
       if (em.status === 'fulfilled' && em.value) emailCfg = { ...emailCfg, ...em.value };
       if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
-        const reg = await navigator.serviceWorker.getRegistration('/cloud-sw.js');
+        const reg = (await navigator.serviceWorker.getRegistration('/'))
+          || (await navigator.serviceWorker.getRegistration('/cloud-sw.js'));
         const sub = await reg?.pushManager?.getSubscription?.();
         pushSubscribed = Boolean(sub);
       }
@@ -434,7 +450,8 @@
     pushStatus = '';
     try {
       const runtime = getVaultRuntime();
-      const reg = await navigator.serviceWorker?.getRegistration?.('/cloud-sw.js');
+      const reg = (await navigator.serviceWorker?.getRegistration?.('/'))
+        || (await navigator.serviceWorker?.getRegistration?.('/cloud-sw.js'));
       if (!reg) throw new Error($locale === 'ru' ? 'Service worker не активен' : 'Service worker not registered');
       if (pushSubscribed) {
         const sub = await reg.pushManager.getSubscription();
@@ -794,12 +811,16 @@
   }
 
   async function loadSessions() {
+    if (sessions.length === 0) sessionsLoading = true;
     sessionsError = '';
     try {
       const data = await listSessions();
       sessions = Array.isArray(data?.sessions) ? data.sessions : [];
+      persistSettingsCache();
     } catch {
       sessionsError = $localizedText.cloud.settings.sessionsError;
+    } finally {
+      sessionsLoading = false;
     }
   }
 
@@ -840,13 +861,17 @@
 
   async function loadAdmin() {
     if (!isOwner) return;
+    if (adminUsers.length === 0 && adminInvitations.length === 0) adminLoading = true;
     adminError = '';
     try {
       const data = await listAdminUsers();
       adminUsers = Array.isArray(data?.users) ? data.users : [];
       adminInvitations = Array.isArray(data?.invitations) ? data.invitations : [];
+      persistSettingsCache();
     } catch {
       adminError = $localizedText.cloud.settings.adminError;
+    } finally {
+      adminLoading = false;
     }
   }
 
@@ -894,6 +919,7 @@
       else if (tokRes.status === 'rejected') mcpTokensError = cloudErrorText(tokRes.reason, $localizedText) || $localizedText.cloud.mcp.loadFailed;
       if (audRes.status === 'fulfilled' && audRes.value?.items) mcpAudit = audRes.value.items;
       else if (audRes.status === 'rejected') mcpAuditError = cloudErrorText(audRes.reason, $localizedText) || $localizedText.cloud.mcp.loadFailed;
+      persistSettingsCache();
     } finally {
       mcpAuditLoading = false;
     }
@@ -947,7 +973,7 @@
   }
 
   async function loadMcp() {
-    mcpStatus = 'loading';
+    if (mcpStatus !== 'ready') mcpStatus = 'loading';
     mcpError = '';
     try {
       const runtime = getVaultRuntime();
@@ -964,8 +990,9 @@
         updatedAt: data?.updatedAt ?? null,
       };
       mcpStatus = 'ready';
+      persistSettingsCache();
     } catch {
-      mcpStatus = 'error';
+      if (mcpStatus !== 'ready') mcpStatus = 'error';
     }
   }
 
@@ -1428,9 +1455,14 @@
             </div>
 
             {#if mcpStatus === 'loading'}
-              <div class="flex justify-center py-4"><Spinner size="sm" /></div>
+              <div class="flex min-h-24 items-center justify-center py-4"><Spinner size="sm" /></div>
             {:else if mcpStatus === 'error'}
-              <Notice tone="danger">{$localizedText.cloud.mcp.loadFailed}</Notice>
+              <div class="space-y-2">
+                <Notice tone="danger">{$localizedText.cloud.mcp.loadFailed}</Notice>
+                <div class="flex justify-end">
+                  <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => void loadMcp()}>{$localizedText.cloud.retry}</Button>
+                </div>
+              </div>
             {:else if mcpStatus === 'ready'}
               {#key mcpCheckboxNonce}
                 <Checkbox
@@ -1566,7 +1598,14 @@
                   </div>
                 {/if}
                 {#if mcpTokensError}
-                  <Notice tone="danger">{mcpTokensError}</Notice>
+                  <div class="space-y-2">
+                    <Notice tone="danger">{mcpTokensError}</Notice>
+                    <div class="flex justify-end">
+                      <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => void loadMcpTokensAndAudit()}>{$localizedText.cloud.retry}</Button>
+                    </div>
+                  </div>
+                {:else if mcpAuditLoading && mcpTokens.length === 0}
+                  <div class="flex justify-center py-2"><Spinner size="sm" /></div>
                 {:else if mcpTokens.length === 0}
                   <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.noTokens}</p>
                 {:else}
@@ -1618,7 +1657,14 @@
                   </Button>
                 </div>
                 {#if mcpAuditError}
-                  <Notice tone="danger">{mcpAuditError}</Notice>
+                  <div class="space-y-2">
+                    <Notice tone="danger">{mcpAuditError}</Notice>
+                    <div class="flex justify-end">
+                      <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => void loadMcpTokensAndAudit()}>{$localizedText.cloud.retry}</Button>
+                    </div>
+                  </div>
+                {:else if mcpAuditLoading && mcpAudit.length === 0}
+                  <div class="flex justify-center py-2"><Spinner size="sm" /></div>
                 {:else if mcpAudit.length === 0}
                   <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.auditEmpty}</p>
                 {:else}
@@ -1862,7 +1908,9 @@
                       </Button>
                     </div>
                   {/if}
-                  {#if sessions.length === 0 && !sessionsError}
+                  {#if sessionsLoading && sessions.length === 0}
+                    <div class="flex justify-center py-2"><Spinner size="sm" /></div>
+                  {:else if sessions.length === 0 && !sessionsError}
                     <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.sessionsEmpty}</p>
                   {:else if sessions.length > 0}
                     <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
@@ -1892,7 +1940,12 @@
                     <Notice tone="success">{sessionsStatus}</Notice>
                   {/if}
                   {#if sessionsError}
-                    <Notice tone="danger">{sessionsError}</Notice>
+                    <div class="space-y-2">
+                      <Notice tone="danger">{sessionsError}</Notice>
+                      <div class="flex justify-end">
+                        <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => void loadSessions()}>{$localizedText.cloud.retry}</Button>
+                      </div>
+                    </div>
                   {/if}
                 </div>
               {/if}
@@ -1953,7 +2006,9 @@
 
                     <div class="space-y-2">
                       <div class="text-xs font-semibold text-ink-soft">{$localizedText.cloud.settings.pendingInvites}</div>
-                      {#if adminInvitations.length === 0 && !adminError}
+                      {#if adminLoading && adminInvitations.length === 0 && adminUsers.length === 0}
+                        <div class="flex justify-center py-2"><Spinner size="sm" /></div>
+                      {:else if adminInvitations.length === 0 && !adminError}
                         <p class="text-xs text-ink-faint">{$localizedText.cloud.settings.noPendingInvites}</p>
                       {:else if adminInvitations.length > 0}
                         <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
@@ -2002,7 +2057,12 @@
                       </div>
                     {/if}
                     {#if adminError}
-                      <Notice tone="danger">{adminError}</Notice>
+                      <div class="space-y-2">
+                        <Notice tone="danger">{adminError}</Notice>
+                        <div class="flex justify-end">
+                          <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => void loadAdmin()}>{$localizedText.cloud.retry}</Button>
+                        </div>
+                      </div>
                     {/if}
                   </div>
                 {/if}

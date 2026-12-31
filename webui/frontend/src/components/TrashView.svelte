@@ -7,6 +7,7 @@
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
+  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   // The trash folder exists only in the desktop app's Finder: the page cannot open a folder in a browser.
   let isCloud = false;
   try {
@@ -20,12 +21,15 @@
 
   const dispatch = createEventDispatcher();
 
-  let notes = [];
-  let isLoading = true;
+  const cachedTrash = getViewCache('trash');
+  let notes = Array.isArray(cachedTrash) ? cachedTrash : [];
+  let isLoading = !Array.isArray(cachedTrash);
   let error = '';
+  let actionError = '';
   let busyPath = '';
   let pendingDelete = null;
   let readyDispatched = false;
+  let loadSeq = 0;
 
   function emitReady() {
     if (readyDispatched) return;
@@ -47,27 +51,35 @@
   }
 
   async function loadTrash() {
+    const seq = ++loadSeq;
     try {
-      isLoading = true;
+      if (notes.length === 0) isLoading = true;
       error = '';
-      notes = await loadTrashNotesRequest();
+      const loaded = await loadTrashNotesRequest();
+      if (seq !== loadSeq) return;
+      notes = loaded;
+      setViewCache('trash', loaded);
     } catch (err) {
-      error = err.message || $localizedText.trash.loadFailed;
+      if (seq === loadSeq) error = err.message || $localizedText.trash.loadFailed;
     } finally {
-      isLoading = false;
-      emitReady();
+      if (seq === loadSeq) {
+        isLoading = false;
+        emitReady();
+      }
     }
   }
 
   async function restore(note) {
     if (!note?.path || busyPath) return;
+    actionError = '';
     try {
       busyPath = note.path;
       const restored = await restoreNoteRequest(note.id ? note : note.path);
       notes = notes.filter((item) => item.path !== note.path);
+      setViewCache('trash', notes);
       dispatch('restored', restored);
     } catch (err) {
-      error = err.message || $localizedText.trash.restoreFailed;
+      actionError = err.message || $localizedText.trash.restoreFailed;
     } finally {
       busyPath = '';
     }
@@ -85,13 +97,15 @@
   async function deleteForever(note) {
     if (!note?.path) return;
     pendingDelete = null;
+    actionError = '';
     try {
       busyPath = note.path;
       await deleteFilePermanentlyRequest(note.id ? note : note.path);
       notes = notes.filter((item) => item.path !== note.path);
+      setViewCache('trash', notes);
       dispatch('deleted', note);
     } catch (err) {
-      error = err.message || $localizedText.trash.deleteFailed;
+      actionError = err.message || $localizedText.trash.deleteFailed;
     } finally {
       busyPath = '';
     }
@@ -122,11 +136,19 @@
       </div>
     </div>
 
+    {#if actionError}
+      <div role="alert" class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_12%,transparent)] px-4 py-3 text-sm text-[var(--red-text)]">
+        <span>{actionError}</span>
+        <Button variant="text" size="sm" type="button" on:click={() => { actionError = ''; }}>{$localizedText.modal.close}</Button>
+      </div>
+    {/if}
+
     {#if isLoading}
       <PageLoader label={$localizedText.trash.loading} />
-    {:else if error}
-      <div class="rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_12%,transparent)] px-4 py-3 text-sm text-[var(--red-text)]">
-        {error}
+    {:else if error && notes.length === 0}
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_12%,transparent)] px-4 py-3 text-sm text-[var(--red-text)]">
+        <span>{error}</span>
+        <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void loadTrash()}>{$localizedText.cloud.retry}</Button>
       </div>
     {:else if notes.length === 0}
       <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center">

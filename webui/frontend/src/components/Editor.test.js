@@ -538,7 +538,7 @@ test('Editor удаляет заметку', async () => {
   await tick();
 
   await waitFor(() => expect(deletedHandler).toHaveBeenCalledTimes(1));
-  expect(fetchMock).toHaveBeenCalledWith('/api/file?path=notes%2FInbox.md', { method: 'DELETE' });
+  expect(fetchMock).toHaveBeenCalledWith('/api/file?path=notes%2FInbox.md', expect.objectContaining({ method: 'DELETE' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(get(trashedNotice).notes).toEqual([{ path: 'notes/Inbox.md', name: 'Inbox', pinned: false }]);
   trashedNotice.set(null);

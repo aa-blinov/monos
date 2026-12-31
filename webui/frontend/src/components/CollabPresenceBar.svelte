@@ -1,16 +1,20 @@
 <script>
-  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab.js';
+  import { collabColorFor, collabDisplayName } from '../lib/cloud/collab-identity.js';
+  import { cloudSession } from '../lib/cloud/session.js';
   import { locale } from '../lib/strings.js';
 
   export let peers = [];
   export let status = '';
+  export let currentUserId = '';
 
+  $: selfId = currentUserId || $cloudSession?.user?.id || '';
+  $: otherPeers = selfId ? peers.filter((p) => p?.id !== selfId) : peers;
   $: isRu = $locale === 'ru';
   $: label = status === 'reconnecting' || status === 'connecting'
     ? (isRu ? 'Подключение…' : 'Connecting…')
     : status === 'disconnected'
       ? (isRu ? 'Нет связи' : 'Offline')
-      : (isRu ? `${peers.length} онлайн` : `${peers.length} online`);
+      : (isRu ? `${otherPeers.length} онлайн` : `${otherPeers.length} online`);
   $: statusColor = status === 'connected'
     ? 'var(--green)'
     : status === 'reconnecting' || status === 'connecting'
@@ -19,13 +23,13 @@
         ? 'var(--red)'
         : 'var(--text-tertiary)';
   $: showConnectionStatus = status === 'reconnecting' || status === 'connecting' || status === 'disconnected';
-  $: peerTooltip = peers.map((p) => p.email).filter(Boolean).join(', ');
+  $: peerTooltip = otherPeers.map((p) => p.email).filter(Boolean).join(', ');
   $: barTitle = peerTooltip ? `${label} (${peerTooltip})` : label;
-  $: visiblePeers = peers.slice(0, 4);
-  $: extraCount = Math.max(0, peers.length - visiblePeers.length);
+  $: visiblePeers = otherPeers.slice(0, 4);
+  $: extraCount = Math.max(0, otherPeers.length - visiblePeers.length);
 </script>
 
-{#if peers.length > 0 || status === 'reconnecting' || status === 'disconnected'}
+{#if otherPeers.length > 0 || status === 'reconnecting' || status === 'disconnected'}
   <div
     class="flex shrink-0 items-center gap-1.5"
     data-testid="collab-presence-bar"

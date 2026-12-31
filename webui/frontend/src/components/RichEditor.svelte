@@ -834,13 +834,18 @@
     return true;
   }
 
-  export function seedMarkdown(md, onDone = null) {
-    if (!editor || !collab?.doc || mountedCollabKey !== collab.roomKey) {
-      pendingSeed = { roomKey: collab?.roomKey || null, md: md || '', onDone };
+  export function seedMarkdown(md, onDone = null, roomKey = null) {
+    const expectedKey = roomKey || collab?.roomKey || null;
+    if (!editor || !collab?.doc || mountedCollabKey !== collab.roomKey || (expectedKey && expectedKey !== collab.roomKey)) {
+      pendingSeed = { roomKey: expectedKey, md: md || '', onDone };
       return false;
     }
     pendingSeed = null;
     return applySeedNow(md, onDone);
+  }
+
+  export function resetScroll() {
+    if (editorEl) editorEl.scrollTop = 0;
   }
 
   export function getSelectedText() {
@@ -1273,7 +1278,7 @@
     white-space: pre;
   }
   :global(.ProseMirror .editor-image-frame) { display: inline-flex; max-width: 100%; flex-direction: column; align-items: center; gap: var(--ui-space-field); margin: var(--ui-space-comfortable) 0; vertical-align: top; }
-  :global(.ProseMirror img.editor-image) { max-width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--border-subtle); }
+  :global(.ProseMirror img.editor-image) { max-width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--border-subtle); background: var(--bg-secondary); }
   :global(.ProseMirror .editor-image-caption) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 0.72em; line-height: 1.35; }
   :global(.ProseMirror .tableWrapper) { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; margin: var(--ui-space-comfortable) 0; }
   @media (max-width: 639px) {

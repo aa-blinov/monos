@@ -204,3 +204,41 @@ test('Cloud: fetchSearchPage отклоняется с capability_required до 
   await assert.rejects(async () => fetchSearchPage('test'), (err) => err?.code === 'capability_required');
   assert.equal(calls, 0, 'the wrapper fails closed before any fetch');
 });
+
+test('runSearch и loadMoreSearch принимают запрос с хвостовым пробелом и отменяют предыдущий запрос', async () => {
+  const signals = [];
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    signals.push(init.signal);
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    if (body.offset === 0) return jsonResponse(200, page([{ path: 'tag1.md' }], { hasMore: true, total: 2 }));
+    return jsonResponse(200, page([{ path: 'tag2.md' }], { hasMore: false, total: 2, offset: 1 }));
+  };
+  searchQuery.set('#plan ');
+  await runSearch('#plan ');
+  assert.deepEqual(get(searchResults).map((note) => note.path), ['tag1.md']);
+  await loadMoreSearch();
+  assert.deepEqual(get(searchResults).map((note) => note.path), ['tag1.md', 'tag2.md']);
+  assert.equal(bodies[0].query, '#plan');
+  assert.equal(bodies[1].query, '#plan');
+
+  let firstSignal = null;
+  let resolveFirst;
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.query === 'alpha') {
+      firstSignal = init.signal;
+      return new Promise((resolve) => { resolveFirst = resolve; });
+    }
+    return jsonResponse(200, page([{ path: 'beta.md' }]));
+  };
+  searchQuery.set('alpha');
+  const firstPromise = runSearch('alpha');
+  searchQuery.set('beta');
+  await runSearch('beta');
+  assert.equal(firstSignal?.aborted, true, 'superseded search aborts previous controller');
+  resolveFirst(jsonResponse(200, page([{ path: 'alpha.md' }])));
+  await firstPromise;
+  assert.deepEqual(get(searchResults).map((note) => note.path), ['beta.md']);
+});

@@ -74,9 +74,15 @@ export function createLoadLifecycle(deps) {
       try {
         if (previousFilePath && previousFilePath !== filePath) {
           const saved = await deps.savePendingLoadedFile(previousFilePath);
-          if (!saved || !isCurrentLoad(requestId, filePath)) return;
+          if (!saved || !isCurrentLoad(requestId, filePath)) {
+            if (!saved && isCurrentLoad(requestId, filePath)) deps.setFailedLoadPath(filePath);
+            return;
+          }
         }
-        deps.setIsLoading(true);
+        const syncSnapshot = typeof deps.peekSyncSnapshot === 'function'
+          ? deps.peekSyncSnapshot(current.ref ?? current)
+          : null;
+        if (!syncSnapshot) deps.setIsLoading(true);
         deps.setLockedConflictEntry(null);
         deps.setConflictCheckedFor(deps.isConflicted(filePath) ? filePath : null);
 
@@ -215,7 +221,14 @@ export function createLoadLifecycle(deps) {
           deps.setFileInfo(null);
           deps.setCurrentNoteColor('');
         }
-        deps.dispatchDeleted();
+        // Only treat 404/410 as deleted; transient 502/503/network errors must not eject the user.
+        if (error?.status === 404 || error?.status === 410) {
+          deps.dispatchDeleted();
+        } else if (typeof deps.onTransientLoadError === 'function') {
+          deps.onTransientLoadError(error);
+        } else {
+          deps.dispatchDeleted();
+        }
       } finally {
         // The last request ends loading even when the person already returned to an open note:
         // without clearing loadingFilePath the next click on that note loads nothing and the
@@ -306,8 +319,14 @@ export function createMetadataSaver(deps) {
   };
 
   async function save() {
+    deps.flushEditor?.();
     if (!deps.getCurrentFilePath() || !deps.getFileInfo() || !deps.hasMetadataChanges() || deps.inConflict()) return;
     cancel();
+    deps.cancelAutosave?.();
+    if (deps.isSaving?.()) {
+      timer = setTimeout(() => { void save(); }, 150);
+      return;
+    }
     // The due date is not passed: it already stands in the text, and its line is saved as it is.
     const nextContent = upsertFrontmatter(deps.getEditedContent(), {
       title: deps.getEditedTitle(),
@@ -324,6 +343,7 @@ export function createMetadataSaver(deps) {
       content: nextContent,
       base_version: deps.baseFor(filePath),
     };
+    deps.setSaving?.(true);
     try {
       const meta = await deps.saveFileMetadata(filePath, payload);
       if (deps.getCurrentFilePath() !== filePath) return;
@@ -356,6 +376,8 @@ export function createMetadataSaver(deps) {
         return;
       }
       deps.logError('Metadata save failed:', error);
+    } finally {
+      deps.setSaving?.(false);
     }
   }
 

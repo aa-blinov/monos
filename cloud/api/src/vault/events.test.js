@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVaultEventBus } from './events.js';
+import { createVaultEventBus, runWithEventClientId } from './events.js';
 
 test('vault event bus isolates users, caps listeners, and closes all streams', () => {
   const bus = createVaultEventBus({ maxPerUser: 2 });
@@ -28,4 +28,17 @@ test('vault event bus isolates users, caps listeners, and closes all streams', (
   bus.close();
   assert.equal(closed, 4);
   assert.equal(bus.listenerCount(), 0);
+});
+
+test('runWithEventClientId attaches clientId onto published vault events', () => {
+  const bus = createVaultEventBus();
+  const seen = [];
+  bus.subscribe('user-a', (e) => seen.push(e));
+  runWithEventClientId('tab-123', () => {
+    bus.publish('user-a', { kind: 'note_updated', noteId: 'n1' });
+  });
+  bus.publish('user-a', { kind: 'note_updated', noteId: 'n2' });
+  assert.equal(seen[0].clientId, 'tab-123');
+  assert.equal(seen[1].clientId, undefined);
+  bus.close();
 });
