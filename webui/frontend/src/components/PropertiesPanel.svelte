@@ -14,6 +14,6 @@
 
 <div use:focusAction role="dialog" aria-label={$localizedText.properties.title} data-testid="property-panel" data-panel="properties" class="{panelClass} sm:left-auto sm:right-0 sm:!w-96 max-h-[70vh] overflow-y-auto">
   <p class={labelClass}>{$localizedText.properties.title}</p>
-  <p class="mb-2 max-w-[16rem] text-[length:var(--text-whisper)] leading-relaxed text-[var(--text-tertiary)]">{$localizedText.properties.hint}</p>
+  <p class="mb-3 text-[length:var(--text-whisper)] leading-relaxed text-[var(--text-tertiary)]">{$localizedText.properties.hint}</p>
   <NoteProperties {filePath} {properties} on:changed />
 </div>

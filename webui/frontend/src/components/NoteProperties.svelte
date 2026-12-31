@@ -3,6 +3,7 @@
   import { localizedText } from '../lib/strings.js';
   import { flushOpenNote } from '../lib/note-refresh.js';
   import { Button, Checkbox, FieldControl, IconButton } from '@monos/ui';
+  import { X } from 'lucide-svelte';
   import { setPropertyRequest } from '../lib/editor-api.js';
   import {
     PROPERTY_TYPES,
@@ -112,12 +113,12 @@
   {#if properties.length === 0}
     <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.properties.empty}</p>
   {:else}
-    <ul class="space-y-2">
+    <ul class="space-y-1.5">
       {#each properties as property, index (property.key)}
-        <li class="flex min-w-0 items-center gap-2" data-testid="note-property">
-          <span class="w-24 shrink-0 truncate text-xs text-[var(--text-secondary)]" title={property.key}>{property.key}</span>
+        <li class="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)_5.5rem_1.75rem] items-center gap-1.5" data-testid="note-property">
+          <span class="truncate text-xs text-[var(--text-secondary)]" title={property.key}>{property.key}</span>
           {#if property.type === 'checkbox'}
-            <div class="flex flex-1 items-center">
+            <div class="flex h-7 items-center px-1">
               {#key checkboxNonce}
               <Checkbox
                 data-testid={`note-property-checkbox-${index}`}
@@ -129,21 +130,25 @@
             </div>
           {:else}
             <FieldControl
+              variant="boxed"
+              size="sm"
               type={propertyInputType(property.type)}
               value={propertyInputText(property)}
               disabled={busy}
               aria-label={property.key}
-              class="min-w-0 flex-1"
+              class="min-w-0 !px-2"
               on:change={(event) => saveValue(property, (event.detail ?? event).target.value)}
             />
           {/if}
           <FieldControl
             as="select"
+            variant="boxed"
+            size="sm"
             value={property.type}
             disabled={busy}
             aria-label={$localizedText.properties.type}
             options={typeOptions}
-            class="!w-auto shrink-0"
+            class="min-w-0 !px-2"
             on:change={(event) => changeType(property, (event.detail ?? event).target.value)}
           />
           <IconButton
@@ -151,67 +156,87 @@
             tooltipText=""
             label={$localizedText.properties.remove.replace('{name}', property.key)}
             disabled={busy}
-            class="shrink-0 px-1 text-sm text-[var(--text-tertiary)] hover:text-[var(--red-text)]"
+            class="inline-flex h-7 w-7 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--red-text)]"
             on:click={() => remove(property)}
-          >×</IconButton>
+          >
+            <X size="14" strokeWidth="1.7" aria-hidden="true" />
+          </IconButton>
         </li>
       {/each}
     </ul>
   {/if}
 
   <form class="space-y-2 border-t border-[var(--border-subtle)] pt-3" on:submit|preventDefault={add}>
-    <div class="flex items-center gap-2">
+    <div class="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-1.5">
       <FieldControl
+        variant="boxed"
+        size="sm"
         type="text"
         bind:value={newName}
         disabled={busy}
         placeholder={$localizedText.properties.name}
         aria-label={$localizedText.properties.name}
-        class="min-w-0 flex-1"
+        class="min-w-0 !px-2"
       />
       <FieldControl
         as="select"
+        variant="boxed"
+        size="sm"
         bind:value={newType}
         disabled={busy}
         aria-label={$localizedText.properties.type}
         options={typeOptions}
-        class="!w-auto shrink-0"
+        class="min-w-0 !px-2"
       />
     </div>
-    <div class="flex items-center gap-2">
+    <div>
       {#if newType === 'checkbox'}
-        <div class="flex flex-1 items-center gap-2 text-xs text-[var(--text-secondary)]">
+        <div class="flex h-7 items-center gap-2 px-1 text-xs text-[var(--text-secondary)]">
           <Checkbox bind:checked={newChecked} disabled={busy} />
           <span>{$localizedText.properties.value}</span>
         </div>
       {:else if newType === 'number'}
         <FieldControl
+          variant="boxed"
+          size="sm"
           type="number"
           bind:value={newText}
           disabled={busy}
           placeholder={$localizedText.properties.value}
           aria-label={$localizedText.properties.value}
-          class="min-w-0 flex-1"
+          class="w-full !px-2"
         />
       {:else if newType === 'date'}
         <FieldControl
+          variant="boxed"
+          size="sm"
           type="date"
           bind:value={newText}
           disabled={busy}
           aria-label={$localizedText.properties.value}
-          class="min-w-0 flex-1"
+          class="w-full !px-2"
         />
       {:else}
         <FieldControl
+          variant="boxed"
+          size="sm"
           type="text"
           bind:value={newText}
           disabled={busy}
           placeholder={$localizedText.properties.value}
           aria-label={$localizedText.properties.value}
-          class="min-w-0 flex-1"
+          class="w-full !px-2"
         />
       {/if}
-      <Button type="submit" variant="text" size="sm" disabled={busy || !newName.trim()}>{$localizedText.properties.add}</Button>
+    </div>
+    <div class="flex justify-end">
+      <Button
+        type="submit"
+        variant="secondary"
+        size="sm"
+        disabled={busy || !newName.trim()}
+        class="h-7 px-3 text-xs font-medium normal-case tracking-normal"
+      >{$localizedText.properties.add}</Button>
     </div>
   </form>
 
