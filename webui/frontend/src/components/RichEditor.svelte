@@ -23,7 +23,8 @@
   import { createMenuPlacementController, menuHeightOf, menuWidthOf } from '../lib/rich-editor-menu-placement.js';
   import { createEditorCallbacks, openSlashMenuSequence } from '../lib/rich-editor-callbacks.js';
   import { executeSlashCommandWith, selectWikiSuggestionWith } from '../lib/rich-editor-execute.js';
-  import { localizedText } from '../lib/strings.js';
+  import { localizedText, locale } from '../lib/strings.js';
+  import { Bold, Italic, Strikethrough, Code, Highlighter, Heading2, Link, MessageSquare } from 'lucide-svelte';
   import { externalLinkAt, setEmbedText, wikiLinksKey } from '../lib/richEditorExtras.js';
   import { commentHighlightsKey } from '../lib/richEditorExtensions.js';
   import { isOpenableUrl, wikiLinkAt, wikiLinkKey, wikiLinkStatus } from '../lib/wiki-link-decorations.js';
@@ -54,8 +55,72 @@
   export let collab = null;
   // Open comment quotes to highlight directly in the document body: [{ id, quote }].
   export let commentQuotes = [];
+  // Cloud mode can hide the static formatting row by default and expose a floating selection bubble bar instead.
+  export let showToolbar = true;
+  export let bubbleToolbar = false;
+  export let commentSelectionEnabled = false;
 
   const dispatch = createEventDispatcher();
+
+  let bubbleVisible = false;
+  let bubblePos = { left: 0, top: 0 };
+  let bubbleEl = null;
+
+  function updateBubbleBar() {
+    if (!editor || editor.isDestroyed || !surfaceEl || focus || slashMenuOpen || wikiSuggestionsOpen) {
+      bubbleVisible = false;
+      return;
+    }
+    const showFormat = bubbleToolbar && editable;
+    const showComment = commentSelectionEnabled;
+    if (!showFormat && !showComment) {
+      bubbleVisible = false;
+      return;
+    }
+    const { from, to, empty } = editor.state.selection;
+    if (empty || from === to || editor.isActive('codeBlock')) {
+      bubbleVisible = false;
+      return;
+    }
+    const selected = editor.state.doc.textBetween(from, to, ' ').trim();
+    if (!selected) {
+      bubbleVisible = false;
+      return;
+    }
+    try {
+      const rect = surfaceEl.getBoundingClientRect();
+      const start = editor.view.coordsAtPos(from);
+      const end = editor.view.coordsAtPos(to);
+      const barWidth = bubbleEl?.offsetWidth || (showFormat ? 260 : 140);
+      const half = barWidth / 2;
+      const centerX = ((start.left + end.left) / 2) - rect.left;
+      const left = Math.max(8, Math.min(Math.max(8, rect.width - barWidth - 8), centerX - half));
+      const above = Math.min(start.top, end.top) - rect.top - 44;
+      const top = above >= 8 ? above : Math.max(8, Math.max(start.bottom, end.bottom) - rect.top + 8);
+      bubblePos = { left: Math.round(left), top: Math.round(top) };
+      bubbleVisible = true;
+      tick().then(() => {
+        if (!bubbleVisible || !bubbleEl || !surfaceEl) return;
+        const nextRect = surfaceEl.getBoundingClientRect();
+        const measured = bubbleEl.offsetWidth || barWidth;
+        const adjustedLeft = Math.max(8, Math.min(Math.max(8, nextRect.width - measured - 8), centerX - (measured / 2)));
+        if (Math.abs(adjustedLeft - bubblePos.left) > 2) {
+          bubblePos = { ...bubblePos, left: Math.round(adjustedLeft) };
+        }
+      });
+    } catch {
+      bubbleVisible = false;
+    }
+  }
+
+  function commentFromBubble() {
+    const quote = getSelectedText();
+    if (!quote) return;
+    bubbleVisible = false;
+    dispatch('commentSelection', { quote });
+  }
+
+  $: if (focus || slashMenuOpen || wikiSuggestionsOpen) bubbleVisible = false;
 
   let editorEl;
   // The URL prompt's open state lives in the tested controller (lib/rich-editor-input.js);
@@ -284,10 +349,10 @@
       hasShell: Boolean(window.monosMenu?.openPath),
       collab,
       onUpdate: editorCallbacks.onUpdate,
-      onSelectionUpdate: editorCallbacks.onSelectionUpdate,
-      onTransaction: editorCallbacks.onTransaction,
-      onFocus: (...args) => { editorFocused = true; editorCallbacks.onFocus?.(...args); },
-      onBlur: (...args) => { editorFocused = false; editorCallbacks.onBlur?.(...args); },
+      onSelectionUpdate: (...args) => { editorCallbacks.onSelectionUpdate?.(...args); updateBubbleBar(); },
+      onTransaction: (...args) => { editorCallbacks.onTransaction?.(...args); updateBubbleBar(); },
+      onFocus: (...args) => { editorFocused = true; editorCallbacks.onFocus?.(...args); updateBubbleBar(); },
+      onBlur: (...args) => { editorFocused = false; bubbleVisible = false; editorCallbacks.onBlur?.(...args); },
     });
     editor.mount(editorEl);
     contentSync.bind(editor, content || '');
@@ -859,7 +924,7 @@
   />
 {/if}
 
-<svelte:window on:resize={() => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); }} />
+<svelte:window on:resize={() => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); }} />
 <div class="flex flex-col flex-1 min-h-0">
   <!-- Поиск по тексту заметки: поле, счётчик совпадений и шаги по ним. -->
   {#if findOpen}
@@ -873,7 +938,7 @@
     />
   {/if}
   <!-- Toolbar: one scrolling row on a phone, the everyday buttons plus "More tools" on a desktop -->
-  {#if !focus}
+  {#if !focus && showToolbar}
     <EditorToolbar
       {active}
       {canUndo}
@@ -894,6 +959,119 @@
     class="relative flex flex-col flex-1 min-h-0 overflow-hidden"
     data-testid="rich-editor-surface"
   >
+  {#if bubbleVisible && ((bubbleToolbar && editable) || commentSelectionEnabled)}
+    <div
+      bind:this={bubbleEl}
+      role="toolbar"
+      aria-label={$locale === 'ru' ? 'Форматирование выделения' : 'Selection formatting'}
+      data-testid="selection-bubble-bar"
+      class="absolute z-30 flex items-center gap-0.5 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 shadow-lg"
+      style={`left: ${bubblePos.left}px; top: ${bubblePos.top}px;`}
+    >
+      {#if bubbleToolbar && editable}
+        <button
+          type="button"
+          data-testid="bubble-bold"
+          aria-label={$localizedText.richEditor.bold}
+          title={$localizedText.richEditor.bold}
+          aria-pressed={active.bold}
+          on:mousedown|preventDefault
+          on:click={cmd('toggleBold')}
+          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.bold ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+        >
+          <Bold size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="bubble-italic"
+          aria-label={$localizedText.richEditor.italic}
+          title={$localizedText.richEditor.italic}
+          aria-pressed={active.italic}
+          on:mousedown|preventDefault
+          on:click={cmd('toggleItalic')}
+          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.italic ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+        >
+          <Italic size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="bubble-strike"
+          aria-label={$localizedText.richEditor.strikethrough}
+          title={$localizedText.richEditor.strikethrough}
+          aria-pressed={active.strike}
+          on:mousedown|preventDefault
+          on:click={cmd('toggleStrike')}
+          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.strike ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+        >
+          <Strikethrough size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="bubble-code"
+          aria-label={$localizedText.richEditor.inlineCode}
+          title={$localizedText.richEditor.inlineCode}
+          aria-pressed={active.code}
+          on:mousedown|preventDefault
+          on:click={cmd('toggleCode')}
+          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.code ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+        >
+          <Code size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="bubble-highlight"
+          aria-label={$localizedText.richEditor.highlight}
+          title={$localizedText.richEditor.highlight}
+          aria-pressed={active.highlight}
+          on:mousedown|preventDefault
+          on:click={cmd('toggleHighlight')}
+          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.highlight ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+        >
+          <Highlighter size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="bubble-h2"
+          aria-label={$localizedText.richEditor.heading2}
+          title={$localizedText.richEditor.heading2}
+          aria-pressed={active.heading === 2}
+          on:mousedown|preventDefault
+          on:click={cmd('toggleHeading', { level: 2 })}
+          class="inline-flex h-7 w-7 items-center justify-center rounded-ui transition {active.heading === 2 ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+        >
+          <Heading2 size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="bubble-link"
+          aria-label={$localizedText.richEditor.addLink}
+          title={$localizedText.richEditor.addLink}
+          on:mousedown|preventDefault
+          on:click={cmd('link')}
+          class="inline-flex h-7 w-7 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <Link size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+      {/if}
+      {#if bubbleToolbar && editable && commentSelectionEnabled}
+        <span class="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
+      {/if}
+      {#if commentSelectionEnabled}
+        <button
+          type="button"
+          data-testid="bubble-comment"
+          aria-label={$locale === 'ru' ? 'Комментировать' : 'Comment'}
+          title={$locale === 'ru' ? 'Комментировать' : 'Comment'}
+          on:mousedown|preventDefault
+          on:click={commentFromBubble}
+          class="inline-flex h-7 items-center gap-1 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <MessageSquare size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span>{$locale === 'ru' ? 'Комментировать' : 'Comment'}</span>
+        </button>
+      {/if}
+    </div>
+  {/if}
   {#if wikiLinkHere && !wikiSuggestionsOpen && !slashMenuOpen && ['found', 'missing', 'ambiguous', 'external'].includes(wikiLinkHere.status.kind)}
     <WikiLinkBar
       link={wikiLinkHere}
@@ -919,7 +1097,7 @@
     aria-multiline="true"
     tabindex="-1"
     data-testid="rich-editor-input"
-    on:scroll={(event) => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); dispatch('scrolled', { top: event.currentTarget.scrollTop, room: event.currentTarget.scrollHeight - event.currentTarget.clientHeight }); }}
+    on:scroll={(event) => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); dispatch('scrolled', { top: event.currentTarget.scrollTop, room: event.currentTarget.scrollHeight - event.currentTarget.clientHeight }); }}
     on:keydown|capture={handleEditorKeydown}
     on:keyup|capture={(event) => { handleEditorKeyup(event); if (wikiSuggestionsOpen && shouldRefreshWikiSuggestions(wikiSuggestionsOpen, event.key)) refreshWikiSuggestionsAfterDomUpdate(); }}
     on:input|capture={refreshWikiSuggestionsAfterDomUpdate}

@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, IconButton, Spinner } from '@monos/ui';
-  import { ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
+  import { ALargeSmall, ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
   import { createCollabSession } from '../lib/cloud/collab.js';
@@ -68,6 +68,7 @@
   let commentsRefreshTick = 0;
   let commentsQuote = '';
   let commentQuotes = [];
+  let sharedToolbarOpen = false;
   let highlightCommentId = '';
   let lastSyncedRoute = '';
   let routeSyncSeq = 0;
@@ -760,6 +761,18 @@
       <div class="flex-1"></div>
       {#if activeNote && activeContext}
         <CollabPresenceBar peers={collabPeers} status={collabStatus} />
+        {#if canEditActive}
+          <IconButton
+            bare
+            class="{navButtonClass} {sharedToolbarOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+            label={isRu ? 'Панель форматирования' : 'Formatting toolbar'}
+            aria-pressed={sharedToolbarOpen}
+            data-testid="shared-format-toolbar-toggle"
+            on:click={() => { sharedToolbarOpen = !sharedToolbarOpen; }}
+          >
+            <ALargeSmall class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          </IconButton>
+        {/if}
         <IconButton
           bare
           class={navButtonClass}
@@ -856,6 +869,9 @@
               bind:this={richEditor}
               content={editContent}
               editable={canEditActive}
+              showToolbar={canEditActive && sharedToolbarOpen}
+              bubbleToolbar={canEditActive}
+              commentSelectionEnabled={canCommentActive}
               collab={collabSession}
               {commentQuotes}
               notePath={activeNote.path}
@@ -867,6 +883,10 @@
               on:openNote={handleSharedWikiLink}
               on:commentQuoteClick={(event) => {
                 highlightCommentId = event.detail?.id || '';
+                commentsOpen = true;
+              }}
+              on:commentSelection={(event) => {
+                commentsQuote = event.detail?.quote || '';
                 commentsOpen = true;
               }}
               onUpdate={(md) => {

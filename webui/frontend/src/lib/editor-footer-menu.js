@@ -21,6 +21,7 @@
  * @param {boolean} [options.inConflict] history waits until the conflict is resolved
  * @param {boolean} [options.hasPath] a file-backed note exists to point at
  * @param {boolean} [options.rawMode]
+ * @param {boolean} [options.splitMode]
  * @param {boolean} [options.focusMode]
  * @param {boolean} [options.phone] below `sm`, where copy-path and reveal have no destination
  * @param {boolean} [options.canReveal] the desktop shell is present (`window.monosMenu.reveal`)
@@ -43,6 +44,7 @@ export function buildFooterMenuItems({
     History,
     Download,
     FileText,
+    Columns2,
     Copy,
     FolderOpen,
     Link2,
@@ -57,6 +59,7 @@ export function buildFooterMenuItems({
   inConflict = false,
   hasPath = false,
   rawMode = false,
+  splitMode = false,
   focusMode = false,
   phone = false,
   cloudMode = false,
@@ -66,7 +69,7 @@ export function buildFooterMenuItems({
   agentCommand,
 }) {
   return [
-    { value: 'pin', label: pinned ? text.pinUnpin : text.pinDo, icon: Pin, iconProps: { fill: pinned ? 'currentColor' : 'none' }, class: 'sm:hidden', testid: 'menu-pin' },
+    { value: 'pin', label: pinned ? text.pinUnpin : text.pinDo, icon: Pin, iconProps: { fill: pinned ? 'currentColor' : 'none' }, class: cloudMode ? '' : 'sm:hidden', testid: 'menu-pin' },
     !locked
       ? { value: 'favorite', label: favorite ? text.favoriteRemove : text.favoriteAdd, icon: Star, iconProps: { fill: favorite ? 'currentColor' : 'none' }, testid: 'menu-favorite' }
       : null,
@@ -87,6 +90,9 @@ export function buildFooterMenuItems({
     // The file itself has its own view, away from the reading mode: «Show file» is for seeing the exact
     // bytes, while «Text only» is a quiet place to read. They are not two names for the same choice.
     { value: 'raw', label: rawMode ? text.richMode : text.rawMode, icon: FileText, testid: 'toggle-raw-mode' },
+    cloudMode && hasPath && !inConflict && !locked && Columns2
+      ? { value: 'split', label: splitMode ? text.richMode : (text.splitMode || 'Split view'), icon: Columns2, testid: 'toggle-split-mode' }
+      : null,
     // The file itself: a person who wants to open the note in vim, or to check it with `cat`, asks
     // where it is. A phone has no Finder and nothing to paste a disk path into, so these two stay
     // on the computer.
@@ -136,6 +142,7 @@ export function pickFooterMenuAction(value) {
     case 'color': return { type: 'panel', panel: 'color' };
     case 'focus': return { type: 'focus' };
     case 'raw': return { type: 'raw' };
+    case 'split': return { type: 'split' };
     case 'history': return { type: 'history' };
     case 'copy-path': return { type: 'copy-path' };
     case 'reveal-file': return { type: 'reveal-file' };
@@ -169,6 +176,7 @@ export function runFooterMenuPick(value, actions) {
       break;
     case 'focus': actions.toggleFocus(); break;
     case 'raw': actions.flushEditor(); actions.toggleRaw(); break;
+    case 'split': actions.flushEditor(); actions.toggleSplit?.(); break;
     case 'history': actions.showHistory(); break;
     case 'copy-path': actions.copyPath(); break;
     case 'reveal-file': actions.revealFile(); break;

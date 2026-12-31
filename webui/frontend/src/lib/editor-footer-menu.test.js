@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildFooterMenuItems, pickFooterMenuAction, runFooterMenuPick, saveLineIsError, saveLineText } from './editor-footer-menu.js';
 
 const ICONS = Object.fromEntries(
-  ['Pin', 'Star', 'SlidersHorizontal', 'Palette', 'Lock', 'History', 'Download', 'FileText', 'Copy', 'FolderOpen', 'Link2', 'TerminalSquare', 'AgentIcon', 'Focus', 'Trash2']
+  ['Pin', 'Star', 'SlidersHorizontal', 'Palette', 'Lock', 'History', 'Download', 'FileText', 'Columns2', 'Copy', 'FolderOpen', 'Link2', 'TerminalSquare', 'AgentIcon', 'Focus', 'Trash2']
     .map((name) => [name, name]),
 );
 
@@ -11,7 +11,7 @@ const TEXT = {
   pinUnpin: 'Unpin', pinDo: 'Pin',
   favoriteRemove: 'Remove favorite', favoriteAdd: 'Favorite',
   noteColor: 'Color', lockMenu: 'Lock', history: 'History',
-  exportLabel: 'Export', richMode: 'Rich', rawMode: 'Raw',
+  exportLabel: 'Export', richMode: 'Rich', rawMode: 'Raw', splitMode: 'Split view',
   copyFilePath: 'Copy path', showFileInFinder: 'Reveal',
   localNavigation: 'Links', focusOff: 'Focus off', focusOn: 'Focus on',
   moveToTrash: 'Trash',
@@ -104,6 +104,30 @@ test('конфликт прячет историю; без файла — ист
     assert.equal(byValue(noPath, value), undefined, value);
   }
   assert.ok(byValue(noPath, 'export'));
+});
+
+test('cloudMode: pin доступен на десктопе, split появляется и переключает подпись', () => {
+  const items = build({ cloudMode: true, hasPath: true, splitMode: false });
+  assert.equal(byValue(items, 'pin').class, '');
+  assert.equal(byValue(items, 'split').label, 'Split view');
+  assert.equal(byValue(items, 'split').icon, 'Columns2');
+  assert.equal(byValue(items, 'split').testid, 'toggle-split-mode');
+
+  const active = build({ cloudMode: true, hasPath: true, splitMode: true });
+  assert.equal(byValue(active, 'split').label, 'Rich');
+
+  assert.equal(byValue(build({ cloudMode: false, hasPath: true }), 'split'), undefined);
+  assert.equal(byValue(build({ cloudMode: true, hasPath: true, inConflict: true }), 'split'), undefined);
+  assert.equal(byValue(build({ cloudMode: true, hasPath: true, locked: true }), 'split'), undefined);
+
+  const calls = [];
+  const routed = runFooterMenuPick('split', {
+    closeMenu: () => calls.push('closeMenu'),
+    flushEditor: () => calls.push('flushEditor'),
+    toggleSplit: () => calls.push('toggleSplit'),
+  });
+  assert.deepEqual(routed, { type: 'split' });
+  assert.deepEqual(calls, ['closeMenu', 'flushEditor', 'toggleSplit']);
 });
 
 test('cloudMode использует copyNotePath вместо copyFilePath при наличии строки', () => {

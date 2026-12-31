@@ -3,8 +3,8 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ArrowLeft, Maximize2, Menu, MessageSquare, PanelLeft, PanelRightClose, PanelRightOpen } from 'lucide-svelte';
-  import { Button, FieldControl, IconButton } from '@monos/ui';
+  import { ALargeSmall, ArrowLeft, CalendarDays, ChevronDown, Folder, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Tag } from 'lucide-svelte';
+  import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -63,6 +63,35 @@
   export let onOpenSettings = () => {};
   export let onOpenInbox = () => {};
   export let showCloudAccount = true;
+  // Cloud-only clean editor props: formatting toolbar toggle, clickable folder breadcrumb, inline
+  // property chips, quiet save line, and top-right «…» menu with downward panels.
+  export let formatToolbarOpen = false;
+  export let onToggleFormatToolbar = () => {};
+  export let showFormatToolbarToggle = false;
+  export let folderAvailable = false;
+  export let folderLabel = '';
+  export let tags = [];
+  export let tagsLabel = '';
+  export let dueLabel = '';
+  export let dueText = '';
+  export let dueStatus = 'none';
+  export let relatedCount = 0;
+  export let pinnedNow = false;
+  export let onTogglePin = () => {};
+  export let saveLine = '';
+  export let saveFailed = false;
+  export let saveError = false;
+  export let onRetrySave = () => {};
+  export let openPanel = null;
+  export let togglePanel = () => {};
+  export let menuItems = [];
+  export let moreOpen = false;
+  export let onMenuPick = () => {};
+  export let loading = false;
+  export let inConflict = false;
+  export let triggers = {};
+  $: visibleTags = Array.isArray(tags) ? tags.slice(0, 4) : [];
+  $: extraTagCount = Array.isArray(tags) && tags.length > 4 ? tags.length - 4 : 0;
   let titleFocused = false;
   let titleInput = null;
   let titleWrap = null;
@@ -126,13 +155,16 @@
 
 <!-- The note's own header is the only bar above it: back, the sidebar and the trash share a row with the
      folder path, so the text starts high and the note's colour covers one block, not two. -->
-<header class="relative isolate overflow-hidden px-4 pb-2 lg:px-12 lg:pb-3 space-y-1 lg:space-y-2 short:pb-0 short:space-y-0">
+<header class="relative isolate z-20 px-4 pb-2 lg:px-12 lg:pb-3 space-y-1 lg:space-y-2 short:pb-0 short:space-y-0">
   <!-- The note's colour, set by the editor: the same tint and glow its card has on the board. `!mt-0`: the
-       header's vertical spacing must not push these layers down from its top edge. -->
-  <span class="pointer-events-none absolute inset-0 -z-10 !mt-0 bg-[var(--note-header-tint,transparent)]" aria-hidden="true"></span>
-  <!-- A radial gradient rather than a blurred circle: in a short, wide header a blurred circle is cut by the
-       edges and shows a band; the gradient fades out on its own. -->
-  <span class="pointer-events-none absolute inset-0 -z-10 !mt-0" style="background: radial-gradient(ellipse 45% 160% at 100% 0%, var(--note-header-glow, transparent), transparent 70%);" aria-hidden="true"></span>
+       header's vertical spacing must not push these layers down from its top edge. The tint wrapper keeps
+       overflow-hidden so downward dropdown panels can escape the header bounds. -->
+  <div class="pointer-events-none absolute inset-0 -z-10 !mt-0 overflow-hidden" aria-hidden="true">
+    <span class="absolute inset-0 bg-[var(--note-header-tint,transparent)]"></span>
+    <!-- A radial gradient rather than a blurred circle: in a short, wide header a blurred circle is cut by the
+         edges and shows a band; the gradient fades out on its own. -->
+    <span class="absolute inset-0" style="background: radial-gradient(ellipse 45% 160% at 100% 0%, var(--note-header-glow, transparent), transparent 70%);"></span>
+  </div>
   <!-- The bar row matches the app header: 56px tall, its icons 16px from the edges, wherever the text column sits. -->
   <div
     class="window-drag-bar window-top-row window-editor-bar !mt-0 flex min-h-14 min-w-0 items-center gap-1 short:min-h-11"
@@ -152,6 +184,38 @@
     </IconButton>
     {#if folded}
       <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>
+    {:else if isCloud && folderAvailable && currentFile && !inConflict}
+      <div class="relative ml-2 flex min-w-0 flex-1 items-center" data-panel-anchor="category" inert={loading || undefined}>
+        <button
+          type="button"
+          bind:this={triggers.category}
+          data-testid="property-category-button"
+          aria-haspopup="dialog"
+          aria-expanded={openPanel === 'category'}
+          aria-label={`${$localizedText.editor.propertyCategory}: ${folderLabel || $localizedText.editor.noFolder}`}
+          on:click={() => togglePanel('category')}
+          class="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'category' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+        >
+          {#if breadcrumbParts.length === 0}
+            <Folder size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+            <span class="truncate">{folderLabel || $localizedText.editor.noFolder}</span>
+          {:else}
+            {#if breadcrumbParts.length > 1}
+              <span class="sm:hidden" aria-hidden="true">…&nbsp;/</span>
+            {/if}
+            {#each breadcrumbParts as part, index}
+              {#if index > 0}
+                <span aria-hidden="true" class="max-sm:hidden">/</span>
+              {/if}
+              <span class="max-w-[12rem] truncate {index < breadcrumbParts.length - 1 ? 'max-sm:hidden' : ''}">{part.name}</span>
+            {/each}
+          {/if}
+          <ChevronDown size="12" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
+        </button>
+        {#if openPanel === 'category'}
+          <slot name="category" />
+        {/if}
+      </div>
     {:else}
       <div class="ml-2 flex min-w-0 flex-1 items-center gap-1 text-xs normal-case tracking-normal text-[var(--text-tertiary)]">
         <!-- On a phone only the folder the note lies in stays: three parts cut at both ends ("BA… / DIGITAL NOMAD RESID…")
@@ -167,9 +231,17 @@
         {/each}
       </div>
     {/if}
+    {#if isCloud && !focusMode && saveLine}
+      <div class="hidden shrink-0 items-center gap-1.5 md:flex" data-testid="save-line" role="status">
+        <span class="max-w-[14rem] truncate text-xs {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'}">{saveLine}</span>
+        {#if saveFailed}
+          <Button variant="text" size="sm" class="shrink-0 font-normal normal-case" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>
+        {/if}
+      </div>
+    {/if}
     {#if focusMode}
       <Button variant="text" size="sm" data-testid="exit-focus" on:click={onExitFocus}>{$localizedText.editor.focusOff} <span class="normal-case text-[var(--text-tertiary)]">Esc</span></Button>
-    {:else}
+    {:else if !isCloud}
       <IconButton
         bare
         on:click={onEnterFocus}
@@ -183,7 +255,7 @@
     {/if}
     <!-- The right column is opened and closed from here: the note's actions sit at one end of one row,
          and the line under the title stays a sentence. -->
-    {#if sourceAvailable && !focusMode}
+    {#if !isCloud && sourceAvailable && !focusMode}
       <Button
         variant="text"
         size="sm"
@@ -200,6 +272,18 @@
         class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'ui-selected' : ''}"
         on:click={onToggleSource}
       >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
+    {/if}
+    {#if isCloud && !focusMode && showFormatToolbarToggle}
+      <IconButton
+        bare
+        on:click={onToggleFormatToolbar}
+        class="{navButtonClass} {formatToolbarOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+        label={$locale === 'ru' ? 'Панель форматирования' : 'Formatting toolbar'}
+        aria-pressed={formatToolbarOpen}
+        data-testid="format-toolbar-toggle"
+      >
+        <ALargeSmall class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+      </IconButton>
     {/if}
     {#if isCloud && !focusMode && collabPeers.length > 0}
       <CollabPresenceBar peers={collabPeers} status={collabStatus} />
@@ -234,6 +318,49 @@
           <PanelRightOpen class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
         {/if}
       </IconButton>
+    {/if}
+    {#if isCloud && !focusMode && menuItems.length > 0}
+      <div class="relative" data-footer-more data-panel-anchor="lock" inert={loading || undefined}>
+        <DropdownMenu
+          bind:open={moreOpen}
+          items={menuItems}
+          label={$localizedText.editor.moreActions}
+          placement="bottom"
+          align="end"
+          width="auto"
+          menuTestid="editor-more-menu"
+          on:select={(event) => onMenuPick(event.detail.value)}
+        >
+          <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
+            <IconButton
+              bare
+              {...triggerProps}
+              type="button"
+              data-testid="editor-more"
+              class="{navButtonClass} {open ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+              label={$localizedText.editor.moreActions}
+              on:click={toggle}
+            >
+              <MoreHorizontal class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+            </IconButton>
+          </svelte:fragment>
+        </DropdownMenu>
+        {#if openPanel === 'lock'}
+          <slot name="lock" />
+        {/if}
+        {#if openPanel === 'share'}
+          <slot name="share" />
+        {/if}
+        {#if openPanel === 'properties'}
+          <slot name="properties" />
+        {/if}
+        {#if openPanel === 'export'}
+          <slot name="export" />
+        {/if}
+        {#if openPanel === 'color'}
+          <slot name="color" />
+        {/if}
+      </div>
     {/if}
     {#if isCloud && showCloudAccount && !focusMode && $cloudSession.user}
       <CloudSessionBar
@@ -318,6 +445,95 @@
               <span class="tabular-nums">
                 {$localizedText.editorHeader.taskProgress.label(taskProgress.done, taskProgress.total)}
               </span>
+            </span>
+          {/if}
+        </div>
+      {/if}
+      {#if isCloud && currentFile && !inConflict && !focusMode}
+        <div class="mt-2 flex flex-wrap items-center gap-2 short:hidden" data-testid="note-properties" inert={loading || undefined}>
+          <div class="relative" data-panel-anchor="tags">
+            <button
+              type="button"
+              data-testid="property-tags-button"
+              aria-haspopup="dialog"
+              aria-expanded={openPanel === 'tags'}
+              aria-label={tagsLabel || $localizedText.editor.footer.tags}
+              on:click={() => togglePanel('tags')}
+              class="inline-flex min-h-6 max-w-full flex-wrap items-center gap-1 rounded-ui px-2 py-0.5 text-xs transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : visibleTags.length > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}"
+            >
+              <Tag size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+              {#if visibleTags.length > 0}
+                {#each visibleTags as tag (tag)}
+                  <span class="rounded-ui bg-[var(--bg-secondary)] px-1.5 text-[length:var(--text-whisper)] text-[var(--text-secondary)]">#{tag}</span>
+                {/each}
+                {#if extraTagCount > 0}
+                  <span class="tabular-nums text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">+{extraTagCount}</span>
+                {/if}
+              {:else}
+                <span>{$localizedText.editor.footer.tags}</span>
+              {/if}
+            </button>
+            {#if openPanel === 'tags'}
+              <slot name="tags" />
+            {/if}
+          </div>
+          <div class="relative" data-panel-anchor="due">
+            <button
+              type="button"
+              data-testid="property-due-button"
+              aria-haspopup="dialog"
+              aria-expanded={openPanel === 'due'}
+              aria-label={dueLabel || $localizedText.editor.footer.due}
+              on:click={() => togglePanel('due')}
+              class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : dueText ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]'}"
+            >
+              <CalendarDays size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+              <span>{dueText || $localizedText.editor.footer.due}</span>
+            </button>
+            {#if openPanel === 'due'}
+              <slot name="due" />
+            {/if}
+          </div>
+          {#if relatedCount > 0}
+            <div class="relative" data-panel-anchor="related">
+              <button
+                type="button"
+                bind:this={triggers.related}
+                data-testid="property-related-button"
+                aria-haspopup="dialog"
+                aria-expanded={openPanel === 'related'}
+                aria-label={`${$localizedText.editor.localNavigation}: ${relatedCount}`}
+                on:click={() => togglePanel('related')}
+                class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'related' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+              >
+                <Link2 size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                <span>{$localizedText.editor.localNavigation}</span>
+                <span class="tabular-nums text-[var(--text-tertiary)]">{relatedCount}</span>
+              </button>
+              {#if openPanel === 'related'}
+                <slot name="related" />
+              {/if}
+            </div>
+          {/if}
+          {#if pinnedNow}
+            <button
+              type="button"
+              data-testid="property-pin"
+              aria-pressed={pinnedNow}
+              aria-label={$localizedText.editor.pinUnpin}
+              on:click={onTogglePin}
+              class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <Pin size="12" strokeWidth="1.7" fill="currentColor" class="shrink-0 text-[var(--monos-cta)]" aria-hidden="true" />
+              <span>{$localizedText.editor.pinUnpin}</span>
+            </button>
+          {/if}
+          {#if saveError && saveLine}
+            <span class="inline-flex items-center gap-1.5 text-xs text-[var(--red-text)] md:hidden" role="status">
+              <span>{saveLine}</span>
+              {#if saveFailed}
+                <Button variant="text" size="sm" class="shrink-0 font-normal normal-case" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>
+              {/if}
             </span>
           {/if}
         </div>

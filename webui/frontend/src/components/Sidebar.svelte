@@ -65,6 +65,8 @@
   let workspaceMoreExpanded = false;
   let lastCurrentPlace = currentPlace;
   const WORKSPACE_MORE_PLACES = new Set([
+    'openMap',
+    'openTags',
     'openFavorites',
     'openAttachments',
     'openProperties',
@@ -1807,34 +1809,6 @@
                 </div>
               {/if}
               <SidebarItem
-                active={currentPlace === 'openMap'}
-                data-testid="open-map"
-                on:click={() => {
-                  dispatch('openMap');
-                  if (mobile) dispatch('toggleSidebar');
-                }}
-                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
-              >
-                <svelte:fragment slot="icon">
-                  <Waypoints size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                </svelte:fragment>
-                <span class="truncate">{$localizedText.map.sidebar}</span>
-              </SidebarItem>
-              <SidebarItem
-                active={currentPlace === 'openTags'}
-                data-testid="open-tags"
-                on:click={() => {
-                  dispatch('openTags');
-                  if (mobile) dispatch('toggleSidebar');
-                }}
-                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
-              >
-                <svelte:fragment slot="icon">
-                  <Icon.Hash size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                </svelte:fragment>
-                <span class="truncate">{$localizedText.tags.title}</span>
-              </SidebarItem>
-              <SidebarItem
                 data-testid="cloud-workspace-more"
                 aria-expanded={workspaceMoreExpanded}
                 aria-controls="cloud-workspace-more-list"
@@ -1848,6 +1822,34 @@
               </SidebarItem>
               {#if workspaceMoreExpanded}
                 <div id="cloud-workspace-more-list" data-testid="cloud-workspace-more-list" class="space-y-0.5 pl-4">
+                  <SidebarItem
+                    active={currentPlace === 'openMap'}
+                    data-testid="open-map"
+                    on:click={() => {
+                      dispatch('openMap');
+                      if (mobile) dispatch('toggleSidebar');
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <Waypoints size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate">{$localizedText.map.sidebar}</span>
+                  </SidebarItem>
+                  <SidebarItem
+                    active={currentPlace === 'openTags'}
+                    data-testid="open-tags"
+                    on:click={() => {
+                      dispatch('openTags');
+                      if (mobile) dispatch('toggleSidebar');
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <Icon.Hash size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate">{$localizedText.tags.title}</span>
+                  </SidebarItem>
                   <SidebarItem
                     active={currentPlace === 'openFavorites'}
                     data-testid="open-favorites"

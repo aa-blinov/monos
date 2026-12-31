@@ -92,7 +92,7 @@
   import ConflictNoteView from './ConflictNoteView.svelte';
   import ConflictDeletedView from './ConflictDeletedView.svelte';
   import LockedConflictView from './LockedConflictView.svelte';
-  import { Copy, Download, Folder, FolderOpen, History, Link2, Lock, Palette, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
+  import { Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, Palette, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
   import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import LockedNote from './LockedNote.svelte';
@@ -164,6 +164,7 @@
   let rawMode = $noteMode === 'source';
   let splitMode = $noteMode === 'split';
   let splitPreviewEl = null;
+  let formatToolbarOpen = false;
   // A note with raw HTML opens as source text: the visual editor would save its tags as `&lt;div&gt;`. The mode the
   // person had chosen comes back when the next note has no HTML; choosing a mode by hand ends the automatic one.
   let rawForHtml = false;
@@ -264,10 +265,10 @@
       return;
     }
     if (outlineColumnShown) {
-      outlineHidden.set(true);
+      if (localMode) outlineHidden.set(true);
       outlineRevealed = false;
     } else {
-      outlineHidden.set(false);
+      if (localMode) outlineHidden.set(false);
       outlineRevealed = true;
     }
   }
@@ -307,6 +308,7 @@
   const CLOUD_MENU_CAPABILITIES = {
     pin: null,
     raw: null,
+    split: 'notes.update',
     focus: null,
     'copy-path': null,
     favorite: 'favorites',
@@ -341,13 +343,14 @@
     propertiesTitle: $localizedText.properties.title,
     terminalLabel: $localizedText.terminal.open,
     askAgentLabel: $localizedText.terminal.askAboutNote,
-    icons: { Pin, Star, SlidersHorizontal, Palette, Lock, Share2, History, Download, FileText, Copy, FolderOpen, Link2, TerminalSquare, AgentIcon, Focus, Trash2 },
+    icons: { Pin, Star, SlidersHorizontal, Palette, Lock, Share2, History, Download, FileText, Columns2, Copy, FolderOpen, Link2, TerminalSquare, AgentIcon, Focus, Trash2 },
     pinned: pinnedNow,
     favorite: favoriteNow,
     locked: Boolean(fileInfo?.locked),
     inConflict,
     hasPath: Boolean(loadedFilePath),
     rawMode,
+    splitMode,
     focusMode,
     phone: footerPhone,
     cloudMode: !localMode,
@@ -381,6 +384,7 @@
       toggleFocus: () => setFocusMode(!focusMode),
       flushEditor: flushEditorMarkdown,
       toggleRaw: () => chooseRawMode(!rawMode),
+      toggleSplit: () => chooseSplitMode(!splitMode),
       showHistory: () => { if (can('history')) { showHistory = true; historyNote = visibleFile; } },
       copyPath: () => void copyFilePath(),
       revealFile: () => { if (localMode) window.monosMenu?.reveal?.(loadedFilePath); },
@@ -445,9 +449,12 @@
   onMount(() => { if (can('localGit')) void refreshGitState(); });
   $: headingCount = extractOutline(splitFrontmatter(editedContent).body).length;
   // Asked for on this note with the button: shown even with few headings, until the next note opens.
+  // In Cloud mode the outline stays hidden by default to keep the reading canvas calm.
   let outlineRevealed = false;
   $: if (currentFile?.path) outlineRevealed = false;
-  $: outlineColumnShown = outlineRevealed || (!$outlineHidden && headingCount >= OUTLINE_MIN_HEADINGS);
+  $: outlineColumnShown = localMode
+    ? (outlineRevealed || (!$outlineHidden && headingCount >= OUTLINE_MIN_HEADINGS))
+    : outlineRevealed;
   $: outlineCollapsed = !outlineColumnShown;
   // The native menu draws its checkmarks from this.
   $: updateMenuState({ hasNote: Boolean(currentFile?.path), editable: !lockedFilePath && !inConflict, focus: focusMode, outline: outlineColumnShown || outlineOpen, noteId: currentFile?.id || '', notePath: currentFile?.path || '', noteTitle: title || currentFile?.name || '' });
@@ -950,6 +957,8 @@
 
   // Окошко над нижней панелью. На телефоне это широкая шторка над той же панелью.
   const panelClass = 'mobile-property-panel absolute bottom-full left-0 z-30 mb-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:w-auto';
+  const cloudPanelClass = 'mobile-property-panel absolute top-full left-0 sm:!left-0 sm:!right-auto z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
+  const cloudRightPanelClass = 'mobile-property-panel absolute top-full right-0 z-30 mt-2 w-72 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-auto max-sm:mt-0 max-sm:w-auto';
   const panelLabelClass = 'mb-2 text-[length:var(--text-whisper)] font-bold uppercase tracking-[0.2em] text-[var(--text-tertiary)]';
   function richEditorBody(noteContent) {
     return splitFrontmatter(noteContent).body;
@@ -2139,7 +2148,157 @@
     onTitleInput={() => { titleTouched = true; }}
     onCommitTitle={commitTitle}
     onFinishTitle={finishTitle}
-  />
+    formatToolbarOpen={formatToolbarOpen}
+    onToggleFormatToolbar={() => { formatToolbarOpen = !formatToolbarOpen; }}
+    showFormatToolbarToggle={!rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
+    folderAvailable={can('notes.move')}
+    folderLabel={currentFolderLabel}
+    tags={editableTags}
+    tagsLabel={tagsLabel}
+    dueLabel={dueFieldLabel}
+    dueText={dueDate ? dueLabelOf : ''}
+    dueStatus={dueStatusOf}
+    relatedCount={relatedCount}
+    pinnedNow={pinnedNow}
+    onTogglePin={togglePinned}
+    saveLine={saveLine}
+    saveFailed={saveFailed}
+    saveError={saveMessageIsError}
+    onRetrySave={saveContent}
+    openPanel={propertyPanel}
+    togglePanel={togglePropertyPanel}
+    menuItems={footerMenuItems}
+    bind:moreOpen={footerMoreOpen}
+    onMenuPick={footerMenuPick}
+    loading={isLoading}
+    {inConflict}
+    triggers={propertyTriggers}
+  >
+    <svelte:fragment slot="category">
+      {#if !localMode && can('notes.move')}
+        <CategoryPanel
+          value={currentFolderLabel}
+          suggestions={folderOptions}
+          panelClass={cloudPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:open={loadFolderOptions}
+          on:commit={moveToFolder}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="tags">
+      {#if !localMode}
+        <NoteTagsPanel
+          bind:tags={editableTags}
+          suggestions={knownTags}
+          panelClass={cloudPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:change={saveMetadataFields}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="due">
+      {#if !localMode}
+        <DuePanel
+          bind:value={dueText}
+          bind:inputEl={dueTextInput}
+          invalid={dueInvalid}
+          date={dueDate}
+          status={dueStatusOf}
+          label={dueLabelOf}
+          panelClass={cloudPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:clear={clearDue}
+          on:pick={(event) => setDueIso(event.detail)}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="related">
+      {#if !localMode && can('links.resolve')}
+        <RelatedPanel
+          items={relatedList}
+          missing={neighborhood.missing}
+          graph={graphLayout}
+          mentions={unlinkedMentions}
+          mentionFailed={linkMentionFailed}
+          panelClass={cloudPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
+          on:linkmention={(event) => linkMention(event.detail)}
+          on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="color">
+      {#if !localMode && can('notes.color')}
+        <ColorPanel
+          value={currentNoteColor}
+          options={colorOptions}
+          saving={isColorSaving}
+          panelClass={cloudRightPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:pick={(event) => setNoteColor(event.detail)}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="lock">
+      {#if !localMode && can('locks')}
+        <LockPanel
+          filePath={loadedFilePath}
+          locked={Boolean(fileInfo?.locked)}
+          unlocked={Boolean(fileInfo?.unlocked)}
+          panelClass={cloudRightPanelClass}
+          focusAction={focusFirstControl}
+          on:changed={() => loadFile()}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="properties">
+      {#if !localMode && can('notes.properties')}
+        <PropertiesPanel
+          filePath={loadedFilePath}
+          properties={customProperties}
+          panelClass={cloudRightPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:changed={() => { propertiesChanged.update((n) => n + 1); loadFile(); }}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="export">
+      {#if !localMode && can('export')}
+        <ExportPanel
+          formats={exportFormats}
+          exporting={exporting}
+          error={exportError}
+          panelClass={cloudRightPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:pick={(event) => exportNote(event.detail)}
+        />
+      {/if}
+    </svelte:fragment>
+    <svelte:fragment slot="share">
+      {#if !localMode && !fileInfo?.locked}
+        <SharePanel
+          noteId={currentFile?.id || loadedRef?.id || ''}
+          folderPath={currentFolder}
+          panelClass={cloudRightPanelClass}
+          labelClass={panelLabelClass}
+          focusAction={focusFirstControl}
+          on:openFolderShare={(e) => {
+            propertyPanels.reset();
+            dispatch('openFolderShare', e.detail);
+          }}
+        />
+      {/if}
+    </svelte:fragment>
+  </EditorHeader>
 
   <!-- After the header in the DOM, although it paints over everything (absolute, z-40): the header carries
        the page's H1 (the note title), and the locked heading inside the overlay is an H2 under it. Before the
@@ -2301,6 +2460,9 @@
           collab={collabSession}
           {commentQuotes}
           focus={focusMode}
+          showToolbar={localMode ? true : formatToolbarOpen}
+          bubbleToolbar={!localMode}
+          commentSelectionEnabled={showCommentsButton}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
           notePath={visibleFile?.path}
           linksResolve={can('links.resolve')}
@@ -2323,6 +2485,10 @@
           on:openFailed={(event) => showToast(event.detail.text)}
           on:commentQuoteClick={(event) => {
             highlightCommentId = event.detail?.id || '';
+            commentsOpen = true;
+          }}
+          on:commentSelection={(event) => {
+            commentsQuote = event.detail?.quote || '';
             commentsOpen = true;
           }}
         />
@@ -2355,7 +2521,7 @@
     </div>
   {/if}
 
-  {#if displayedFile && !displayedFile.isDir && !focusMode}
+  {#if localMode && displayedFile && !displayedFile.isDir && !focusMode}
     <!-- Нижняя панель: свойства заметки открываются окошками над ней, поэтому текст
          не сдвигается. Во время загрузки следующей заметки панель inert: её контролы
          относятся к запрошенной заметке, а текст ещё от прежней. -->
