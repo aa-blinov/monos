@@ -27,8 +27,10 @@
   import SplitMarkdownPreview from './SplitMarkdownPreview.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
   import { createCollabSession } from '../lib/cloud/collab.js';
+  import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
   import { cloudSession } from '../lib/cloud/session.js';
-  import { Button, FieldControl, IconButton, Menu as DropdownMenu, Modal, Portal } from '@monos/ui';
+  import PromptModal from './PromptModal.svelte';
+  import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
@@ -1550,24 +1552,7 @@
       error: '',
     };
     cloudConflict = conflict;
-    void refreshRestoredCloudConflictLatest(conflict);
-  }
-  async function refreshRestoredCloudConflictLatest(conflict) {
-    try {
-      const snapshot = await vault.adapter.readNote(conflict.ref);
-      // Guard on exact object identity: any reload, copy, merge or navigation replaces
-      // cloudConflict, so a late restore refresh cannot overwrite newer state or clear busy.
-      if (cloudConflict !== conflict) return;
-      cloudConflict = {
-        ...conflict,
-        busy: false,
-        latestContent: snapshot?.content ?? '',
-        latestVersion: snapshot?.version ?? snapshot?.ref?.version ?? '',
-      };
-    } catch {
-      if (cloudConflict !== conflict) return;
-      cloudConflict = { ...conflict, error: $localizedText.editor.cloudConflict.loadLatestFailed };
-    }
+    void refreshCloudConflictLatest(conflict, { exactIdentity: true });
   }
   // NotePage route failure: openRoute rejected before currentFile could swap to the copy.
   // Only the explicit error for the active handoff's requested UUID may restore the modal;
@@ -1601,19 +1586,24 @@
     if (settledHere && !onSource) cloudCopyHandoff = null;
   }
 
-  async function refreshCloudConflictLatest(conflict) {
+  async function refreshCloudConflictLatest(conflict, { exactIdentity = false } = {}) {
+    const isActive = () => (exactIdentity ? cloudConflict === conflict : cloudConflictIsCurrent(conflict));
     try {
       const snapshot = await vault.adapter.readNote(conflict.ref);
-      if (!cloudConflictIsCurrent(conflict)) return;
+      if (!isActive()) return;
       cloudConflict = {
         ...conflict,
         busy: false,
         latestContent: snapshot?.content ?? '',
         latestVersion: snapshot?.version ?? snapshot?.ref?.version ?? '',
       };
-    } catch (error) {
-      if (!cloudConflictIsCurrent(conflict)) return;
-      cloudConflict = { ...conflict, busy: false, error: $localizedText.editor.cloudConflict.loadLatestFailed };
+    } catch {
+      if (!isActive()) return;
+      cloudConflict = {
+        ...conflict,
+        ...(exactIdentity ? {} : { busy: false }),
+        error: $localizedText.editor.cloudConflict.loadLatestFailed,
+      };
     }
   }
 
@@ -1984,37 +1974,28 @@
   let commentQuotes = [];
   let highlightCommentId = '';
   let lastCommentQuotesNoteId = '';
-  let commentsPreloadSeq = 0;
   let lastCommentsQueryNote = '';
+  const commentPreloader = createCommentPreloader({
+    fetchComments: (targetId) => vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(targetId)}/comments`),
+    isCurrent: (targetId) => activeCloudNoteId === targetId,
+    onResult: ({ count, quotes }) => {
+      commentsCount = count;
+      commentQuotes = quotes;
+    },
+  });
 
   $: if (activeCloudNoteId !== lastCommentQuotesNoteId) {
     lastCommentQuotesNoteId = activeCloudNoteId;
     commentsCount = Number(fileInfo?.openCommentsCount || 0);
     commentQuotes = [];
-    const targetId = activeCloudNoteId;
-    if (targetId && commentsCount > 0 && !commentsOpen) {
-      const seq = ++commentsPreloadSeq;
-      void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(targetId)}/comments`)
-        .then((data) => {
-          if (seq !== commentsPreloadSeq || activeCloudNoteId !== targetId) return;
-          const list = Array.isArray(data?.comments) ? data.comments : [];
-          const openList = list.filter((c) => !c.parentId && !c.resolvedAt);
-          commentsCount = openList.length;
-          commentQuotes = openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote }));
-        })
-        .catch(() => {});
+    if (activeCloudNoteId && commentsCount > 0 && !commentsOpen) {
+      void commentPreloader.preload(activeCloudNoteId);
     }
   }
 
   $: if (!localMode && showCommentsButton && activeCloudNoteId && activeCloudNoteId !== lastCommentsQueryNote && typeof window !== 'undefined') {
     lastCommentsQueryNote = activeCloudNoteId;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('comments') === '1') {
-      commentsOpen = true;
-      params.delete('comments');
-      const nextQs = params.toString();
-      window.history.replaceState(null, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`);
-    }
+    if (consumeCommentsQueryFlag()) commentsOpen = true;
   }
 
   onMount(() => {
@@ -2023,33 +2004,14 @@
       const noteId = event?.detail?.noteId || '';
       if (!activeCloudNoteId || noteId !== activeCloudNoteId) return;
       commentsRefreshTick += 1;
-      if (!commentsOpen) {
-        const targetId = activeCloudNoteId;
-        const seq = ++commentsPreloadSeq;
-        void vault.adapter.cloudGet(`/api/cloud/notes/${encodeURIComponent(targetId)}/comments`)
-          .then((data) => {
-            if (seq !== commentsPreloadSeq || activeCloudNoteId !== targetId) return;
-            const list = Array.isArray(data?.comments) ? data.comments : [];
-            const openList = list.filter((c) => !c.parentId && !c.resolvedAt);
-            commentsCount = openList.length;
-            commentQuotes = openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote }));
-          })
-          .catch(() => {});
-      }
+      if (!commentsOpen) void commentPreloader.preload(activeCloudNoteId);
     };
     window.addEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
     return () => window.removeEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
   });
 
   function teardownCollab() {
-    if (collabSession) {
-      try {
-        const body = richEditor?.getMarkdown?.() ?? splitFrontmatter(editedContent).body;
-        collabSession.flushCheckpoint(body);
-      } catch { /* ignore */ }
-      collabSession.destroy();
-      collabSession = null;
-    }
+    collabSession = flushAndDestroyCollab(collabSession, () => richEditor?.getMarkdown?.() ?? splitFrontmatter(editedContent).body);
     collabNoteId = '';
     collabPeers = [];
     collabStatus = '';
@@ -2795,21 +2757,6 @@
         />
         {/if}
       </svelte:fragment>
-      <svelte:fragment slot="share">
-        {#if !localMode && !fileInfo?.locked}
-          <SharePanel
-            noteId={currentFile?.id || loadedRef?.id || ''}
-            folderPath={currentFolder}
-            panelClass={panelClass}
-            labelClass={panelLabelClass}
-            focusAction={focusFirstControl}
-            on:openFolderShare={(e) => {
-              propertyPanels.reset();
-              dispatch('openFolderShare', e.detail);
-            }}
-          />
-        {/if}
-      </svelte:fragment>
     </NoteFooter>
   {:else if !localMode && footerPhone && displayedFile && !displayedFile.isDir && !focusMode}
     <footer
@@ -2906,6 +2853,7 @@
               filePath={loadedFilePath}
               locked={Boolean(fileInfo?.locked)}
               unlocked={Boolean(fileInfo?.unlocked)}
+              e2ee={Boolean(fileInfo?.e2ee)}
               panelClass={panelClass}
               focusAction={focusFirstControl}
               on:changed={() => loadFile()}
@@ -2998,31 +2946,20 @@
 {/if}
 
 {#if imageRename}
-  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.editor.renameImageTitle} widthClass="w-[min(92vw,28rem)]" closeOnEscape={true} on:close={() => imageRename = null}>
-    <div class="space-y-4">
-      <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-        {$localizedText.editor.renameImageHint}
-      </p>
-      <FieldControl
-        variant="boxed"
-        size="md"
-        type="text"
-        bind:value={attachmentNewName}
-        on:keydown={(e) => { if (e.key === 'Enter') saveImageRename(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); imageRename = null; } }}
-      />
-      {#if attachmentProblem && attachmentProblem !== 'empty'}
-        <p role="alert" class="text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(attachmentProblem)}</p>
-      {/if}
-    </div>
-    <div class="mt-6 flex items-center justify-end gap-2">
-      <Button variant="secondary" size="sm" on:click={() => imageRename = null} class="h-8 px-3 text-xs font-medium normal-case tracking-normal">
-        {$localizedText.editor.cancel}
-      </Button>
-      <Button variant="primary" size="sm" on:click={saveImageRename} disabled={imageRenameBusy || !attachmentNewName.trim() || Boolean(attachmentProblem)} class="h-8 px-3 text-xs font-semibold normal-case tracking-normal">
-        {$localizedText.editor.renameImage}
-      </Button>
-    </div>
-  </Modal></Portal>
+  <PromptModal
+    open={true}
+    title={$localizedText.editor.renameImageTitle}
+    closeLabel={$localizedText.modal.close}
+    description={$localizedText.editor.renameImageHint}
+    bind:value={attachmentNewName}
+    error={attachmentProblem && attachmentProblem !== 'empty' ? $localizedText.sidebar.nameProblem(attachmentProblem) : ''}
+    busy={imageRenameBusy}
+    submitDisabled={!attachmentNewName.trim() || Boolean(attachmentProblem)}
+    confirmLabel={$localizedText.editor.renameImage}
+    cancelLabel={$localizedText.editor.cancel}
+    on:submit={saveImageRename}
+    on:close={() => imageRename = null}
+  />
 {/if}
 
 {#if formatToast}

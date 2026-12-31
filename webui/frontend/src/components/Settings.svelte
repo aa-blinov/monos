@@ -6,7 +6,10 @@
   import { preferenceSnapshot } from '../lib/stores/persisted.js';
   import { detectPlatform } from '../lib/shortcut-label.js';
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
-  import { Button, Card, Checkbox, FieldControl, SegmentedControl } from '@monos/ui';
+  import { Button, Checkbox, FieldControl } from '@monos/ui';
+  import { createScrollSpy } from '../lib/scroll-spy.js';
+  import CopyField from './CopyField.svelte';
+  import SettingsThemePicker from './SettingsThemePicker.svelte';
   import ConflictResolver from './ConflictResolver.svelte';
   import ConflictCopyMergeModal from './ConflictCopyMergeModal.svelte';
   import AgentSettings from './AgentSettings.svelte';
@@ -1126,41 +1129,20 @@
     { id: 'settings-help', label: $localizedText.settings.helpTitle },
   ];
 
-  // A part chosen in the list stays marked while the page scrolls to it: a short part near the end cannot reach the
-  // top, and the scroll would otherwise mark its neighbour.
-  let navLockUntil = 0;
-  // The part that fills the window is the part named. The old rule marked the last heading that passed 140px from the
-  // top, and half a screen of «Данные» was labelled «Внешний вид» in three rounds of a review: the tab said one place
-  // while the person looked at another. Area counts, not the line a heading crossed.
-  // One pass per frame: updateActive measures every section, and scroll fires far more often than frames.
-  let activeRaf = 0;
+  const scrollSpy = createScrollSpy({
+    getScroller: () => scroller,
+    getItems: () => navItems,
+    onActive: (id) => { activeGroup = id; },
+  });
   function scheduleUpdateActive() {
-    if (activeRaf) return;
-    activeRaf = requestAnimationFrame(() => { activeRaf = 0; updateActive(); });
-  }
-  function updateActive() {
-    if (!scroller || Date.now() < navLockUntil) return;
-    const box = scroller.getBoundingClientRect();
-    let current = navItems[0]?.id || '';
-    let bestArea = 0;
-    for (const item of navItems) {
-      const element = document.getElementById(item.id);
-      if (!element) continue;
-      const rect = element.getBoundingClientRect();
-      const visible = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
-      if (visible > bestArea) {
-        bestArea = visible;
-        current = item.id;
-      }
-    }
-    activeGroup = current;
+    scrollSpy.schedule();
   }
 
   function goToGroupId(id) {
     const element = document.getElementById(id);
     if (!element) return;
     if (element.tagName === 'DETAILS') element.open = true;
-    navLockUntil = Date.now() + 1000;
+    scrollSpy.lock();
     element.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     activeGroup = id;
   }
@@ -1174,7 +1156,7 @@
     void loadDeviceAvailability();
   });
   onDestroy(() => {
-    cancelAnimationFrame(activeRaf);
+    scrollSpy.destroy();
     clearInterval(connectTicker);
     if (deviceTimer) clearTimeout(deviceTimer);
     if (mcpCopyTimer) clearTimeout(mcpCopyTimer);
@@ -1243,57 +1225,24 @@
     <!-- No heading here: the nav item beside the section already says these two words, and the heading only
          repeated them. Later sections keep theirs, where the heading separates one block from the next. -->
     <section class="space-y-6 scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" id="settings-appearance" data-testid="appearance-section" aria-label={$localizedText.settings.appearance}>
-      <div>
-        <label for="interface-language" class="block text-xs text-[var(--text-secondary)] mb-1.5">{$localizedText.settings.interfaceLanguage}</label>
-        <FieldControl
-          as="select"
-          id="interface-language"
-          bind:value={$locale}
-          on:change={saveSettings}
-          options={localeSelectOptions}
-          class="appearance-none cursor-pointer select-chevron sm:max-w-xs"
-        />
-      </div>
-      <div>
-        <div class="mb-2 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.themeMode}</div>
-        <SegmentedControl
-          label={$localizedText.settings.themeMode}
-          full
-          bind:value={$themeMode}
-          options={themeModeChoices}
-          size="md"
-          class="max-sm:!h-[3.25rem]"
-          on:change={saveSettings}
-        />
-      </div>
-      <div>
-        <div class="mb-2 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.colorTheme}</div>
-      <!-- Each theme shows itself: its light and dark page with text and an accent, small enough for one row. -->
-      <div class="grid grid-cols-3 gap-2 sm:gap-3 {themeGridClass}">
-        {#each Object.entries(themes) as [key, t]}
-          <Card
-            as="button"
-            type="button"
-            interactive
-            selected={$activeTheme === key}
-            padding="none"
-            aria-pressed={$activeTheme === key}
-            class="p-1.5 text-left"
-            on:click={() => { $activeTheme = key; saveSettings(); }}
-          >
-            <span class="flex h-12 overflow-hidden rounded-ui border border-[var(--monos-hairline)]" aria-hidden="true">
-              {#each [t.light, t.dark] as palette}
-                <span class="flex flex-1 items-end justify-between gap-1 px-2 pb-1.5" style="background: {palette['--bg-primary']}; color: {palette['--text-primary']};">
-                  <span class="text-sm font-bold leading-none">Aa</span>
-                  <span class="mb-0.5 h-1 w-3 rounded-ui" style="background: {palette['--blue'] || palette['--yellow'] || palette['--text-secondary']};"></span>
-                </span>
-              {/each}
-            </span>
-            <span class="mt-1.5 block truncate px-0.5 text-xs {$activeTheme === key ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}">{$localizedText.settings.themeNames?.[key] || t.name}</span>
-          </Card>
-        {/each}
-      </div>
-      </div>
+      <SettingsThemePicker
+        localeValue={$locale}
+        localeOptions={localeSelectOptions}
+        localeLabel={$localizedText.settings.interfaceLanguage}
+        modeValue={$themeMode}
+        modeOptions={themeModeChoices}
+        modeLabel={$localizedText.settings.themeMode}
+        modeSize="md"
+        modeClass="max-sm:!h-[3.25rem]"
+        {themes}
+        themeNames={$localizedText.settings.themeNames || {}}
+        activeThemeKey={$activeTheme}
+        colorThemeLabel={$localizedText.settings.colorTheme}
+        gridClass="grid-cols-3 {themeGridClass}"
+        on:localeChange={(e) => { $locale = e.detail; saveSettings(); }}
+        on:modeChange={(e) => { $themeMode = e.detail; saveSettings(); }}
+        on:themeSelect={(e) => { $activeTheme = e.detail; saveSettings(); }}
+      />
       <!-- A writing state in one press: serif, a measure a book would keep, ordinary leading. Four settings a person
            had to find one by one before the first paragraph, and most of them never got there. -->
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-testid="writing-preset">
@@ -1874,29 +1823,32 @@
           {/key}
           {#if mcp.enabled}
             <div class="space-y-3" data-testid="mcp-connection">
-              <div class="space-y-1">
-                <div class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.mcpEndpoint}</div>
-                <div class="flex gap-2">
-                  <FieldControl type="text" readonly value={mcp.url} aria-label={$localizedText.settings.mcpEndpoint} class="font-mono text-xs" />
-                  <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.url, 'url')}>{mcpCopied === 'url' ? $localizedText.settings.mcpCopied : $localizedText.settings.mcpCopy}</Button>
-                </div>
-              </div>
-              <div class="space-y-1">
-                <div class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.mcpToken}</div>
-                <div class="flex gap-2">
-                  <FieldControl type="text" readonly value={mcp.token} aria-label={$localizedText.settings.mcpToken} class="font-mono text-xs" />
-                  <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.token, 'token')}>{mcpCopied === 'token' ? $localizedText.settings.mcpCopied : $localizedText.settings.mcpCopy}</Button>
-                </div>
-              </div>
+              <CopyField
+                label={$localizedText.settings.mcpEndpoint}
+                value={mcp.url}
+                copyLabel={$localizedText.settings.mcpCopy}
+                copiedLabel={$localizedText.settings.mcpCopied}
+                copied={mcpCopied === 'url'}
+                on:copy={() => copyMcp(mcp.url, 'url')}
+              />
+              <CopyField
+                label={$localizedText.settings.mcpToken}
+                value={mcp.token}
+                copyLabel={$localizedText.settings.mcpCopy}
+                copiedLabel={$localizedText.settings.mcpCopied}
+                copied={mcpCopied === 'token'}
+                on:copy={() => copyMcp(mcp.token, 'token')}
+              />
               {#if mcp.stdioCommand}
-                <div class="space-y-1">
-                  <div class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.mcpStdio}</div>
-                  <div class="flex gap-2">
-                    <FieldControl type="text" readonly value={mcp.stdioCommand} aria-label={$localizedText.settings.mcpStdio} class="font-mono text-xs" />
-                    <Button variant="text" size="md" class="shrink-0" on:click={() => copyMcp(mcp.stdioCommand, 'stdio')}>{mcpCopied === 'stdio' ? $localizedText.settings.mcpCopied : $localizedText.settings.mcpCopy}</Button>
-                  </div>
-                  <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.mcpStdioHint}</p>
-                </div>
+                <CopyField
+                  label={$localizedText.settings.mcpStdio}
+                  value={mcp.stdioCommand}
+                  copyLabel={$localizedText.settings.mcpCopy}
+                  copiedLabel={$localizedText.settings.mcpCopied}
+                  copied={mcpCopied === 'stdio'}
+                  hint={$localizedText.settings.mcpStdioHint}
+                  on:copy={() => copyMcp(mcp.stdioCommand, 'stdio')}
+                />
               {/if}
               <div class="flex justify-end">
                 <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="mcp-renew" on:click={() => confirmingMcpRenew = true}>{$localizedText.settings.mcpRenew}</Button>

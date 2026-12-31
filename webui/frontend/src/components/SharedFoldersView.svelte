@@ -5,7 +5,10 @@
   import { ALargeSmall, ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
-  import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
+  import { createViewLoader, getViewCache } from '../lib/cloud/view-cache.js';
+  import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
+  import ViewTabs from './ViewTabs.svelte';
+  import ErrorBanner from './ErrorBanner.svelte';
   import { replaceFrontmatterBody, parseFrontmatter, upsertFrontmatter } from '../lib/frontmatter.js';
   import { navigate } from '../lib/router.js';
   import { locale, localizedText } from '../lib/strings.js';
@@ -52,8 +55,6 @@
   let incomingNotes = Array.isArray(cachedShared?.incomingNotes) ? cachedShared.incomingNotes : [];
   let publicSections = Array.isArray(cachedShared?.publicSections) ? cachedShared.publicSections : [];
   let folders = Array.isArray(cachedShared?.folders) ? cachedShared.folders : [];
-  let listLoadSeq = 0;
-  let quoteLoadSeq = 0;
 
   let shareFolder = '';
   let shareEmail = '';
@@ -113,117 +114,26 @@
   $: sidebarToggleLabel = $sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
   const navButtonClass = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-8 lg:w-8';
   const topIconClass = 'h-5 w-5 lg:h-4 lg:w-4';
-  $: labels = isRu
-    ? {
-        title: 'Общие папки и разделы',
-        tabCollab: 'Совместный доступ',
-        tabPublish: 'Публичные разделы',
-        folder: 'Папка',
-        email: 'Эл. почта',
-        permission: 'Доступ',
-        readOnly: 'Только чтение',
-        commentOnly: 'Комментарии',
-        readWrite: 'Чтение и запись',
-        shareBtn: 'Поделиться',
-        inviteFallback: (e) => `Пригласить ${e}`,
-        invited: (e) => `Приглашение отправлено на ${e}`,
-        outgoing: 'Я поделился',
-        incoming: 'Доступные мне',
-        sharedNotesTitle: 'Отдельные заметки',
-        empty: 'Пока нет общих папок',
-        emptyHint: 'Откройте доступ к разделу выше, чтобы редактировать и комментировать заметки вместе',
-        emptyNotes: 'В этой папке пока нет заметок',
-        emptyPub: 'Опубликованных разделов пока нет',
-        revoke: 'Отозвать',
-        leave: 'Выйти',
-        back: 'К папкам',
-        notesList: 'Заметки раздела',
-        save: 'Сохранить',
-        saving: 'Сохранение…',
-        saved: 'Сохранено',
-        newNotePlaceholder: 'Новая заметка',
-        newNoteBtn: 'Создать',
-        comments: 'Комментарии',
-        copyLink: 'Копировать ссылку',
-        linkCopied: 'Ссылка скопирована',
-        publishTitle: 'Заголовок раздела (необязательно)',
-        publishPassword: 'Пароль (необязательно)',
-        publishDays: 'Дней до истечения',
-        publishLang: 'Язык сайта',
-        publishDomain: 'Свой домен (docs.example.com)',
-        publishAllowCopy: 'Разрешить копировать раздел в свой Monos',
-        publishBtn: 'Опубликовать раздел',
-        copy: 'Копировать',
-        copied: 'Скопировано',
-        open: 'Открыть',
-        protected: 'Под паролем',
-        errCollab: 'Ошибка совместного сохранения',
-        errLoad: 'Не удалось загрузить общие разделы',
-        errOpen: 'Не удалось открыть общий элемент',
-        errShare: 'Не удалось открыть доступ к папке',
-        errInvite: 'Не удалось отправить приглашение',
-        errRemoveShare: 'Не удалось отозвать доступ',
-        errUpdateRole: 'Не удалось обновить права',
-        errPublish: 'Не удалось опубликовать раздел',
-        errUnpublish: 'Не удалось снять публикацию',
-        errCreateNote: 'Не удалось создать заметку',
-        errSave: 'Не удалось сохранить заметку',
-      }
-    : {
-        title: 'Shared and Published',
-        tabCollab: 'Collaborators',
-        tabPublish: 'Published sections',
-        folder: 'Folder',
-        email: 'User email',
-        permission: 'Access',
-        readOnly: 'Read only',
-        commentOnly: 'Can comment',
-        readWrite: 'Read and write',
-        shareBtn: 'Share folder',
-        inviteFallback: (e) => `Invite ${e}`,
-        invited: (e) => `Invitation sent to ${e}`,
-        outgoing: 'Shared by me',
-        incoming: 'Shared with me',
-        sharedNotesTitle: 'Individual notes',
-        empty: 'No shared folders yet',
-        emptyHint: 'Share a section above to edit and comment on notes together',
-        emptyNotes: 'No notes in this folder yet',
-        emptyPub: 'No published sections yet',
-        revoke: 'Revoke',
-        leave: 'Leave',
-        back: 'Back to folders',
-        notesList: 'Section notes',
-        save: 'Save',
-        saving: 'Saving…',
-        saved: 'Saved',
-        newNotePlaceholder: 'New note title',
-        newNoteBtn: 'Create',
-        comments: 'Comments',
-        copyLink: 'Copy link',
-        linkCopied: 'Link copied',
-        publishTitle: 'Section title (optional)',
-        publishPassword: 'Password (optional)',
-        publishDays: 'Expires in days',
-        publishLang: 'Site language',
-        publishDomain: 'Custom domain (docs.example.com)',
-        publishAllowCopy: 'Allow visitors to copy into their Monos',
-        publishBtn: 'Publish section',
-        copy: 'Copy',
-        copied: 'Copied',
-        open: 'Open',
-        protected: 'Password protected',
-        errCollab: 'Collaboration save error',
-        errLoad: 'Failed to load shared folders',
-        errOpen: 'Failed to open shared item',
-        errShare: 'Failed to share folder',
-        errInvite: 'Failed to send invitation',
-        errRemoveShare: 'Failed to remove share',
-        errUpdateRole: 'Failed to update access',
-        errPublish: 'Failed to publish section',
-        errUnpublish: 'Failed to revoke section',
-        errCreateNote: 'Failed to create note',
-        errSave: 'Failed to save',
-      };
+  $: labels = {
+    ...$localizedText.cloud.sharing,
+    title: $localizedText.cloud.sharing.viewTitle,
+    tabCollab: $localizedText.cloud.sharing.tabFolderCollab,
+    tabPublish: $localizedText.cloud.sharing.tabPublishedSections,
+    email: $localizedText.cloud.sharing.emailLabel,
+    readWrite: $localizedText.cloud.sharing.folderReadWrite,
+    empty: $localizedText.cloud.sharing.emptyFolders,
+    emptyHint: $localizedText.cloud.sharing.emptyFoldersHint,
+    revoke: $localizedText.cloud.sharing.revokeShort,
+    publishLang: $localizedText.cloud.sharing.siteLangLabel,
+    errLoad: $localizedText.cloud.sharing.errLoadFolders,
+    errShare: $localizedText.cloud.sharing.errShareFolder,
+    errUpdateRole: $localizedText.cloud.sharing.errUpdate,
+    errUnpublish: $localizedText.cloud.sharing.errUnpublish,
+  };
+  $: sharedTabs = [
+    { id: 'collab', label: labels.tabCollab },
+    { id: 'publish', label: labels.tabPublish, testid: 'tab-publish-sections' },
+  ];
 
   function parseSharedRoute(rawPath) {
     const clean = String(rawPath || '/shared').split(/[?#]/)[0].replace(/\/+$/, '');
@@ -250,15 +160,7 @@
   }
 
   function teardownCollab() {
-    if (collabSession) {
-      try {
-        if (canEditActive && richEditor) {
-          collabSession.flushCheckpoint(richEditor.getMarkdown?.());
-        }
-      } catch { /* ignore */ }
-      collabSession.destroy();
-      collabSession = null;
-    }
+    collabSession = flushAndDestroyCollab(collabSession, () => (canEditActive && richEditor ? richEditor.getMarkdown?.() : undefined));
     collabPeers = [];
     collabStatus = '';
     collabReady = false;
@@ -377,27 +279,34 @@
     dispatch('ready');
   }
 
-  async function loadAll({ silent = false } = {}) {
-    const seq = ++listLoadSeq;
-    if (!silent && !cachedShared && outgoing.length === 0 && incoming.length === 0 && publicSections.length === 0 && folders.length === 0) loading = true;
-    error = '';
-    try {
+  const listsLoader = createViewLoader({
+    key: 'shared:lists',
+    fetcher: async () => {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
+      if (runtime.mode !== 'cloud') return null;
       const [shares, noteShares, pub, dirs] = await Promise.all([
         runtime.adapter.cloudGet('/api/cloud/shares/folders'),
         runtime.adapter.cloudGet('/api/cloud/shares/notes').catch(() => ({ outgoing: [], incoming: [] })),
         runtime.adapter.cloudGet('/api/cloud/shares/public-folders'),
         runtime.adapter.cloudGet('/api/cloud/directories'),
       ]);
-      if (seq !== listLoadSeq) return;
-      outgoing = shares?.outgoing || [];
-      incoming = shares?.incoming || [];
-      outgoingNotes = noteShares?.outgoing || [];
-      incomingNotes = noteShares?.incoming || [];
-      publicSections = pub?.shares || [];
-      folders = (Array.isArray(dirs) ? dirs : []).map((d) => String(d).replace(/^notes\/?/, '')).filter(Boolean);
-      setViewCache('shared:lists', { outgoing, incoming, outgoingNotes, incomingNotes, publicSections, folders });
+      return {
+        outgoing: shares?.outgoing || [],
+        incoming: shares?.incoming || [],
+        outgoingNotes: noteShares?.outgoing || [],
+        incomingNotes: noteShares?.incoming || [],
+        publicSections: pub?.shares || [],
+        folders: (Array.isArray(dirs) ? dirs : []).map((d) => String(d).replace(/^notes\/?/, '')).filter(Boolean),
+      };
+    },
+    onData: (data) => {
+      if (!data) return;
+      outgoing = data.outgoing;
+      incoming = data.incoming;
+      outgoingNotes = data.outgoingNotes;
+      incomingNotes = data.incomingNotes;
+      publicSections = data.publicSections;
+      folders = data.folders;
       const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const paramFolder = params?.get('folder') || '';
       if (params?.get('tab') === 'publish') tab = 'publish';
@@ -409,41 +318,40 @@
         if (!pubFolder && folders.length) pubFolder = folders[0];
       }
       pubLang = isRu ? 'ru' : 'en';
-    } catch (err) {
-      if (seq === listLoadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
-    } finally {
-      if (seq === listLoadSeq) {
-        loading = false;
-        if (parseSharedRoute(routePath).kind === 'none') emitReady();
-      }
-    }
+    },
+    onState: (state) => {
+      loading = state.loading;
+      if (!state.loading && !state.refreshing && parseSharedRoute(routePath).kind === 'none') emitReady();
+    },
+    onError: (err) => {
+      error = err ? (err?.body?.detail || err?.message || labels.errLoad) : '';
+    },
+  });
+
+  async function loadAll(options = {}) {
+    await listsLoader(options);
   }
 
-  function consumeCommentsQueryFlag() {
-    if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('comments') !== '1') return false;
-    params.delete('comments');
-    const nextQs = params.toString();
-    window.history.replaceState(null, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`);
-    return true;
-  }
-
-  async function preloadQuotes({ shareId = '', noteShareId = '', noteId = '' }) {
-    const seq = ++quoteLoadSeq;
-    const expectedNoteId = activeNote?.id || noteId;
-    try {
+  const quotePreloader = createCommentPreloader({
+    fetchComments: ({ shareId, noteShareId, noteId }) => {
       const runtime = getVaultRuntime();
       const url = noteShareId
         ? `/api/cloud/shared-notes/${encodeURIComponent(noteShareId)}/comments`
         : `/api/cloud/shared/${encodeURIComponent(shareId)}/notes/${encodeURIComponent(noteId)}/comments`;
-      const data = await runtime.adapter.cloudGet(url);
-      if (seq !== quoteLoadSeq || (expectedNoteId && activeNote?.id !== expectedNoteId)) return;
-      const list = Array.isArray(data?.comments) ? data.comments : [];
-      commentQuotes = list.filter((c) => !c.parentId && !c.resolvedAt && c.quote).map((c) => ({ id: c.id, quote: c.quote }));
-    } catch {
-      if (seq === quoteLoadSeq && (!expectedNoteId || activeNote?.id === expectedNoteId)) commentQuotes = [];
-    }
+      return runtime.adapter.cloudGet(url);
+    },
+    isCurrent: ({ noteId }) => !noteId || activeNote?.id === noteId,
+    onResult: ({ count, quotes }) => {
+      commentsCount = count;
+      commentQuotes = quotes;
+    },
+    onError: () => {
+      commentQuotes = [];
+    },
+  });
+
+  async function preloadQuotes(target) {
+    await quotePreloader.preload({ ...target, noteId: target.noteId || activeNote?.id || '' });
   }
 
   async function syncFromRoute(rawPath) {
@@ -792,19 +700,11 @@
       if (!targetNoteId || event?.detail?.noteId !== targetNoteId) return;
       commentsRefreshTick += 1;
       if (!commentsOpen && (activeShare?.id || activeNoteShare?.id)) {
-        const runtime = getVaultRuntime();
-        const url = activeNoteShare?.id
-          ? `/api/cloud/shared-notes/${encodeURIComponent(activeNoteShare.id)}/comments`
-          : `/api/cloud/shared/${encodeURIComponent(activeShare.id)}/notes/${encodeURIComponent(targetNoteId)}/comments`;
-        void runtime.adapter.cloudGet(url)
-          .then((data) => {
-            if (activeNote?.id !== targetNoteId) return;
-            const list = Array.isArray(data?.comments) ? data.comments : [];
-            const openList = list.filter((c) => !c.parentId && !c.resolvedAt);
-            commentsCount = openList.length;
-            commentQuotes = openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote }));
-          })
-          .catch(() => {});
+        void preloadQuotes({
+          shareId: activeShare?.id || '',
+          noteShareId: activeNoteShare?.id || '',
+          noteId: targetNoteId,
+        });
       }
     };
     window.addEventListener('monos:cloud-comments-changed', onCloudCommentsChanged);
@@ -1087,13 +987,12 @@
       </div>
 
       {#if error}
-        <div role="alert" class="space-y-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <p>{error}</p>
-            {#if !inviteCandidateEmail}
-              <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void (activeShare ? syncFromRoute(routePath) : loadAll())}>{$localizedText.cloud.retry}</Button>
-            {/if}
-          </div>
+        <ErrorBanner
+          message={error}
+          compact={true}
+          retryLabel={!inviteCandidateEmail ? $localizedText.cloud.retry : ''}
+          onRetry={!inviteCandidateEmail ? () => void (activeShare ? syncFromRoute(routePath) : loadAll()) : null}
+        >
           {#if inviteCandidateEmail}
             <div class="flex justify-end">
               <Button variant="secondary" size="sm" disabled={inviting} data-testid="shared-invite-fallback" class="font-medium normal-case tracking-normal" on:click={sendInviteFallback}>
@@ -1101,7 +1000,7 @@
               </Button>
             </div>
           {/if}
-        </div>
+        </ErrorBanner>
       {/if}
 
       {#if status}
@@ -1148,28 +1047,16 @@
           {/if}
         </div>
       {:else}
-        <div class="grid max-w-md grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist" aria-label={labels.title}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'collab'}
-            class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-            on:click={() => { tab = 'collab'; }}
-          >
-            <Users size="14" strokeWidth="1.7" aria-hidden="true" />
-            <span>{labels.tabCollab}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'publish'}
-            data-testid="tab-publish-sections"
-            class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-            on:click={() => { tab = 'publish'; }}
-          >
-            <Globe size="14" strokeWidth="1.7" aria-hidden="true" />
-            <span>{labels.tabPublish}</span>
-          </button>
+        <div class="max-w-md">
+          <ViewTabs tabs={sharedTabs} bind:active={tab} ariaLabel={labels.title} fullWidth={true}>
+            <svelte:fragment slot="icon" let:tab={t}>
+              {#if t.id === 'collab'}
+                <Users size="14" strokeWidth="1.7" aria-hidden="true" />
+              {:else}
+                <Globe size="14" strokeWidth="1.7" aria-hidden="true" />
+              {/if}
+            </svelte:fragment>
+          </ViewTabs>
         </div>
 
         {#if tab === 'collab'}

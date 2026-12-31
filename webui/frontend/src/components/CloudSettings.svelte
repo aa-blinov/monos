@@ -10,12 +10,15 @@
     FieldControl,
     Notice,
     PasswordField,
-    SegmentedControl,
     SelectField,
     Spinner,
     TextField,
   } from '@monos/ui';
-  import { ChevronRight, ShieldAlert } from 'lucide-svelte';
+  import { ShieldAlert } from 'lucide-svelte';
+  import { createScrollSpy } from '../lib/scroll-spy.js';
+  import CopyField from './CopyField.svelte';
+  import SettingsDisclosure from './SettingsDisclosure.svelte';
+  import SettingsThemePicker from './SettingsThemePicker.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import SettingsNav from './SettingsNav.svelte';
   import { themes } from '../lib/themes.js';
@@ -85,8 +88,6 @@
 
   let activeSection = 'cloud-settings-appearance';
   let scroller;
-  let navLockUntil = 0;
-  let activeRaf = 0;
   let exportBusy = false;
   let folderExportBusy = false;
   let dataStatus = '';
@@ -622,27 +623,14 @@
   $: isOwner = user?.role === 'owner';
   $: roleLabel = isOwner ? $localizedText.cloud.settings.roleOwner : $localizedText.cloud.settings.roleMember;
 
-  function scheduleUpdateActive() {
-    if (activeRaf) return;
-    activeRaf = requestAnimationFrame(() => { activeRaf = 0; updateActive(); });
-  }
+  const scrollSpy = createScrollSpy({
+    getScroller: () => scroller,
+    getItems: () => navItems,
+    onActive: (id) => { activeSection = id; },
+  });
 
-  function updateActive() {
-    if (!scroller || Date.now() < navLockUntil) return;
-    const box = scroller.getBoundingClientRect();
-    let current = navItems[0]?.id || '';
-    let bestArea = 0;
-    for (const item of navItems) {
-      const element = document.getElementById(item.id);
-      if (!element) continue;
-      const rect = element.getBoundingClientRect();
-      const visible = Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top);
-      if (visible > bestArea) {
-        bestArea = visible;
-        current = item.id;
-      }
-    }
-    activeSection = current;
+  function scheduleUpdateActive() {
+    scrollSpy.schedule();
   }
 
   function goToSection(event) {
@@ -650,7 +638,7 @@
     const node = document.getElementById(id);
     if (!node) return;
     activeSection = id;
-    navLockUntil = Date.now() + 1000;
+    scrollSpy.lock();
     node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   }
 
@@ -1118,7 +1106,7 @@
   });
 
   onDestroy(() => {
-    if (activeRaf) cancelAnimationFrame(activeRaf);
+    scrollSpy.destroy();
     clearTimeout(mcpCopyTimer);
   });
 </script>
@@ -1140,56 +1128,31 @@
           data-testid="cloud-settings-appearance"
           aria-label={$localizedText.cloud.settings.sections.appearance}
         >
-          <SelectField
-            id="cloud-pref-locale"
-            variant="boxed"
-            label={$localizedText.settings.interfaceLanguage}
-            options={localeSelectOptions}
-            value={$locale}
-            on:change={onLocaleChange}
-            data-testid="cloud-pref-locale"
-            class="sm:max-w-xs"
+          <SettingsThemePicker
+            cloudStyle={true}
+            localeId="cloud-pref-locale"
+            localeTestid="cloud-pref-locale"
+            localeValue={$locale}
+            localeOptions={localeSelectOptions}
+            localeLabel={$localizedText.settings.interfaceLanguage}
+            modeValue={$themeMode}
+            modeOptions={themeModeChoices}
+            modeLabel={$localizedText.settings.themeMode}
+            {themes}
+            themeNames={$localizedText.settings.themeNames || {}}
+            activeThemeKey={$activeTheme}
+            colorThemeLabel={$localizedText.settings.colorTheme}
+            gridClass="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6"
+            themeTestidPrefix="cloud-pref-theme-"
+            on:localeChange={(e) => {
+              if (isSupportedLocale(e.detail)) {
+                locale.set(e.detail);
+                saveCloudPreference({ locale: e.detail });
+              }
+            }}
+            on:modeChange={onThemeModeChange}
+            on:themeSelect={(e) => selectTheme(e.detail)}
           />
-
-          <div class="space-y-2">
-            <span class="block text-xs font-medium text-ink-soft">{$localizedText.settings.themeMode}</span>
-            <SegmentedControl
-              label={$localizedText.settings.themeMode}
-              full
-              options={themeModeChoices}
-              value={$themeMode}
-              on:change={onThemeModeChange}
-            />
-          </div>
-
-          <div class="space-y-2">
-            <span class="block text-xs font-medium text-ink-soft">{$localizedText.settings.colorTheme}</span>
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-6">
-              {#each Object.entries(themes) as [key, t]}
-                <Card
-                  as="button"
-                  type="button"
-                  interactive
-                  selected={$activeTheme === key}
-                  padding="none"
-                  aria-pressed={$activeTheme === key}
-                  data-testid={`cloud-pref-theme-${key}`}
-                  class="p-1.5 text-left"
-                  on:click={() => selectTheme(key)}
-                >
-                  <span class="flex h-12 overflow-hidden rounded-ui border border-[var(--monos-hairline)]" aria-hidden="true">
-                    {#each [t.light, t.dark] as palette}
-                      <span class="flex flex-1 items-end justify-between gap-1 px-2 pb-1.5" style="background: {palette['--bg-primary']}; color: {palette['--text-primary']};">
-                        <span class="text-sm font-bold leading-none">Aa</span>
-                        <span class="mb-0.5 h-1 w-3 rounded-ui" style="background: {palette['--blue'] || palette['--yellow'] || palette['--text-secondary']};"></span>
-                      </span>
-                    {/each}
-                  </span>
-                  <span class="mt-1.5 block truncate px-0.5 text-xs {$activeTheme === key ? 'font-bold text-ink' : 'text-ink-soft'}">{$localizedText.settings.themeNames?.[key] || t.name}</span>
-                </Card>
-              {/each}
-            </div>
-          </div>
 
           <Card padding="lg" class="space-y-4 !border-[var(--monos-card-border)] !bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)]">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1229,18 +1192,12 @@
               />
             </div>
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-typography-advanced"
-                aria-expanded={typographyAdvancedOpen}
-                class="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-ui px-2 py-2 text-left text-xs font-semibold text-ink transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] max-sm:min-h-11"
-                on:click={() => { typographyAdvancedOpen = !typographyAdvancedOpen; }}
-              >
-                <span>{$locale === 'ru' ? 'Дополнительные настройки редактора' : 'Advanced editor settings'}</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {typographyAdvancedOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if typographyAdvancedOpen}
+            <SettingsDisclosure
+              bind:open={typographyAdvancedOpen}
+              bleed={true}
+              testid="cloud-disclosure-typography-advanced"
+              title={$locale === 'ru' ? 'Дополнительные настройки редактора' : 'Advanced editor settings'}
+            >
                 <div class="grid grid-cols-1 gap-4 pb-2 pt-2 sm:grid-cols-2 sm:gap-6">
                   <SelectField
                     id="cloud-pref-tabs"
@@ -1275,20 +1232,13 @@
                     on:change={bindPrefSelect(lineHeight, 'lineHeight')}
                   />
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2">
-              <button
-                type="button"
-                aria-expanded={cssOpen}
-                class="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-ui px-2 py-2 text-left text-xs font-semibold text-ink transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] max-sm:min-h-11"
-                on:click={() => { cssOpen = !cssOpen; }}
-              >
-                <span>{$locale === 'ru' ? 'Пользовательский CSS (userstyle)' : 'Custom CSS (userstyle)'}</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {cssOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if cssOpen}
+            <SettingsDisclosure
+              bind:open={cssOpen}
+              bleed={true}
+              title={$locale === 'ru' ? 'Пользовательский CSS (userstyle)' : 'Custom CSS (userstyle)'}
+            >
                 <div class="space-y-2 pb-2 pt-2">
                   <textarea
                     rows="5"
@@ -1311,8 +1261,7 @@
                     </Button>
                   </div>
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
           </Card>
         </section>
 
@@ -1343,18 +1292,12 @@
             </p>
 
             {#if folderList.length > 0}
-              <div class="border-t border-[var(--monos-hairline)] pt-2">
-                <button
-                  type="button"
-                  data-testid="cloud-disclosure-folder-export"
-                  aria-expanded={folderExportOpen}
-                  class="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-ui px-2 py-2 text-left text-xs font-semibold text-ink transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] max-sm:min-h-11"
-                  on:click={() => { folderExportOpen = !folderExportOpen; }}
-                >
-                  <span>{$locale === 'ru' ? 'Экспорт отдельной папки' : 'Export single folder'}</span>
-                  <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {folderExportOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-                </button>
-                {#if folderExportOpen}
+              <SettingsDisclosure
+                bind:open={folderExportOpen}
+                bleed={true}
+                testid="cloud-disclosure-folder-export"
+                title={$locale === 'ru' ? 'Экспорт отдельной папки' : 'Export single folder'}
+              >
                   <div class="flex flex-wrap items-center justify-end gap-2 pb-2 pt-2">
                     <div class="min-w-48 flex-1">
                       <SelectField
@@ -1369,22 +1312,15 @@
                       {$locale === 'ru' ? 'Экспорт папки (.zip)' : 'Export folder (.zip)'}
                     </Button>
                   </div>
-                {/if}
-              </div>
+              </SettingsDisclosure>
             {/if}
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-offline-ocr"
-                aria-expanded={offlineOcrOpen}
-                class="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-ui px-2 py-2 text-left text-xs font-semibold text-ink transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] max-sm:min-h-11"
-                on:click={() => { offlineOcrOpen = !offlineOcrOpen; }}
-              >
-                <span>{$locale === 'ru' ? 'Офлайн-хранилище и OCR' : 'Offline vault and OCR'}</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {offlineOcrOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if offlineOcrOpen}
+            <SettingsDisclosure
+              bind:open={offlineOcrOpen}
+              bleed={true}
+              testid="cloud-disclosure-offline-ocr"
+              title={$locale === 'ru' ? 'Офлайн-хранилище и OCR' : 'Offline vault and OCR'}
+            >
                 <div class="space-y-3 pb-2 pt-2">
                   <div class="space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1420,8 +1356,7 @@
                     {#if ocrError}<Notice tone="danger">{ocrError}</Notice>{/if}
                   </div>
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
 
             {#if importPreview}
               <div class="space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-4" data-testid="cloud-import-preview">
@@ -1495,36 +1430,36 @@
 
               {#if mcp.hasToken || mcp.enabled}
                 <div class="space-y-3" data-testid="cloud-mcp-connection">
-                  <div class="space-y-1">
-                    <div class="text-xs text-ink-soft">{$localizedText.cloud.mcp.endpoint}</div>
-                    <div class="flex gap-2">
-                      <FieldControl variant="boxed" size="sm" type="text" readonly value={mcp.url} aria-label={$localizedText.cloud.mcp.endpoint} class="font-mono text-xs" />
-                      <Button variant="text" size="sm" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(mcp.url, 'url')}>
-                        {mcpCopied === 'url' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                      </Button>
-                    </div>
-                  </div>
+                  <CopyField
+                    boxed={true}
+                    label={$localizedText.cloud.mcp.endpoint}
+                    labelClass="text-xs text-ink-soft"
+                    buttonClass="shrink-0 normal-case tracking-normal font-medium"
+                    value={mcp.url}
+                    copyLabel={$localizedText.cloud.mcp.copy}
+                    copiedLabel={$localizedText.cloud.mcp.copied}
+                    copied={mcpCopied === 'url'}
+                    on:copy={() => copyMcp(mcp.url, 'url')}
+                  />
 
                   <div class="space-y-1">
-                    <div class="text-xs text-ink-soft">{$localizedText.cloud.mcp.token}</div>
                     {#if mcpIssuedToken}
-                      <div class="flex gap-2">
-                        <FieldControl
-                          variant="boxed"
-                          size="sm"
-                          type="text"
-                          readonly
-                          value={mcpIssuedToken}
-                          aria-label={$localizedText.cloud.mcp.token}
-                          data-testid="cloud-mcp-token-value"
-                          class="font-mono text-xs"
-                        />
-                        <Button variant="text" size="sm" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpIssuedToken, 'token')}>
-                          {mcpCopied === 'token' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                        </Button>
-                      </div>
-                      <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
+                      <CopyField
+                        boxed={true}
+                        label={$localizedText.cloud.mcp.token}
+                        labelClass="text-xs text-ink-soft"
+                        hintClass="text-xs text-ink-faint"
+                        buttonClass="shrink-0 normal-case tracking-normal font-medium"
+                        inputTestid="cloud-mcp-token-value"
+                        value={mcpIssuedToken}
+                        copyLabel={$localizedText.cloud.mcp.copy}
+                        copiedLabel={$localizedText.cloud.mcp.copied}
+                        copied={mcpCopied === 'token'}
+                        hint={$localizedText.cloud.mcp.tokenHintOnce}
+                        on:copy={() => copyMcp(mcpIssuedToken, 'token')}
+                      />
                     {:else}
+                      <div class="text-xs text-ink-soft">{$localizedText.cloud.mcp.token}</div>
                       <FieldControl
                         variant="boxed"
                         size="sm"
@@ -1539,18 +1474,12 @@
                     {/if}
                   </div>
 
-                  <div class="border-t border-[var(--monos-hairline)] pt-2">
-                    <button
-                      type="button"
-                      data-testid="cloud-disclosure-mcp-snippet"
-                      aria-expanded={mcpSnippetOpen}
-                      class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:text-ink max-sm:min-h-11"
-                      on:click={() => { mcpSnippetOpen = !mcpSnippetOpen; }}
-                    >
-                      <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetLabel}</span>
-                      <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {mcpSnippetOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-                    </button>
-                    {#if mcpSnippetOpen}
+                  <SettingsDisclosure
+                    bind:open={mcpSnippetOpen}
+                    testid="cloud-disclosure-mcp-snippet"
+                    title={$localizedText.cloud.mcp.snippetLabel}
+                    titleClass="text-xs font-medium text-ink-soft"
+                  >
                       <div class="space-y-2 pb-1 pt-2">
                         <div class="flex justify-end">
                           <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
@@ -1559,8 +1488,7 @@
                         </div>
                         <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
                       </div>
-                    {/if}
-                  </div>
+                  </SettingsDisclosure>
 
                   <div class="flex justify-end">
                     <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={mcpBusy} data-testid="cloud-mcp-renew" on:click={() => { confirmingMcpRenew = true; }}>
@@ -1574,26 +1502,14 @@
                 <Notice tone="danger">{mcpError}</Notice>
               {/if}
 
-          <div class="border-t border-[var(--monos-hairline)] pt-2">
-            <button
-              type="button"
-              data-testid="cloud-disclosure-mcp-tokens"
-              aria-expanded={mcpTokensOpen}
-              class="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-ui px-2 py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] max-sm:min-h-11"
-              on:click={() => { mcpTokensOpen = !mcpTokensOpen; }}
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-semibold text-ink">{$localizedText.cloud.mcp.namedTokensTitle}</span>
-                  {#if mcpTokens.length > 0}
-                    <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{mcpTokens.length}</span>
-                  {/if}
-                </div>
-                <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.mcp.namedTokensHint}</p>
-              </div>
-              <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {mcpTokensOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-            </button>
-            {#if mcpTokensOpen}
+          <SettingsDisclosure
+            bind:open={mcpTokensOpen}
+            bleed={true}
+            testid="cloud-disclosure-mcp-tokens"
+            title={$localizedText.cloud.mcp.namedTokensTitle}
+            hint={$localizedText.cloud.mcp.namedTokensHint}
+            count={mcpTokens.length}
+          >
               <div class="space-y-3 pb-2 pt-3" data-testid="cloud-mcp-named-tokens">
                 <form class="flex flex-wrap items-end justify-end gap-2" on:submit|preventDefault={handleCreateNamedToken}>
                   <div class="min-w-48 flex-1">
@@ -1653,29 +1569,15 @@
                   </ul>
                 {/if}
               </div>
-            {/if}
-          </div>
+          </SettingsDisclosure>
 
-          <div class="border-t border-[var(--monos-hairline)] pt-2">
-            <button
-              type="button"
-              data-testid="cloud-disclosure-mcp-audit"
-              aria-expanded={mcpAuditOpen}
-              class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
-              on:click={() => { mcpAuditOpen = !mcpAuditOpen; }}
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-semibold text-ink">{$localizedText.cloud.mcp.auditTitle}</span>
-                  {#if mcpAudit.length > 0}
-                    <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{mcpAudit.length}</span>
-                  {/if}
-                </div>
-                <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.mcp.auditHint}</p>
-              </div>
-              <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {mcpAuditOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-            </button>
-            {#if mcpAuditOpen}
+          <SettingsDisclosure
+            bind:open={mcpAuditOpen}
+            testid="cloud-disclosure-mcp-audit"
+            title={$localizedText.cloud.mcp.auditTitle}
+            hint={$localizedText.cloud.mcp.auditHint}
+            count={mcpAudit.length}
+          >
               <div class="space-y-2 pb-2 pt-3" data-testid="cloud-mcp-audit">
                 <div class="flex justify-end">
                   <Button variant="quiet" size="sm" disabled={mcpAuditLoading} on:click={loadMcpTokensAndAudit}>
@@ -1712,8 +1614,7 @@
                   </ul>
                 {/if}
               </div>
-            {/if}
-          </div>
+          </SettingsDisclosure>
 
               <a
                 href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md"
@@ -1734,18 +1635,13 @@
               />
             {/if}
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-clipper-section">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-clipper"
-                aria-expanded={clipperOpen}
-                class="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-ui px-2 py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] max-sm:min-h-11"
-                on:click={() => { clipperOpen = !clipperOpen; }}
-              >
-                <span class="text-xs font-semibold text-ink">{$localizedText.settings?.clipper || 'Web Clipper'}</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {clipperOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if clipperOpen}
+            <SettingsDisclosure
+              bind:open={clipperOpen}
+              bleed={true}
+              wrapperTestid="cloud-clipper-section"
+              testid="cloud-disclosure-clipper"
+              title={$localizedText.settings?.clipper || 'Web Clipper'}
+            >
                 <div class="space-y-2 pb-2 pt-2">
                   <p class="text-xs text-ink-soft">
                     {$locale === 'ru'
@@ -1758,33 +1654,29 @@
                     </Button>
                   </div>
                   {#if clipperToken}
-                    <div class="space-y-1">
-                      <div class="flex gap-2">
-                        <FieldControl variant="boxed" size="sm" type="text" readonly value={clipperToken} aria-label={$locale === 'ru' ? 'Токен Web Clipper' : 'Web Clipper token'} class="font-mono text-xs" />
-                        <Button variant="text" size="sm" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(clipperToken, 'clipper')}>
-                          {mcpCopied === 'clipper' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                        </Button>
-                      </div>
-                      <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
-                    </div>
+                    <CopyField
+                      boxed={true}
+                      ariaLabel={$locale === 'ru' ? 'Токен Web Clipper' : 'Web Clipper token'}
+                      hintClass="text-xs text-ink-faint"
+                      buttonClass="shrink-0 normal-case tracking-normal font-medium"
+                      value={clipperToken}
+                      copyLabel={$localizedText.cloud.mcp.copy}
+                      copiedLabel={$localizedText.cloud.mcp.copied}
+                      copied={mcpCopied === 'clipper'}
+                      hint={$localizedText.cloud.mcp.tokenHintOnce}
+                      on:copy={() => copyMcp(clipperToken, 'clipper')}
+                    />
                   {/if}
                   {#if clipperError}<Notice tone="danger">{clipperError}</Notice>{/if}
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-email-section">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-email"
-                aria-expanded={emailOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
-                on:click={() => { emailOpen = !emailOpen; }}
-              >
-                <span class="text-xs font-semibold text-ink">Email-to-Note</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {emailOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if emailOpen}
+            <SettingsDisclosure
+              bind:open={emailOpen}
+              wrapperTestid="cloud-email-section"
+              testid="cloud-disclosure-email"
+              title="Email-to-Note"
+            >
                 <div class="space-y-2 pb-2 pt-2">
                   {#key emailCheckboxNonce}
                     <Checkbox id="cloud-email-enabled" checked={emailCfg.enabled} disabled={emailBusy} on:change={(e) => saveEmailConfig(e.target.checked)}>
@@ -1812,23 +1704,25 @@
                     </div>
                   </div>
                   {#if emailCfg.webhookUrl}
-                    <div class="space-y-1">
-                      <div class="flex gap-2">
-                        <FieldControl variant="boxed" size="sm" type="text" readonly value={emailCfg.webhookUrl} aria-label={$locale === 'ru' ? 'Адрес вебхука Email-to-Note' : 'Inbound email webhook URL'} class="font-mono text-xs" />
-                        <Button variant="text" size="sm" class="shrink-0 normal-case tracking-normal font-medium" on:click={() => copyMcp(emailCfg.webhookUrl, 'email')}>
-                          {mcpCopied === 'email' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                        </Button>
-                      </div>
-                      <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.tokenHintOnce}</p>
-                    </div>
+                    <CopyField
+                      boxed={true}
+                      ariaLabel={$locale === 'ru' ? 'Адрес вебхука Email-to-Note' : 'Inbound email webhook URL'}
+                      hintClass="text-xs text-ink-faint"
+                      buttonClass="shrink-0 normal-case tracking-normal font-medium"
+                      value={emailCfg.webhookUrl}
+                      copyLabel={$localizedText.cloud.mcp.copy}
+                      copiedLabel={$localizedText.cloud.mcp.copied}
+                      copied={mcpCopied === 'email'}
+                      hint={$localizedText.cloud.mcp.tokenHintOnce}
+                      on:copy={() => copyMcp(emailCfg.webhookUrl, 'email')}
+                    />
                   {:else if emailCfg.tokenPrefix}
                     <p class="font-mono text-xs text-ink-soft">{$locale === 'ru' ? 'Токен' : 'Token'}: {emailCfg.tokenPrefix}… ({emailCfg.webhookBase}/&lt;token&gt;)</p>
                   {/if}
                   {#if emailStatus}<p class="text-xs text-ink-soft">{emailStatus}</p>{/if}
                   {#if emailError}<Notice tone="danger">{emailError}</Notice>{/if}
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
             {#if confirmingEmailRotate}
               <ConfirmModal
                 danger={true}
@@ -1865,18 +1759,11 @@
               {/if}
             {/if}
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-password"
-                aria-expanded={passwordOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
-                on:click={() => { passwordOpen = !passwordOpen; }}
-              >
-                <span class="text-xs font-semibold text-ink">{$localizedText.cloud.settings.passwordTitle}</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {passwordOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if passwordOpen}
+            <SettingsDisclosure
+              bind:open={passwordOpen}
+              testid="cloud-disclosure-password"
+              title={$localizedText.cloud.settings.passwordTitle}
+            >
                 <form class="space-y-3 pb-2 pt-3" on:submit|preventDefault={handleChangePassword} data-testid="cloud-password-form">
                   <div class="grid items-end gap-3 md:grid-cols-3">
                     <PasswordField id="cloud-pw-current" variant="boxed" size="sm" label={$localizedText.cloud.settings.currentPassword} showLabel={$localizedText.cloud.showPassword} bind:value={currentPassword} disabled={passwordBusy} autocomplete="current-password" />
@@ -1900,29 +1787,15 @@
                     <Notice tone="danger">{passwordError}</Notice>
                   {/if}
                 </form>
-              {/if}
-            </div>
+            </SettingsDisclosure>
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-sessions"
-                aria-expanded={sessionsOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
-                on:click={() => { sessionsOpen = !sessionsOpen; }}
-              >
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-semibold text-ink">{$localizedText.cloud.settings.sessionsTitle}</span>
-                    {#if sessions.length > 0}
-                      <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{sessions.length}</span>
-                    {/if}
-                  </div>
-                  <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.settings.sessionsHint}</p>
-                </div>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {sessionsOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if sessionsOpen}
+            <SettingsDisclosure
+              bind:open={sessionsOpen}
+              testid="cloud-disclosure-sessions"
+              title={$localizedText.cloud.settings.sessionsTitle}
+              hint={$localizedText.cloud.settings.sessionsHint}
+              count={sessions.length}
+            >
                 <div class="space-y-3 pb-2 pt-3" data-testid="cloud-sessions-section">
                   {#if sessions.length > 1}
                     <div class="flex justify-end">
@@ -1971,8 +1844,7 @@
                     </div>
                   {/if}
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
 
             {#if confirmingRevokeOthers}
               <ConfirmModal
@@ -1986,26 +1858,13 @@
             {/if}
 
             {#if isOwner}
-              <div class="border-t border-[var(--monos-hairline)] pt-2">
-                <button
-                  type="button"
-                  data-testid="cloud-disclosure-users"
-                  aria-expanded={usersOpen}
-                  class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
-                  on:click={() => { usersOpen = !usersOpen; }}
-                >
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                      <span class="text-xs font-semibold text-ink">{$localizedText.cloud.settings.usersTitle}</span>
-                      {#if adminUsers.length + adminInvitations.length > 0}
-                        <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] tabular-nums text-ink-soft">{adminUsers.length + adminInvitations.length}</span>
-                      {/if}
-                    </div>
-                    <p class="mt-0.5 text-xs text-ink-soft">{$localizedText.cloud.settings.usersHint}</p>
-                  </div>
-                  <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {usersOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-                </button>
-                {#if usersOpen}
+              <SettingsDisclosure
+                bind:open={usersOpen}
+                testid="cloud-disclosure-users"
+                title={$localizedText.cloud.settings.usersTitle}
+                hint={$localizedText.cloud.settings.usersHint}
+                count={adminUsers.length + adminInvitations.length}
+              >
                   <div class="space-y-4 pb-2 pt-3" data-testid="cloud-admin-users">
                     <form class="space-y-3" on:submit|preventDefault={handleInvite} data-testid="cloud-invite-form">
                       <p class="text-xs text-ink-soft">{$localizedText.cloud.settings.inviteHint}</p>
@@ -2099,8 +1958,7 @@
                       </div>
                     {/if}
                   </div>
-                {/if}
-              </div>
+              </SettingsDisclosure>
             {/if}
 
             {#if pendingDisableMember}
@@ -2114,18 +1972,12 @@
               />
             {/if}
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-push-section">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-push"
-                aria-expanded={pushOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
-                on:click={() => { pushOpen = !pushOpen; }}
-              >
-                <span class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Push-уведомления о сроках' : 'Web Push Reminders'}</span>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {pushOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if pushOpen}
+            <SettingsDisclosure
+              bind:open={pushOpen}
+              wrapperTestid="cloud-push-section"
+              testid="cloud-disclosure-push"
+              title={$locale === 'ru' ? 'Push-уведомления о сроках' : 'Web Push Reminders'}
+            >
                 <div class="space-y-2 pb-2 pt-2">
                   {#if !pushSupported}
                     <Notice tone="info">
@@ -2150,26 +2002,19 @@
                   {#if pushStatus}<p class="text-xs text-ink-soft">{pushStatus}</p>{/if}
                   {#if pushError}<Notice tone="danger">{pushError}</Notice>{/if}
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
 
-            <div class="border-t border-[var(--monos-hairline)] pt-2" data-testid="cloud-e2ee-section">
-              <button
-                type="button"
-                data-testid="cloud-disclosure-e2ee"
-                aria-expanded={e2eeOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
-                on:click={() => { e2eeOpen = !e2eeOpen; }}
-              >
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Сквозное шифрование (E2EE)' : 'Zero-Knowledge E2EE'}</span>
-                  {#if $e2eeSession.unlocked}
-                    <Badge tone="accent">{$locale === 'ru' ? 'Разблокирован' : 'Unlocked'}</Badge>
-                  {/if}
-                </div>
-                <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {e2eeOpen ? 'rotate-90' : ''}" aria-hidden="true" />
-              </button>
-              {#if e2eeOpen}
+            <SettingsDisclosure
+              bind:open={e2eeOpen}
+              wrapperTestid="cloud-e2ee-section"
+              testid="cloud-disclosure-e2ee"
+              title={$locale === 'ru' ? 'Сквозное шифрование (E2EE)' : 'Zero-Knowledge E2EE'}
+            >
+              <svelte:fragment slot="badge">
+                {#if $e2eeSession.unlocked}
+                  <Badge tone="accent">{$locale === 'ru' ? 'Разблокирован' : 'Unlocked'}</Badge>
+                {/if}
+              </svelte:fragment>
                 <div class="space-y-2 pb-2 pt-2">
                   <p class="text-xs text-ink-soft">
                     {$locale === 'ru'
@@ -2219,8 +2064,7 @@
                   {#if e2eeStatus}<p class="text-xs text-ink-soft">{e2eeStatus}</p>{/if}
                   {#if e2eeError}<Notice tone="danger">{e2eeError}</Notice>{/if}
                 </div>
-              {/if}
-            </div>
+            </SettingsDisclosure>
             {#if confirmingE2eeAction === 'encrypt'}
               <ConfirmModal
                 title={$locale === 'ru' ? 'Зашифровать все заметки?' : 'Encrypt all notes?'}

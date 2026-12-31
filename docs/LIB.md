@@ -34,6 +34,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `cloud/collab.js` | Real-time Yjs CRDT collaboration client for shared Cloud notes: deterministic peer colors/names, WebSocket URL builder, binary sync/awareness/meta framing, initial-seed coordination, debounced checkpoint saves, and reconnect backoff |
 | `cloud/collab-identity.js` | Zero-dependency collaborator identity helpers (`COLLAB_PALETTE`, `collabColorFor`, `collabDisplayName`) so views and share modals do not pull Yjs |
 | `cloud/collab-identity.test.js` | Tests deterministic peer colors across `COLLAB_PALETTE` and display name extraction from email |
+| `cloud/collab-comments-controller.js` | Sequence-guarded Cloud comment preloading, `?comments=1` query flag consumption, and Yjs session teardown helper |
+| `cloud/collab-comments-controller.test.js` | Tests open-comment filtering, stale preload drop, safe teardown flush, and SSR query handling |
 | `cloud/view-cache.js` | In-memory SWR cache and `createViewLoader` request-guarded loader for Cloud views (`getViewCache`, `setViewCache`, `invalidateViewCache`, `clearViewCache`), wiped on logout/401/account switch |
 | `cloud/view-cache.test.js` | Tests get/set, prefix invalidation, and full cache clear |
 | `cloud/notifications.js` | Persistent Cloud Inbox store over `/api/cloud/notifications`: `cloudNotifications`, `cloudUnreadCount`, refresh, mark-read, mark-all-read, and clear helpers |
@@ -174,7 +176,9 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | Module | Purpose |
 |--------|---------|
 | `note-templates.js` | Built-in template catalog (Daily Note, Meeting Notes, Project Brief, 1:1, Research, Topic MOC, Atomic Note, etc.) and `buildTemplateContent` to render them |
-| `template-library.js` | Manages custom user templates, hidden-library flags, persistence to `localStorage` |
+| `template-settings.js` | Lightweight custom-template and hidden-library stores plus load/save requests without importing the built-in template catalog |
+| `template-settings.test.js` | Tests template normalization and verifies zero coupling to `note-templates.js` |
+| `template-library.js` | Re-exports template settings and pairs them with the built-in catalog (`filterTemplates`, `groupTemplates`, `getTemplateCatalog`) |
 | `template-preview.js` | `extractTemplateMetadata(markdown)` splits a template's "Label: value" header from its body so the preview can show fields in a grid |
 | `template-preview.test.js` | Typical templates, missing H1, no-blank-line variants, URL values, multi-word labels |
 | `date-format.js` | `isoDate(date)` writes 2026-10-14 in both languages — the date becomes a file name, and a list of files sorts by text; `isoMonth` (2026-10) and `isoStamp` (title of quick and daily notes) follow it. `interfaceDateTime` and `relativeDay` are for things a person reads, not for names |
@@ -251,6 +255,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `outline.test.js` | Nested headings, empty documents, heading-level edges |
 | `motion.js` | `scrollBehavior()`: `auto` when the user asked for reduced motion, `smooth` otherwise |
 | `motion.test.js` | Smooth by default, instant under `prefers-reduced-motion` |
+| `scroll-spy.js` | Area-based, rAF-throttled scroll-spy (`findMostVisibleSection`, `createScrollSpy`) for Settings and CloudSettings navigation |
+| `scroll-spy.test.js` | Largest-visible-section choice, rAF batching, click lock, and destroy cleanup |
 | `categories.js` | Category field helpers: `normalizeCategory`, `canonicalCategory` (reuses an existing spelling, ignoring case) and `filterCategories` for the suggestions |
 | `categories.test.js` | Whitespace cleanup, case-insensitive matching, prefix matches ranked first |
 | `tags.js` | Tag requests and filtering: `loadTagStats`, `renameTag`, `deleteTag`, `filterTagStats` |

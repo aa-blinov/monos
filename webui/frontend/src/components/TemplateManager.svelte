@@ -5,7 +5,9 @@
   import {
     customNoteTemplates,
     deleteCustomTemplate,
+    filterTemplates,
     getLibraryTemplatesForManagement,
+    groupTemplates,
     hiddenLibraryTemplateIds,
     hideLibraryTemplate,
     loadTemplateSettings,
@@ -52,30 +54,6 @@
   $: libraryGroups = groupTemplates(filteredLibraryTemplates, (template) => template.approach || 'system')
     .sort((a, b) => approachRank(a.key) - approachRank(b.key))
     .map((group) => ({ ...group, templates: [...group.templates].sort((a, b) => sheetRank(a) - sheetRank(b)) }));
-  function filterTemplates(templates, searchQuery) {
-    if (!searchQuery) return templates;
-    return templates.filter((template) => [
-      template.title,
-      template.description,
-      template.approachTitle,
-      template.approachDescription,
-      template.category,
-      ...(template.tags || []),
-    ].join(' ').toLowerCase().includes(searchQuery));
-  }
-
-  function groupTemplates(templates, keyFn) {
-    return Array.from(new Set(templates.map(keyFn))).map((key) => {
-      const groupTemplates = templates.filter((template) => keyFn(template) === key);
-      const firstTemplate = groupTemplates[0];
-      return {
-        key,
-        title: firstTemplate?.approachTitle || firstTemplate?.group || key,
-        description: firstTemplate?.approachDescription || '',
-        templates: groupTemplates,
-      };
-    });
-  }
 
   function editTemplate(template) {
     form = {

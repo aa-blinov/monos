@@ -1,8 +1,6 @@
 <script>
   import { onMount, createEventDispatcher, tick } from 'svelte';
-  import { marked } from 'marked';
-  import FileTree from './FileTree.svelte';
-  import { Button, Card, FieldControl, IconButton, SearchField, Sidebar as KitSidebar, SidebarItem, SidebarSection, Modal, Portal } from '@monos/ui';
+  import { Button, IconButton, Sidebar as KitSidebar, SidebarItem } from '@monos/ui';
   import { announceTrashed, trashedNote } from '../lib/trash-undo.js';
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { loadSavedSearches, savedSearches } from '../lib/saved-searches.js';
@@ -13,6 +11,9 @@
   import { loadPropertyTableRequest } from '../lib/editor-api.js';
   import RenameModal from './RenameModal.svelte';
   import IconPickerModal from './IconPickerModal.svelte';
+  import PromptModal from './PromptModal.svelte';
+  import SidebarPinnedSection from './SidebarPinnedSection.svelte';
+  import SidebarTreeSection from './SidebarTreeSection.svelte';
   import { Bell, CheckSquare, ChevronRight, Copy, FilePlus, FolderOpen, FolderPlus, List, Pencil, Pin, PinOff, Plus, Search, Smile, SquarePen, Star, Tag, Trash2, Users, Waypoints } from 'lucide-svelte';
   import { cloudUnreadCount } from '../lib/cloud/notifications.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -29,18 +30,9 @@
   } from '../lib/sidebar-utils.js';
   import { pinnedNotes, isPinned, pinNote, unpinNote, forgetPin, pinSyncMark, setPinnedFromList, migrateLegacyPins } from '../lib/sidebar-pinned.js';
   import { isFavoriteProperties, setFavoriteRequest } from '../lib/favorites.js';
-  import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import ConfirmModal from './ConfirmModal.svelte';
   import { iconOptions, noteIconOptions } from '../lib/icons.js';
-  import { getTemplateContext, noteTemplates } from '../lib/note-templates.js';
-  import {
-    buildRuntimeTemplateContent,
-    customNoteTemplates,
-    getTemplateCatalog,
-    getTemplateCatalogById,
-    hiddenLibraryTemplateIds,
-  } from '../lib/template-library.js';
   import { locale, localizedText } from '../lib/strings.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -123,7 +115,6 @@
   } from '../lib/attachments.js';
   import { editorState, activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
   import { DEFAULT_ICON_COLOR, getNoteColorOptions } from '../lib/note-colors.js';
-  import { extractTemplateMetadata, normalizeEmptyListItems } from '../lib/template-preview.js';
   import { interfaceDateTime, isoStamp } from '../lib/date-format.js';
   import { gitState, gitStateTooltip, refreshGitState } from '../lib/git-state.js';
   import { fileNameProblem } from '../lib/file-name.js';
@@ -160,19 +151,7 @@
   /** @type {boolean} */
   let showTemplatesModal = false;
   /** @type {string} */
-  let selectedTemplateId = noteTemplates[0]?.id || '';
-  /** @type {string} */
-  let templateQuery = '';
-  /** @type {string} */
-  let templateTitle = '';
-  // Ошибка создания из шаблона: видна в самой модалке, а не за её пределами.
-  let templateError = '';
-  // Путь заметки с тем же названием: модалка предложит открыть её или создать копию.
-  let templateDuplicatePath = '';
-  /** @type {string} */
-  let templateCategory = '';
-  /** @type {string} */
-  let templateLocale = '';
+  let selectedTemplateId = '';
   /** @type {string} */
   let newFolderName = '';
   /** @type {string} */
@@ -181,8 +160,6 @@
   let isCreating = false;
 
   let allTags = [];
-  let showTagSuggestions = false;
-  let tagFilter = '';
 
   let tagsLoadId = 0;
   async function loadTags() {
@@ -245,12 +222,6 @@
   $: colorOptions = getNoteColorOptions($activeTheme);
 
   const QUICK_NOTES_CATEGORY = 'Quick Notes';
-  const allowedPreviewTags = new Set([
-    'A', 'B', 'BLOCKQUOTE', 'BR', 'CODE', 'DEL', 'EM', 'H1', 'H2', 'H3',
-    'H4', 'H5', 'H6', 'HR', 'I', 'INPUT', 'LI', 'OL', 'P', 'PRE', 'S',
-    'STRONG', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'UL',
-  ]);
-  const dropPreviewTags = new Set(['IFRAME', 'OBJECT', 'SCRIPT', 'STYLE']);
 
   // Context Menu State
   let contextMenu = { show: false, x: 0, y: 0, targetPath: null, targetName: '', isDir: false };
@@ -340,117 +311,12 @@
   let selectedPaths = new Set();
   let showBulkTagPrompt = false;
   let bulkTagValue = '';
-  let bulkTagInputEl = null;
-  let folderNameInputEl = null;
   let bulkBusy = false;
   let bulkError = '';
   let bulkTagPaths = [];
   let duplicateTarget = '';
 
   $: filteredTree = tree;
-  $: localizedTemplates = getTemplateCatalog($locale, $hiddenLibraryTemplateIds, $customNoteTemplates);
-  $: selectedTemplate = getTemplateCatalogById(selectedTemplateId, $locale, $hiddenLibraryTemplateIds, $customNoteTemplates);
-  $: normalizedTemplateQuery = templateQuery.trim().toLowerCase();
-  $: filteredTemplates = localizedTemplates.filter((template) => {
-    if (!normalizedTemplateQuery) return true;
-    return [
-      template.title,
-      template.description,
-      template.approachTitle,
-      template.approachDescription,
-      template.group,
-      template.category,
-      ...(template.tags || []),
-    ].join(' ').toLowerCase().includes(normalizedTemplateQuery);
-  });
-  $: templateGroups = Array.from(new Set(filteredTemplates.map((template) => template.approach)))
-    .map((approach) => {
-      const firstTemplate = filteredTemplates.find((template) => template.approach === approach);
-      return {
-        approach,
-        title: firstTemplate?.approachTitle || approach,
-        description: firstTemplate?.approachDescription || '',
-        templates: filteredTemplates.filter((template) => template.approach === approach),
-      };
-    });
-  $: templateDirectoryList = Array.from(new Set([
-    templateCategory,
-    selectedTemplate?.category || '',
-    ...directoryList,
-  ].filter((dir) => dir !== undefined)));
-  $: templatePreview = selectedTemplate
-    ? buildRuntimeTemplateContent(selectedTemplate, templateTitle || selectedTemplate.title, new Date(), $locale)
-    : '';
-  $: templatePreviewParts = extractTemplateMetadata(templatePreview);
-  $: templateTitleProblem = fileNameProblem(templateTitle);
-  $: templatePreviewBodyHtml = sanitizePreviewHtml(marked.parse(normalizeEmptyListItems(templatePreviewParts.rest)));
-  $: templatePreviewGridCols = templatePreviewParts.metadata.length >= 3 ? 3 : templatePreviewParts.metadata.length || 1;
-  $: if (showTemplatesModal && templateLocale !== $locale) {
-    templateLocale = $locale;
-    applyTemplateDefaults(getTemplateCatalogById(selectedTemplateId, $locale, $hiddenLibraryTemplateIds, $customNoteTemplates));
-  }
-
-  function isSafeHref(value) {
-    const href = String(value || '').trim();
-    return /^(https?:|mailto:|tel:|#|\/(?!\/)|\.{0,2}\/)/i.test(href);
-  }
-
-  function sanitizePreviewHtml(html) {
-    if (typeof document === 'undefined') return '';
-    const template = document.createElement('template');
-    template.innerHTML = html;
-
-    for (const node of [...template.content.querySelectorAll('*')]) {
-      if (dropPreviewTags.has(node.tagName)) {
-        node.remove();
-        continue;
-      }
-
-      if (!allowedPreviewTags.has(node.tagName)) {
-        node.replaceWith(...node.childNodes);
-        continue;
-      }
-
-      for (const attr of [...node.attributes]) {
-        const name = attr.name.toLowerCase();
-        if (name.startsWith('on') || name === 'style') {
-          node.removeAttribute(attr.name);
-          continue;
-        }
-
-        const isLinkAttr = node.tagName === 'A'
-          && (name === 'href' || name === 'title' || name === 'target' || name === 'rel');
-        const isTableAttr = ['TH', 'TD'].includes(node.tagName)
-          && (name === 'align' || name === 'colspan' || name === 'rowspan');
-        const isCheckboxAttr = node.tagName === 'INPUT'
-          && (name === 'type' || name === 'checked' || name === 'disabled');
-
-        if (!isLinkAttr && !isTableAttr && !isCheckboxAttr) {
-          node.removeAttribute(attr.name);
-        }
-      }
-
-      if (node.tagName === 'A') {
-        if (node.hasAttribute('href') && !isSafeHref(node.getAttribute('href'))) {
-          node.removeAttribute('href');
-        }
-        if (node.getAttribute('target') === '_blank') {
-          node.setAttribute('rel', 'noopener noreferrer');
-        }
-      }
-
-      if (node.tagName === 'INPUT') {
-        node.setAttribute('disabled', '');
-      }
-    }
-
-    return template.innerHTML;
-  }
-
-  function renderTemplateMarkdown(markdown) {
-    const previewMarkdown = String(markdown || '').replace(/^#\s+.+(?:\r?\n)+/, '');
-    return sanitizePreviewHtml(marked.parse(previewMarkdown));
-  }
 
   function renameRequestName(inputName, oldName = '', isDir = false) {
     const trimmed = String(inputName || '').trim();
@@ -794,13 +660,6 @@
     dispatch('openCreateNote');
   }
 
-  function applyTemplateDefaults(template = selectedTemplate) {
-    if (!template) return;
-    const ctx = getTemplateContext('', new Date(), $locale);
-    templateTitle = template.suggestedTitle?.(ctx) || template.title;
-    templateCategory = template.category || '';
-  }
-
   // Менеджер шаблонов передаёт сюда id: модалка открывается уже на этом шаблоне.
   $: if ($templateRequest) {
     const requestedId = $templateRequest;
@@ -809,19 +668,14 @@
   }
 
   export function openTemplates(templateId = selectedTemplateId) {
-    templateQuery = '';
-    templateError = '';
-    templateDuplicatePath = '';
-    templateLocale = $locale;
-    const template = getTemplateCatalogById(templateId, $locale, $hiddenLibraryTemplateIds, $customNoteTemplates) || selectedTemplate;
-    selectedTemplateId = template?.id;
-    applyTemplateDefaults(template);
+    selectedTemplateId = templateId || '';
     showTemplatesModal = true;
   }
 
-  function selectTemplate(template) {
-    selectedTemplateId = template.id;
-    applyTemplateDefaults(template);
+  async function handleTemplateCreated(event) {
+    showTemplatesModal = false;
+    await Promise.all([loadTree(), loadDirectories()]);
+    dispatch('navigate', event.detail);
   }
 
   let directoriesLoadId = 0;
@@ -874,77 +728,6 @@
       await Promise.all([loadTree(), loadDirectories()]);
     } catch (err) {
       folderError = $localizedText.sidebar.errors.createFolder(err.message);
-    } finally {
-      isCreating = false;
-    }
-  }
-
-  async function createNoteFromTemplate() {
-    if (!selectedTemplate || !templateTitle.trim() || templateTitleProblem) return;
-    try {
-      isCreating = true;
-      templateError = '';
-      templateDuplicatePath = '';
-      const title = templateTitle.trim();
-      const data = await createNoteRequest({
-        title,
-        category: templateCategory,
-        tags: selectedTemplate.tags || [],
-        content: buildRuntimeTemplateContent(selectedTemplate, title, new Date(), $locale),
-      });
-      await finishTemplateCreate(data, title);
-    } catch (err) {
-      templateDuplicatePath = err.status === 409 && err.body?.path ? err.body.path : '';
-      templateError = err.status === 409
-        ? $localizedText.sidebar.errors.duplicateNote
-        : $localizedText.sidebar.errors.createNote(err.message);
-    } finally {
-      isCreating = false;
-    }
-  }
-
-  // Модалка закрывается, заметка открывается: и для новой, и для уже существующей.
-  async function finishTemplateCreate(data, title) {
-    showTemplatesModal = false;
-    templateTitle = '';
-    templateQuery = '';
-    await Promise.all([loadTree(), loadDirectories()]);
-    dispatch('navigate', { path: data.path, name: title, isDir: false });
-  }
-
-  async function openExistingTemplateNote() {
-    const path = templateDuplicatePath;
-    const title = templateTitle.trim();
-    templateError = '';
-    templateDuplicatePath = '';
-    await finishTemplateCreate({ path }, title);
-  }
-
-  // Имя занято: создаём копию с номером — первое свободное из 2…20, как при обычном создании.
-  async function createTemplateNumberedCopy() {
-    if (isCreating || !selectedTemplate) return;
-    const base = templateTitle.trim();
-    try {
-      isCreating = true;
-      templateError = '';
-      for (let n = 2; n <= 20; n += 1) {
-        const title = `${base} ${n}`;
-        try {
-          const data = await createNoteRequest({
-            title,
-            category: templateCategory,
-            tags: selectedTemplate.tags || [],
-            content: buildRuntimeTemplateContent(selectedTemplate, title, new Date(), $locale),
-          });
-          await finishTemplateCreate(data, title);
-          return;
-        } catch (err) {
-          if (err.status !== 409) throw err;
-        }
-      }
-      templateError = $localizedText.sidebar.errors.duplicateNote;
-    } catch (err) {
-      templateError = $localizedText.sidebar.errors.createNote(err.message);
     } finally {
       isCreating = false;
     }
@@ -1659,53 +1442,19 @@
             <span class="sr-only">{$localizedText.sidebar.loading}</span>
           </div>
         {:else}
-        {#if $pinnedNotes.length > 0}
-          <div class="mt-2">
-            <button
-              type="button"
-              data-testid="pinned-toggle"
-              aria-expanded={!$pinnedCollapsed}
-              on:click={() => pinnedCollapsed.update((value) => !value)}
-              class="flex h-7 w-full items-center gap-1 rounded-ui px-2 text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"
-            >
-              <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {!$pinnedCollapsed ? 'rotate-90' : ''}" aria-hidden="true" />
-              <span class="truncate">{$localizedText.sidebar.pinned}</span>
-            </button>
-            {#if !$pinnedCollapsed}
-              <div data-testid="pinned-list" class="space-y-0.5">
-                {#each visiblePinnedNotes as note (note.path)}
-                  <SidebarItem
-                    draggable="true"
-                    on:dragstart={(event) => writeNoteDragPayload(event.dataTransfer, [note.path])}
-                    on:click={() => handleSelectFile({ detail: { path: note.path, name: note.name, isDir: false } })}
-                    on:contextmenu={(event) => {
-                      event.preventDefault();
-                      handleRightClick({ detail: { x: event.clientX, y: event.clientY, path: note.path, name: note.name, isDir: false } });
-                    }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
-                  >
-                    <svelte:fragment slot="icon">
-                      <Pin size="14" strokeWidth="1.7" class="shrink-0 text-[var(--monos-cta)]" aria-hidden="true" />
-                    </svelte:fragment>
-                    <span class="truncate">{note.name}</span>
-                  </SidebarItem>
-                {/each}
-                {#if mobile && $pinnedNotes.length > PINNED_PREVIEW}
-                  <Button
-                    variant="text"
-                    size="sm"
-                    type="button"
-                    data-testid="pinned-more"
-                    class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    on:click={() => (pinnedExpanded = !pinnedExpanded)}
-                  >
-                    {pinnedExpanded ? $localizedText.sidebar.pinnedFewer : $localizedText.sidebar.pinnedMore($pinnedNotes.length)}
-                  </Button>
-                {/if}
-              </div>
-            {/if}
-          </div>
-        {/if}
+        <SidebarPinnedSection
+          notes={$pinnedNotes}
+          visibleNotes={visiblePinnedNotes}
+          collapsed={$pinnedCollapsed}
+          expanded={pinnedExpanded}
+          {mobile}
+          cloudStyle={true}
+          previewLimit={PINNED_PREVIEW}
+          on:toggleCollapsed={() => pinnedCollapsed.update((value) => !value)}
+          on:toggleExpanded={() => { pinnedExpanded = !pinnedExpanded; }}
+          on:select={handleSelectFile}
+          on:contextMenu={handleRightClick}
+        />
 
         <!-- Sections (folders & notes tree) -->
         <div class="mt-2">
@@ -1731,94 +1480,30 @@
             </IconButton>
           </div>
           {#if sectionsExpanded}
-            <div
-              data-testid="tree-drop-zone"
-              class="rounded-ui"
-              class:bg-[var(--border-subtle)]={isDragOverRoot}
-              role="presentation"
-              on:contextmenu|self={handleBackgroundRightClick}
-              on:dragover={handleRootDragOver}
-              on:dragleave={handleRootDragLeave}
-              on:drop={handleRootDrop}
-            >
-              {#if isLoading}
-                <div class="monos-loader-fade space-y-2 px-3 py-2" role="status">
-                  <div class="h-4 w-3/4 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
-                  <div class="h-4 w-1/2 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
-                  <div class="h-4 w-2/3 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
-                  <span class="sr-only">{$localizedText.sidebar.loading}</span>
-                </div>
-              {:else if tree}
-                <div class="space-y-0.5">
-                  {#if isDragOverRoot}
-                    <div
-                      class="mx-2 rounded-ui border-2 border-dashed border-[color-mix(in_srgb,var(--text-secondary)_30%,transparent)] py-3 text-center"
-                      role="presentation"
-                      on:dragover|preventDefault
-                      on:drop={handleRootDrop}
-                    >
-                      <span class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.dropToRoot}</span>
-                    </div>
-                  {/if}
-                  {#if (filteredTree.children || []).length === 0 && !tree.children_has_more && !isDragOverRoot}
-                    <div class="flex flex-col items-start gap-2 px-3 py-4" data-testid="sidebar-empty-hint">
-                      <p class="text-sm font-medium text-[var(--text-primary)]">{$localizedText.sidebar.emptyTitle}</p>
-                      <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.emptyHint}</p>
-                      <Button
-                        variant="text"
-                        size="sm"
-                        type="button"
-                        data-testid="sidebar-empty-create"
-                        class="mt-1 self-end !px-0 font-medium normal-case tracking-normal"
-                        on:click={() => dispatch('openCreateNote')}
-                      >
-                        {$localizedText.sidebar.emptyAction}
-                      </Button>
-                    </div>
-                  {:else}
-                    {#each filteredTree.children || [] as node (node.path)}
-                      <FileTree
-                        {node}
-                        selectedPath={treeSelectedPath}
-                        {selectedPaths}
-                        {expandedPaths}
-                        {sharedFolders}
-                        {publishedFolders}
-                        searchMode={false}
-                        cloudScale={true}
-                        expanded={expandedPaths.has(node.path)}
-                        on:navigate={handleSelectFile}
-                        on:toggleSelect={handleToggleSelectFile}
-                        on:toggleExpand={handleToggleExpand}
-                        on:rightClick={handleRightClick}
-                        on:moveFile={handleMoveFile}
-                        on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
-                      />
-                    {/each}
-                    {#if tree.children_has_more}
-                      <Button
-                        variant="text"
-                        size="sm"
-                        type="button"
-                        disabled={tree.children_loading}
-                        data-testid="tree-root-more"
-                        class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        on:click={() => loadChildren('notes', { append: true })}
-                      >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
-                    {/if}
-                  {/if}
-                </div>
-              {:else if error}
-                <div class="flex flex-col items-center justify-center gap-2 px-3 py-4 text-center" data-testid="sidebar-tree-error">
-                  <span class="text-xs text-[var(--red-text)]">{error}</span>
-                  <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { error = ''; isLoading = true; void loadTree(); }}>{$localizedText.cloud.retry}</Button>
-                </div>
-              {:else}
-                <div class="flex h-20 items-center justify-center">
-                  <span class="text-xs uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.empty}</span>
-                </div>
-              {/if}
-            </div>
+            <SidebarTreeSection
+              tree={filteredTree}
+              {isLoading}
+              {error}
+              {isDragOverRoot}
+              selectedPath={treeSelectedPath}
+              {selectedPaths}
+              {expandedPaths}
+              {sharedFolders}
+              {publishedFolders}
+              cloudScale={true}
+              onBackgroundRightClick={handleBackgroundRightClick}
+              onRootDragOver={handleRootDragOver}
+              onRootDragLeave={handleRootDragLeave}
+              onRootDrop={handleRootDrop}
+              on:openCreateNote={() => dispatch('openCreateNote')}
+              on:navigate={handleSelectFile}
+              on:toggleSelect={handleToggleSelectFile}
+              on:toggleExpand={handleToggleExpand}
+              on:rightClick={handleRightClick}
+              on:moveFile={handleMoveFile}
+              on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
+              on:retry={() => { error = ''; isLoading = true; void loadTree(); }}
+            />
           {/if}
         </div>
 
@@ -2085,48 +1770,19 @@
     </div>
 
   <!-- Pinned Notes Section -->
-  {#if $pinnedNotes.length > 0}
-    <SidebarSection
-      title={$localizedText.sidebar.pinned}
-      count={$pinnedNotes.length}
-      collapsible
-      open={!$pinnedCollapsed}
-      toggleTestid="pinned-toggle"
-      bodyTestid="pinned-list"
-      on:toggle={() => pinnedCollapsed.update((value) => !value)}
-      class="monos-calm-section mb-2 shrink-0 px-4"
-    >
-      <!-- Three rows and a way to see the rest: with fifteen pinned notes the block took the whole panel on a phone, and
-           the folders a person came for started below the fold. -->
-      <div class="space-y-1 pr-2 max-sm:max-h-none max-sm:overflow-visible max-h-[32vh] overflow-y-auto">
-        {#each visiblePinnedNotes as note (note.path)}
-          <SidebarItem
-            draggable="true"
-            on:dragstart={(event) => writeNoteDragPayload(event.dataTransfer, [note.path])}
-            on:click={() => handleSelectFile({ detail: { path: note.path, name: note.name, isDir: false } })}
-            on:contextmenu={(event) => {
-              event.preventDefault();
-              handleRightClick({ detail: { x: event.clientX, y: event.clientY, path: note.path, name: note.name, isDir: false } });
-            }}
-          >
-            <div class="truncate text-xs font-medium tracking-tight">{note.name}</div>
-          </SidebarItem>
-        {/each}
-        {#if mobile && $pinnedNotes.length > PINNED_PREVIEW}
-          <Button
-            variant="text"
-            size="sm"
-            type="button"
-            data-testid="pinned-more"
-            class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            on:click={() => (pinnedExpanded = !pinnedExpanded)}
-          >
-            {pinnedExpanded ? $localizedText.sidebar.pinnedFewer : $localizedText.sidebar.pinnedMore($pinnedNotes.length)}
-          </Button>
-        {/if}
-      </div>
-    </SidebarSection>
-  {/if}
+  <SidebarPinnedSection
+    notes={$pinnedNotes}
+    visibleNotes={visiblePinnedNotes}
+    collapsed={$pinnedCollapsed}
+    expanded={pinnedExpanded}
+    {mobile}
+    cloudStyle={false}
+    previewLimit={PINNED_PREVIEW}
+    on:toggleCollapsed={() => pinnedCollapsed.update((value) => !value)}
+    on:toggleExpanded={() => { pinnedExpanded = !pinnedExpanded; }}
+    on:select={handleSelectFile}
+    on:contextMenu={handleRightClick}
+  />
 
   <!-- Tree View Header -->
     <div class="mb-2 shrink-0 px-4 {$pinnedNotes.length > 0 ? 'lg:mb-2' : 'lg:mb-4'}">
@@ -2166,126 +1822,29 @@
   <!-- The row already owns 8px of inner padding. A second 12/16px gutter put tree icons at 20/24px while the
        header sits at 16px; one 8px outer gutter keeps the tree on the same left edge. -->
   <div class="min-h-0 flex-1 overflow-hidden px-2 pb-2">
-    <div
-      data-testid="tree-drop-zone"
-      class="h-full overflow-y-auto overscroll-contain pr-2"
-      class:bg-[var(--border-subtle)]={isDragOverRoot}
-      role="presentation"
-      on:contextmenu|self={handleBackgroundRightClick}
-      on:dragover={handleRootDragOver}
-      on:dragleave={handleRootDragLeave}
-      on:drop={handleRootDrop}
-    >
-    {#if isLoading}
-      <div class="monos-loader-fade space-y-2 px-3 py-2" role="status">
-        <div class="h-4 w-3/4 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
-        <div class="h-4 w-1/2 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
-        <div class="h-4 w-2/3 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
-        <span class="sr-only">{$localizedText.sidebar.loading}</span>
-      </div>
-    {:else if tree}
-      <div class="space-y-0.5 lg:space-y-1">
-        {#if isDragOverRoot}
-          <div
-            class="mx-2 rounded-ui border-2 border-dashed border-[color-mix(in_srgb,var(--text-secondary)_30%,transparent)] py-3 text-center"
-            role="presentation"
-            on:dragover|preventDefault
-            on:drop={handleRootDrop}
-          >
-            <span class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.dropToRoot}</span>
-          </div>
-        {/if}
-        {#if (filteredTree.children || []).length === 0 && !tree.children_has_more && !isDragOverRoot}
-          <div class="flex flex-col items-start gap-2 px-3 py-6" data-testid="sidebar-empty-hint">
-            <p class="text-sm font-medium text-[var(--text-primary)]">{$localizedText.sidebar.emptyTitle}</p>
-            <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.emptyHint}</p>
-            <Button
-              variant="text"
-              size="sm"
-              type="button"
-              data-testid="sidebar-empty-create"
-              class="mt-1 self-end !px-0"
-              on:click={() => dispatch('openCreateNote')}
-            >
-              {$localizedText.sidebar.emptyAction}
-            </Button>
-          </div>
-        {:else}
-          <!-- Render children directly to hide 'notes' root node -->
-          {#each filteredTree.children || [] as node (node.path)}
-            <FileTree
-              {node}
-              {selectedPath}
-              {selectedPaths}
-              {expandedPaths}
-              {sharedFolders}
-              {publishedFolders}
-              searchMode={false}
-              expanded={expandedPaths.has(node.path)}
-              on:navigate={handleSelectFile}
-              on:toggleSelect={handleToggleSelectFile}
-              on:toggleExpand={handleToggleExpand}
-              on:rightClick={handleRightClick}
-              on:moveFile={handleMoveFile}
-              on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
-            />
-          {/each}
-          {#if tree.children_has_more}
-            <Button
-              variant="text"
-              size="sm"
-              type="button"
-              disabled={tree.children_loading}
-              data-testid="tree-root-more"
-              class="min-h-8 w-full justify-start px-2 text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              on:click={() => loadChildren('notes', { append: true })}
-            >{$localizedText.sidebar.loadMoreChildren(tree.children.length, tree.children_total)}</Button>
-          {/if}
-        {/if}
-        {#if isCloudSidebar && (incomingShares.length > 0 || incomingNoteShares.length > 0)}
-          <div class="mt-4 space-y-1 border-t border-[var(--monos-hairline)] pt-3" data-testid="sidebar-shared-with-me">
-            <p class="px-2 text-xs font-semibold text-[var(--text-secondary)]">{$locale === 'ru' ? 'Доступные мне' : 'Shared with me'}</p>
-            {#each incomingShares as s (s.id)}
-              <SidebarItem
-                data-testid="sidebar-shared-folder-item"
-                title={`${s.ownerEmail} (${sharePermLabel(s.permission)})`}
-                on:click={() => {
-                  dispatch('openShared', { shareId: s.id });
-                  if (mobile) dispatch('toggleSidebar');
-                }}
-                class={mobile ? 'min-h-11 gap-2' : 'lg:text-xs'}
-              >
-                <svelte:fragment slot="icon">
-                  <Icon.Users size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                </svelte:fragment>
-                <span class="truncate">{s.folderPath}</span>
-              </SidebarItem>
-            {/each}
-            {#each incomingNoteShares as ns (ns.id)}
-              <SidebarItem
-                data-testid="sidebar-shared-note-item"
-                title={`${ns.ownerEmail} (${sharePermLabel(ns.permission)})`}
-                on:click={() => {
-                  dispatch('openShared', { noteShareId: ns.id });
-                  if (mobile) dispatch('toggleSidebar');
-                }}
-                class={mobile ? 'min-h-11 gap-2' : 'lg:text-xs'}
-              >
-                <svelte:fragment slot="icon">
-                  <Icon.FileText size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                </svelte:fragment>
-                <span class="truncate">{ns.noteTitle}</span>
-              </SidebarItem>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {:else}
-      <div class="flex items-center justify-center h-32">
-        <span class="text-xs uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.empty}</span>
-      </div>
-    {/if}
-    </div>
+    <SidebarTreeSection
+      tree={filteredTree}
+      {isLoading}
+      {error}
+      {isDragOverRoot}
+      {selectedPath}
+      {selectedPaths}
+      {expandedPaths}
+      {sharedFolders}
+      {publishedFolders}
+      cloudScale={false}
+      onBackgroundRightClick={handleBackgroundRightClick}
+      onRootDragOver={handleRootDragOver}
+      onRootDragLeave={handleRootDragLeave}
+      onRootDrop={handleRootDrop}
+      on:openCreateNote={() => dispatch('openCreateNote')}
+      on:navigate={handleSelectFile}
+      on:toggleSelect={handleToggleSelectFile}
+      on:toggleExpand={handleToggleExpand}
+      on:rightClick={handleRightClick}
+      on:moveFile={handleMoveFile}
+      on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
+    />
   </div>
 
   {#if error}
@@ -2317,8 +1876,6 @@
           {showTagsLink}
           {showPropertiesLink}
           {showSavedSearchesLink}
-          showTasksLink={isCloudSidebar}
-          showSharedLink={isCloudSidebar}
           {currentPlace}
           on:picked={() => dispatch('toggleSidebar')}
           on:openMap={() => dispatch('openMap')}
@@ -2328,11 +1885,9 @@
           on:openTags={() => dispatch('openTags')}
           on:openSavedSearches={() => dispatch('openSavedSearches')}
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
-          on:openTasks={() => dispatch('openTasks')}
-          on:openShared={() => dispatch('openShared')}
           on:openTrash={() => dispatch('openTrash')}
         />
-        {#if terminalBridge && !isCloudSidebar}
+        {#if terminalBridge}
           <SidebarItem
             data-testid="phone-terminal"
             aria-pressed={$terminalOpen}
@@ -2411,8 +1966,6 @@
           {showTagsLink}
           {showPropertiesLink}
           {showSavedSearchesLink}
-          showTasksLink={isCloudSidebar}
-          showSharedLink={isCloudSidebar}
           {currentPlace}
           on:openMap={() => dispatch('openMap')}
           on:openFavorites={() => dispatch('openFavorites')}
@@ -2421,11 +1974,9 @@
           on:openTags={() => dispatch('openTags')}
           on:openSavedSearches={() => dispatch('openSavedSearches')}
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
-          on:openTasks={() => dispatch('openTasks')}
-          on:openShared={() => dispatch('openShared')}
           on:openTrash={() => dispatch('openTrash')}
         />
-        {#if terminalBridge && !isCloudSidebar}
+        {#if terminalBridge}
           <!-- The panel docks at the bottom of the content column; its switch stays at the bottom edge too. -->
           <SidebarItem
             data-testid="sidebar-terminal"
@@ -2529,38 +2080,26 @@
 </KitSidebar>
 
 <!-- Bulk Tag Modal -->
-{#if showBulkTagPrompt}
-  <Portal><Modal open={true} closeLabel={$localizedText.modal.close}
-    title={bulkTagPaths.length > 1
-      ? $localizedText.sidebar.modals.tagSelectedTitle(bulkTagPaths.length)
-      : $localizedText.sidebar.context.addTag}
-    widthClass="w-[min(94vw,28rem)]"
-    initialFocus={bulkTagInputEl}
-    closeOnEscape={true}
-    on:close={() => showBulkTagPrompt = false}
-  >
-    <div class="space-y-3">
-      <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.modals.tagHint}</p>
-      <FieldControl
-        bind:inputEl={bulkTagInputEl}
-        data-testid="bulk-tag-input"
-        variant="boxed"
-        size="md"
-        type="text"
-        placeholder={$localizedText.sidebar.modals.tagPlaceholder}
-        bind:value={bulkTagValue}
-        on:keydown={(e) => { if (e.key === 'Enter') applyBulkTag(); }}
-      />
-      {#if bulkError}
-        <p class="text-xs text-[var(--red-text)]">{bulkError}</p>
-      {/if}
-      <div class="mt-6 flex items-center justify-end gap-2 pt-2">
-        <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal" on:click={() => showBulkTagPrompt = false}>{$localizedText.editor.cancel}</Button>
-        <Button variant="primary" size="sm" data-testid="bulk-tag-apply" disabled={bulkBusy || !bulkTagValue.trim()} class="h-8 px-3 text-xs font-semibold normal-case tracking-normal" on:click={applyBulkTag}>{$localizedText.sidebar.context.addTag}</Button>
-      </div>
-    </div>
-  </Modal></Portal>
-{/if}
+<PromptModal
+  open={showBulkTagPrompt}
+  title={bulkTagPaths.length > 1
+    ? $localizedText.sidebar.modals.tagSelectedTitle(bulkTagPaths.length)
+    : $localizedText.sidebar.context.addTag}
+  closeLabel={$localizedText.modal.close}
+  description={$localizedText.sidebar.modals.tagHint}
+  placeholder={$localizedText.sidebar.modals.tagPlaceholder}
+  bind:value={bulkTagValue}
+  error={bulkError}
+  busy={bulkBusy}
+  submitDisabled={!bulkTagValue.trim()}
+  confirmLabel={$localizedText.sidebar.context.addTag}
+  cancelLabel={$localizedText.editor.cancel}
+  inputTestid="bulk-tag-input"
+  confirmTestid="bulk-tag-apply"
+  widthClass="w-[min(94vw,28rem)]"
+  on:submit={applyBulkTag}
+  on:close={() => { showBulkTagPrompt = false; }}
+/>
 
 <!-- Rename Modal -->
 {#if showRenameModal}
@@ -2594,168 +2133,34 @@
 {/if}
 
 <!-- Create Folder Modal -->
-{#if showCreateFolderModal}
-  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.modals.newSection} initialFocus={folderNameInputEl} closeOnEscape={true} on:close={() => showCreateFolderModal = false}>
-      <div>
-        <label for="folder-name" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.modals.folderName}</label>
-        <FieldControl bind:inputEl={folderNameInputEl} id="folder-name" variant="boxed" size="md" type="text" bind:value={newFolderNameInput} placeholder={$localizedText.sidebar.modals.folderPlaceholder} on:keydown={(e) => { if (e.key === 'Enter' && newFolderNameInput.trim() && !folderNameProblem) createFolder(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showCreateFolderModal = false; } }} />
-        {#if folderNameProblem && folderNameProblem !== 'empty'}
-          <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(folderNameProblem)}</p>
-        {:else if folderError}
-          <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{folderError}</p>
-        {/if}
-      </div>
-      <div class="mt-6 flex items-center justify-end gap-2">
-        <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal" on:click={() => showCreateFolderModal = false}>{$localizedText.sidebar.modals.cancel}</Button>
-        <Button variant="primary" size="sm" class="h-8 px-3 text-xs font-semibold normal-case tracking-normal" on:click={createFolder} disabled={isCreating || !newFolderNameInput.trim() || Boolean(folderNameProblem)}>
-          {isCreating ? $localizedText.sidebar.modals.creating : $localizedText.sidebar.modals.create}
-        </Button>
-      </div>
-  </Modal></Portal>
-{/if}
+<PromptModal
+  open={showCreateFolderModal}
+  title={$localizedText.sidebar.modals.newSection}
+  closeLabel={$localizedText.modal.close}
+  label={$localizedText.sidebar.modals.folderName}
+  inputId="folder-name"
+  placeholder={$localizedText.sidebar.modals.folderPlaceholder}
+  bind:value={newFolderNameInput}
+  error={folderNameProblem && folderNameProblem !== 'empty' ? $localizedText.sidebar.nameProblem(folderNameProblem) : folderError}
+  busy={isCreating}
+  submitDisabled={!newFolderNameInput.trim() || Boolean(folderNameProblem)}
+  confirmLabel={isCreating ? $localizedText.sidebar.modals.creating : $localizedText.sidebar.modals.create}
+  cancelLabel={$localizedText.sidebar.modals.cancel}
+  on:submit={createFolder}
+  on:close={() => { showCreateFolderModal = false; }}
+/>
 
-<!-- Templates Modal -->
+<!-- Templates Modal (lazy-loaded so the built-in template catalog stays out of the entry bundle) -->
 {#if showTemplatesModal}
-  <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.templateLibrary} description={$localizedText.sidebar.templateLibrarySubtitle} widthClass="w-[min(94vw,68rem)] max-h-[88vh] lg:h-[88vh] lg:!overflow-hidden flex flex-col [&>.mt-4]:flex [&>.mt-4]:min-h-0 [&>.mt-4]:flex-1 [&>.mt-4]:flex-col" closeOnEscape={true} on:close={() => showTemplatesModal = false}>
-    <div class="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.05fr)_minmax(20rem,0.95fr)]">
-      <div class="min-h-0 flex flex-col overflow-hidden">
-        <div class="mb-3">
-          <label for="template-search" class="block text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] mb-1.5 tracking-[0.12em]">{$localizedText.sidebar.templateSearch}</label>
-          <SearchField id="template-search" bind:value={templateQuery} placeholder={$localizedText.sidebar.templateSearchPlaceholder} label={$localizedText.sidebar.templateSearchPlaceholder} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" />
-        </div>
-
-        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 space-y-4" data-testid="template-list-scroll">
-          {#if templateGroups.length === 0}
-            <div class="py-16 text-center text-sm text-[var(--text-secondary)]">{$localizedText.sidebar.noTemplates}</div>
-          {/if}
-
-          {#each templateGroups as group}
-            <section class="pt-4 first:pt-0">
-              <div class="mb-2">
-                <div class="flex items-center gap-3">
-                  <h3 class="shrink-0 text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] tracking-[0.2em]">{group.title}</h3>
-                  <span class="h-px flex-1 bg-[var(--border-subtle)]"></span>
-                </div>
-                <p class="mt-1 max-w-xl text-xs leading-relaxed text-[var(--text-tertiary)] line-clamp-2">{group.description}</p>
-              </div>
-              <div class="grid gap-1.5">
-                {#each group.templates as template}
-                  <Card
-                    as="button"
-                    type="button"
-                    interactive
-                    selected={selectedTemplateId === template.id}
-                    padding="none"
-                    on:click={() => selectTemplate(template)}
-                    class="w-full flex flex-col items-start justify-start gap-0 p-2.5 text-left normal-case"
-                  >
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="min-w-0 flex-1">
-                        <div class="font-serif text-lg leading-snug">{template.title}</div>
-                        <p class="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] line-clamp-2">{template.description}</p>
-                      </div>
-                                          </div>
-                    <div class="mt-2 flex flex-wrap gap-1">
-                      {#each template.tags as tag}
-                        <span class="rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">#{tag}</span>
-                      {/each}
-                    </div>
-                  </Card>
-                {/each}
-              </div>
-            </section>
-          {/each}
-        </div>
-      </div>
-
-      <div class="min-h-0 flex flex-col overflow-hidden border-t border-[var(--border-subtle)] pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label for="template-title" class="block text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] mb-1.5 tracking-[0.12em]">{$localizedText.sidebar.modals.title}</label>
-            <FieldControl
-              id="template-title"
-              type="text"
-              bind:value={templateTitle}
-              on:input={() => { templateError = ''; templateDuplicatePath = ''; }}
-            />
-            {#if templateTitleProblem && templateTitleProblem !== 'empty'}
-              <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(templateTitleProblem)}</p>
-            {/if}
-          </div>
-          <div>
-            <label for="template-category" class="block text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] mb-1.5 tracking-[0.12em]">{$localizedText.sidebar.templateFolder}</label>
-            <FieldControl
-              as="select"
-              id="template-category"
-              bind:value={templateCategory}
-              class="appearance-none cursor-pointer select-chevron"
-              options={templateDirectoryList.map((dir) => ({ value: dir, label: dir || $localizedText.sidebar.modals.root }))}
-            />
-            {#if templateCategory && !directoryList.includes(templateCategory)}
-              <p class="mt-1.5 text-[length:var(--text-whisper-lg)] leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.templateNewFolder(templateCategory)}</p>
-            {/if}
-          </div>
-        </div>
-
-        <div class="mt-4 min-h-0 flex flex-1 flex-col overflow-hidden">
-          <h3 class="mb-2 text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] tracking-[0.2em]">{$localizedText.sidebar.templatePreview}</h3>
-          <div
-            style:--template-empty-label={`"${$localizedText.templates.emptyItem}"`}
-            class="template-preview min-h-0 flex-1 overflow-auto overscroll-contain rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4 text-[var(--text-secondary)]"
-            data-testid="template-preview-scroll"
-          >
-            {#if selectedTemplate}
-              {#if templatePreviewParts.metadata.length > 0}
-                <div
-                  class="mb-4 grid gap-3 border-b border-[var(--border-subtle)] pb-4"
-                  style="grid-template-columns: repeat({templatePreviewGridCols}, minmax(0, 1fr));"
-                >
-                  {#each templatePreviewParts.metadata as field}
-                    <div class="min-w-0">
-                      <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{field.label}</div>
-                      <div class="mt-1 truncate text-sm text-[var(--text-primary)]" title={field.value}>{field.value || $localizedText.app.emptyValue}</div>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
-              {@html templatePreviewBodyHtml}
-            {:else}
-              <div class="flex h-full items-center justify-center text-center">
-                <div>
-                  <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.sidebar.templatePreviewEmpty}</div>
-                  <p class="mt-2 max-w-xs text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.templatePreviewEmptyHint}</p>
-                </div>
-              </div>
-            {/if}
-          </div>
-        </div>
-
-        {#if templateError}
-          <div role="alert" class="rounded-ui mt-6 border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-4 py-3">
-            <p class="text-sm leading-relaxed text-[var(--red-text)]">{templateError}</p>
-            {#if templateDuplicatePath}
-              <div class="mt-3 flex flex-wrap justify-end gap-3">
-                <Button variant="secondary" size="md" on:click={openExistingTemplateNote}>{$localizedText.sidebar.modals.openExisting}</Button>
-                <Button variant="secondary" size="md" disabled={isCreating} on:click={createTemplateNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${templateTitle.trim()} 2`)}</Button>
-              </div>
-            {/if}
-          </div>
-        {/if}
-        <div class="mt-6 flex items-center justify-end gap-2">
-          <Button variant="secondary" size="md" on:click={() => showTemplatesModal = false}>{$localizedText.sidebar.modals.cancel}</Button>
-          <Button
-            variant="primary"
-            size="md"
-            on:click={createNoteFromTemplate}
-            style="white-space: nowrap;"
-            disabled={isCreating || !templateTitle.trim() || Boolean(templateTitleProblem)}
-          >
-            {isCreating ? $localizedText.sidebar.modals.creating : $localizedText.sidebar.useTemplate}
-          </Button>
-        </div>
-      </div>
-    </div>
-  </Modal></Portal>
+  {#await import('./TemplatePickerModal.svelte') then mod}
+    <svelte:component
+      this={mod.default}
+      initialTemplateId={selectedTemplateId}
+      {directoryList}
+      on:created={handleTemplateCreated}
+      on:close={() => { showTemplatesModal = false; }}
+    />
+  {/await}
 {/if}
 
 <style>
@@ -2764,121 +2169,6 @@
     align-items: center;
     justify-content: center;
     gap: var(--ui-space-snug);
-  }
-
-  :global(.template-preview) {
-    font-family: var(--font-family, 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif);
-    line-height: 1.55;
-    font-size: 0.8125rem;
-  }
-
-  :global(.template-preview h1) {
-    margin-bottom: var(--ui-space-comfortable);
-    color: var(--text-primary);
-    font-family: var(--font-heading, 'Manrope', 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif);
-    font-size: 1.25rem;
-    font-weight: 600;
-    line-height: 1.25;
-  }
-
-  :global(.template-preview h2) {
-    margin-top: var(--ui-space-comfortable);
-    margin-bottom: var(--ui-space-field);
-    color: var(--text-primary);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-
-  :global(.template-preview h2:first-child) {
-    margin-top: 0;
-  }
-
-  :global(.template-preview h3) {
-    margin-top: var(--ui-space-snug);
-    margin-bottom: var(--ui-space-tight);
-    color: var(--text-secondary);
-    font-size: 0.7rem;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-  }
-
-  :global(.template-preview p) {
-    margin: 0 0 var(--ui-space-snug);
-  }
-
-  :global(.template-preview p:last-child) {
-    margin-bottom: 0;
-  }
-
-  :global(.template-preview ul),
-  :global(.template-preview ol) {
-    margin: var(--ui-space-hair) 0 var(--ui-space-snug) var(--ui-space-comfortable);
-    padding: 0;
-  }
-
-  :global(.template-preview ul) {
-    list-style: disc;
-  }
-
-  :global(.template-preview ol) {
-    list-style: decimal;
-  }
-
-  :global(.template-preview li) {
-    margin-bottom: var(--ui-space-hair);
-    line-height: 1.4;
-  }
-
-  /* Пустой пункт маркированного списка подписан строкой templates.emptyItem. Пункт нумерованного
-     списка остаётся с номером, как в редакторе. */
-  :global(.template-preview ul > li:empty),
-  :global(.template-preview ul > li > p:only-child:empty) {
-    list-style: none;
-    margin-left: calc(var(--ui-space-comfortable) * -1);
-    color: var(--text-secondary);
-    opacity: 0.5;
-    font-style: italic;
-  }
-
-  :global(.template-preview ul > li:empty::before) {
-    content: var(--template-empty-label, "");
-    font-size: 0.7rem;
-  }
-
-  /* Задача рисуется чекбоксом без маркера, как в редакторе. */
-  :global(.template-preview li:has(> input[type='checkbox'])) {
-    list-style: none;
-    margin-left: calc(var(--ui-space-comfortable) * -1);
-  }
-
-  :global(.template-preview table) {
-    width: 100%;
-    border-collapse: collapse;
-    margin: var(--ui-space-base) 0 var(--ui-space-comfortable);
-    font-size: 0.75rem;
-  }
-
-  :global(.template-preview th),
-  :global(.template-preview td) {
-    border-bottom: 1px solid var(--border-subtle);
-    padding: var(--ui-space-field) var(--ui-space-snug);
-    text-align: left;
-    vertical-align: top;
-  }
-
-  :global(.template-preview th) {
-    color: var(--text-primary);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  :global(.template-preview input[type='checkbox']) {
-    margin-right: var(--ui-space-field);
-    vertical-align: middle;
   }
 
   @media (max-width: 639px) {

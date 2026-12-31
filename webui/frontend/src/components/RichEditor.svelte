@@ -55,6 +55,16 @@
   export let collab = null;
   // Open comment quotes to highlight directly in the document body: [{ id, quote }].
   export let commentQuotes = [];
+  $: bubbleFormatActions = [
+    { testid: 'bubble-bold', label: $localizedText.richEditor.bold, pressed: active.bold, icon: Bold, run: cmd('toggleBold') },
+    { testid: 'bubble-italic', label: $localizedText.richEditor.italic, pressed: active.italic, icon: Italic, run: cmd('toggleItalic') },
+    { testid: 'bubble-strike', label: $localizedText.richEditor.strikethrough, pressed: active.strike, icon: Strikethrough, run: cmd('toggleStrike') },
+    { testid: 'bubble-code', label: $localizedText.richEditor.inlineCode, pressed: active.code, icon: Code, run: cmd('toggleCode') },
+    { testid: 'bubble-highlight', label: $localizedText.richEditor.highlight, pressed: active.highlight, icon: Highlighter, run: cmd('toggleHighlight') },
+    { testid: 'bubble-h2', label: $localizedText.richEditor.heading2, pressed: active.heading === 2, icon: Heading2, run: cmd('toggleHeading', { level: 2 }) },
+    { testid: 'bubble-link', label: $localizedText.richEditor.addLink, pressed: undefined, icon: Link, run: cmd('link') },
+  ];
+
   // Cloud mode can hide the static formatting row by default and expose a floating selection bubble bar instead.
   export let showToolbar = true;
   export let bubbleToolbar = false;
@@ -989,89 +999,20 @@
       style={`left: ${bubblePos.left}px; top: ${bubblePos.top}px;`}
     >
       {#if bubbleToolbar && editable}
-        <button
-          type="button"
-          data-testid="bubble-bold"
-          aria-label={$localizedText.richEditor.bold}
-          title={$localizedText.richEditor.bold}
-          aria-pressed={active.bold}
-          on:mousedown|preventDefault
-          on:click={cmd('toggleBold')}
-          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.bold ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-        >
-          <Bold size="14" strokeWidth="1.7" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="bubble-italic"
-          aria-label={$localizedText.richEditor.italic}
-          title={$localizedText.richEditor.italic}
-          aria-pressed={active.italic}
-          on:mousedown|preventDefault
-          on:click={cmd('toggleItalic')}
-          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.italic ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-        >
-          <Italic size="14" strokeWidth="1.7" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="bubble-strike"
-          aria-label={$localizedText.richEditor.strikethrough}
-          title={$localizedText.richEditor.strikethrough}
-          aria-pressed={active.strike}
-          on:mousedown|preventDefault
-          on:click={cmd('toggleStrike')}
-          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.strike ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-        >
-          <Strikethrough size="14" strokeWidth="1.7" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="bubble-code"
-          aria-label={$localizedText.richEditor.inlineCode}
-          title={$localizedText.richEditor.inlineCode}
-          aria-pressed={active.code}
-          on:mousedown|preventDefault
-          on:click={cmd('toggleCode')}
-          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.code ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-        >
-          <Code size="14" strokeWidth="1.7" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="bubble-highlight"
-          aria-label={$localizedText.richEditor.highlight}
-          title={$localizedText.richEditor.highlight}
-          aria-pressed={active.highlight}
-          on:mousedown|preventDefault
-          on:click={cmd('toggleHighlight')}
-          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.highlight ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-        >
-          <Highlighter size="14" strokeWidth="1.7" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="bubble-h2"
-          aria-label={$localizedText.richEditor.heading2}
-          title={$localizedText.richEditor.heading2}
-          aria-pressed={active.heading === 2}
-          on:mousedown|preventDefault
-          on:click={cmd('toggleHeading', { level: 2 })}
-          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {active.heading === 2 ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-        >
-          <Heading2 size="14" strokeWidth="1.7" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="bubble-link"
-          aria-label={$localizedText.richEditor.addLink}
-          title={$localizedText.richEditor.addLink}
-          on:mousedown|preventDefault
-          on:click={cmd('link')}
-          class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
-        >
-          <Link size="14" strokeWidth="1.7" aria-hidden="true" />
-        </button>
+        {#each bubbleFormatActions as item (item.testid)}
+          <button
+            type="button"
+            data-testid={item.testid}
+            aria-label={item.label}
+            title={item.label}
+            aria-pressed={item.pressed}
+            on:mousedown|preventDefault
+            on:click={item.run}
+            class="inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 shrink-0 items-center justify-center rounded-ui transition {item.pressed ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+          >
+            <svelte:component this={item.icon} size="14" strokeWidth="1.7" aria-hidden="true" />
+          </button>
+        {/each}
       {/if}
       {#if bubbleToolbar && editable && commentSelectionEnabled}
         <span class="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
@@ -1129,7 +1070,7 @@
     class="min-h-0 h-full flex-1 overflow-y-auto overscroll-contain px-4 lg:px-12 pt-4 pb-4 max-sm:pb-16 lg:py-8 cursor-text touch-pan-y [&_.ProseMirror>:first-child]:mt-0
       {isImageDragging ? 'ring-1 ring-inset ring-[color-mix(in_srgb,var(--text-secondary)_35%,transparent)]' : ''}
       [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-full [&_.ProseMirror]:max-w-[var(--content-width,56rem)] [&_.ProseMirror]:mx-auto [&_.ProseMirror_p]:my-2
-      [&_.ProseMirror]:[line-height:var(--line-height,1.625)] [&_.ProseMirror]:[font-size:var(--editor-font-size,16px)] [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-[var(--text-secondary)] [&_.ProseMirror_p.is-editor-empty:first-child::before]:opacity-30
+      [&_.ProseMirror]:[line-height:var(--line-height,1.625)] [&_.ProseMirror]:[font-size:var(--editor-font-size,16px)]
       [&_.ProseMirror_h1]:text-xl [&_.ProseMirror_h1]:sm:text-2xl [&_.ProseMirror_h1]:font-bold [&_.ProseMirror_h1]:my-4
       [&_.ProseMirror_h2]:text-xl [&_.ProseMirror_h2]:font-bold [&_.ProseMirror_h2]:my-3
       [&_.ProseMirror_h3]:text-lg [&_.ProseMirror_h3]:font-bold [&_.ProseMirror_h3]:my-2

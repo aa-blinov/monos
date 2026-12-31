@@ -53,7 +53,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   import { renameItemRequest } from './lib/sidebar-api.js';
   import { getVaultRuntime } from './lib/vault/runtime.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
-  import { loadTemplateSettings } from './lib/template-library.js';
+  import { loadTemplateSettings } from './lib/template-settings.js';
   import { dismissTrashedNotice, trashedNotice, undoTrash, UNDO_TRASH_MS } from './lib/trash-undo.js';
   import { gitConnected, markUnsent, refreshConflicts, scheduleSyncRefresh } from './lib/git-conflicts.js';
   import FirstRunWelcome from './components/FirstRunWelcome.svelte';
