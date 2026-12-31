@@ -36,7 +36,7 @@ function sendBinary(ws, data) {
   }
 }
 
-function peerListOf(room) {
+function localPeerListOf(room) {
   const seen = new Set();
   const peers = [];
   for (const client of room.clients.values()) {
@@ -51,18 +51,61 @@ function peerListOf(room) {
   return peers;
 }
 
+function peerListOf(room) {
+  const seen = new Set();
+  const peers = [];
+  for (const peer of localPeerListOf(room)) {
+    if (seen.has(peer.id)) continue;
+    seen.add(peer.id);
+    peers.push(peer);
+  }
+  if (room.remotePeersByInstance) {
+    for (const remoteList of room.remotePeersByInstance.values()) {
+      for (const peer of remoteList) {
+        if (!peer?.id || seen.has(peer.id)) continue;
+        seen.add(peer.id);
+        peers.push(peer);
+      }
+    }
+  }
+  return peers;
+}
+
 export function createCollabHub({
   repo,
   vaultRepo,
   vaultService,
   config,
   clock = () => Date.now(),
+  pubsub = null,
+  redis = null,
+  instanceId = randomUUID(),
 } = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
   const rooms = new Map();
   let heartbeatTimer = null;
   let attachedServer = null;
   let upgradeHandler = null;
+
+  function publishRoom(room, msg) {
+    if (!pubsub) return;
+    Promise.resolve(pubsub.publish(`monos:collab:${room.key}`, { origin: instanceId, ...msg })).catch(() => {});
+  }
+
+  function broadcastLocalPeers(room, excludeWs = null) {
+    broadcastMeta(room, { type: 'peers', peers: peerListOf(room) }, excludeWs);
+  }
+
+  function announcePeers(room, excludeWs = null) {
+    broadcastLocalPeers(room, excludeWs);
+    publishRoom(room, { kind: 'peers', peers: localPeerListOf(room) });
+  }
+
+  function encodeFullAwarenessBytes(room) {
+    const states = room.awareness.getStates();
+    if (states.size === 0) return null;
+    return awarenessProtocol.encodeAwarenessUpdate(room.awareness, [...states.keys()]);
+  }
 
   function broadcastBinary(room, data, excludeWs = null) {
     for (const ws of room.clients.keys()) {
@@ -171,6 +214,93 @@ export function createCollabHub({
     }
   }
 
+  function handleRemoteMessage(room, raw) {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    if (!msg || typeof msg !== 'object' || msg.origin === instanceId) return;
+
+    if (msg.kind === 'state_request') {
+      if (!room.seeded) return;
+      const update = Y.encodeStateAsUpdate(room.doc);
+      const awarenessBytes = encodeFullAwarenessBytes(room);
+      publishRoom(room, {
+        kind: 'state_response',
+        to: msg.from,
+        update: Buffer.from(update).toString('base64'),
+        awareness: awarenessBytes ? Buffer.from(awarenessBytes).toString('base64') : null,
+        peers: localPeerListOf(room),
+        version: room.version,
+        title: room.title,
+      });
+      return;
+    }
+
+    if (msg.kind === 'state_response') {
+      if (msg.to !== instanceId) return;
+      if (Array.isArray(msg.peers)) room.remotePeersByInstance.set(msg.origin, msg.peers);
+      if (msg.version) room.version = msg.version;
+      if (typeof msg.title === 'string' && msg.title) room.title = msg.title;
+      if (typeof msg.update === 'string' && msg.update.length > 0) {
+        const update = new Uint8Array(Buffer.from(msg.update, 'base64'));
+        Y.applyUpdate(room.doc, update, 'redis');
+        const fwd = encoding.createEncoder();
+        encoding.writeVarUint(fwd, MSG_SYNC);
+        syncProtocol.writeUpdate(fwd, update);
+        broadcastBinary(room, encoding.toUint8Array(fwd));
+      }
+      if (typeof msg.awareness === 'string' && msg.awareness.length > 0) {
+        const awarenessBytes = new Uint8Array(Buffer.from(msg.awareness, 'base64'));
+        awarenessProtocol.applyAwarenessUpdate(room.awareness, awarenessBytes, 'redis');
+      }
+      markRoomSeeded(room);
+      if (room.resolveHydration) {
+        const resolve = room.resolveHydration;
+        room.resolveHydration = null;
+        resolve(true);
+      }
+      broadcastLocalPeers(room);
+      return;
+    }
+
+    if (msg.kind === 'yjs_update' && typeof msg.update === 'string') {
+      const update = new Uint8Array(Buffer.from(msg.update, 'base64'));
+      Y.applyUpdate(room.doc, update, 'redis');
+      const fwd = encoding.createEncoder();
+      encoding.writeVarUint(fwd, MSG_SYNC);
+      syncProtocol.writeUpdate(fwd, update);
+      broadcastBinary(room, encoding.toUint8Array(fwd));
+      return;
+    }
+
+    if (msg.kind === 'awareness' && typeof msg.update === 'string') {
+      const update = new Uint8Array(Buffer.from(msg.update, 'base64'));
+      awarenessProtocol.applyAwarenessUpdate(room.awareness, update, 'redis');
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, MSG_AWARENESS);
+      encoding.writeVarUint8Array(encoder, update);
+      broadcastBinary(room, encoding.toUint8Array(encoder));
+      return;
+    }
+
+    if (msg.kind === 'peers' && Array.isArray(msg.peers)) {
+      if (msg.peers.length === 0) room.remotePeersByInstance.delete(msg.origin);
+      else room.remotePeersByInstance.set(msg.origin, msg.peers);
+      broadcastLocalPeers(room);
+      return;
+    }
+
+    if (msg.kind === 'meta' && msg.payload && typeof msg.payload === 'object') {
+      if (msg.payload.type === 'title_changed' && msg.payload.title) {
+        room.title = String(msg.payload.title);
+      }
+      if (msg.payload.version) {
+        room.version = msg.payload.version;
+      }
+      const frame = encodeMeta(msg.payload);
+      for (const targetWs of room.clients.keys()) sendBinary(targetWs, frame);
+    }
+  }
+
   function getOrCreateRoom({ vaultId, noteId, bootstrap }) {
     const key = `${vaultId}:${noteId}`;
     let room = rooms.get(key);
@@ -185,6 +315,7 @@ export function createCollabHub({
       doc,
       awareness,
       clients: new Map(),
+      remotePeersByInstance: new Map(),
       seeded: false,
       seedClientWs: null,
       seedTimer: null,
@@ -194,16 +325,29 @@ export function createCollabHub({
       initialBody: bootstrap.body,
       lastSavedBody: bootstrap.body,
       writeChain: Promise.resolve(),
+      unsubRedis: null,
+      redisReady: null,
+      resolveHydration: null,
     };
+
+    if (pubsub) {
+      room.redisReady = Promise.resolve(
+        pubsub.subscribe(`monos:collab:${key}`, (raw) => handleRemoteMessage(room, raw)),
+      ).then((unsub) => { room.unsubRedis = unsub; }).catch(() => {});
+    }
 
     awareness.on('update', ({ added, updated, removed }, origin) => {
       const changed = added.concat(updated, removed);
       if (changed.length === 0) return;
+      const encoded = awarenessProtocol.encodeAwarenessUpdate(awareness, changed);
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, MSG_AWARENESS);
-      encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(awareness, changed));
+      encoding.writeVarUint8Array(encoder, encoded);
       const frame = encoding.toUint8Array(encoder);
       broadcastBinary(room, frame, origin && typeof origin === 'object' && 'readyState' in origin ? origin : null);
+      if (origin !== 'redis') {
+        publishRoom(room, { kind: 'awareness', update: Buffer.from(encoded).toString('base64') });
+      }
     });
 
     rooms.set(key, room);
@@ -215,6 +359,16 @@ export function createCollabHub({
     if (room.seedTimer) {
       clearTimeout(room.seedTimer);
       room.seedTimer = null;
+    }
+    if (room.resolveHydration) {
+      const resolve = room.resolveHydration;
+      room.resolveHydration = null;
+      resolve(false);
+    }
+    publishRoom(room, { kind: 'peers', peers: [] });
+    if (room.unsubRedis) {
+      room.unsubRedis();
+      room.unsubRedis = null;
     }
     rooms.delete(room.key);
     try { room.awareness.destroy(); } catch { /* ignore */ }
@@ -245,6 +399,7 @@ export function createCollabHub({
         encoding.writeVarUint(fwd, MSG_SYNC);
         syncProtocol.writeUpdate(fwd, diff);
         broadcastBinary(room, encoding.toUint8Array(fwd), ws);
+        publishRoom(room, { kind: 'yjs_update', update: Buffer.from(diff).toString('base64') });
       }
     }
   }
@@ -280,13 +435,15 @@ export function createCollabHub({
           if (saved) {
             room.version = saved.version;
             room.title = saved.title;
-            const frame = encodeMeta({
+            const metaPayload = {
               type: 'title_changed',
               title: saved.title,
               version: saved.version,
               updatedBy: client.user.email,
-            });
+            };
+            const frame = encodeMeta(metaPayload);
             for (const targetWs of room.clients.keys()) sendBinary(targetWs, frame);
+            publishRoom(room, { kind: 'meta', payload: metaPayload });
           }
         } catch (err) {
           sendBinary(ws, encodeMeta({
@@ -314,13 +471,15 @@ export function createCollabHub({
           if (saved) {
             room.version = saved.version;
             room.lastSavedBody = body;
-            const frame = encodeMeta({
+            const metaPayload = {
               type: 'saved',
               version: saved.version,
               updatedAt: saved.updatedAt,
               savedBy: client.user.email,
-            });
+            };
+            const frame = encodeMeta(metaPayload);
             for (const targetWs of room.clients.keys()) sendBinary(targetWs, frame);
+            publishRoom(room, { kind: 'meta', payload: metaPayload });
           }
         } catch (err) {
           sendBinary(ws, encodeMeta({
@@ -391,6 +550,84 @@ export function createCollabHub({
     return { user, vaultId, noteId, permission, bootstrap };
   }
 
+  async function hydrateRoomFromSiblings(room) {
+    if (!pubsub || room.seeded) return room.seeded;
+    if (room.redisReady) await room.redisReady;
+    if (room.seeded) return true;
+    const hydrated = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (room.resolveHydration) {
+          room.resolveHydration = null;
+          resolve(false);
+        }
+      }, 250);
+      timer.unref?.();
+      room.resolveHydration = (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      };
+      publishRoom(room, { kind: 'state_request', from: instanceId });
+    });
+    return hydrated || room.seeded;
+  }
+
+  async function initClientInRoom(room, ws, client) {
+    if (ws.readyState !== ws.OPEN) return;
+    if (pubsub && !room.seeded && room.clients.size === 1) {
+      await hydrateRoomFromSiblings(room);
+    }
+    if (ws.readyState !== ws.OPEN || !room.clients.has(ws)) return;
+
+    if (room.seeded) {
+      sendInitAndSync(room, ws, client, { shouldSeed: false });
+    } else if (!room.seedClientWs) {
+      let maySeed = true;
+      if (redis && typeof redis.set === 'function') {
+        try {
+          const ok = await redis.set(`monos:collab:seed:${room.key}`, instanceId, 'PX', 5000, 'NX');
+          maySeed = ok === 'OK';
+        } catch {
+          maySeed = true;
+        }
+      }
+      if (ws.readyState !== ws.OPEN || !room.clients.has(ws)) return;
+      if (room.seeded) {
+        sendInitAndSync(room, ws, client, { shouldSeed: false });
+      } else if (maySeed) {
+        room.seedClientWs = ws;
+        sendInitAndSync(room, ws, client, { shouldSeed: true });
+        armSeedFallback(room);
+      } else {
+        room.pendingClients.add(ws);
+        sendBinary(ws, encodeMeta({
+          type: 'init',
+          permission: client.permission,
+          version: room.version,
+          title: room.title,
+          seeded: false,
+          shouldSeed: false,
+          initialBody: '',
+          peers: peerListOf(room),
+        }));
+        armSeedFallback(room);
+      }
+    } else {
+      room.pendingClients.add(ws);
+      sendBinary(ws, encodeMeta({
+        type: 'init',
+        permission: client.permission,
+        version: room.version,
+        title: room.title,
+        seeded: false,
+        shouldSeed: false,
+        initialBody: '',
+        peers: peerListOf(room),
+      }));
+    }
+
+    announcePeers(room, ws);
+  }
+
   function handleConnection(ws, ctx) {
     const room = getOrCreateRoom(ctx);
     const client = {
@@ -402,27 +639,6 @@ export function createCollabHub({
     room.clients.set(ws, client);
 
     ws.on('pong', () => { client.isAlive = true; });
-
-    if (room.seeded) {
-      sendInitAndSync(room, ws, client, { shouldSeed: false });
-    } else if (!room.seedClientWs) {
-      room.seedClientWs = ws;
-      sendInitAndSync(room, ws, client, { shouldSeed: true });
-      armSeedFallback(room);
-    } else {
-      room.pendingClients.add(ws);
-      sendBinary(ws, encodeMeta({
-        type: 'init',
-        permission: client.permission,
-        version: room.version,
-        seeded: false,
-        shouldSeed: false,
-        initialBody: '',
-        peers: peerListOf(room),
-      }));
-    }
-
-    broadcastMeta(room, { type: 'peers', peers: peerListOf(room) }, ws);
 
     ws.on('message', (raw, isBinary) => {
       if (!isBinary) return;
@@ -467,10 +683,12 @@ export function createCollabHub({
         assignNextSeeder(room);
       }
       if (room.clients.size > 0) {
-        broadcastMeta(room, { type: 'peers', peers: peerListOf(room) });
+        announcePeers(room);
       }
       destroyRoomIfEmpty(room);
     });
+
+    void initClientInRoom(room, ws, client);
   }
 
   function attachToServer(server) {
@@ -523,18 +741,32 @@ export function createCollabHub({
   }
 
   function notifyCommentsChanged(vaultId, noteId) {
-    const room = rooms.get(`${vaultId}:${noteId}`);
-    if (!room) return;
-    const frame = encodeMeta({ type: 'comments_changed' });
-    for (const ws of room.clients.keys()) sendBinary(ws, frame);
+    const key = `${vaultId}:${noteId}`;
+    const room = rooms.get(key);
+    const payload = { type: 'comments_changed' };
+    if (room) {
+      const frame = encodeMeta(payload);
+      for (const ws of room.clients.keys()) sendBinary(ws, frame);
+    }
+    if (pubsub) {
+      Promise.resolve(pubsub.publish(`monos:collab:${key}`, { origin: instanceId, kind: 'meta', payload })).catch(() => {});
+    }
   }
 
   function notifyTitleChanged(vaultId, noteId, title) {
-    const room = rooms.get(`${vaultId}:${noteId}`);
-    if (!room || !title) return;
-    room.title = String(title);
-    const frame = encodeMeta({ type: 'title_changed', title: room.title });
-    for (const ws of room.clients.keys()) sendBinary(ws, frame);
+    if (!title) return;
+    const key = `${vaultId}:${noteId}`;
+    const clean = String(title);
+    const room = rooms.get(key);
+    const payload = { type: 'title_changed', title: clean };
+    if (room) {
+      room.title = clean;
+      const frame = encodeMeta(payload);
+      for (const ws of room.clients.keys()) sendBinary(ws, frame);
+    }
+    if (pubsub) {
+      Promise.resolve(pubsub.publish(`monos:collab:${key}`, { origin: instanceId, kind: 'meta', payload })).catch(() => {});
+    }
   }
 
   function close() {
@@ -551,6 +783,11 @@ export function createCollabHub({
       if (room.seedTimer) {
         clearTimeout(room.seedTimer);
         room.seedTimer = null;
+      }
+      publishRoom(room, { kind: 'peers', peers: [] });
+      if (room.unsubRedis) {
+        room.unsubRedis();
+        room.unsubRedis = null;
       }
       for (const ws of [...room.clients.keys()]) {
         try { ws.terminate(); } catch { /* ignore */ }

@@ -55,7 +55,7 @@ function sanitizeNoteTitle(raw, fallback) {
   return sanitizeSegment(raw, fallback, 180);
 }
 
-export function createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock = () => Date.now() } = {}) {
+export function createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock = () => Date.now(), rateLimitStore = null } = {}) {
   const router = express.Router();
   const sessionAuth = requireSession(repo, { clock });
   const verifiedAuth = requireVerified();
@@ -145,7 +145,11 @@ export function createInboundEmailRouter({ repo, vaultRepo, vaultService, config
     const token = String(req.params.token || '').trim();
     if (token.length < 16) throw new CloudError(401, 'unauthorized', 'Invalid inbound token');
     const now = readValidClock(clock, 'invalid_clock', 'Clock error');
-    if (!allowInbound(`${String(req.ip || 'local')}:${token.slice(0, 12)}`, now)) {
+    const limitKey = `inbound:${String(req.ip || 'local')}:${token.slice(0, 12)}`;
+    const allowed = rateLimitStore && typeof rateLimitStore.hit === 'function'
+      ? (await rateLimitStore.hit(limitKey, now, 60_000)).count <= 60
+      : allowInbound(limitKey, now);
+    if (!allowed) {
       throw new CloudError(429, 'rate_limited', 'Too many inbound emails');
     }
 

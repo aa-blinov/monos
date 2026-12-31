@@ -1,9 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 
-// Lightweight per-user in-process event bus for Cloud Server-Sent Events.
-// Caps concurrent streams per user so a runaway tab loop cannot exhaust memory.
+// Per-user event bus for Cloud Server-Sent Events. Supports optional Redis
+// Pub/Sub fan-out so mutations on one API replica reach SSE streams on others.
 
 const MAX_LISTENERS_PER_USER = 16;
+const EVENTS_CHANNEL = 'monos:events';
 const clientContext = new AsyncLocalStorage();
 
 export function runWithEventClientId(clientId, fn) {
@@ -12,9 +14,34 @@ export function runWithEventClientId(clientId, fn) {
   return clientContext.run(clean, fn);
 }
 
-export function createVaultEventBus({ maxPerUser = MAX_LISTENERS_PER_USER } = {}) {
+export function createVaultEventBus({ maxPerUser = MAX_LISTENERS_PER_USER, pubsub = null, instanceId = randomUUID() } = {}) {
   const listenersByUser = new Map(); // userId -> Set<entry>
   const closeHandlers = new Set();
+  let unsubscribeRemote = null;
+
+  function deliverLocal(userId, payload) {
+    const set = listenersByUser.get(userId);
+    if (!set || set.size === 0) return;
+    for (const entry of [...set]) {
+      try {
+        entry.listener(payload);
+      } catch {
+        set.delete(entry);
+      }
+    }
+  }
+
+  const ready = pubsub
+    ? Promise.resolve(pubsub.subscribe(EVENTS_CHANNEL, (raw) => {
+        try {
+          const msg = JSON.parse(raw);
+          if (!msg || msg.origin === instanceId || !msg.userId || !msg.payload) return;
+          deliverLocal(msg.userId, msg.payload);
+        } catch {
+          // ignore malformed remote event
+        }
+      })).then((unsub) => { unsubscribeRemote = unsub; }).catch(() => {})
+    : Promise.resolve();
 
   function subscribe(userId, listener, onClose = null) {
     if (!userId || typeof listener !== 'function') return () => {};
@@ -49,20 +76,19 @@ export function createVaultEventBus({ maxPerUser = MAX_LISTENERS_PER_USER } = {}
 
   function publish(userId, event) {
     if (!userId || !event) return;
-    const set = listenersByUser.get(userId);
-    if (!set || set.size === 0) return;
     const clientId = clientContext.getStore();
     const payload = { ...event, ...(clientId && !event.clientId ? { clientId } : {}), ts: Date.now() };
-    for (const entry of [...set]) {
-      try {
-        entry.listener(payload);
-      } catch {
-        set.delete(entry);
-      }
+    deliverLocal(userId, payload);
+    if (pubsub) {
+      Promise.resolve(pubsub.publish(EVENTS_CHANNEL, { origin: instanceId, userId, payload })).catch(() => {});
     }
   }
 
   function close() {
+    if (unsubscribeRemote) {
+      unsubscribeRemote();
+      unsubscribeRemote = null;
+    }
     for (const onClose of [...closeHandlers]) {
       closeHandlers.delete(onClose);
       try { onClose(); } catch { /* ignore */ }
@@ -77,5 +103,5 @@ export function createVaultEventBus({ maxPerUser = MAX_LISTENERS_PER_USER } = {}
     return total;
   }
 
-  return { subscribe, publish, close, listenerCount };
+  return { subscribe, publish, close, listenerCount, ready };
 }

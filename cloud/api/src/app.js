@@ -72,6 +72,11 @@ export function createApp(args) {
     config,
     clock = () => Date.now(),
     staticDir = config?.staticDir || '',
+    pubsub = null,
+    redis = null,
+    instanceId = randomUUID().slice(0, 12),
+    readinessCheck = null,
+    jobClient = null,
   } = args ?? {};
   // Fail closed: only a config produced by loadConfig establishes production
   // state. An omitted, forged, or tampered config is refused before any
@@ -132,7 +137,7 @@ export function createApp(args) {
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   // Intercept custom domains bound to published sections before API/SPA routes.
-  const customDomainMiddleware = createCustomDomainMiddleware({ vaultRepo, objects: noteObjects, config, clock });
+  const customDomainMiddleware = createCustomDomainMiddleware({ vaultRepo, objects: noteObjects, config, clock, rateLimitStore });
   app.use(customDomainMiddleware);
 
   // Expose the already validated explicit store for the auth router. No
@@ -163,8 +168,8 @@ export function createApp(args) {
   // The vault boundary composes the same way: explicit Task 1 adapters, the
   // shared clock, fresh UUIDs from crypto.randomUUID, and a fixed leak-free
   // diagnostic for best-effort orphan cleanup failures.
-  const eventBus = createVaultEventBus();
-  const thumbCacheDir = config.dataDir ? path.join(config.dataDir, 'thumbs') : '';
+  const eventBus = createVaultEventBus({ pubsub, instanceId });
+  const thumbCacheDir = !jobClient && config.dataDir ? path.join(config.dataDir, 'thumbs') : '';
   const uploadTempDir = config.dataDir ? path.join(config.dataDir, 'uploads') : '';
   let collabHub = null;
   const reservedHosts = (Array.isArray(config?.allowedOrigins) ? config.allowedOrigins : [])
@@ -179,6 +184,7 @@ export function createApp(args) {
     clock,
     generateId: randomUUID,
     eventBus,
+    jobClient,
     thumbCacheDir,
     uploadTempDir,
     reservedHosts,
@@ -186,14 +192,14 @@ export function createApp(args) {
     onTitleChanged: (vaultId, noteId, title) => collabHub?.notifyTitleChanged(vaultId, noteId, title),
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
   });
-  collabHub = createCollabHub({ repo, vaultRepo, vaultService, config, clock });
+  collabHub = createCollabHub({ repo, vaultRepo, vaultService, config, clock, pubsub, redis, instanceId });
   const clipRouter = createCloudClipRouter({ repo, vaultService, config, clock });
   app.use('/api/cloud/clip', clipRouter);
-  const inboundEmailRouter = createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock });
+  const inboundEmailRouter = createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock, rateLimitStore });
   app.use('/api/cloud/inbound-email', inboundEmailRouter);
   const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock, eventBus });
   app.use('/api/cloud', vaultRouter);
-  const publicShareRouter = createPublicShareRouter({ vaultRepo, objects: noteObjects, config, clock });
+  const publicShareRouter = createPublicShareRouter({ vaultRepo, objects: noteObjects, config, clock, rateLimitStore });
   app.use('/s', publicShareRouter);
   app.locals.attachCollab = (server) => collabHub.attachToServer(server);
   app.locals.closeCollab = () => collabHub.close();
@@ -214,6 +220,19 @@ export function createApp(args) {
 
   app.get('/api/cloud/health', (req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  app.get('/api/cloud/ready', async (req, res) => {
+    if (typeof readinessCheck !== 'function') {
+      res.json({ status: 'ready', instanceId });
+      return;
+    }
+    try {
+      await readinessCheck();
+      res.json({ status: 'ready', instanceId });
+    } catch {
+      res.status(503).json({ status: 'not_ready' });
+    }
   });
 
   // Every other /api route is a JSON 404 rather than an HTML error page.

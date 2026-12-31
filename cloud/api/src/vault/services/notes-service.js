@@ -6,6 +6,7 @@ import { presentNoteDetail, presentNoteSummary, presentNoteSummaryFromIndex } fr
 import { setFrontmatterKey, updateMetadataInContent } from '../frontmatter-ops.js';
 import { isClientE2eeNote, isLockedNote, lockContent, readWithSession, sealWithSession, unlockContent } from '../lock.js';
 import {
+  NoteChangedError,
   assertPagination,
   filterAndSortSummaries,
   lockedError,
@@ -130,22 +131,30 @@ export function createNotesService(ctx) {
   }
 
   async function saveCollabField({ vaultId, noteId, userId, summary, transform }) {
-    const now = readNow();
-    const record = await repo.findNote({ vaultId, noteId });
-    if (!record) throw noteNotFound();
-    const raw = await readRawContent(vaultId, record);
-    if (isLockedNote(raw)) throw lockedError();
-    const built = transform(raw, record);
-    if (built.unchanged) return built.result;
-    const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: record.currentVersion, storedContent: built.nextFull, now, summary });
-    await publishToNoteParticipants({
-      vaultId,
-      ownerUserId: userId,
-      noteId: updated.id,
-      notePath: updated.path,
-      event: { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion },
-    });
-    return { ...built.result, version: updated.currentVersion, updatedAt: updated.updatedAt };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const now = readNow();
+      const record = await repo.findNote({ vaultId, noteId });
+      if (!record) throw noteNotFound();
+      const raw = await readRawContent(vaultId, record);
+      if (isLockedNote(raw)) throw lockedError();
+      const built = transform(raw, record);
+      if (built.unchanged) return built.result;
+      try {
+        const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: record.currentVersion, storedContent: built.nextFull, now, summary });
+        await publishToNoteParticipants({
+          vaultId,
+          ownerUserId: userId,
+          noteId: updated.id,
+          notePath: updated.path,
+          event: { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion },
+        });
+        return { ...built.result, version: updated.currentVersion, updatedAt: updated.updatedAt };
+      } catch (err) {
+        if (err instanceof NoteChangedError && attempt === 0) continue;
+        throw err;
+      }
+    }
+    return null;
   }
 
   return {

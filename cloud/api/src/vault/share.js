@@ -354,7 +354,7 @@ export function createShareCredentials(password) {
   return password ? hashSharePassword(password) : null;
 }
 
-function createSharedHelpers({ vaultRepo, objects, config, clock }) {
+function createSharedHelpers({ vaultRepo, objects, config, clock, rateLimitStore = null }) {
   const allowAttempt = createFixedWindowRateLimiter({ max: 20, windowMs: 60_000 });
   let ephemeralSecret = null;
 
@@ -372,7 +372,11 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
     return ephemeralSecret;
   }
 
-  function checkRateLimit(ip) {
+  async function checkRateLimit(ip) {
+    if (rateLimitStore && typeof rateLimitStore.hit === 'function') {
+      const hit = await rateLimitStore.hit(`share:${ip}`, clock(), 60_000);
+      return hit.count <= 20;
+    }
     return allowAttempt(ip, clock());
   }
 
@@ -384,7 +388,7 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
   async function handlePasswordUnlock(req, res, { actionUrl, cookieName, cookieToken, redirectTo, resolveShare, isSection, notFoundKey }) {
     const ip = String(req.ip || 'local');
     const fallbackLang = pickLang(null, req);
-    if (!checkRateLimit(ip)) {
+    if (!(await checkRateLimit(ip))) {
       res.status(429).type('text/html; charset=utf-8').send(passwordPageHtml(actionUrl, {
         lang: fallbackLang,
         isSection,
@@ -646,9 +650,9 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
   };
 }
 
-export function createPublicShareRouter({ vaultRepo, objects, config, clock = () => Date.now() } = {}) {
+export function createPublicShareRouter({ vaultRepo, objects, config, clock = () => Date.now(), rateLimitStore = null } = {}) {
   const router = express.Router();
-  const helpers = createSharedHelpers({ vaultRepo, objects, config, clock });
+  const helpers = createSharedHelpers({ vaultRepo, objects, config, clock, rateLimitStore });
 
   async function resolveValidShare(token) {
     if (!token || token.length < 16 || typeof vaultRepo?.findNoteShareByToken !== 'function') return null;
@@ -818,8 +822,8 @@ export function createPublicShareRouter({ vaultRepo, objects, config, clock = ()
   return router;
 }
 
-export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock = () => Date.now() } = {}) {
-  const helpers = createSharedHelpers({ vaultRepo, objects, config, clock });
+export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock = () => Date.now(), rateLimitStore = null } = {}) {
+  const helpers = createSharedHelpers({ vaultRepo, objects, config, clock, rateLimitStore });
   const reservedHosts = new Set(
     (Array.isArray(config?.allowedOrigins) ? config.allowedOrigins : [])
       .map((entry) => {
@@ -836,7 +840,7 @@ export function createCustomDomainMiddleware({ vaultRepo, objects, config, clock
         next();
         return;
       }
-      if (req.path === '/api/cloud/health' || req.path.startsWith('/fonts/') || STATIC_PUBLIC_PATHS.has(req.path)) {
+      if (req.path === '/api/cloud/health' || req.path === '/api/cloud/ready' || req.path.startsWith('/fonts/') || STATIC_PUBLIC_PATHS.has(req.path)) {
         next();
         return;
       }
