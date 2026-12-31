@@ -58,7 +58,6 @@ function writeWindowState(userDataDir, bounds) {
 // How much of the window must be reachable for it to count as on a screen: its title strip (the top
 // edge, how the window is dragged) plus a handhold of width. A one-pixel overlap is a ghost window.
 const MIN_VISIBLE_WIDTH = 120;
-const TITLEBAR_HEIGHT = 40;
 
 /**
  * True when the window would be visible on one of the screens: a monitor that is gone must not
@@ -91,6 +90,6 @@ function clampBoundsToDisplays(bounds, displays) {
 }
 
 module.exports = {
-  FILE, MIN_WIDTH, MIN_HEIGHT, DEFAULT_WIDTH, DEFAULT_HEIGHT, MIN_VISIBLE_WIDTH, TITLEBAR_HEIGHT,
+  FILE, MIN_WIDTH, MIN_HEIGHT, DEFAULT_WIDTH, DEFAULT_HEIGHT, MIN_VISIBLE_WIDTH,
   readWindowState, writeWindowState, boundsOnScreen, clampBoundsToDisplays,
 };

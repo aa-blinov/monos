@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { indexFileFromDiskSafely } from './indexing.js';
 import { NOTES_DIR } from './config.js';
-import { readTextFile, relPath, resolveNotesPath, rewriteWikiTargets, writeFileAtomic } from './utils.js';
+import { relPath, resolveNotesPath, rewriteWikiTargets, writeFileAtomic } from './utils.js';
 import { isLockedNote } from './note-lock.js';
 
 // A wiki-link names its note by file name without `.md` (or by the note's title),

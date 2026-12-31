@@ -210,8 +210,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 
 | Module | Purpose |
 |--------|---------|
-| `paths.js` | `normalizeNotePath`, `stripNotesPrefix`, etc. — single source of truth for the `notes/` path convention shared between frontend and backend |
-| `paths.test.js` | Trailing slashes, leading slashes, double slashes, root |
 | `router.js` | History-based SPA router (`location`, `useLocation`, `syncLocation`, `navigate`, `noteRouteParam`) replacing `svelte-routing` for Svelte 5 |
 | `router.test.js` | `navigate` push/replace, `syncLocation`, `useLocation`, and percent-decoding in `noteRouteParam` |
 
@@ -247,8 +245,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | Module | Purpose |
 |--------|---------|
 | `strings.js` | The complete en + ru string tree. Adding a key requires updating both blocks |
-| `i18n/t.js` | `localizedText` derived store + `t(keyPath, ...args)` accessor; locale detection and fallback live in `strings.js` (`detectLocale`, `isSupportedLocale`) |
-| `i18n/t.test.js` | Subscription, fallback to en on missing key, formatter functions |
 
 ## Editor helpers
 

@@ -314,10 +314,6 @@ export function markdownLinkPath(path) {
   return String(path || '').replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
 }
 
-export function relativeAttachmentPathFromUpload(uploadResult) {
-  return uploadResult?.relativePath || '';
-}
-
 export function replaceMarkdownImagePath(content, oldRelativePath, nextRelativePath) {
   const oldValues = new Set([oldRelativePath, encodeURI(oldRelativePath)]);
   const nextUrl = encodeURI(nextRelativePath);
@@ -388,8 +384,6 @@ export async function fetchAllAttachments() {
   }
   return data;
 }
-
-export const ATTACHMENT_SORTS = ['new', 'size', 'name', 'notes'];
 
 // "IMG_4021", "img-4021" and "IMG 4021" are one name to a person looking for a file.
 const looseText = (value) => String(value || '').toLowerCase().replace(/[\s_.\-]+/g, ' ').trim();

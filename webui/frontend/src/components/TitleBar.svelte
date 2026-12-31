@@ -8,8 +8,6 @@
    */
   import { onDestroy, onMount } from 'svelte';
 
-  /** Kept for backwards compatibility; unused in integrated mode. */
-  export let title = '';
   /** When true, render a borderless 56px drag strip for screens without an app top bar. */
   export let standalone = false;
 
@@ -31,7 +29,6 @@
 
   onMount(() => {
     if (!active) return;
-    void title;
     document.documentElement.dataset.customTitlebar = platform;
     sendColors();
     observer = new MutationObserver(sendColors);
@@ -48,7 +45,6 @@
     stopFullScreen();
     delete document.documentElement.dataset.customTitlebar;
     delete document.documentElement.dataset.windowFullscreen;
-    document.documentElement.style.removeProperty('--titlebar-offset');
   });
 </script>
 

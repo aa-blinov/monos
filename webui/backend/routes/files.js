@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { getDb } from '../database.js';
 import { parseFrontmatterMetadata } from '../search.js';
-import { assertCreatableSegments, canonicalAppPath, httpError, humanSize, nowISO, readTextFile, readTextForRewrite, relPath, resolveNotesPath, textFileProblem, writeFileAtomic } from '../utils.js';
+import { assertCreatableSegments, canonicalAppPath, httpError, humanSize, readTextFile, readTextForRewrite, relPath, resolveNotesPath, writeFileAtomic } from '../utils.js';
 import { indexFileSafely } from '../indexing.js';
 import { NoteChangedError, moveNote, readNote, renameNote, saveNewNote, textVersion, updateNote } from '../note-service.js';
 import { setFrontmatterProperty, upsertFrontmatter } from '../frontmatter.js';

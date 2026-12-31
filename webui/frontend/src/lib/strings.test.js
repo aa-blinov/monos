@@ -222,3 +222,21 @@ test('ru склоняет «Тег для N заметки» — «для» тр
   assert.equal(tagSelected(11), 'Тег для 11 заметок');
   assert.equal(tagSelected(21), 'Тег для 21 заметки');
 });
+
+function flattenValues(obj, prefix = '') {
+  const out = [];
+  for (const [key, value] of Object.entries(obj || {})) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      out.push(...flattenValues(value, path));
+    } else {
+      out.push({ path, value });
+    }
+  }
+  return out;
+}
+
+test('enText и ruText не содержат пустых строк', () => {
+  assert.deepEqual(flattenValues(translations.en).filter((k) => k.value === '').map((k) => k.path), []);
+  assert.deepEqual(flattenValues(translations.ru).filter((k) => k.value === '').map((k) => k.path), []);
+});

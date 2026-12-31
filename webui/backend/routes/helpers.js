@@ -13,22 +13,6 @@ export function requireThisComputer(req, res, next) {
   next();
 }
 
-export function normalizeMentionText(value) {
-  return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
-}
-
-export function stripWikiLinks(content) {
-  return String(content || '').replace(/\[\[(.*?)\]\]/g, ' ');
-}
-
-export function hasPlainMention(entry, candidates) {
-  const content = normalizeMentionText(stripWikiLinks(entry.content));
-  return candidates.some((candidate) => {
-    const normalizedCandidate = normalizeMentionText(candidate);
-    return normalizedCandidate && content.includes(normalizedCandidate);
-  });
-}
-
 export function parseTags(rawTags) {
   try {
     const parsed = JSON.parse(rawTags || '[]');

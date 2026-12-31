@@ -10,8 +10,6 @@ const FORBIDDEN_CHARS = /[<>:"/\\|?*\u0000-\u001f\u007f]/;
 const RESERVED_WINDOWS_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 const MAX_NAME_BYTES = 200;
 
-export const FORBIDDEN_NAME_CHARACTERS = '< > : " / \\ | ? *';
-
 /**
  * null when the name can be created everywhere, otherwise the first problem found:
  * empty, forbidden-characters, edge-dot-or-space, reserved or too-long.

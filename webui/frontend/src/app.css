@@ -91,11 +91,7 @@
    are the 16px-base defaults. Use text-[var(--text-whisper)], never a literal
    px size — a literal does not scale with the interface size setting. */
 :root {
-  /* The one corner radius: cards, modals, fields, buttons, tags, checkboxes. */
-  --radius: 6px;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --text-whisper: 11px;
-  --text-whisper-lg: 12px;
 
   /* The kit owns the palette now. Monos keeps its older names as aliases so
      every existing component reads the same variables from the new stack. */
@@ -321,54 +317,6 @@ html {
 
 .font-mono {
   font-family: var(--font-mono);
-}
-
-.prose-typography {
-  @apply max-w-none leading-relaxed;
-  font-family: var(--font-family);
-}
-
-.prose-typography h1 {
-  @apply text-xl mb-6 mt-10;
-  font-family: var(--font-note-heading, var(--font-heading));
-}
-
-.prose-typography h2 {
-  @apply text-lg mb-5 mt-8;
-  font-family: var(--font-note-heading, var(--font-heading));
-}
-
-.prose-typography h3 {
-  @apply text-base mb-4 mt-6;
-  font-family: var(--font-note-heading, var(--font-heading));
-}
-
-.prose-typography p {
-  @apply mb-4;
-}
-
-.prose-typography ul, .prose-typography ol {
-  @apply mb-6 ml-6;
-}
-
-.prose-typography li {
-  @apply mb-2;
-}
-
-.prose-typography blockquote {
-  @apply border-l-2 border-[var(--text-primary)] pl-6 italic my-8;
-}
-
-.prose-typography code {
-  @apply font-mono text-sm bg-[var(--bg-secondary)] px-1.5 py-0.5 rounded-ui;
-}
-
-.prose-typography pre {
-  @apply bg-[var(--bg-secondary)] p-6 rounded-ui overflow-x-auto my-8 border border-[var(--border-subtle)];
-}
-
-.prose-typography a {
-  @apply underline decoration-1 underline-offset-4 hover:decoration-2 transition-colors duration-150;
 }
 
 .prose-plain {
@@ -762,14 +710,6 @@ textarea::placeholder,
   min-height: 100dvh;
 }
 
-.safe-top {
-  padding-top: var(--safe-top);
-}
-
-.safe-top-4 {
-  padding-top: calc(1rem + var(--safe-top));
-}
-
 .safe-auth-shell {
   padding-top: calc(1.5rem + var(--safe-top));
   padding-bottom: calc(1.5rem + var(--safe-bottom));
@@ -780,10 +720,6 @@ textarea::placeholder,
     padding-top: 2rem;
     padding-bottom: 2rem;
   }
-}
-
-.safe-bottom {
-  padding-bottom: var(--safe-bottom);
 }
 
 .safe-drawer-y {
@@ -916,25 +852,17 @@ textarea::placeholder,
   min-height: 3.5rem;
 }
 
-.window-content-bar {
+.window-content-bar,
+.window-editor-bar,
+.window-mobile-bar {
   padding-top: var(--safe-top);
   padding-left: calc(1rem + var(--window-inset-left, 0px) + var(--safe-left));
   padding-right: calc(1rem + var(--window-inset-right, 0px) + var(--safe-right));
-}
-
-@media (max-width: 380px) {
-  .window-content-bar {
-    padding-left: calc(0.5rem + var(--window-inset-left, 0px) + var(--safe-left));
-    padding-right: calc(0.5rem + var(--window-inset-right, 0px) + var(--safe-right));
-  }
 }
 
 .window-editor-bar {
   margin-left: -1rem;
   margin-right: -1rem;
-  padding-top: var(--safe-top);
-  padding-left: calc(1rem + var(--window-inset-left, 0px) + var(--safe-left));
-  padding-right: calc(1rem + var(--window-inset-right, 0px) + var(--safe-right));
 }
 
 [data-has-tabs="true"] .window-editor-bar {
@@ -948,16 +876,11 @@ textarea::placeholder,
 }
 
 @media (max-width: 380px) {
+  .window-content-bar,
   .window-editor-bar {
     padding-left: calc(0.5rem + var(--window-inset-left, 0px) + var(--safe-left));
     padding-right: calc(0.5rem + var(--window-inset-right, 0px) + var(--safe-right));
   }
-}
-
-.window-mobile-bar {
-  padding-top: var(--safe-top);
-  padding-left: calc(1rem + var(--window-inset-left, 0px) + var(--safe-left));
-  padding-right: calc(1rem + var(--window-inset-right, 0px) + var(--safe-right));
 }
 
 .window-sidebar-top {

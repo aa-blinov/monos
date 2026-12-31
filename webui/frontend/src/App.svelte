@@ -1768,7 +1768,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     on:drop={localMode ? handleDrop : noop}
   >
     {#if !embedded}
-      <TitleBar title={windowTitle} />
+      <TitleBar />
     {/if}
     {#if bootCurtainActive}
       <div class="fixed inset-0 z-50 flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]" data-testid="app-boot-loader">

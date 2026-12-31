@@ -23,7 +23,8 @@ test('высота панели в разумных пределах', () => {
   assert.equal(clampTerminalHeight(400, 900), 400);
 });
 
-import { agentLabel, noteQuestion, shellDoubleQuote, shellInForeground } from './terminal.js';
+import { agentLabel } from './agents.js';
+import { noteQuestion, shellDoubleQuote, shellInForeground } from './terminal.js';
 
 test('оболочка или программа на переднем плане', () => {
   assert.equal(shellInForeground({ process: 'zsh', shell: 'zsh' }), true);
@@ -56,7 +57,7 @@ test('ничего не сохранено — высота по умолчан�
 });
 
 test('OpenCode среди агентов в настройках, и его команда узнаётся по названию', async () => {
-  const { AGENT_PRESETS, agentLabel } = await import('./terminal.js');
+  const { AGENTS: AGENT_PRESETS, agentLabel } = await import('./agents.js');
   assert.ok(AGENT_PRESETS.some((preset) => preset.id === 'opencode' && preset.command === 'opencode'));
   assert.equal(agentLabel('opencode'), 'OpenCode');
   assert.equal(agentLabel(' claude '), 'Claude Code');
@@ -77,7 +78,8 @@ test('вопрос агенту набирается так, как приним
 });
 
 test('Cursor CLI — среди агентов в настройках, вопрос о заметке идёт аргументом', async () => {
-  const { AGENT_PRESETS, agentLabel, noteQuestion } = await import('./terminal.js');
+  const { AGENTS: AGENT_PRESETS, agentLabel } = await import('./agents.js');
+  const { noteQuestion } = await import('./terminal.js');
   assert.ok(AGENT_PRESETS.some((preset) => preset.id === 'cursor' && preset.command === 'cursor-agent'));
   assert.equal(agentLabel('cursor-agent'), 'Cursor CLI');
   const line = noteQuestion('notes/Work/План.md', (path) => `Про ${path}: `).commandLine('cursor-agent');

@@ -22,7 +22,6 @@ import {
   updateNote,
 } from './note-service.js';
 import {
-  MAX_ATTACHMENT_BYTES,
   listAttachments,
   listAttachmentTrash,
   readAttachment,

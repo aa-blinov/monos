@@ -468,7 +468,6 @@ export default defineConfig(({ mode }) => {
         '@tiptap/extension-table',
         '@tiptap/extension-task-item',
         '@tiptap/extension-task-list',
-        '@tiptap/extension-underline',
         '@tiptap/pm/model',
         '@tiptap/pm/state',
         '@tiptap/pm/view',

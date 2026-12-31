@@ -42,16 +42,6 @@ export function canNotify() {
     && globalThis.Notification.permission === 'granted';
 }
 
-export async function requestNotifyPermission() {
-  if (typeof globalThis.Notification !== 'function') return 'unsupported';
-  if (globalThis.Notification.permission !== 'default') return globalThis.Notification.permission;
-  try {
-    return await globalThis.Notification.requestPermission();
-  } catch {
-    return 'denied';
-  }
-}
-
 /**
  * Announce a note once per due date.
  *

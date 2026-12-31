@@ -22,7 +22,6 @@ import {
   headingLinkPattern,
   httpError,
   isPathInside,
-  linkNameCandidates,
   noteLinkNames,
   nowISO,
   readTextForRewrite,

@@ -77,9 +77,6 @@ export function clampTerminalHeight(value, viewportHeight) {
   return Math.min(max, Math.max(140, Math.round(height)));
 }
 
-// The catalogue lives in agents.js; these names stay for the code that imported them from here.
-export { AGENTS as AGENT_PRESETS, DEFAULT_AGENT_COMMAND, agentLabel } from './agents.js';
-
 /** A request for the terminal panel: start the agent, or ask it about a note. */
 export const agentRequest = writable(null);
 

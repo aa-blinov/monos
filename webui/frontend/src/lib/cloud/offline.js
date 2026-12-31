@@ -59,19 +59,14 @@ export const cloudOfflineState = writable({
 // Fallback in-memory backing store when indexedDB is absent (unit tests / restricted contexts).
 const memoryKv = new Map();
 const memoryQueue = new Map();
-let customStorage = null;
 let cacheEpoch = 0;
 
 export function getCacheEpoch() {
   return cacheEpoch;
 }
 
-export function setOfflineStorageForTest(adapter) {
-  customStorage = adapter || null;
-}
-
 function hasIndexedDb() {
-  return !customStorage && typeof globalThis.indexedDB !== 'undefined' && typeof globalThis.indexedDB.open === 'function';
+  return typeof globalThis.indexedDB !== 'undefined' && typeof globalThis.indexedDB.open === 'function';
 }
 
 let dbPromise = null;
@@ -102,7 +97,6 @@ function openDb() {
 }
 
 async function kvGet(key) {
-  if (customStorage) return customStorage.kvGet(key);
   if (!hasIndexedDb()) return memoryKv.get(key) ?? null;
   try {
     const db = await openDb();
@@ -119,7 +113,6 @@ async function kvGet(key) {
 
 async function kvPut(key, value, stamp = cacheEpoch) {
   if (stamp !== cacheEpoch) return;
-  if (customStorage) return customStorage.kvPut(key, value);
   if (!hasIndexedDb()) {
     if (stamp === cacheEpoch) memoryKv.set(key, value);
     return;
@@ -139,10 +132,6 @@ async function kvPut(key, value, stamp = cacheEpoch) {
 }
 
 async function kvDelete(key) {
-  if (customStorage) {
-    if (typeof customStorage.kvDelete === 'function') return customStorage.kvDelete(key);
-    return;
-  }
   memoryKv.delete(key);
   if (!hasIndexedDb()) return;
   try {
@@ -159,7 +148,6 @@ async function kvDelete(key) {
 }
 
 async function kvKeys() {
-  if (customStorage) return typeof customStorage.kvKeys === 'function' ? customStorage.kvKeys() : [];
   if (!hasIndexedDb()) return [...memoryKv.keys()];
   try {
     const db = await openDb();
@@ -175,7 +163,6 @@ async function kvKeys() {
 }
 
 async function queuePut(key, value) {
-  if (customStorage) return customStorage.queuePut(key, value);
   if (!hasIndexedDb()) {
     memoryQueue.set(key, value);
     return;
@@ -190,7 +177,6 @@ async function queuePut(key, value) {
 }
 
 async function queueDelete(key) {
-  if (customStorage) return customStorage.queueDelete(key);
   if (!hasIndexedDb()) {
     memoryQueue.delete(key);
     return;
@@ -205,7 +191,6 @@ async function queueDelete(key) {
 }
 
 async function queueAll() {
-  if (customStorage) return customStorage.queueAll();
   if (!hasIndexedDb()) return [...memoryQueue.entries()];
   try {
     const db = await openDb();
@@ -227,7 +212,6 @@ async function queueAll() {
 }
 
 async function clearAllStores() {
-  if (customStorage) return customStorage.clear();
   memoryKv.clear();
   memoryQueue.clear();
   if (!hasIndexedDb()) return;
@@ -300,11 +284,6 @@ export async function listOfflineConflicts(userId) {
     if (val) out.push(val);
   }
   return out;
-}
-
-export async function clearOfflineConflict(userId, noteId) {
-  if (!userId || !noteId) return;
-  await kvDelete(`conflict:${userId}:${noteId}`);
 }
 
 export async function getCachedNote(userId, noteId) {

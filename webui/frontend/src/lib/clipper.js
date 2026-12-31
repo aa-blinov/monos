@@ -13,8 +13,3 @@ export async function fetchClipperToken() {
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
   return data.token;
 }
-
-/** Local address the extension should post to. Shown in Settings. */
-export function clipperEndpointHint() {
-  return `${window.location.origin}`;
-}

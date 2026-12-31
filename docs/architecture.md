@@ -488,13 +488,13 @@ collision handling and the token-read boundary.
 
 ## Internationalization
 
-Strings live in `lib/strings.js` as a single structured tree (`app.*`, `sidebar.*`, `editor.*`, `templates.*`, `modal.*`, `settings.*`) with parallel `en` and `ru` blocks. The active locale is a `writable` store; `lib/i18n/t.js` exposes the `localizedText` derived store that components subscribe to with `$localizedText`.
+Strings live in `lib/strings.js` as a single structured tree (`app.*`, `sidebar.*`, `editor.*`, `templates.*`, `modal.*`, `settings.*`) with parallel `en` and `ru` blocks. The active locale is a `writable` store; `lib/strings.js` also exposes the `localizedText` derived store that components subscribe to with `$localizedText`.
 
 Conventions:
 
 - **Add a new key to both blocks** at the same time, because there is no fallback to English.
 - For dynamic values, expose a function: `quickNoteWillRenameTo: (target) => ...`.
-- Tests in `lib/i18n.test.js` and `lib/i18n/t.test.js` check that both locales expose the same key set.
+- Tests in `lib/strings.test.js` and `lib/strings-coverage.test.js` check that both locales expose the same key set and cover every UI lookup.
 
 ## Git sync across two devices
 

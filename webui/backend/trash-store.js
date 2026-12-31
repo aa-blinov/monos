@@ -14,7 +14,6 @@ export const SIDECAR_SUFFIX = '.trash.json';
 const NOTE_EXTENSIONS = new Set(['.md', '.txt']);
 
 export const trashRoot = () => path.join(NOTES_DIR, TRASH_NAME);
-export const trashAppPrefix = () => `notes/${TRASH_NAME}`;
 
 export const isNoteName = (name) => NOTE_EXTENSIONS.has(path.extname(name).toLowerCase());
 export const isSidecarName = (name) => name.endsWith(SIDECAR_SUFFIX);
@@ -25,16 +24,6 @@ export function notesRelative(fullPath) {
   const relative = path.relative(path.resolve(NOTES_DIR), path.resolve(fullPath));
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) return null;
   return relative.split(path.sep).join('/');
-}
-
-/** Whether a path of the app (`notes/…`) names something in the trash. */
-export function isTrashAppPath(appPath) {
-  return String(appPath).startsWith(`${trashAppPrefix()}/`);
-}
-
-export function isInTrash(fullPath) {
-  const relative = notesRelative(fullPath);
-  return relative !== null && (relative === TRASH_NAME || relative.startsWith(`${TRASH_NAME}/`));
 }
 
 /** The place in the trash of a note that was at `relative` (relative to the notes folder). */
