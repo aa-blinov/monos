@@ -17,6 +17,10 @@
   // full document reload, so one capability snapshot per mount is the truth.
   const vault = getVaultRuntime();
   const isCloud = vault.mode === 'cloud';
+  const navButtonClass = isCloud
+    ? 'inline-flex h-11 w-11 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'
+    : 'inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]';
+  const topIconClass = isCloud ? 'h-5 w-5 lg:h-4 lg:w-4' : 'h-5 w-5';
   const can = (name) => vault.capabilities.includes(name);
   const caps = { search: can('search'), tags: can('tags.list'), tree: can('tree.read'), create: can('notes.create') };
 
@@ -127,24 +131,24 @@
     <IconButton
       bare
       on:click={goHome}
-      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      class={navButtonClass}
       label={$localizedText.header.back}
     >
-      <ArrowLeft class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
+      <ArrowLeft class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
     {#if caps.tree}
     <IconButton
       bare
       on:click={toggleSidebar}
-      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      class={navButtonClass}
       label={sidebarToggleLabel}
     >
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
       {#if isCloud}
-        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
         <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
       {:else}
-        <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
+        <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       {/if}
     </IconButton>
     {/if}
@@ -153,15 +157,15 @@
     <IconButton
       bare
       on:click={toggleSidebar}
-      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      class={navButtonClass}
       label={sidebarToggleLabel}
     >
       <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
       {#if isCloud}
-        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
         <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
       {:else}
-        <Menu class="w-5 h-5" strokeWidth="1.7" aria-hidden="true" />
+        <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       {/if}
     </IconButton>
     {/if}

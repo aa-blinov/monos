@@ -29,6 +29,7 @@
   export let selectedPaths = new Set();
   export let sharedFolders = new Set();
   export let publishedFolders = new Set();
+  export let cloudScale = false;
 
   let isExpanded = expanded;
   let _manualToggle = false;
@@ -162,7 +163,7 @@
 
 </script>
 
-<div class="group text-sm lg:text-xs">
+<div class="group text-sm {cloudScale ? '' : 'lg:text-xs'}">
   <div
     class="touch-row flex min-w-0 items-center gap-0.5"
     role="presentation"
@@ -170,7 +171,7 @@
   >
   <SidebarItem
     active={active}
-    class="min-w-0 flex-1 lg:text-xs {isDragging ? 'opacity-40' : ''} {isDragOver && node.is_dir ? 'bg-surface' : ''}"
+    class="min-w-0 flex-1 {cloudScale ? '' : 'lg:text-xs'} {isDragging ? 'opacity-40' : ''} {isDragOver && node.is_dir ? 'bg-surface' : ''}"
     style={activeBgStyle}
     aria-expanded={node.is_dir ? String(isExpanded) : undefined}
     data-tooltip={fileName}
@@ -189,20 +190,20 @@
     <span slot="icon" class="flex shrink-0 items-center gap-2">
       {#if node.is_dir}
         <span class="flex h-4 w-4 items-center justify-center" style="color: {node.color || ''}">
-          <Icon.ChevronRight class="h-3 w-3 transition-transform duration-200 {isExpanded ? 'rotate-90' : ''}" strokeWidth="1.7" aria-hidden="true" />
+          <Icon.ChevronRight class="{cloudScale ? 'h-3.5 w-3.5' : 'h-3 w-3'} transition-transform duration-200 {isExpanded ? 'rotate-90' : ''}" strokeWidth="1.7" aria-hidden="true" />
         </span>
         {#if node.icon && iconMap[node.icon]}
           <span class="flex h-4 w-4 items-center justify-center" style="color: {node.color || ''}">
-            <svelte:component this={iconMap[node.icon]} size="14" />
+            <svelte:component this={iconMap[node.icon]} size={cloudScale ? '16' : '14'} />
           </span>
         {/if}
       {:else}
         {#if node.icon && iconMap[node.icon]}
           <span class="flex h-4 w-4 items-center justify-center" style="color: {node.color || ''}">
-            <svelte:component this={iconMap[node.icon]} size="14" />
+            <svelte:component this={iconMap[node.icon]} size={cloudScale ? '16' : '14'} />
           </span>
         {:else}
-          <Icon.FileText class="h-3 w-3 shrink-0 opacity-45" strokeWidth="1.7" aria-hidden="true" />
+          <Icon.FileText class="{cloudScale ? 'h-4 w-4' : 'h-3 w-3'} shrink-0 opacity-45" strokeWidth="1.7" aria-hidden="true" />
         {/if}
       {/if}
     </span>
@@ -212,12 +213,12 @@
     <span slot="trailing" class="flex shrink-0 items-center gap-1">
       {#if node.is_dir && sharedFolders.has(node.path)}
         <span title={$locale === 'ru' ? 'Общая папка' : 'Shared folder'} data-testid="tree-folder-shared" class="inline-flex text-[var(--text-tertiary)]">
-          <Icon.Users size="12" strokeWidth="1.7" aria-hidden="true" />
+          <Icon.Users size={cloudScale ? '14' : '12'} strokeWidth="1.7" aria-hidden="true" />
         </span>
       {/if}
       {#if node.is_dir && publishedFolders.has(node.path)}
         <span title={$locale === 'ru' ? 'Опубликованный раздел' : 'Published section'} data-testid="tree-folder-published" class="inline-flex text-[var(--text-tertiary)]">
-          <Icon.Globe size="12" strokeWidth="1.7" aria-hidden="true" />
+          <Icon.Globe size={cloudScale ? '14' : '12'} strokeWidth="1.7" aria-hidden="true" />
         </span>
       {/if}
       {#if !node.is_dir && $agentTouched.has(node.path) && !$conflictedNotes.has(node.path)}
@@ -257,6 +258,7 @@
             {expandedPaths}
             {sharedFolders}
             {publishedFolders}
+            {cloudScale}
             {searchMode}
             expanded={searchMode || expandedPaths.has(child.path)}
             on:navigate={(e) => dispatch('navigate', e.detail)}

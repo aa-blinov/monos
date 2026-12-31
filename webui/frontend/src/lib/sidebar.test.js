@@ -101,6 +101,8 @@ test('saveSidebarWidth пишет округлённое значение', () =
 test('sidebar stores начинают с дефолтных значений', () => {
   assert.equal(get(sidebarOpen), true);
   assert.equal(get(isResizingSidebar), false);
+  assert.equal(SIDEBAR_CONSTANTS.MIN_WIDTH, 220);
+  assert.equal(SIDEBAR_CONSTANTS.CLOUD_DEFAULT_WIDTH, 248);
   assert.ok(get(sidebarWidth) >= SIDEBAR_CONSTANTS.MIN_WIDTH);
 });
 

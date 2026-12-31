@@ -635,8 +635,17 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
 
   onMount(() => {
     setSidebarOpen(true);
-    if (!localMode && typeof localStorage !== 'undefined' && !localStorage.getItem(SIDEBAR_CONSTANTS.WIDTH_KEY)) {
-      sidebarWidth.set(SIDEBAR_CONSTANTS.MIN_WIDTH);
+    if (!localMode && typeof localStorage !== 'undefined') {
+      const migrated = localStorage.getItem('cloudSidebarScaleV1');
+      const saved = localStorage.getItem(SIDEBAR_CONSTANTS.WIDTH_KEY);
+      if (!migrated) {
+        if (!saved || Number(saved) >= 300) {
+          setSidebarWidth(SIDEBAR_CONSTANTS.CLOUD_DEFAULT_WIDTH);
+        }
+        localStorage.setItem('cloudSidebarScaleV1', '1');
+      } else if (!saved) {
+        sidebarWidth.set(SIDEBAR_CONSTANTS.CLOUD_DEFAULT_WIDTH);
+      }
     }
     updateMobileState();
     syncLocation();

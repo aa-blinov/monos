@@ -85,7 +85,8 @@
     return r.kind === 'note' ? Boolean(r.noteShareId) : Boolean(r.noteId);
   })();
   $: sidebarToggleLabel = $sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
-  const navButtonClass = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-10 lg:w-10';
+  const navButtonClass = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-8 lg:w-8';
+  const topIconClass = 'h-5 w-5 lg:h-4 lg:w-4';
   $: labels = isRu
     ? {
         title: 'Общие папки и разделы',
@@ -736,10 +737,10 @@
       data-sidebar-open={$sidebarOpen ? 'true' : 'false'}
     >
       <IconButton bare on:click={closeActiveNote} class={navButtonClass} label={labels.back}>
-        <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+        <ArrowLeft class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
       <IconButton bare on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel}>
-        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
         <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
       {#if activeShare}
@@ -770,7 +771,7 @@
             data-testid="shared-format-toolbar-toggle"
             on:click={() => { sharedToolbarOpen = !sharedToolbarOpen; }}
           >
-            <ALargeSmall class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+            <ALargeSmall class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
           </IconButton>
         {/if}
         <IconButton
@@ -781,9 +782,9 @@
           on:click={copyActiveNoteLink}
         >
           {#if copiedNoteLink}
-            <Check class="h-5 w-5 text-[var(--green-text)]" strokeWidth="1.7" aria-hidden="true" />
+            <Check class="{topIconClass} text-[var(--green-text)]" strokeWidth="1.7" aria-hidden="true" />
           {:else}
-            <Link2 class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+            <Link2 class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
           {/if}
         </IconButton>
         <IconButton
@@ -794,9 +795,9 @@
           aria-expanded={commentsOpen}
           on:click={() => { commentsQuote = richEditor?.getSelectedText?.() || ''; commentsOpen = !commentsOpen; }}
         >
-          <MessageSquare class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
           {#if commentsCount > 0}
-            <span class="absolute right-1 top-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
+            <span class="absolute right-0.5 top-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
           {/if}
         </IconButton>
       {/if}

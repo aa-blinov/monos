@@ -177,11 +177,11 @@
       aria-haspopup="menu"
       aria-expanded={menuOpen}
       on:click={toggleMenu}
-      class="inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-ui px-1.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)]"
+      class="inline-flex h-9 min-w-0 max-w-full items-center gap-2 rounded-ui px-2 text-base font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)]"
     >
-      <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-5 w-5 shrink-0 object-contain" aria-hidden="true" />
+      <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
       <span class="truncate">Monos</span>
-      <ChevronDown size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+      <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
     </button>
   {:else}
     <button

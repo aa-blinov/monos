@@ -136,7 +136,10 @@
   }
 
   $: sidebarToggleLabel = $sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
-  const navButtonClass = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-10 lg:w-10';
+  const navButtonClass = isCloud
+    ? 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-8 lg:w-8'
+    : 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-10 lg:w-10';
+  const topIconClass = isCloud ? 'h-5 w-5 lg:h-4 lg:w-4' : 'h-5 w-5';
 
   $: syncStatus = noteSyncStatus(syncInfo, currentFile?.path);
   const formatDateTime = (value) => interfaceDateTime(value, $locale);
@@ -171,15 +174,15 @@
     data-sidebar-open={$sidebarOpen ? 'true' : 'false'}
   >
     <IconButton bare on:click={onBack} class={navButtonClass} label={$localizedText.header.back}>
-      <ArrowLeft class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+      <ArrowLeft class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
     <IconButton bare on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel}>
       <!-- Three lines in Local; PanelLeft on Cloud desktop matches Linear's sidebar toggle. -->
       {#if isCloud}
-        <PanelLeft class="hidden h-5 w-5 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
         <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
       {:else}
-        <Menu class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+        <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       {/if}
     </IconButton>
     {#if folded}
@@ -194,10 +197,10 @@
           aria-expanded={openPanel === 'category'}
           aria-label={`${$localizedText.editor.propertyCategory}: ${folderLabel || $localizedText.editor.noFolder}`}
           on:click={() => togglePanel('category')}
-          class="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'category' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+          class="inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-ui px-2 text-sm text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'category' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
         >
           {#if breadcrumbParts.length === 0}
-            <Folder size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+            <Folder size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
             <span class="truncate">{folderLabel || $localizedText.editor.noFolder}</span>
           {:else}
             {#if breadcrumbParts.length > 1}
@@ -210,7 +213,7 @@
               <span class="max-w-[12rem] truncate {index < breadcrumbParts.length - 1 ? 'max-sm:hidden' : ''}">{part.name}</span>
             {/each}
           {/if}
-          <ChevronDown size="12" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
+          <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
         </button>
         {#if openPanel === 'category'}
           <slot name="category" />
@@ -282,7 +285,7 @@
         aria-pressed={formatToolbarOpen}
         data-testid="format-toolbar-toggle"
       >
-        <ALargeSmall class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+        <ALargeSmall class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
     {/if}
     {#if isCloud && !focusMode && collabPeers.length > 0}
@@ -297,9 +300,9 @@
         data-testid="comments-toggle"
         aria-expanded={commentsOpen}
       >
-        <MessageSquare class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+        <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
         {#if commentsCount > 0}
-          <span class="absolute right-1 top-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
+          <span class="absolute {isCloud ? 'right-0.5 top-0.5' : 'right-1 top-1'} inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-white">{commentsCount > 9 ? '9+' : commentsCount}</span>
         {/if}
       </IconButton>
     {/if}
@@ -313,9 +316,9 @@
         aria-expanded={outlineOpen}
       >
         {#if outlineOpen}
-          <PanelRightClose class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          <PanelRightClose class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
         {:else}
-          <PanelRightOpen class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          <PanelRightOpen class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
         {/if}
       </IconButton>
     {/if}
@@ -341,7 +344,7 @@
               label={$localizedText.editor.moreActions}
               on:click={toggle}
             >
-              <MoreHorizontal class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+              <MoreHorizontal class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
           </svelte:fragment>
         </DropdownMenu>

@@ -1500,9 +1500,9 @@
             <button
               type="button"
               on:click={() => dispatch('goHome')}
-              class="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-ui px-1.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)]"
+              class="inline-flex h-9 min-w-0 items-center gap-2 rounded-ui px-2 text-base font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)]"
             >
-              <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-5 w-5 shrink-0 object-contain" aria-hidden="true" />
+              <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
               <span class="truncate">Monos</span>
             </button>
           {/if}
@@ -1511,21 +1511,21 @@
               bare
               data-testid="sidebar-search-btn"
               on:click={() => dispatch('openQuickSwitcher')}
-              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] hover:text-[var(--text-primary)]"
+              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] hover:text-[var(--text-primary)]"
               label={$locale === 'ru' ? 'Поиск' : 'Search'}
               tooltipText={$locale === 'ru' ? 'Поиск (⌘K)' : 'Search (⌘K)'}
             >
-              <Search size="14" strokeWidth="1.7" aria-hidden="true" />
+              <Search size="16" strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
             <IconButton
               bare
               data-testid="tree-new-note"
               on:click={() => dispatch('openCreateNote')}
-              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm transition hover:bg-[var(--bg-secondary)]"
+              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm transition hover:bg-[var(--bg-secondary)]"
               label={$localizedText.app.board.newNoteAria}
               tooltipText={$locale === 'ru' ? 'Новая заметка (C)' : 'New note (C)'}
             >
-              <SquarePen size="14" strokeWidth="1.7" aria-hidden="true" />
+              <SquarePen size="16" strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
           </div>
         </div>
@@ -1540,10 +1540,10 @@
             dispatch('openInbox');
             if (mobile) dispatch('toggleSidebar');
           }}
-          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
         >
           <svelte:fragment slot="icon">
-            <Bell size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+            <Bell size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
           </svelte:fragment>
           <span class="truncate">{$localizedText.sidebar?.inbox || ($locale === 'ru' ? 'Входящие' : 'Inbox')}</span>
           <svelte:fragment slot="trailing">
@@ -1559,10 +1559,10 @@
             dispatch('openTasks');
             if (mobile) dispatch('toggleSidebar');
           }}
-          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
         >
           <svelte:fragment slot="icon">
-            <CheckSquare size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+            <CheckSquare size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
           </svelte:fragment>
           <span class="flex-1 truncate">{$localizedText.sidebar.tasks}</span>
         </SidebarItem>
@@ -1573,10 +1573,10 @@
             dispatch('goHome');
             if (mobile) dispatch('toggleSidebar');
           }}
-          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+          class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
         >
           <svelte:fragment slot="icon">
-            <List size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+            <List size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
           </svelte:fragment>
           <span class="flex-1 truncate">{$locale === 'ru' ? 'Все заметки' : 'All notes'}</span>
         </SidebarItem>
@@ -1607,10 +1607,10 @@
                       event.preventDefault();
                       handleRightClick({ detail: { x: event.clientX, y: event.clientY, path: note.path, name: note.name, isDir: false } });
                     }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                   >
                     <svelte:fragment slot="icon">
-                      <Pin size="12" strokeWidth="1.7" class="shrink-0 text-[var(--monos-cta)]" aria-hidden="true" />
+                      <Pin size="14" strokeWidth="1.7" class="shrink-0 text-[var(--monos-cta)]" aria-hidden="true" />
                     </svelte:fragment>
                     <span class="truncate">{note.name}</span>
                   </SidebarItem>
@@ -1707,6 +1707,7 @@
                         {sharedFolders}
                         {publishedFolders}
                         searchMode={false}
+                        cloudScale={true}
                         expanded={expandedPaths.has(node.path)}
                         on:navigate={handleSelectFile}
                         on:toggleSelect={handleToggleSelectFile}
@@ -1760,10 +1761,10 @@
                   dispatch('openShared');
                   if (mobile) dispatch('toggleSidebar');
                 }}
-                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
               >
                 <svelte:fragment slot="icon">
-                  <Users size="14" strokeWidth="1.7" class="shrink-0 text-[var(--blue)]" aria-hidden="true" />
+                  <Users size="16" strokeWidth="1.7" class="shrink-0 text-[var(--blue)]" aria-hidden="true" />
                 </svelte:fragment>
                 <span class="truncate">{$locale === 'ru' ? 'Общие' : 'Shared'}</span>
                 <svelte:fragment slot="trailing">
@@ -1782,10 +1783,10 @@
                         dispatch('openShared', { shareId: s.id });
                         if (mobile) dispatch('toggleSidebar');
                       }}
-                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                     >
                       <svelte:fragment slot="icon">
-                        <Icon.Folder size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+                        <Icon.Folder size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
                       </svelte:fragment>
                       <span class="truncate">{s.folderPath}</span>
                     </SidebarItem>
@@ -1798,10 +1799,10 @@
                         dispatch('openShared', { noteShareId: ns.id });
                         if (mobile) dispatch('toggleSidebar');
                       }}
-                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                     >
                       <svelte:fragment slot="icon">
-                        <Icon.FileText size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+                        <Icon.FileText size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
                       </svelte:fragment>
                       <span class="truncate">{ns.noteTitle}</span>
                     </SidebarItem>
@@ -1813,7 +1814,7 @@
                 aria-expanded={workspaceMoreExpanded}
                 aria-controls="cloud-workspace-more-list"
                 on:click={() => { workspaceMoreExpanded = !workspaceMoreExpanded; }}
-                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
               >
                 <svelte:fragment slot="icon">
                   <ChevronRight size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)] transition-transform {workspaceMoreExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
@@ -1829,10 +1830,10 @@
                       dispatch('openMap');
                       if (mobile) dispatch('toggleSidebar');
                     }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                   >
                     <svelte:fragment slot="icon">
-                      <Waypoints size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <Waypoints size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     </svelte:fragment>
                     <span class="truncate">{$localizedText.map.sidebar}</span>
                   </SidebarItem>
@@ -1843,10 +1844,10 @@
                       dispatch('openTags');
                       if (mobile) dispatch('toggleSidebar');
                     }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                   >
                     <svelte:fragment slot="icon">
-                      <Icon.Hash size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <Icon.Hash size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     </svelte:fragment>
                     <span class="truncate">{$localizedText.tags.title}</span>
                   </SidebarItem>
@@ -1857,10 +1858,10 @@
                       dispatch('openFavorites');
                       if (mobile) dispatch('toggleSidebar');
                     }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                   >
                     <svelte:fragment slot="icon">
-                      <Icon.Star size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <Icon.Star size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     </svelte:fragment>
                     <span class="truncate">{$localizedText.favorites.sidebar}</span>
                   </SidebarItem>
@@ -1871,10 +1872,10 @@
                       dispatch('openAttachments');
                       if (mobile) dispatch('toggleSidebar');
                     }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                   >
                     <svelte:fragment slot="icon">
-                      <Icon.Paperclip size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <Icon.Paperclip size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     </svelte:fragment>
                     <span class="truncate">{$localizedText.attachments.sidebar}</span>
                   </SidebarItem>
@@ -1886,10 +1887,10 @@
                         dispatch('openProperties');
                         if (mobile) dispatch('toggleSidebar');
                       }}
-                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                     >
                       <svelte:fragment slot="icon">
-                        <Icon.SlidersHorizontal size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                        <Icon.SlidersHorizontal size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                       </svelte:fragment>
                       <span class="truncate">{$localizedText.properties.sidebar}</span>
                     </SidebarItem>
@@ -1902,10 +1903,10 @@
                         dispatch('openSavedSearches');
                         if (mobile) dispatch('toggleSidebar');
                       }}
-                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                      class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                     >
                       <svelte:fragment slot="icon">
-                        <Icon.Bookmark size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                        <Icon.Bookmark size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                       </svelte:fragment>
                       <span class="truncate">{$localizedText.savedSearches.title}</span>
                     </SidebarItem>
@@ -1917,10 +1918,10 @@
                       dispatch('openTemplatesManager');
                       if (mobile) dispatch('toggleSidebar');
                     }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                   >
                     <svelte:fragment slot="icon">
-                      <Icon.LayoutTemplate size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <Icon.LayoutTemplate size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                     </svelte:fragment>
                     <span class="truncate">{$localizedText.sidebar.templates}</span>
                   </SidebarItem>
@@ -1931,10 +1932,10 @@
                       dispatch('openTrash');
                       if (mobile) dispatch('toggleSidebar');
                     }}
-                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 lg:text-xs'}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
                   >
                     <svelte:fragment slot="icon">
-                      <Icon.Trash2 size="14" strokeWidth="1.7" class="shrink-0 text-[var(--red-text)]" aria-hidden="true" />
+                      <Icon.Trash2 size="16" strokeWidth="1.7" class="shrink-0 text-[var(--red-text)]" aria-hidden="true" />
                     </svelte:fragment>
                     <span class="truncate text-[var(--red-text)]">{$localizedText.sidebar.trash}</span>
                   </SidebarItem>
