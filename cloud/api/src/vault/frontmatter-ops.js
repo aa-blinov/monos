@@ -14,19 +14,85 @@ function splitFrontmatter(content) {
 }
 
 function unquoteYaml(raw) {
-  const trimmed = String(raw ?? '').trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
-    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  const text = String(raw ?? '').trim();
+  if (text.startsWith('"')) {
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed === 'string') return parsed;
+    } catch {
+      // Fall through to simple outer quote strip for hand-typed YAML.
+    }
   }
-  return trimmed;
+  const quoted = /^(["'])([\s\S]*)\1$/.exec(text);
+  return quoted ? quoted[2] : text;
 }
 
-function quoteYamlValue(value) {
-  if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+function splitFlowList(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.map((item) => String(item).trim()).filter((item) => item !== '');
+  } catch {
+    // Not JSON: a hand-typed flow list, split on commas outside quotes.
+  }
+  const items = [];
+  let current = '';
+  let quote = null;
+  for (const char of raw.slice(1, -1)) {
+    if (quote) {
+      current += char;
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === ',') {
+      items.push(current);
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  items.push(current);
+  return items.map((item) => unquoteYaml(item)).filter((item) => item !== '');
+}
+
+function classifyYamlValue(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return { type: 'text', value: '' };
+  if (/^["']/.test(text)) return { type: 'text', value: unquoteYaml(text) };
+  if (text.startsWith('[') && text.endsWith(']')) return { type: 'list', value: splitFlowList(text) };
+  if (/^(true|false|yes|no)$/i.test(text)) return { type: 'checkbox', value: /^(true|yes)$/i.test(text) };
+  if (/^-?\d+(\.\d+)?$/.test(text)) return { type: 'number', value: Number(text) };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return { type: 'date', value: text };
+  return { type: 'text', value: text };
+}
+
+function quoteYamlValue(value, type) {
+  if (Array.isArray(value) || type === 'list') {
+    const items = (Array.isArray(value) ? value : [])
+      .map((item) => String(item ?? '').trim())
+      .filter((item) => item !== '');
+    return JSON.stringify(items);
+  }
+  if (type === 'checkbox' || typeof value === 'boolean') {
+    const checked = typeof value === 'boolean'
+      ? value
+      : /^(true|yes)$/i.test(String(value ?? '').trim());
+    return checked ? 'true' : 'false';
+  }
+  if (type === 'number' || (typeof value === 'number' && Number.isFinite(value))) {
+    const num = Number(value);
+    return Number.isFinite(num) ? String(num) : JSON.stringify(String(value ?? ''));
+  }
+  if (type === 'date') {
+    const iso = String(value ?? '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : JSON.stringify(iso);
+  }
   const str = String(value ?? '');
   if (str === '') return '""';
-  if (/[:#[\]{}&*!|>'"%@`]|^\s|\s$|^(true|false|null|yes|no)$/i.test(str) || /^\d+(\.\d+)?$/.test(str)) {
+  if (type === 'text' && (/^(true|false|yes|no|null)$/i.test(str) || /^-?\d+(\.\d+)?$/.test(str) || /^\d{4}-\d{2}-\d{2}$/.test(str) || str.startsWith('['))) {
+    return JSON.stringify(str);
+  }
+  if (/[:#[\]{}&*!|>'"%@`]|^\s|\s$|^(true|false|null|yes|no)$/i.test(str) || /^-?\d+(\.\d+)?$/.test(str)) {
     return JSON.stringify(str);
   }
   return str;
@@ -35,26 +101,27 @@ function quoteYamlValue(value) {
 export function extractCustomProperties(content) {
   const { yaml } = splitFrontmatter(content);
   if (yaml === null) return [];
+  const lines = yaml.split(/\r?\n/);
   const props = [];
-  for (const line of yaml.split(/\r?\n/)) {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
     if (!line || /^\s/.test(line) || line.trim().startsWith('#')) continue;
     const colon = line.indexOf(':');
     if (colon <= 0) continue;
     const key = line.slice(0, colon).trim();
     if (!key || RESERVED_KEYS.has(key.toLowerCase())) continue;
     const rawValue = line.slice(colon + 1).trim();
-    let type = 'text';
-    let value = unquoteYaml(rawValue);
-    if (/^(true|false)$/i.test(rawValue)) {
-      type = 'checkbox';
-      value = rawValue.toLowerCase() === 'true';
-    } else if (/^-?\d+(\.\d+)?$/.test(rawValue)) {
-      type = 'number';
-      value = Number(rawValue);
-    } else if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      type = 'date';
+    if (rawValue === '') {
+      const items = [];
+      while (index + 1 < lines.length && /^\s*-\s/.test(lines[index + 1])) {
+        index += 1;
+        const item = unquoteYaml(lines[index].trim().replace(/^-\s*/, ''));
+        if (item !== '') items.push(item);
+      }
+      props.push(items.length > 0 ? { key, type: 'list', value: items } : { key, type: 'text', value: '' });
+      continue;
     }
-    props.push({ key, value, type });
+    props.push({ key, ...classifyYamlValue(rawValue) });
   }
   return props;
 }
@@ -78,20 +145,27 @@ export function extractFavorite(content) {
   return /^(?:monos-favorite|favorite):\s*true\s*$/im.test(yaml);
 }
 
-export function setFrontmatterKey(content, key, value, { remove = false } = {}) {
-  const cleanKey = String(key ?? '').trim();
-  if (!cleanKey || !/^[A-Za-z0-9_-]{1,64}$/.test(cleanKey)) {
+export function setFrontmatterKey(content, key, value, { remove = false, type } = {}) {
+  const cleanKey = String(key ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleanKey || !/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,63}$/u.test(cleanKey)) {
     throw new CloudError(400, 'invalid_request', 'Invalid property key');
   }
   const { bom, yaml, eol, body } = splitFrontmatter(content);
   const lines = yaml === null ? [] : yaml.split(/\r?\n/).filter((line, idx, arr) => !(idx === arr.length - 1 && line === ''));
   const keyRe = new RegExp(`^${cleanKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`);
   const existingIdx = lines.findIndex((line) => keyRe.test(line));
+  let removeCount = 0;
+  if (existingIdx !== -1) {
+    removeCount = 1;
+    while (existingIdx + removeCount < lines.length && /^\s*-\s/.test(lines[existingIdx + removeCount])) {
+      removeCount += 1;
+    }
+  }
   if (remove) {
-    if (existingIdx !== -1) lines.splice(existingIdx, 1);
+    if (existingIdx !== -1) lines.splice(existingIdx, removeCount);
   } else {
-    const entry = `${cleanKey}: ${quoteYamlValue(value)}`;
-    if (existingIdx !== -1) lines[existingIdx] = entry;
+    const entry = `${cleanKey}: ${quoteYamlValue(value, type)}`;
+    if (existingIdx !== -1) lines.splice(existingIdx, removeCount, entry);
     else lines.push(entry);
   }
   if (lines.length === 0) return body;

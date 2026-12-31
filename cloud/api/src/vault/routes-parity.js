@@ -52,7 +52,8 @@ const metadataBody = z.object({
 
 const propertyBody = z.object({
   key: z.string(),
-  value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+  type: z.enum(['text', 'number', 'date', 'checkbox', 'list']).optional(),
+  value: z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]).optional(),
   remove: z.boolean().optional(),
 });
 
@@ -200,6 +201,7 @@ export function registerParityVaultRoutes(router, { service, session, verified, 
       userId: req.auth.user.id,
       noteId: req.params.id,
       key: req.body.key,
+      type: req.body.type,
       value: req.body.value,
       remove: Boolean(req.body.remove),
       sessionKey: sessionKeyOf(req),

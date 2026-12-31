@@ -3,7 +3,7 @@
   import { noteSyncStatus } from '../lib/git-conflicts.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Tag } from 'lucide-svelte';
+  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -498,7 +498,7 @@
               data-testid="properties-collapse-toggle"
               aria-expanded="false"
               on:click={() => { propsCollapsed = false; }}
-              class="inline-flex h-7 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+              class="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
             >
               <ChevronRight size="14" strokeWidth="1.7" aria-hidden="true" />
               <span>{$locale === 'ru' ? 'Свойства' : 'Properties'} ({filledPropCount})</span>
@@ -640,17 +640,33 @@
                     </span>
                     <button
                       type="button"
+                      data-panel-anchor="properties"
                       on:click={() => togglePanel('properties')}
-                      class="inline-flex h-7 max-w-full items-center truncate rounded-ui px-2 text-left text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
+                      class="inline-flex min-h-7 max-w-full flex-wrap items-center gap-1 rounded-ui px-2 py-0.5 text-left text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
                     >
-                      <span class="truncate">{prop.value}</span>
+                      {#if prop.type === 'checkbox'}
+                        <span class="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                          {#if prop.value}
+                            <CheckSquare size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                          {:else}
+                            <Square size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+                          {/if}
+                          <span>{$locale === 'ru' ? (prop.value ? 'Да' : 'Нет') : (prop.value ? 'Yes' : 'No')}</span>
+                        </span>
+                      {:else if Array.isArray(prop.value)}
+                        {#each prop.value as item, itemIndex (`${prop.key}-${itemIndex}-${item}`)}
+                          <span class="rounded-ui bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[var(--text-secondary)]">{item}</span>
+                        {/each}
+                      {:else}
+                        <span class="truncate">{prop.value}</span>
+                      {/if}
                     </button>
                   </div>
                 {/each}
               </div>
             {/if}
             <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-1">
+              <div class="-ml-2 flex flex-wrap items-center gap-1">
                 {#if visibleTags.length === 0}
                   <div class="relative" data-panel-anchor="tags">
                     <button
@@ -660,9 +676,9 @@
                       aria-expanded={openPanel === 'tags'}
                       aria-label={tagsLabel || $localizedText.editor.footer.tags}
                       on:click={() => togglePanel('tags')}
-                      class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+                      class="inline-flex h-6 items-center gap-1.5 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'tags' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
                     >
-                      <Plus size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <Plus size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
                       <span>{$localizedText.editor.footer.tags}</span>
                     </button>
                     {#if openPanel === 'tags'}
@@ -679,9 +695,9 @@
                       aria-expanded={openPanel === 'due'}
                       aria-label={dueLabel || $localizedText.editor.footer.due}
                       on:click={() => togglePanel('due')}
-                      class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+                      class="inline-flex h-6 items-center gap-1.5 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
                     >
-                      <Plus size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <Plus size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
                       <span>{$localizedText.editor.footer.due}</span>
                     </button>
                     {#if openPanel === 'due'}
@@ -697,9 +713,9 @@
                       aria-haspopup="dialog"
                       aria-expanded={openPanel === 'properties'}
                       on:click={() => togglePanel('properties')}
-                      class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] opacity-75 transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100 {openPanel === 'properties' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] opacity-100' : ''}"
+                      class="inline-flex h-6 items-center gap-1.5 rounded-ui px-2 text-xs text-[var(--text-tertiary)] opacity-75 transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100 {openPanel === 'properties' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] opacity-100' : ''}"
                     >
-                      <Plus size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <Plus size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
                       <span>{$locale === 'ru' ? 'Добавить поле' : 'Add property'}</span>
                     </button>
                     {#if openPanel === 'properties'}
@@ -714,7 +730,7 @@
                   data-testid="properties-collapse-toggle"
                   aria-expanded="true"
                   on:click={() => { propsCollapsed = true; }}
-                  class="inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] opacity-75 transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100"
+                  class="-mr-2 inline-flex h-6 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] opacity-75 transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] hover:opacity-100"
                 >
                   <ChevronUp size="12" strokeWidth="1.7" aria-hidden="true" />
                   <span>{$locale === 'ru' ? 'Свернуть' : 'Hide'}</span>

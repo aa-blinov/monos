@@ -921,14 +921,14 @@ export function createVaultService({
       return presentNoteDetail(updated, nextPlain, { locked: r.locked, unlocked: r.unlocked });
     },
 
-    async setProperty({ userId, noteId, key, value, remove = false, sessionKey = '' }) {
+    async setProperty({ userId, noteId, key, type, value, remove = false, sessionKey = '' }) {
       const now = readNow();
       const vaultId = await ensureVaultId(userId);
       const existing = await repo.findNote({ vaultId, noteId });
       if (!existing) throw noteNotFound();
       const r = await readReadableContent(vaultId, existing, sessionKey);
       if (r.locked && !r.unlocked) throw lockedError();
-      const nextPlain = setFrontmatterKey(r.content, key, value, { remove });
+      const nextPlain = setFrontmatterKey(r.content, key, value, { remove, type });
       const storedContent = r.locked ? sealWithSession(nextPlain, r.lockSession) : nextPlain;
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: existing.currentVersion, storedContent, now, summary: 'property' });
       publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });

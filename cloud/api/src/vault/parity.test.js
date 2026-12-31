@@ -457,3 +457,70 @@ test('attachment dedup, multipart streaming upload, /thumb 304 ETag, and ref-saf
   assert.equal(raw2.status, 200);
   assert.deepEqual(Buffer.from(await raw2.arrayBuffer()), pngBytes);
 });
+
+test('custom properties parity: Cyrillic keys, spaces, checkboxes, lists, quoted text, and delete', async (t) => {
+  const f = await setup(t);
+  const a = await f.sessionFor('props@example.test');
+  const created = await f.req('POST', '/notes', {
+    headers: a.headers,
+    body: {
+      path: 'Props/Test.md',
+      content: '---\ntitle: Test\nСтарая:\n  - один\n  - два\n---\n\nBody\n',
+    },
+  });
+  assert.equal(created.status, 201);
+  const noteId = created.body.note.id;
+
+  // Block list read cleanly
+  assert.deepEqual(created.body.note.properties, [{ key: 'Старая', type: 'list', value: ['один', 'два'] }]);
+
+  // Cyrillic text key
+  const r1 = await f.req('PUT', `/notes/${noteId}/property`, {
+    headers: a.headers,
+    body: { key: 'Приоритет', type: 'text', value: 'Высокий' },
+  });
+  assert.equal(r1.status, 200);
+  assert.deepEqual(r1.body.properties.find((p) => p.key === 'Приоритет'), { key: 'Приоритет', type: 'text', value: 'Высокий' });
+
+  // Key with spaces + date
+  const r2 = await f.req('PUT', `/notes/${noteId}/property`, {
+    headers: a.headers,
+    body: { key: 'Дата релиза', type: 'date', value: '2027-02-01' },
+  });
+  assert.equal(r2.status, 200);
+  assert.deepEqual(r2.body.properties.find((p) => p.key === 'Дата релиза'), { key: 'Дата релиза', type: 'date', value: '2027-02-01' });
+
+  // Checkbox
+  const r3 = await f.req('PUT', `/notes/${noteId}/property`, {
+    headers: a.headers,
+    body: { key: 'Готово', type: 'checkbox', value: true },
+  });
+  assert.equal(r3.status, 200);
+  assert.deepEqual(r3.body.properties.find((p) => p.key === 'Готово'), { key: 'Готово', type: 'checkbox', value: true });
+
+  // List
+  const r4 = await f.req('PUT', `/notes/${noteId}/property`, {
+    headers: a.headers,
+    body: { key: 'Команда', type: 'list', value: ['Ян', 'Алексей'] },
+  });
+  assert.equal(r4.status, 200);
+  assert.deepEqual(r4.body.properties.find((p) => p.key === 'Команда'), { key: 'Команда', type: 'list', value: ['Ян', 'Алексей'] });
+
+  // Quoted text that looks like boolean must stay text
+  const r5 = await f.req('PUT', `/notes/${noteId}/property`, {
+    headers: a.headers,
+    body: { key: 'Флаг', type: 'text', value: 'true' },
+  });
+  assert.equal(r5.status, 200);
+  assert.deepEqual(r5.body.properties.find((p) => p.key === 'Флаг'), { key: 'Флаг', type: 'text', value: 'true' });
+
+  // Removing block-list property drops its indented items too
+  const r6 = await f.req('PUT', `/notes/${noteId}/property`, {
+    headers: a.headers,
+    body: { key: 'Старая', remove: true },
+  });
+  assert.equal(r6.status, 200);
+  assert.equal(r6.body.properties.find((p) => p.key === 'Старая'), undefined);
+  assert.ok(!r6.body.note.content.includes('- один'));
+  assert.ok(!r6.body.note.content.includes('- два'));
+});
