@@ -1296,9 +1296,9 @@
       </div>
       <!-- A writing state in one press: serif, a measure a book would keep, ordinary leading. Four settings a person
            had to find one by one before the first paragraph, and most of them never got there. -->
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="writing-preset">
-        <Button variant="secondary" size="sm" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-testid="writing-preset">
         <p class="max-w-lg text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.settings.presetWritingHint}</p>
+        <Button variant="secondary" size="sm" class="ml-auto shrink-0" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
       </div>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
         <div class="min-w-0">
@@ -1403,8 +1403,7 @@
         {#if storage.unreadable?.length}
           <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.settings.storageUnreadable.replace('{files}', storage.unreadable.join(', '))}</p>
         {/if}
-        <div class="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" disabled={storageBusy} data-testid="storage-choose" on:click={chooseStorage}>{$localizedText.settings.storageChoose}</Button>
+        <div class="flex flex-wrap items-center justify-end gap-2">
           <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="storage-copy-path" on:click={copyStoragePath}>{storageCopied ? $localizedText.settings.storageCopied : $localizedText.settings.storageCopyPath}</Button>
           {#if storage.folder}
             <Button variant="text" size="sm" class="justify-start px-0 text-xs normal-case" data-testid="storage-reveal" on:click={() => window.monosMenu?.reveal?.(storage.folder)}>{$localizedText.settings.showFolderInFinder}</Button>
@@ -1412,6 +1411,7 @@
           {#if storage.target !== storage.defaultFolder}
             <Button variant="secondary" size="sm" disabled={storageBusy} data-testid="storage-reset" on:click={useDefaultStorage}>{$localizedText.settings.storageReset}</Button>
           {/if}
+          <Button variant="secondary" size="sm" disabled={storageBusy} data-testid="storage-choose" on:click={chooseStorage}>{$localizedText.settings.storageChoose}</Button>
         </div>
       {/if}
       {#if storageError}
@@ -1428,7 +1428,7 @@
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
         <div class="min-w-0">
           <div class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.exportTitle}</div>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           <Button variant="quiet" size="sm" class="justify-start" data-testid="storage-print-all" on:click={printAllNotes} disabled={isExporting || isImporting}>
             {$localizedText.settings.printAllNotes}
           </Button>
@@ -1440,7 +1440,7 @@
 
         <div class="min-w-0">
           <div id="notes-import-archive-label" class="mb-1.5 block text-xs text-[var(--text-secondary)]">{$localizedText.settings.importTitle}</div>
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <input
               id="notes-import-archive"
               bind:this={archiveInput}
@@ -1451,10 +1451,10 @@
               on:change={handleImportChange}
               class="sr-only"
             />
-            <Button variant="secondary" size="sm" class="justify-start" data-testid="storage-import" on:click={openArchivePicker} disabled={isImporting}>
+            <span class="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">{selectedArchiveName || $localizedText.settings.noArchiveSelected}</span>
+            <Button variant="secondary" size="sm" class="ml-auto shrink-0 justify-start" data-testid="storage-import" on:click={openArchivePicker} disabled={isImporting}>
               {isImporting ? $localizedText.settings.importing : $localizedText.settings.chooseArchive}
             </Button>
-            <span class="max-w-full truncate text-xs text-[var(--text-secondary)]">{selectedArchiveName || $localizedText.settings.noArchiveSelected}</span>
           </div>
         </div>
       </div>
@@ -1825,7 +1825,9 @@
           {:else}
             <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.lanNoNetwork}</p>
           {/if}
-          <Button variant="secondary" size="sm" disabled={lanBusy} data-testid="lan-renew" on:click={() => confirmingLanRenew = true}>{$localizedText.settings.lanRenew}</Button>
+          <div class="flex justify-end">
+            <Button variant="secondary" size="sm" disabled={lanBusy} data-testid="lan-renew" on:click={() => confirmingLanRenew = true}>{$localizedText.settings.lanRenew}</Button>
+          </div>
         {/if}
         {#if lan.restartRequired}
           <p role="status" class="text-xs text-[var(--text-secondary)]">{$localizedText.settings.lanRestart}</p>
@@ -1894,7 +1896,9 @@
                   <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.settings.mcpStdioHint}</p>
                 </div>
               {/if}
-              <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="mcp-renew" on:click={() => confirmingMcpRenew = true}>{$localizedText.settings.mcpRenew}</Button>
+              <div class="flex justify-end">
+                <Button variant="secondary" size="sm" disabled={mcpBusy} data-testid="mcp-renew" on:click={() => confirmingMcpRenew = true}>{$localizedText.settings.mcpRenew}</Button>
+              </div>
             </div>
           {/if}
           {#if mcpNotice}
@@ -1928,7 +1932,7 @@
             <h3 class="text-sm font-bold text-[var(--text-primary)]">{$localizedText.cloud.desktop.switchToCloud}</h3>
             <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.cloud.desktop.hint}</p>
           </div>
-          <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={switchLocalDesktopToCloud}>
+          <form class="flex flex-wrap items-end justify-end gap-2" on:submit|preventDefault={switchLocalDesktopToCloud}>
             <label for="local-desktop-cloud-url" class="min-w-56 flex-1 space-y-1">
               <span class="text-xs text-[var(--text-secondary)]">{$localizedText.cloud.desktop.serverLabel}</span>
               <FieldControl
@@ -2004,7 +2008,9 @@
             />
           </label>
           <p id="publish-folder-hint" class="text-[length:var(--text-whisper)] text-[var(--text-tertiary)]">{$localizedText.settings.publishFolderHint}</p>
-          <Button type="submit" variant="secondary" size="sm" disabled={publishBusy || !publishFolder.trim()} data-testid="publish-button">{publishBusy ? $localizedText.settings.publishing : $localizedText.settings.publishButton}</Button>
+          <div class="flex justify-end">
+            <Button type="submit" variant="secondary" size="sm" disabled={publishBusy || !publishFolder.trim()} data-testid="publish-button">{publishBusy ? $localizedText.settings.publishing : $localizedText.settings.publishButton}</Button>
+          </div>
         </form>
         {#if publishStatus}
           <p role="status" class="text-xs text-[var(--green-text)] break-all">{publishStatus}</p>

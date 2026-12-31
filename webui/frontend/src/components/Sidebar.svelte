@@ -2624,19 +2624,18 @@
           <div role="alert" class="rounded-ui mt-6 border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-4 py-3">
             <p class="text-sm leading-relaxed text-[var(--red-text)]">{templateError}</p>
             {#if templateDuplicatePath}
-              <div class="mt-3 flex flex-wrap gap-4">
+              <div class="mt-3 flex flex-wrap justify-end gap-3">
                 <Button variant="secondary" size="md" on:click={openExistingTemplateNote}>{$localizedText.sidebar.modals.openExisting}</Button>
                 <Button variant="secondary" size="md" disabled={isCreating} on:click={createTemplateNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${templateTitle.trim()} 2`)}</Button>
               </div>
             {/if}
           </div>
         {/if}
-        <div class="mt-6 flex gap-4">
-          <Button variant="secondary" size="md" class="flex-1" on:click={() => showTemplatesModal = false}>{$localizedText.sidebar.modals.cancel}</Button>
+        <div class="mt-6 flex items-center justify-end gap-2">
+          <Button variant="secondary" size="md" on:click={() => showTemplatesModal = false}>{$localizedText.sidebar.modals.cancel}</Button>
           <Button
             variant="primary"
             size="md"
-            class="flex-1"
             on:click={createNoteFromTemplate}
             style="white-space: nowrap;"
             disabled={isCreating || !templateTitle.trim() || Boolean(templateTitleProblem)}

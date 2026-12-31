@@ -405,10 +405,12 @@
     <div role="alert" class="mt-2 space-y-1.5 text-xs text-[var(--red-text)]">
       <p>{error}</p>
       {#if inviteCandidateEmail}
-        <Button variant="secondary" size="sm" disabled={inviting} data-testid="note-share-invite-fallback" class="font-medium normal-case tracking-normal" on:click={sendInviteFallback}>
-          <UserPlus size="12" strokeWidth="1.7" aria-hidden="true" />
-          <span>{labels.inviteFallback(inviteCandidateEmail)}</span>
-        </Button>
+        <div class="flex justify-end">
+          <Button variant="secondary" size="sm" disabled={inviting} data-testid="note-share-invite-fallback" class="font-medium normal-case tracking-normal" on:click={sendInviteFallback}>
+            <UserPlus size="12" strokeWidth="1.7" aria-hidden="true" />
+            <span>{labels.inviteFallback(inviteCandidateEmail)}</span>
+          </Button>
+        </div>
       {/if}
     </div>
   {/if}

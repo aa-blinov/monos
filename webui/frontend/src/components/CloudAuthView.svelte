@@ -225,7 +225,9 @@
       {#if initialError}
         <div class="space-y-3">
           <Notice tone="danger">{cloudErrorText(initialError, $localizedText)}</Notice>
-          <Button variant="secondary" size="sm" on:click={() => dispatch('retry')}>{$localizedText.cloud.retry}</Button>
+          <div class="flex justify-end">
+            <Button variant="secondary" size="sm" on:click={() => dispatch('retry')}>{$localizedText.cloud.retry}</Button>
+          </div>
         </div>
       {/if}
 

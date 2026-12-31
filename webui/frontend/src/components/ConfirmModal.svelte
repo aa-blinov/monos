@@ -36,17 +36,15 @@
     <p class="text-sm leading-relaxed text-[var(--text-secondary)] break-anywhere">{message}</p>
   {/if}
 
-  <div class="mt-8 flex gap-3">
+  <div class="mt-6 flex items-center justify-end gap-2">
     <Button variant="secondary" size="sm"
       type="button"
-      class="flex-1 py-2"
       on:click={cancel}
     >
       {resolvedCancel}
     </Button>
     <Button variant={danger ? 'danger' : 'primary'} size="sm"
       type="button"
-      class="flex-1 py-2"
       on:click={confirm}
     >
       {resolvedConfirm}

@@ -91,12 +91,12 @@
       <FieldControl id="agent-command" type="text" bind:value={custom} on:change={() => saveAgentCommand(custom)} placeholder="aider --model sonnet" class="font-mono" />
     </div>
   {/if}
-  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+  <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
     <p class="text-xs text-[var(--text-secondary)]" data-testid="agent-rules-status">
       {rulesReady ? $localizedText.agent.rulesReady : $localizedText.agent.rulesMissing}
     </p>
     {#if !rulesReady}
-      <Button variant="text" size="md" type="button" disabled={busy} on:click={createRules} class="min-h-6 text-xs font-bold max-sm:min-h-11 uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30">{$localizedText.terminal.rulesCreate}</Button>
+      <Button variant="text" size="md" type="button" disabled={busy} on:click={createRules} class="ml-auto min-h-6 text-xs font-bold max-sm:min-h-11 uppercase text-[var(--text-primary)] transition enabled:hover:opacity-70 disabled:opacity-30">{$localizedText.terminal.rulesCreate}</Button>
     {/if}
   </div>
 </section>

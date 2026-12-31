@@ -69,7 +69,7 @@
     {#if serverProblem && !staleProblem}
       <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]" data-testid="rename-problem">{serverProblem}</p>
       {#if canRestore}
-        <div class="mt-2">
+        <div class="mt-2 flex justify-end">
           <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={() => dispatch('restore')} disabled={busy} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
         </div>
       {/if}

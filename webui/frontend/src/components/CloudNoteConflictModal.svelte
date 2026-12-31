@@ -54,17 +54,17 @@
 
       {#if view === 'choose'}
         <div class="space-y-3">
-          <Card padding="sm" class="space-y-2">
-            <Button variant="secondary" size="sm" disabled={busy} data-testid="conflict-reload" on:click={() => dispatch('reload')}>
+          <Card padding="sm" class="flex flex-wrap items-center justify-between gap-3">
+            <p class="min-w-0 flex-1 text-xs leading-relaxed text-ink-faint">{$localizedText.editor.cloudConflict.reloadHint}</p>
+            <Button variant="secondary" size="sm" class="shrink-0" disabled={busy} data-testid="conflict-reload" on:click={() => dispatch('reload')}>
               {$localizedText.editor.cloudConflict.reload}
             </Button>
-            <p class="text-xs leading-relaxed text-ink-faint">{$localizedText.editor.cloudConflict.reloadHint}</p>
           </Card>
-          <Card padding="sm" class="space-y-2">
-            <Button variant="secondary" size="sm" disabled={busy} data-testid="conflict-save-copy" on:click={() => dispatch('saveAsCopy')}>
+          <Card padding="sm" class="flex flex-wrap items-center justify-between gap-3">
+            <p class="min-w-0 flex-1 text-xs leading-relaxed text-ink-faint">{$localizedText.editor.cloudConflict.saveAsCopyHint}</p>
+            <Button variant="secondary" size="sm" class="shrink-0" disabled={busy} data-testid="conflict-save-copy" on:click={() => dispatch('saveAsCopy')}>
               {$localizedText.editor.cloudConflict.saveAsCopy}
             </Button>
-            <p class="text-xs leading-relaxed text-ink-faint">{$localizedText.editor.cloudConflict.saveAsCopyHint}</p>
           </Card>
         </div>
       {:else}

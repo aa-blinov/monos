@@ -938,9 +938,11 @@
         <div role="alert" class="space-y-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
           <p>{error}</p>
           {#if inviteCandidateEmail}
-            <Button variant="secondary" size="sm" disabled={inviting} data-testid="shared-invite-fallback" on:click={sendInviteFallback}>
-              <UserPlus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.inviteFallback(inviteCandidateEmail)}
-            </Button>
+            <div class="flex justify-end">
+              <Button variant="secondary" size="sm" disabled={inviting} data-testid="shared-invite-fallback" on:click={sendInviteFallback}>
+                <UserPlus size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.inviteFallback(inviteCandidateEmail)}
+              </Button>
+            </div>
           {/if}
         </div>
       {/if}
@@ -1020,7 +1022,7 @@
               <option value="comment">{labels.commentOnly}</option>
               <option value="write">{labels.readWrite}</option>
             </select>
-            <Button variant="primary" size="md" type="submit" disabled={busy || !shareFolder || !shareEmail} class="font-medium normal-case tracking-normal">{labels.shareBtn}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy || !shareFolder || !shareEmail} class="justify-self-end font-medium normal-case tracking-normal">{labels.shareBtn}</Button>
           </form>
 
           <section class="space-y-2">
@@ -1105,11 +1107,13 @@
               </select>
               <FieldControl variant="boxed" size="md" type="text" bind:value={pubCustomDomain} placeholder={labels.publishDomain} class="w-full" />
             </div>
-            <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-              <input type="checkbox" bind:checked={pubAllowCopy} />
-              <span>{labels.publishAllowCopy}</span>
-            </label>
-            <Button variant="primary" size="md" type="submit" disabled={busy || !pubFolder} class="font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <input type="checkbox" bind:checked={pubAllowCopy} />
+                <span>{labels.publishAllowCopy}</span>
+              </label>
+              <Button variant="primary" size="md" type="submit" disabled={busy || !pubFolder} class="ml-auto font-medium normal-case tracking-normal">{labels.publishBtn}</Button>
+            </div>
           </form>
 
           <section class="space-y-2">

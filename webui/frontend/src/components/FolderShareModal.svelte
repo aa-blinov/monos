@@ -291,10 +291,12 @@
         <div role="alert" class="space-y-2 rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">
           <p>{error}</p>
           {#if inviteCandidateEmail}
-            <Button variant="secondary" size="sm" disabled={inviting} data-testid="share-invite-fallback" class="normal-case tracking-normal font-medium" on:click={sendInviteFallback}>
-              <UserPlus size="14" strokeWidth="1.7" aria-hidden="true" />
-              <span>{labels.inviteFallback(inviteCandidateEmail)}</span>
-            </Button>
+            <div class="flex justify-end">
+              <Button variant="secondary" size="sm" disabled={inviting} data-testid="share-invite-fallback" class="normal-case tracking-normal font-medium" on:click={sendInviteFallback}>
+                <UserPlus size="14" strokeWidth="1.7" aria-hidden="true" />
+                <span>{labels.inviteFallback(inviteCandidateEmail)}</span>
+              </Button>
+            </div>
           {/if}
         </div>
       {/if}

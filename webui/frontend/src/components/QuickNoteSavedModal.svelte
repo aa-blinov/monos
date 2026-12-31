@@ -77,9 +77,9 @@
       {/if}
     </div>
 
-    <div class="mt-8 flex gap-4">
-      <Button variant="secondary" size="md" class="flex-1" on:click={() => dispatch('close')}>{$localizedText.sidebar.modals.stayHere}</Button>
-      <Button variant="primary" size="md" class="flex-1" on:click={handleOpen} disabled={!canOpen} data-testid="quick-note-open-button">{$localizedText.sidebar.modals.openNote}</Button>
+    <div class="mt-6 flex items-center justify-end gap-2">
+      <Button variant="secondary" size="md" on:click={() => dispatch('close')}>{$localizedText.sidebar.modals.stayHere}</Button>
+      <Button variant="primary" size="md" on:click={handleOpen} disabled={!canOpen} data-testid="quick-note-open-button">{$localizedText.sidebar.modals.openNote}</Button>
     </div>
   </Modal></Portal>
 {/if}

@@ -52,9 +52,9 @@
       spellcheck="false"
     />
 
-    <div class="mt-8 flex gap-3">
-      <Button variant="secondary" size="md" class="flex-1" on:click={cancel}>{$localizedText.modal.cancel}</Button>
-      <Button type="submit" variant="primary" size="md" class="flex-1" disabled={!canSubmit}>{submitLabel || $localizedText.modal.confirm}</Button>
+    <div class="mt-6 flex items-center justify-end gap-2">
+      <Button variant="secondary" size="md" on:click={cancel}>{$localizedText.modal.cancel}</Button>
+      <Button type="submit" variant="primary" size="md" disabled={!canSubmit}>{submitLabel || $localizedText.modal.confirm}</Button>
     </div>
   </form>
 </Modal></Portal>

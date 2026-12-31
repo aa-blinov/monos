@@ -290,7 +290,7 @@
       </div>
     </div>
 
-    <div class="mt-6 flex shrink-0 gap-4">
+    <div class="mt-6 flex shrink-0 justify-end gap-3">
       <Button variant="secondary" size="md" on:click={closeForm}>
         {$localizedText.sidebar.modals.cancel}
       </Button>
