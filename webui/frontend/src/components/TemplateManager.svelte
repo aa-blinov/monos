@@ -134,14 +134,14 @@
 
 <div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
   <div class="mx-auto max-w-5xl">
-    <div class="mb-6 flex items-start justify-between gap-4">
-      <div class="min-w-0">
+    <div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-[14rem] flex-1">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.templates.title}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
           {$localizedText.templates.hint}
         </p>
       </div>
-      <Button variant="primary" size="md" class="monos-cta shrink-0 font-semibold normal-case tracking-normal" on:click={openNewTemplate}>
+      <Button variant="primary" size="md" class="monos-cta ml-auto shrink-0 font-semibold normal-case tracking-normal" on:click={openNewTemplate}>
         <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
         <span>{$localizedText.templates.newTemplate}</span>
       </Button>

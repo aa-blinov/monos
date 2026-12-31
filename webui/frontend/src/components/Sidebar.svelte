@@ -1639,7 +1639,7 @@
               type="button"
               aria-expanded={sectionsExpanded}
               on:click={() => { sectionsExpanded = !sectionsExpanded; }}
-              class="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"
+              class="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] lg:h-7"
             >
               <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {sectionsExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
               <span class="truncate">{$locale === 'ru' ? 'Разделы' : 'Sections'}</span>
@@ -1648,7 +1648,7 @@
               bare
               data-testid="tree-new-folder"
               on:click={() => openNewFolder()}
-              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)]"
+              class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)] lg:h-6 lg:w-6"
               label={$localizedText.app.board.newFolderAria}
               tooltipText={$localizedText.app.board.newFolderAria}
             >
@@ -1746,7 +1746,7 @@
               type="button"
               aria-expanded={workspaceExpanded}
               on:click={() => { workspaceExpanded = !workspaceExpanded; }}
-              class="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"
+              class="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-ui text-xs font-medium text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)] lg:h-7"
             >
               <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 transition-transform {workspaceExpanded ? 'rotate-90' : ''}" aria-hidden="true" />
               <span class="truncate">{$locale === 'ru' ? 'Пространство' : 'Workspace'}</span>

@@ -121,7 +121,7 @@
         {counts.openChecklists} {labels.openChecklists}
       </p>
     </div>
-    <div class="inline-flex flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+    <div class="flex max-w-full items-center gap-1 overflow-x-auto rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
       {#each [
         { id: 'all', label: labels.all, count: items.length },
         { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
@@ -133,7 +133,7 @@
           type="button"
           role="tab"
           aria-selected={filter === tab.id}
-          class="inline-flex h-7 items-center justify-center gap-1 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = tab.id; }}
         >
           <span>{tab.label}</span>
@@ -159,7 +159,7 @@
             {#if item.todo}
               <button
                 type="button"
-                class="mt-0.5 shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                class="-ml-2.5 -my-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:ml-0 sm:my-0 sm:mt-0.5 sm:h-6 sm:w-6"
                 aria-label={item.todoCompleted ? 'Mark incomplete' : 'Mark complete'}
                 on:click={() => toggleTodoDone(item)}
               >
@@ -195,7 +195,7 @@
                 <li class="flex items-start gap-2 text-sm">
                   <button
                     type="button"
-                    class="mt-0.5 shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    class="-ml-2.5 -my-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:ml-0 sm:my-0 sm:mt-0.5 sm:h-6 sm:w-6"
                     aria-label={task.checked ? 'Uncheck task' : 'Check task'}
                     on:click={() => toggleChecklist(item, task)}
                   >

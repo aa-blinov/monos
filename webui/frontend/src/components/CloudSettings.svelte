@@ -1091,7 +1091,7 @@
                 <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.typographyTitle}</h2>
                 <p class="max-w-lg text-xs leading-relaxed text-ink-faint">{$localizedText.settings.presetWritingHint}</p>
               </div>
-              <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
+              <Button variant="secondary" size="sm" class="ml-auto shrink-0 normal-case tracking-normal font-medium" on:click={applyWritingPreset}>{$localizedText.settings.presetWriting}</Button>
             </div>
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
@@ -1125,7 +1125,7 @@
                 type="button"
                 data-testid="cloud-disclosure-typography-advanced"
                 aria-expanded={typographyAdvancedOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink max-sm:min-h-11"
                 on:click={() => { typographyAdvancedOpen = !typographyAdvancedOpen; }}
               >
                 <span>{$locale === 'ru' ? 'Дополнительные настройки редактора' : 'Advanced editor settings'}</span>
@@ -1169,7 +1169,7 @@
               <button
                 type="button"
                 aria-expanded={cssOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink max-sm:min-h-11"
                 on:click={() => { cssOpen = !cssOpen; }}
               >
                 <span>{$locale === 'ru' ? 'Пользовательский CSS (userstyle)' : 'Custom CSS (userstyle)'}</span>
@@ -1231,7 +1231,7 @@
                   type="button"
                   data-testid="cloud-disclosure-folder-export"
                   aria-expanded={folderExportOpen}
-                  class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                  class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink max-sm:min-h-11"
                   on:click={() => { folderExportOpen = !folderExportOpen; }}
                 >
                   <span>{$locale === 'ru' ? 'Экспорт отдельной папки' : 'Export single folder'}</span>
@@ -1261,7 +1261,7 @@
                 type="button"
                 data-testid="cloud-disclosure-offline-ocr"
                 aria-expanded={offlineOcrOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left text-xs font-semibold text-ink max-sm:min-h-11"
                 on:click={() => { offlineOcrOpen = !offlineOcrOpen; }}
               >
                 <span>{$locale === 'ru' ? 'Офлайн-хранилище и OCR' : 'Offline vault and OCR'}</span>
@@ -1402,7 +1402,7 @@
                       type="button"
                       data-testid="cloud-disclosure-mcp-snippet"
                       aria-expanded={mcpSnippetOpen}
-                      class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:text-ink"
+                      class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:text-ink max-sm:min-h-11"
                       on:click={() => { mcpSnippetOpen = !mcpSnippetOpen; }}
                     >
                       <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetLabel}</span>
@@ -1578,7 +1578,7 @@
                 type="button"
                 data-testid="cloud-disclosure-clipper"
                 aria-expanded={clipperOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
                 on:click={() => { clipperOpen = !clipperOpen; }}
               >
                 <span class="text-xs font-semibold text-ink">Web Clipper</span>
@@ -1609,7 +1609,7 @@
                 type="button"
                 data-testid="cloud-disclosure-email"
                 aria-expanded={emailOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
                 on:click={() => { emailOpen = !emailOpen; }}
               >
                 <span class="text-xs font-semibold text-ink">Email-to-Note</span>
@@ -1676,7 +1676,7 @@
                 type="button"
                 data-testid="cloud-disclosure-password"
                 aria-expanded={passwordOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
                 on:click={() => { passwordOpen = !passwordOpen; }}
               >
                 <span class="text-xs font-semibold text-ink">{$localizedText.cloud.settings.passwordTitle}</span>
@@ -1889,7 +1889,7 @@
                 type="button"
                 data-testid="cloud-disclosure-push"
                 aria-expanded={pushOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
                 on:click={() => { pushOpen = !pushOpen; }}
               >
                 <span class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Push-уведомления о сроках' : 'Web Push Reminders'}</span>
@@ -1920,7 +1920,7 @@
                 type="button"
                 data-testid="cloud-disclosure-e2ee"
                 aria-expanded={e2eeOpen}
-                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]"
+                class="flex w-full items-center justify-between gap-3 rounded-ui py-2 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] max-sm:min-h-11"
                 on:click={() => { e2eeOpen = !e2eeOpen; }}
               >
                 <div class="flex items-center gap-2">

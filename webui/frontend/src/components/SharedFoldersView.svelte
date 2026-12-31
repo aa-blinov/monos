@@ -994,7 +994,7 @@
             type="button"
             role="tab"
             aria-selected={tab === 'collab'}
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'collab' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
             on:click={() => { tab = 'collab'; }}
           >
             <Users size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -1005,7 +1005,7 @@
             role="tab"
             aria-selected={tab === 'publish'}
             data-testid="tab-publish-sections"
-            class="inline-flex h-8 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-8 {tab === 'publish' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
             on:click={() => { tab = 'publish'; }}
           >
             <Globe size="14" strokeWidth="1.7" aria-hidden="true" />

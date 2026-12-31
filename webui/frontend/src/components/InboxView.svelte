@@ -178,7 +178,7 @@
           role="tab"
           aria-selected={filter === 'unread'}
           data-testid="inbox-tab-unread"
-          class="inline-flex h-7 items-center justify-center rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {filter === 'unread' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 items-center justify-center rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'unread' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = 'unread'; }}
         >
           {labels.unreadTab} ({$cloudUnreadCount})
@@ -188,7 +188,7 @@
           role="tab"
           aria-selected={filter === 'all'}
           data-testid="inbox-tab-all"
-          class="inline-flex h-7 items-center justify-center rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition {filter === 'all' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 items-center justify-center rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'all' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = 'all'; }}
         >
           {labels.allTab} ({allItems.length})

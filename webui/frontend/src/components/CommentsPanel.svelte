@@ -245,7 +245,7 @@
 </script>
 
 <aside
-  class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-l-0"
+  class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-l-0 max-md:pt-[var(--safe-top)] max-md:pb-[var(--safe-bottom)]"
   data-testid="comments-panel"
   aria-label={labels.title}
 >
@@ -254,7 +254,7 @@
       <MessageSquare size="14" strokeWidth="1.7" aria-hidden="true" />
       <span>{labels.title}</span>
     </h2>
-    <IconButton bare class="inline-flex h-8 w-8 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={labels.close} on:click={onClose}>
+    <IconButton bare class="inline-flex h-10 w-10 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8" label={labels.close} on:click={onClose}>
       <X size="16" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
   </div>
@@ -265,7 +265,7 @@
         type="button"
         role="tab"
         aria-selected={filter === 'open'}
-        class="inline-flex h-7 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {filter === 'open' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="inline-flex h-9 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'open' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         on:click={() => { filter = 'open'; }}
       >
         {labels.openTab} ({openRoots.length})
@@ -274,7 +274,7 @@
         type="button"
         role="tab"
         aria-selected={filter === 'resolved'}
-        class="inline-flex h-7 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition {filter === 'resolved' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="inline-flex h-9 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'resolved' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         on:click={() => { filter = 'resolved'; }}
       >
         {labels.resolvedTab} ({resolvedRoots.length})
@@ -355,7 +355,7 @@
               </form>
             {:else}
               <div class="flex justify-end">
-                <button type="button" class="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" on:click={() => { replyToId = comment.id; replyBody = ''; }}>
+                <button type="button" class="inline-flex min-h-9 items-center px-2 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] sm:min-h-0 sm:px-0" on:click={() => { replyToId = comment.id; replyBody = ''; }}>
                   {labels.reply}
                 </button>
               </div>

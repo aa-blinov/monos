@@ -14,6 +14,6 @@
       <h1 class="font-serif text-3xl tracking-tight text-[var(--text-primary)]">{$localizedText.app.notFound.title}</h1>
       <p class="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.app.notFound.text}</p>
     </div>
-    <Button variant="primary" size="lg" class="shrink-0" on:click={() => dispatch('home')} data-testid="not-found-home">{$localizedText.app.notFound.home}</Button>
+    <Button variant="primary" size="lg" class="ml-auto shrink-0" on:click={() => dispatch('home')} data-testid="not-found-home">{$localizedText.app.notFound.home}</Button>
   </div>
 </section>
