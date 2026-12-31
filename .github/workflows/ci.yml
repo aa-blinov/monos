@@ -69,7 +69,8 @@ jobs:
           for f in apple-touch-icon.png icon-192.png icon-512.png icon-maskable-512.png icon.svg; do
             cmp "webui/frontend/public/$f" "webui/frontend/dist-cloud/$f"
           done
-          diff -qr webui/frontend/public/fonts webui/frontend/dist-cloud/fonts
+          test ! -e webui/frontend/dist-cloud/fonts/symbols-nerd-font-mono.ttf
+          diff -qr -x symbols-nerd-font-mono.ttf webui/frontend/public/fonts webui/frontend/dist-cloud/fonts
           cmp webui/frontend/public/sw.js webui/frontend/dist/sw.js
           cmp webui/frontend/public/manifest.webmanifest webui/frontend/dist/manifest.webmanifest
       # High threshold on purpose: the frontend's moderate advisories sit in
