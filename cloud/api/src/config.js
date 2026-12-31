@@ -104,6 +104,64 @@ export function loadConfig(env = process.env) {
   const dataDir = typeof env.CLOUD_DATA_DIR === 'string' ? env.CLOUD_DATA_DIR.trim() : '';
   const staticDir = typeof env.CLOUD_STATIC_DIR === 'string' ? env.CLOUD_STATIC_DIR.trim() : '';
 
+  const rawDatabaseUrl = typeof env.CLOUD_DATABASE_URL === 'string' ? env.CLOUD_DATABASE_URL.trim() : '';
+  let databaseUrl = '';
+  if (rawDatabaseUrl) {
+    let parsedDb;
+    try { parsedDb = new URL(rawDatabaseUrl); } catch {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_DATABASE_URL must be a valid URL');
+    }
+    if (parsedDb.protocol !== 'postgres:' && parsedDb.protocol !== 'postgresql:') {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_DATABASE_URL must use postgres or postgresql scheme');
+    }
+    databaseUrl = rawDatabaseUrl;
+  }
+
+  const rawRedisUrl = typeof env.CLOUD_REDIS_URL === 'string' ? env.CLOUD_REDIS_URL.trim() : '';
+  let redisUrl = '';
+  if (rawRedisUrl) {
+    let parsedRedis;
+    try { parsedRedis = new URL(rawRedisUrl); } catch {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_REDIS_URL must be a valid URL');
+    }
+    if (parsedRedis.protocol !== 'redis:' && parsedRedis.protocol !== 'rediss:') {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_REDIS_URL must use redis or rediss scheme');
+    }
+    redisUrl = rawRedisUrl;
+  }
+
+  const s3Endpoint = typeof env.CLOUD_S3_ENDPOINT === 'string' ? env.CLOUD_S3_ENDPOINT.trim() : '';
+  const s3Region = (typeof env.CLOUD_S3_REGION === 'string' ? env.CLOUD_S3_REGION.trim() : '') || 'us-east-1';
+  const s3Bucket = typeof env.CLOUD_S3_BUCKET === 'string' ? env.CLOUD_S3_BUCKET.trim() : '';
+  const s3AccessKeyId = typeof env.CLOUD_S3_ACCESS_KEY_ID === 'string' ? env.CLOUD_S3_ACCESS_KEY_ID.trim() : '';
+  const s3SecretAccessKey = typeof env.CLOUD_S3_SECRET_ACCESS_KEY === 'string' ? env.CLOUD_S3_SECRET_ACCESS_KEY.trim() : '';
+  const rawS3PathStyle = typeof env.CLOUD_S3_FORCE_PATH_STYLE === 'string' ? env.CLOUD_S3_FORCE_PATH_STYLE.trim().toLowerCase() : '';
+  const anyS3 = Boolean(s3Endpoint || s3Bucket || s3AccessKeyId || s3SecretAccessKey);
+  let s3 = null;
+  if (anyS3) {
+    if (s3Endpoint) {
+      let parsedEndpoint;
+      try { parsedEndpoint = new URL(s3Endpoint); } catch {
+        throw new CloudError(500, 'invalid_config', 'CLOUD_S3_ENDPOINT must be a valid URL');
+      }
+      if (parsedEndpoint.protocol !== 'http:' && parsedEndpoint.protocol !== 'https:') {
+        throw new CloudError(500, 'invalid_config', 'CLOUD_S3_ENDPOINT must use http or https scheme');
+      }
+    }
+    if (!s3Bucket || !s3AccessKeyId || !s3SecretAccessKey) {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_S3_BUCKET, CLOUD_S3_ACCESS_KEY_ID, and CLOUD_S3_SECRET_ACCESS_KEY are required when S3 is configured');
+    }
+    const forcePathStyle = rawS3PathStyle === '' ? Boolean(s3Endpoint) : (rawS3PathStyle === '1' || rawS3PathStyle === 'true');
+    s3 = Object.freeze({
+      endpoint: s3Endpoint || null,
+      region: s3Region,
+      bucket: s3Bucket,
+      accessKeyId: s3AccessKeyId,
+      secretAccessKey: s3SecretAccessKey,
+      forcePathStyle,
+    });
+  }
+
   const rawTrustProxy = typeof env.CLOUD_TRUST_PROXY === 'string' ? env.CLOUD_TRUST_PROXY.trim().toLowerCase() : '';
   let trustProxy = false;
   if (rawTrustProxy === 'true' || rawTrustProxy === '1') trustProxy = 1;
@@ -166,6 +224,9 @@ export function loadConfig(env = process.env) {
     host,
     dataDir,
     staticDir,
+    databaseUrl,
+    redisUrl,
+    s3,
     trustProxy,
     mail,
   });

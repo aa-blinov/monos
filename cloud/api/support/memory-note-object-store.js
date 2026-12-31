@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 export function createMemoryNoteObjectStore() {
   const versionsByNoteByVaultId = new Map(); // vaultId -> Map<noteId, Map<version, string>>
   const blobsByVaultId = new Map(); // vaultId -> Map<blobId, Buffer>
+  const thumbsByVaultId = new Map(); // vaultId -> Map<key, { data: Buffer, updatedAt: number }>
 
   return {
     isMemoryAdapter: true,
@@ -80,6 +81,35 @@ export function createMemoryNoteObjectStore() {
       if (!blobs) return;
       blobs.delete(blobId);
       if (blobs.size === 0) blobsByVaultId.delete(vaultId);
+    },
+
+    getThumb({ vaultId, key }) {
+      const entry = thumbsByVaultId.get(vaultId)?.get(key);
+      return entry ? Buffer.from(entry.data) : null;
+    },
+
+    putThumb({ vaultId, key, data }) {
+      let map = thumbsByVaultId.get(vaultId);
+      if (!map) {
+        map = new Map();
+        thumbsByVaultId.set(vaultId, map);
+      }
+      map.set(key, { data: Buffer.from(data), updatedAt: Date.now() });
+    },
+
+    purgeOldThumbnails({ maxAgeMs = 30 * 24 * 60 * 60 * 1000 } = {}) {
+      const cutoff = Date.now() - maxAgeMs;
+      let removed = 0;
+      for (const [vaultId, map] of thumbsByVaultId.entries()) {
+        for (const [k, v] of map.entries()) {
+          if (v.updatedAt < cutoff) {
+            map.delete(k);
+            removed += 1;
+          }
+        }
+        if (map.size === 0) thumbsByVaultId.delete(vaultId);
+      }
+      return removed;
     },
   };
 }

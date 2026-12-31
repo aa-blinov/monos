@@ -177,3 +177,39 @@ test('loadConfig validates env value types with fixed errors rather than raw Typ
     );
   }
 });
+
+test('loadConfig parses and validates database, redis, and S3 config without leaking secrets', () => {
+  const cfg = loadConfig({
+    CLOUD_DATABASE_URL: 'postgres://monos:pw@127.0.0.1:5432/monos',
+    CLOUD_REDIS_URL: 'redis://127.0.0.1:6379',
+    CLOUD_S3_ENDPOINT: 'http://127.0.0.1:8333',
+    CLOUD_S3_BUCKET: 'monos-vault',
+    CLOUD_S3_ACCESS_KEY_ID: 'ak-test',
+    CLOUD_S3_SECRET_ACCESS_KEY: 'sk-test',
+  });
+  assert.equal(cfg.databaseUrl, 'postgres://monos:pw@127.0.0.1:5432/monos');
+  assert.equal(cfg.redisUrl, 'redis://127.0.0.1:6379');
+  assert.deepEqual(cfg.s3, {
+    endpoint: 'http://127.0.0.1:8333',
+    region: 'us-east-1',
+    bucket: 'monos-vault',
+    accessKeyId: 'ak-test',
+    secretAccessKey: 'sk-test',
+    forcePathStyle: true,
+  });
+
+  for (const badEnv of [
+    { CLOUD_DATABASE_URL: 'mysql://secret:pass@host/db' },
+    { CLOUD_REDIS_URL: 'http://secret:pass@host:6379' },
+    { CLOUD_S3_ENDPOINT: 'ftp://secret@host', CLOUD_S3_BUCKET: 'b', CLOUD_S3_ACCESS_KEY_ID: 'a', CLOUD_S3_SECRET_ACCESS_KEY: 's' },
+    { CLOUD_S3_BUCKET: 'only-bucket' },
+  ]) {
+    try {
+      loadConfig(badEnv);
+      assert.fail('expected invalid_config');
+    } catch (err) {
+      assert.equal(err.code, 'invalid_config');
+      assert.ok(!String(err.detail).includes('secret'));
+    }
+  }
+});
