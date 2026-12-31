@@ -38,6 +38,8 @@ jobs:
       - run: npm ci
         working-directory: cloud/api
       - run: npm run check:deps
+      - run: npm run check:shared
+      - run: npm run test:shared
       - run: npm run check:backend
       - run: npm run test:electron
       - run: npm run test:docs

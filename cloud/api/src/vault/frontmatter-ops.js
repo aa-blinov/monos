@@ -1,8 +1,14 @@
 import { parseFrontmatter, upsertFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
 import { CloudError } from '../errors.js';
+import {
+  FRONTMATTER_PROP_RE as FRONTMATTER_RE,
+  PROPERTY_NAME_RE,
+  unquoteYaml,
+  classifyYamlValue,
+  extractCustomProperties as extractCustomPropsShared,
+} from '../../../../shared/properties.js';
 
 const RESERVED_KEYS = new Set(['title', 'tags', 'category', 'date', 'pinned', 'favorite', 'monos-locked']);
-const FRONTMATTER_RE = /^(\uFEFF)?---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/;
 
 function splitFrontmatter(content) {
   const text = String(content ?? '');
@@ -11,59 +17,6 @@ function splitFrontmatter(content) {
   const bom = match[1] || '';
   const eol = match[0].includes('\r\n') ? '\r\n' : '\n';
   return { bom, yaml: match[2], eol, body: text.slice(match[0].length) };
-}
-
-function unquoteYaml(raw) {
-  const text = String(raw ?? '').trim();
-  if (text.startsWith('"')) {
-    try {
-      const parsed = JSON.parse(text);
-      if (typeof parsed === 'string') return parsed;
-    } catch {
-      // Fall through to simple outer quote strip for hand-typed YAML.
-    }
-  }
-  const quoted = /^(["'])([\s\S]*)\1$/.exec(text);
-  return quoted ? quoted[2] : text;
-}
-
-function splitFlowList(raw) {
-  try {
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed.map((item) => String(item).trim()).filter((item) => item !== '');
-  } catch {
-    // Not JSON: a hand-typed flow list, split on commas outside quotes.
-  }
-  const items = [];
-  let current = '';
-  let quote = null;
-  for (const char of raw.slice(1, -1)) {
-    if (quote) {
-      current += char;
-      if (char === quote) quote = null;
-    } else if (char === '"' || char === "'") {
-      quote = char;
-      current += char;
-    } else if (char === ',') {
-      items.push(current);
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  items.push(current);
-  return items.map((item) => unquoteYaml(item)).filter((item) => item !== '');
-}
-
-function classifyYamlValue(raw) {
-  const text = String(raw ?? '').trim();
-  if (!text) return { type: 'text', value: '' };
-  if (/^["']/.test(text)) return { type: 'text', value: unquoteYaml(text) };
-  if (text.startsWith('[') && text.endsWith(']')) return { type: 'list', value: splitFlowList(text) };
-  if (/^(true|false|yes|no)$/i.test(text)) return { type: 'checkbox', value: /^(true|yes)$/i.test(text) };
-  if (/^-?\d+(\.\d+)?$/.test(text)) return { type: 'number', value: Number(text) };
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return { type: 'date', value: text };
-  return { type: 'text', value: text };
 }
 
 function quoteYamlValue(value, type) {
@@ -100,30 +53,7 @@ function quoteYamlValue(value, type) {
 
 export function extractCustomProperties(content) {
   const { yaml } = splitFrontmatter(content);
-  if (yaml === null) return [];
-  const lines = yaml.split(/\r?\n/);
-  const props = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (!line || /^\s/.test(line) || line.trim().startsWith('#')) continue;
-    const colon = line.indexOf(':');
-    if (colon <= 0) continue;
-    const key = line.slice(0, colon).trim();
-    if (!key || RESERVED_KEYS.has(key.toLowerCase())) continue;
-    const rawValue = line.slice(colon + 1).trim();
-    if (rawValue === '') {
-      const items = [];
-      while (index + 1 < lines.length && /^\s*-\s/.test(lines[index + 1])) {
-        index += 1;
-        const item = unquoteYaml(lines[index].trim().replace(/^-\s*/, ''));
-        if (item !== '') items.push(item);
-      }
-      props.push(items.length > 0 ? { key, type: 'list', value: items } : { key, type: 'text', value: '' });
-      continue;
-    }
-    props.push({ key, ...classifyYamlValue(rawValue) });
-  }
-  return props;
+  return extractCustomPropsShared(yaml, RESERVED_KEYS);
 }
 
 export function extractDate(content) {
@@ -147,7 +77,7 @@ export function extractFavorite(content) {
 
 export function setFrontmatterKey(content, key, value, { remove = false, type } = {}) {
   const cleanKey = String(key ?? '').trim().replace(/\s+/g, ' ');
-  if (!cleanKey || !/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,63}$/u.test(cleanKey)) {
+  if (!cleanKey || !PROPERTY_NAME_RE.test(cleanKey)) {
     throw new CloudError(400, 'invalid_request', 'Invalid property key');
   }
   const { bom, yaml, eol, body } = splitFrontmatter(content);

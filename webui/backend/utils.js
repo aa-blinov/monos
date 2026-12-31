@@ -2,6 +2,19 @@ import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
 import { NOTES_DIR, ROOT_DIR } from './config.js';
+import {
+  FORBIDDEN_NAME_CHARACTERS,
+  fileNameProblem,
+} from '../../shared/filename-rules.js';
+import {
+  stripCode,
+  wikiLinkTarget,
+  wikiLinkSpans,
+  replaceOutsideCode,
+  plainTextForMentions,
+  phraseRegExp,
+  linkFirstMention,
+} from '../../shared/markdown-links.js';
 
 // The app names every note from the root with a leading "notes/", whatever folder the notes are in:
 // the default folder sits there, and a folder the person chose stands in for it.
@@ -195,14 +208,16 @@ export function notesRelativePath(rootRelativePath) {
   return path.relative(NOTES_DIR, resolveNotesPath(rootRelativePath)).replace(/\\/g, '/');
 }
 
-// Имена заметок, папок и вложений — только то, что создаст любая ОС. Берём самые
-// строгие правила (Windows): если там не открывается, то и здесь не создаём.
-// Пользователь получает понятный отказ, а не тихую замену символов.
-const FORBIDDEN_NAME_CHARS = /[<>:"/\\|?*\u0000-\u001f\u007f]/;
-const RESERVED_WINDOWS_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
-const MAX_NAME_BYTES = 200;
-
-export const FORBIDDEN_NAME_CHARACTERS = '< > : " / \\ | ? *';
+export {
+  FORBIDDEN_NAME_CHARACTERS,
+  fileNameProblem,
+  wikiLinkTarget,
+  wikiLinkSpans,
+  replaceOutsideCode,
+  plainTextForMentions,
+  phraseRegExp,
+  linkFirstMention,
+};
 
 const NAME_PROBLEM_MESSAGES = {
   empty: 'Name required',
@@ -212,19 +227,6 @@ const NAME_PROBLEM_MESSAGES = {
   reserved: 'This name is reserved by the system',
   'too-long': 'Name is too long',
 };
-
-/** Какая именно проблема с именем, или null, если имя можно создать в любой ОС. */
-export function fileNameProblem(name) {
-  if (typeof name !== 'string' || name.trim() === '') return 'empty';
-  if (FORBIDDEN_NAME_CHARS.test(name)) return 'forbidden-characters';
-  if (/[. ]$/.test(name)) return 'edge-dot-or-space';
-  // A name that starts with a dot is a hidden file: the indexer, the export and the folder walks all skip it,
-  // so a note called that would be written and then never found again.
-  if (name.startsWith('.')) return 'hidden';
-  if (RESERVED_WINDOWS_NAME.test(name.replace(/\.[^.]*$/, ''))) return 'reserved';
-  if (Buffer.byteLength(name, 'utf8') > MAX_NAME_BYTES) return 'too-long';
-  return null;
-}
 
 export function assertFileName(name) {
   const problem = fileNameProblem(name);
@@ -371,56 +373,6 @@ export function nowISO() {
 }
 
 /**
- * Blanks out code so `[[...]]` inside it is not mistaken for a wiki-link. Indented code (four
- * spaces or a tab after a blank line, and not inside a list) is blanked first, then fenced
- * blocks, then inline code spans. Blanked characters become spaces, so the text keeps its length
- * and its line structure.
- */
-function stripCode(content) {
-  return maskIndentedCode(String(content || ''))
-    .replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, ' '))
-    .replace(/~~~[\s\S]*?~~~/g, (block) => block.replace(/[^\n]/g, ' '))
-    .replace(/(`{2,})[^\n]*?\1/g, (span) => span.replace(/[^\n]/g, ' '))
-    .replace(/`[^`\n]*`/g, (span) => span.replace(/[^\n]/g, ' '));
-}
-
-const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
-
-function maskIndentedCode(text) {
-  const lines = text.split('\n');
-  let inCode = false;
-  let afterBlank = true;
-  let inList = false;
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line.trim() === '') {
-      afterBlank = true;
-      continue;
-    }
-    if (!/^( {4}|\t)/.test(line)) {
-      inCode = false;
-      inList = LIST_ITEM.test(line);
-      afterBlank = false;
-      continue;
-    }
-    if (inCode || (afterBlank && !inList)) {
-      inCode = true;
-      lines[index] = line.replace(/./g, ' ');
-    }
-    afterBlank = false;
-  }
-  return lines.join('\n');
-}
-
-/**
- * The target of a wiki-link as typed: the text before the alias (`|`), trimmed and in NFC.
- * `[[Note#Heading]]` keeps its heading here; `linkNameCandidates` tells the note part apart.
- */
-export function wikiLinkTarget(inner) {
-  return String(inner).split('|')[0].trim().normalize('NFC');
-}
-
-/**
  * The names a link target can point at, most exact first: the whole target, then the part before
  * `#`, so `[[Note#Heading]]` finds `Note`, then the last part of a folder path, so Obsidian's
  * `[[Projects/Plan]]` finds `Plan`. A note whose own name has `#` (`Issue #42`) still resolves by
@@ -440,38 +392,6 @@ export function linkNameCandidates(target) {
 export function folderLinkPatterns(name) {
   const escaped = name.replace(/[\\%_]/g, '\\$&');
   return [`%/${escaped}`, `%/${escaped}#%`];
-}
-
-const LINE_TERMINATOR = /[\n\r\u2028\u2029]/g;
-
-/**
- * The `[[…]]` spans of a text, as `/\[\[(.*?)\]\]/g` finds them, in one pass. The regular expression retries every `[[`
- * against the rest of the line, so a line of `[[` or `[[a]` repeated took seconds to save (the work grew with the
- * square of the line). Here the next `]]` and the next line break are looked up once and reused: a `[[` that cannot
- * close before the line ends rules out every `[[` before that line break too.
- * @returns {Iterable<{ index: number, length: number, inner: string }>}
- */
-export function* wikiLinkSpans(text) {
-  let position = 0;
-  let nextClose = -2;
-  let nextBreak = -2;
-  while (position < text.length) {
-    const open = text.indexOf('[[', position);
-    if (open === -1) return;
-    if (nextClose !== -1 && nextClose < open + 2) nextClose = text.indexOf(']]', open + 2);
-    if (nextClose === -1) return;
-    if (nextBreak !== -1 && nextBreak < open + 2) {
-      LINE_TERMINATOR.lastIndex = open + 2;
-      const found = LINE_TERMINATOR.exec(text);
-      nextBreak = found ? found.index : -1;
-    }
-    if (nextBreak !== -1 && nextBreak < nextClose) {
-      position = nextBreak + 1;
-      continue;
-    }
-    yield { index: open, length: nextClose + 2 - open, inner: text.slice(open + 2, nextClose) };
-    position = nextClose + 2;
-  }
 }
 
 export function extractWikiLinks(content) {
@@ -548,79 +468,6 @@ export function rewriteWikiTargets(content, oldName, newName, { onlyFolder = nul
 
   if (count === 0) return { content: text, count };
   return { content: out + text.slice(last), count };
-}
-
-/**
- * Runs `replacer` on each match of `pattern` that lies outside code. The replacer gets the matched
- * text and its groups, and returns the new text, or null to leave the match alone. Returns the new
- * text and how many matches changed.
- */
-export function replaceOutsideCode(content, pattern, replacer) {
-  const text = String(content || '');
-  const source = stripCode(text);
-  let out = '';
-  let last = 0;
-  let count = 0;
-  for (const match of source.matchAll(pattern)) {
-    const original = text.slice(match.index, match.index + match[0].length);
-    if (original !== match[0]) continue;
-    const replacement = replacer(original, ...match.slice(1));
-    if (replacement === null || replacement === undefined) continue;
-    out += `${text.slice(last, match.index)}${replacement}`;
-    last = match.index + original.length;
-    count += 1;
-  }
-  if (count === 0) return { content: text, count };
-  return { content: out + text.slice(last), count };
-}
-
-const FRONTMATTER_BLOCK = /^﻿?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
-const WIKI_LINK_BLOCK = /\[\[[^\]\n]*\]\]/g;
-const MARKDOWN_LINK_BLOCK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
-const BARE_URL = /https?:\/\/[^\s<>()]+/g;
-const HTML_TAG = /<[^>\n]*>/g;
-const blankOut = (text) => text.replace(/[^\n]/g, ' ');
-
-/**
- * The text as a reader sees it when looking for mentions. Frontmatter, code, wiki-links, markdown
- * link targets, bare URLs and HTML tags are blanked out, so a match is prose and nothing else.
- * Blanking keeps the length and the line breaks: an index found here is the same index in the
- * original text.
- */
-export function plainTextForMentions(content) {
-  const text = String(content || '').replace(FRONTMATTER_BLOCK, blankOut);
-  return stripCode(text)
-    .replace(WIKI_LINK_BLOCK, blankOut)
-    .replace(MARKDOWN_LINK_BLOCK, blankOut)
-    .replace(BARE_URL, blankOut)
-    .replace(HTML_TAG, blankOut);
-}
-
-/**
- * A pattern that finds `phrase` as whole words, ignoring case, in either Unicode form: names on
- * disk are decomposed (NFD) and typed text is composed (NFC).
- */
-export function phraseRegExp(phrase) {
-  const forms = [...new Set([String(phrase).normalize('NFC'), String(phrase).normalize('NFD')])]
-    .map((form) => form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${forms.join('|')})(?![\\p{L}\\p{M}\\p{N}_])`, 'iu');
-}
-
-/**
- * Links the first prose mention of `phrase` to the note `linkText`. The mention keeps its own
- * spelling: `project plan` becomes `[[Project plan|project plan]]`. Returns the new text and how
- * many mentions were linked (0 or 1).
- */
-export function linkFirstMention(content, phrase, linkText) {
-  const text = String(content || '');
-  const match = phraseRegExp(phrase).exec(plainTextForMentions(text));
-  if (!match) return { content: text, count: 0 };
-  const start = match.index;
-  const end = start + match[0].length;
-  const original = text.slice(start, end);
-  const sameName = original.normalize('NFC') === String(linkText).normalize('NFC');
-  const link = sameName ? `[[${linkText}]]` : `[[${linkText}|${original}]]`;
-  return { content: text.slice(0, start) + link + text.slice(end), count: 1 };
 }
 
 export function humanSize(bytes) {

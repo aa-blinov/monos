@@ -1,7 +1,13 @@
 import { parseFrontmatter } from '../../../../webui/frontend/src/lib/frontmatter.js';
 import { displayPathOf } from './path.js';
+import {
+  linkFirstMention as linkFirstMentionShared,
+  plainTextForMentions,
+  phraseRegExp,
+  stripCode,
+  wikiLinkSpans,
+} from '../../../../shared/markdown-links.js';
 
-const FENCED_CODE_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
 const WIKI_LINK_RE = /(!?)\[\[([^\]\r\n]+)\]\]/g;
 const ATTACHMENT_REF_RE = /(?:!?\[[^\]]*\]\(([^)]+)\)|\[\[([^\]]+)\]\])/g;
 
@@ -14,12 +20,8 @@ function stripExtPath(portablePath) {
   return String(portablePath ?? '').replace(/\.md$/i, '');
 }
 
-function escapeRegExp(value) {
-  return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function blankCodeBlocks(text) {
-  return String(text ?? '').replace(FENCED_CODE_RE, (block) => ' '.repeat(block.length));
+  return stripCode(text);
 }
 
 function parseWikiTarget(raw) {
@@ -85,16 +87,18 @@ function linksOfNote(note) {
 export function extractWikiLinks(content) {
   const masked = blankCodeBlocks(content);
   const out = [];
-  for (const match of masked.matchAll(WIKI_LINK_RE)) {
-    const parsed = parseWikiTarget(match[2]);
+  for (const span of wikiLinkSpans(masked)) {
+    const isEmbed = span.index > 0 && masked[span.index - 1] === '!';
+    const start = isEmbed ? span.index - 1 : span.index;
+    const parsed = parseWikiTarget(span.inner);
     if (!parsed.target) continue;
     out.push({
-      isEmbed: match[1] === '!',
-      raw: match[0],
+      isEmbed,
+      raw: (isEmbed ? '!' : '') + `[[${span.inner}]]`,
       target: parsed.target,
       heading: parsed.heading,
       alias: parsed.alias,
-      index: match.index,
+      index: start,
     });
   }
   return out;
@@ -217,13 +221,10 @@ export function findUnlinkedMentions(rawNotes, targetId) {
   const results = [];
   for (const note of notes) {
     if (note.id === target.id || note.locked) continue;
-    const masked = blankCodeBlocks(note.content)
-      .replace(/^---[\s\S]*?---(\r?\n|$)/, (fm) => ' '.repeat(fm.length))
-      .replace(WIKI_LINK_RE, (w) => ' '.repeat(w.length));
+    const masked = plainTextForMentions(note.content);
     let found = null;
     for (const term of candidates) {
-      const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(term)}(?![\\p{L}\\p{N}_])`, 'iu');
-      const m = re.exec(masked);
+      const m = phraseRegExp(term).exec(masked);
       if (m) { found = { term: m[0], index: m.index }; break; }
     }
     if (!found) continue;
@@ -249,19 +250,8 @@ export function findUnlinkedMentions(rawNotes, targetId) {
 export function linkFirstMention(sourceContent, targetName) {
   const cleanTarget = String(targetName ?? '').trim();
   if (!cleanTarget) return { content: sourceContent, linked: false };
-  const text = String(sourceContent ?? '');
-  const masked = blankCodeBlocks(text)
-    .replace(/^---[\s\S]*?---(\r?\n|$)/, (fm) => ' '.repeat(fm.length))
-    .replace(WIKI_LINK_RE, (w) => ' '.repeat(w.length));
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(cleanTarget)}(?![\\p{L}\\p{N}_])`, 'iu');
-  const match = re.exec(masked);
-  if (!match) return { content: text, linked: false };
-  const original = text.slice(match.index, match.index + match[0].length);
-  const replacement = original === cleanTarget ? `[[${cleanTarget}]]` : `[[${cleanTarget}|${original}]]`;
-  return {
-    content: `${text.slice(0, match.index)}${replacement}${text.slice(match.index + match[0].length)}`,
-    linked: true,
-  };
+  const result = linkFirstMentionShared(sourceContent, cleanTarget, cleanTarget);
+  return { content: result.content, linked: result.count > 0 };
 }
 
 export function findBrokenLinks(rawNotes) {

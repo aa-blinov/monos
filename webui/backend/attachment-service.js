@@ -7,6 +7,12 @@ import { namedReferences, referencedPaths } from './attachment-scan.js';
 import { trashedNoteFiles } from './trash-store.js';
 import { rewriteAttachmentReferences } from './attachment-refs.js';
 import { announceMutation, prepareAgentWrite } from './agent-write.js';
+import {
+  RENDERABLE_IMAGE_MIMES as RENDERABLE_MIMES,
+  attachmentKind,
+} from '../../shared/attachment-types.js';
+
+export { attachmentKind };
 
 export const ATTACHMENTS_DIR = '_attachments';
 // A note may point at a recording or a film, not only at a picture: the limit is the size of a file a
@@ -16,27 +22,6 @@ export const MAX_ATTACHMENT_BYTES = Number(process.env.MONOS_MAX_ATTACHMENT_BYTE
   ? Number(process.env.MONOS_MAX_ATTACHMENT_BYTES)
   : 512 * 1024 * 1024;
 const TRASH_DAYS = 30;
-
-// Only a picture and a PDF are ever handed to the browser to draw; the type is needed for them to be
-// drawn at all. Everything else is nobody's business here: the system opens it, not the window.
-const RENDERABLE_MIMES = new Map([
-  ['.jpg', 'image/jpeg'],
-  ['.jpeg', 'image/jpeg'],
-  ['.png', 'image/png'],
-  ['.gif', 'image/gif'],
-  ['.webp', 'image/webp'],
-  ['.avif', 'image/avif'],
-  ['.svg', 'image/svg+xml'],
-  ['.pdf', 'application/pdf'],
-]);
-// What a file is, for the list of attachments and for the card in a note: the earliest set of folders
-// that holds these kinds.
-const KIND_BY_EXTENSION = new Map([
-  ...[...RENDERABLE_MIMES.keys()].filter((ext) => ext !== '.pdf').map((ext) => [ext, 'image']),
-  ['.pdf', 'pdf'],
-  ['.mp4', 'video'], ['.mov', 'video'], ['.webm', 'video'], ['.m4v', 'video'], ['.mkv', 'video'], ['.avi', 'video'],
-  ['.mp3', 'audio'], ['.m4a', 'audio'], ['.wav', 'audio'], ['.ogg', 'audio'], ['.flac', 'audio'], ['.aac', 'audio'], ['.opus', 'audio'],
-]);
 const UPLOAD_EXTENSION = /^\.[a-z0-9]{1,12}$/;
 const FALLBACK_EXTENSION = new Map([
   ['image/jpeg', '.jpg'], ['image/png', '.png'], ['image/gif', '.gif'], ['image/webp', '.webp'],
@@ -70,11 +55,6 @@ function cleanAttachmentName(name, fallbackExt = '') {
   const ext = UPLOAD_EXTENSION.test(originalExt.toLowerCase()) ? originalExt.toLowerCase() : fallbackExt || '';
   const base = path.basename(requested, originalExt).replace(/[^\p{L}\p{N}._ -]+/gu, '-').trim() || 'file';
   return `${base}${ext}`;
-}
-
-/** What kind of file this is, for the list and the card: image, pdf, video, audio, or just a file. */
-export function attachmentKind(name) {
-  return KIND_BY_EXTENSION.get(path.extname(String(name || '')).toLowerCase()) || 'file';
 }
 
 /**

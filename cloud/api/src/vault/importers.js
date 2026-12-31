@@ -9,6 +9,21 @@ import {
   readZipEntries,
   TRANSFER_MANIFEST_FILE,
 } from './archive.js';
+import { MIME_EXT_MAP } from '../../../../shared/attachment-types.js';
+import {
+  encodeMarkdownAttPath,
+  sanitizeAttachmentFilename as sanitizeFileName,
+  sanitizeSegment,
+} from '../../../../shared/filename-rules.js';
+import { replaceOutsideCode } from '../../../../shared/markdown-links.js';
+import {
+  HTML_IMG_RE,
+  JOPLIN_ID_RE,
+  MARKDOWN_REF_RE,
+  decodeTarget,
+  isExternalTarget,
+  relinkNoteReferences,
+} from '../../../../shared/import-relink.js';
 
 // Pure-Node importers for Monos Cloud:
 //   - Joplin `.jex` (USTAR/PAX TAR with metadata .md items and resources/)
@@ -18,43 +33,6 @@ import {
 // Zero runtime dependencies; enforces archive entry, per-file, total, and
 // path-traversal budgets.
 
-const MIME_EXT_MAP = {
-  'image/png': '.png',
-  'image/jpeg': '.jpg',
-  'image/jpg': '.jpg',
-  'image/gif': '.gif',
-  'image/webp': '.webp',
-  'image/avif': '.avif',
-  'image/svg+xml': '.svg',
-  'image/bmp': '.bmp',
-  'image/tiff': '.tiff',
-  'application/pdf': '.pdf',
-  'audio/mpeg': '.mp3',
-  'audio/mp3': '.mp3',
-  'audio/mp4': '.m4a',
-  'audio/x-m4a': '.m4a',
-  'audio/wav': '.wav',
-  'audio/x-wav': '.wav',
-  'audio/ogg': '.ogg',
-  'audio/webm': '.webm',
-  'audio/flac': '.flac',
-  'audio/aac': '.aac',
-  'audio/opus': '.opus',
-  'video/mp4': '.mp4',
-  'video/webm': '.webm',
-  'video/quicktime': '.mov',
-  'text/plain': '.txt',
-  'text/csv': '.csv',
-  'application/json': '.json',
-  'application/zip': '.zip',
-  'application/msword': '.doc',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
-  'application/vnd.ms-excel': '.xls',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
-  'application/vnd.ms-powerpoint': '.ppt',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
-};
-
 const SKIPPED_SEGMENTS = new Set(['__MACOSX', '.monos', '.git']);
 const SKIPPED_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 const META_FILES = new Set([
@@ -63,54 +41,6 @@ const META_FILES = new Set([
   'monos-templates.json',
   'monos-saved-searches.json',
 ]);
-
-const RESERVED_FILE_RE = /[\\/?%*:|"<>\u0000-\u001f\u007f]/g;
-const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-const MARKDOWN_REF_RE = /(!?)\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)((?:\s+"[^"]*")?)\s*\)/g;
-const EMBED_REF_RE = /!\[\[([^\]|#\n]+?)(?:\|([^\]\n]*))?\]\]/g;
-const HTML_IMG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])((?:(?!\2).)+)\2/gi;
-
-function truncateUtf8(str, maxBytes) {
-  let out = '';
-  let bytes = 0;
-  for (const ch of String(str ?? '')) {
-    const b = Buffer.byteLength(ch, 'utf8');
-    if (bytes + b > maxBytes) break;
-    out += ch;
-    bytes += b;
-  }
-  return out;
-}
-
-function sanitizeSegment(raw, fallback = 'untitled', maxBytes = 180) {
-  let cleaned = String(raw ?? '')
-    .replace(RESERVED_FILE_RE, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^\.+/, '')
-    .replace(/[. ]+$/, '');
-  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
-  if (WINDOWS_RESERVED_RE.test(cleaned)) cleaned = `_${cleaned}`;
-  cleaned = truncateUtf8(cleaned, maxBytes).replace(/[. ]+$/, '').trim();
-  return cleaned || fallback;
-}
-
-function sanitizeFileName(raw, fallbackExt = '') {
-  const base = path.posix.basename(String(raw ?? '').replace(/\\/g, '/'));
-  const cleanFallback = String(fallbackExt || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
-  const normFallback = cleanFallback ? (cleanFallback.startsWith('.') ? cleanFallback : `.${cleanFallback}`) : '';
-  const rawExt = path.posix.extname(base).replace(/[^\w.]/g, '').toLowerCase();
-  const ext = (rawExt && rawExt !== '.' && rawExt.length <= 16) ? rawExt : normFallback;
-  const stem = rawExt ? base.slice(0, base.length - path.posix.extname(base).length) : base;
-  const maxStemBytes = Math.max(16, 175 - Buffer.byteLength(ext, 'utf8'));
-  const safeStem = sanitizeSegment(stem, 'attachment', maxStemBytes).replace(/\s+/g, '-').replace(/[. ]+$/, '');
-  return `${safeStem || 'attachment'}${ext}`;
-}
-
-function encodeMarkdownAttPath(name) {
-  const enc = encodeURIComponent(String(name ?? '')).replace(/\(/g, '%28').replace(/\)/g, '%29');
-  return `_attachments/${enc}`;
-}
 
 function quoteYaml(value) {
   return JSON.stringify(String(value ?? ''));
@@ -145,31 +75,6 @@ function buildFrontmatterBlock(fields) {
   if (fields.createdAt) lines.push(`created: ${quoteYaml(fields.createdAt)}`);
   if (fields.updatedAt) lines.push(`updated: ${quoteYaml(fields.updatedAt)}`);
   return `---\n${lines.join('\n')}\n---\n\n`;
-}
-
-function replaceOutsideCode(text, regex, replacer) {
-  const src = String(text ?? '');
-  const parts = src.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/g);
-  return parts
-    .map((part, idx) => {
-      if (idx % 2 === 1) return part;
-      return part.replace(regex, (...args) => {
-        const res = replacer(...args);
-        return res === null || res === undefined ? args[0] : res;
-      });
-    })
-    .join('');
-}
-
-function decodeTarget(raw) {
-  let target = String(raw ?? '').trim().replace(/^<|>$/g, '');
-  target = target.split('#')[0].split('?')[0];
-  try {
-    target = decodeURI(target);
-  } catch {
-    // keep raw target when escape sequence is malformed
-  }
-  return target;
 }
 
 function safeFromCodePoint(cp) {
@@ -494,7 +399,7 @@ export function parseJexArchive(buffer) {
       }
       unresolved.push(`${path.posix.basename(finalPath)}: :/${targetId}`);
       return null;
-    });
+    }).content;
     body = replaceOutsideCode(body, HTML_IMG_RE, (whole, prefix, quote, rawTarget) => {
       const m = /^:\/([0-9a-f]{16,})$/i.exec(rawTarget.trim());
       if (!m) return null;
@@ -506,7 +411,7 @@ export function parseJexArchive(buffer) {
       }
       relinkedCount += 1;
       return `${prefix}${quote}${encodeMarkdownAttPath(storedName)}${quote}`;
-    });
+    }).content;
 
     const frontmatter = buildFrontmatterBlock({
       title,
@@ -837,10 +742,10 @@ export function parseExternalZipArchive(entries) {
   }
 
   function resolveFile(rawTarget, noteDir) {
-    if (/^(https?:|data:|mailto:|#|\/\/)/i.test(String(rawTarget).trim())) return null;
+    if (isExternalTarget(rawTarget)) return null;
     const target = decodeTarget(rawTarget);
     if (!target) return null;
-    const joplin = /^:\/([0-9a-f]{16,})$/i.exec(target);
+    const joplin = JOPLIN_ID_RE.exec(target);
     if (joplin) return byId.get(joplin[1].toLowerCase()) || null;
     const joined = noteDir ? path.posix.normalize(`${noteDir}/${target}`) : path.posix.normalize(target);
     if (byPath.has(joined.toLowerCase())) return byPath.get(joined.toLowerCase());
@@ -876,40 +781,25 @@ export function parseExternalZipArchive(entries) {
   const outNotes = [];
   for (const n of noteEntries) {
     const noteDir = path.posix.dirname(n.origPath) === '.' ? '' : path.posix.dirname(n.origPath);
-    let text = n.data.toString('utf8');
-
-    text = replaceOutsideCode(text, MARKDOWN_REF_RE, (whole, bang, label, rawTarget, titleAttr) => {
-      const file = resolveFile(rawTarget, noteDir);
-      if (!file) {
-        if (/^:\//.test(rawTarget.trim()) || (bang && !/^(https?:|data:|mailto:|#|\/\/)/i.test(rawTarget.trim()))) {
-          unresolved.push(`${path.posix.basename(n.path)}: ${decodeTarget(rawTarget)}`);
+    const result = relinkNoteReferences(n.data.toString('utf8'), {
+      resolve: (rawTarget) => resolveFile(rawTarget, noteDir),
+      place: (file) => placeFile(file, noteDir),
+      formatHref: (storedName) => encodeMarkdownAttPath(storedName),
+      formatEmbed: (storedName, alias) => {
+        const isImg = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(storedName);
+        const encoded = encodeMarkdownAttPath(storedName);
+        return isImg
+          ? `![${alias || storedName}](${encoded})`
+          : `[${alias || storedName}](${encoded})`;
+      },
+      onUnresolved: ({ bang, rawTarget, target }) => {
+        if (/^:\//.test(rawTarget.trim()) || (bang && !isExternalTarget(rawTarget))) {
+          unresolved.push(`${path.posix.basename(n.path)}: ${target}`);
         }
-        return null;
-      }
-      const storedName = placeFile(file, noteDir);
-      relinkedCount += 1;
-      return `${bang}[${label}](${encodeMarkdownAttPath(storedName)}${titleAttr || ''})`;
+      },
     });
-    text = replaceOutsideCode(text, EMBED_REF_RE, (whole, target, alias) => {
-      const file = resolveFile(target, noteDir);
-      if (!file) return null;
-      const storedName = placeFile(file, noteDir);
-      relinkedCount += 1;
-      const isImg = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(storedName);
-      const encoded = encodeMarkdownAttPath(storedName);
-      return isImg
-        ? `![${alias || storedName}](${encoded})`
-        : `[${alias || storedName}](${encoded})`;
-    });
-    text = replaceOutsideCode(text, HTML_IMG_RE, (whole, prefix, quote, rawTarget) => {
-      const file = resolveFile(rawTarget, noteDir);
-      if (!file) return null;
-      const storedName = placeFile(file, noteDir);
-      relinkedCount += 1;
-      return `${prefix}${quote}${encodeMarkdownAttPath(storedName)}${quote}`;
-    });
-
-    const data = Buffer.from(text, 'utf8');
+    relinkedCount += result.relinked;
+    const data = Buffer.from(result.content, 'utf8');
     totalBytes += data.length;
     outNotes.push({ path: n.path, data });
   }

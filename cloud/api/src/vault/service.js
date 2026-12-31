@@ -55,54 +55,10 @@ export const CLOUD_PARITY_CAPABILITIES = Object.freeze([
 
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 const MAX_LIST_LIMIT = 100;
-const RENDERABLE_EXTS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.heic', '.tiff',
-  '.pdf',
-  '.mp3', '.m4a', '.wav', '.ogg', '.webm', '.flac', '.aac', '.opus',
-]);
-const MIME_BY_EXT = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.svg': 'image/svg+xml',
-  '.bmp': 'image/bmp',
-  '.heic': 'image/heic',
-  '.tiff': 'image/tiff',
-  '.pdf': 'application/pdf',
-  '.mp4': 'video/mp4',
-  '.mov': 'video/quicktime',
-  '.webm': 'video/webm',
-  '.mp3': 'audio/mpeg',
-  '.m4a': 'audio/mp4',
-  '.wav': 'audio/wav',
-  '.ogg': 'audio/ogg',
-  '.flac': 'audio/flac',
-  '.zip': 'application/zip',
-  '.txt': 'text/plain; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-};
 
-const KIND_BY_EXT = new Map([
-  ['.jpg', 'image'], ['.jpeg', 'image'], ['.png', 'image'], ['.gif', 'image'],
-  ['.webp', 'image'], ['.avif', 'image'], ['.svg', 'image'], ['.bmp', 'image'],
-  ['.heic', 'image'], ['.tiff', 'image'],
-  ['.pdf', 'pdf'],
-  ['.mp4', 'video'], ['.mov', 'video'], ['.webm', 'video'], ['.m4v', 'video'],
-  ['.mkv', 'video'], ['.avi', 'video'],
-  ['.mp3', 'audio'], ['.m4a', 'audio'], ['.wav', 'audio'], ['.ogg', 'audio'],
-  ['.flac', 'audio'], ['.aac', 'audio'], ['.opus', 'audio'],
-]);
+import { attachmentKind, attachmentMimeForPath, isRenderableAttachment } from '../../../../shared/attachment-types.js';
 
-export function attachmentMimeForPath(filePath) {
-  return MIME_BY_EXT[path.extname(String(filePath ?? '')).toLowerCase()] || 'application/octet-stream';
-}
-
-export function attachmentKind(name) {
-  return KIND_BY_EXT.get(path.extname(String(name ?? '')).toLowerCase()) || 'file';
-}
+export { attachmentKind, attachmentMimeForPath, isRenderableAttachment };
 
 function attachmentFolderOf(displayPath) {
   const clean = stripNotesPrefix(displayPath);
@@ -110,10 +66,6 @@ function attachmentFolderOf(displayPath) {
   const idx = parts.lastIndexOf('_attachments');
   if (idx > 0) return parts.slice(0, idx).join('/');
   return '';
-}
-
-export function isRenderableAttachment(filePath) {
-  return RENDERABLE_EXTS.has(path.extname(String(filePath ?? '')).toLowerCase());
 }
 
 export class NoteChangedError extends CloudError {

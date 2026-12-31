@@ -1,0 +1,5 @@
+{
+  "name": "monos-shared",
+  "private": true,
+  "type": "module"
+}

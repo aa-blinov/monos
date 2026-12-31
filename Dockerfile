@@ -29,6 +29,8 @@ ENV NODE_ENV=production \
 COPY cloud/api/package.json cloud/api/package-lock.json ./cloud/api/
 RUN npm --prefix cloud/api ci --omit=dev
 
+COPY package.json ./package.json
+COPY shared ./shared
 COPY cloud/api/src ./cloud/api/src
 COPY webui/frontend/package.json ./webui/frontend/package.json
 COPY webui/frontend/src/lib/frontmatter.js ./webui/frontend/src/lib/frontmatter.js

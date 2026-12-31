@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { replaceOutsideCode } from './utils.js';
+import {
+  JOPLIN_ID_RE,
+  decodeTarget,
+  isExternalTarget,
+  relinkNoteReferences,
+} from '../../shared/import-relink.js';
 
 /**
  * After an archive is unpacked, point every note's pictures and files at where they now are.
@@ -17,23 +22,9 @@ import { replaceOutsideCode } from './utils.js';
 const ATTACHMENTS_DIR = '_attachments';
 const FILE_EXTENSIONS = /\.(png|jpe?g|gif|webp|svg|pdf)$/i;
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|svg)$/i;
-const MARKDOWN_REFERENCE = /(!?)\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)((?:\s+"[^"]*")?)\s*\)/g;
-const EMBED_REFERENCE = /!\[\[([^\]|#\n]+?)(?:\|([^\]\n]*))?\]\]/g;
-const HTML_IMAGE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/gi;
 
 const posix = (value) => value.split(path.sep).join('/');
 const safeName = (name) => path.basename(name).replace(/[^\p{L}\p{N}._ -]+/gu, '-').trim() || 'file';
-
-function decodeTarget(raw) {
-  let target = String(raw).trim().replace(/^<|>$/g, '');
-  target = target.split('#')[0].split('?')[0];
-  try {
-    target = decodeURI(target);
-  } catch {
-    // A malformed escape is still a path we can try as written.
-  }
-  return target;
-}
 
 /**
  * @param {object} args
@@ -55,10 +46,10 @@ export function relinkImportedNotes({ notesRoot, notes, files }) {
   }
 
   function resolve(rawTarget, noteDir) {
-    if (/^(https?:|data:|mailto:|#|\/\/)/i.test(String(rawTarget).trim())) return null;
+    if (isExternalTarget(rawTarget)) return null;
     const target = decodeTarget(rawTarget);
     if (!target) return null;
-    const joplin = /^:\/([0-9a-f]{16,})$/i.exec(target);
+    const joplin = JOPLIN_ID_RE.exec(target);
     if (joplin) return byId.get(joplin[1].toLowerCase()) || null;
     const absolute = path.resolve(noteDir, target);
     const archivePath = posix(path.relative(notesRoot, absolute)).toLowerCase();
@@ -109,37 +100,22 @@ export function relinkImportedNotes({ notesRoot, notes, files }) {
     let text = fs.readFileSync(notePath, 'utf-8');
     const before = text;
     const href = (destination) => encodeURI(`${ATTACHMENTS_DIR}/${path.basename(destination)}`);
-
-    text = replaceOutsideCode(text, MARKDOWN_REFERENCE, (whole, bang, label, rawTarget, title) => {
-      const source = resolve(rawTarget, noteDir);
-      if (!source) {
-        if (bang && !/^(https?:|data:|mailto:|#)/i.test(rawTarget.trim()) && IMAGE_EXTENSIONS.test(decodeTarget(rawTarget)) || /^:\//.test(rawTarget.trim())) {
-          unresolved.push(`${path.basename(notePath)}: ${decodeTarget(rawTarget)}`);
-        }
-        return null;
-      }
-      if (!bang && !FILE_EXTENSIONS.test(source)) return null;
-      relinked += 1;
-      return `${bang}[${label}](${href(place(source, noteDir))}${title})`;
-    }).content;
-
-    text = replaceOutsideCode(text, EMBED_REFERENCE, (whole, target, size) => {
-      const source = resolve(target.trim(), noteDir);
-      if (!source) return null;
-      relinked += 1;
-      const destination = place(source, noteDir);
-      // A picture becomes an ordinary image (its `|300` size is dropped); a PDF stays an embed by name.
-      return IMAGE_EXTENSIONS.test(destination)
+    const result = relinkNoteReferences(text, {
+      resolve: (rawTarget) => resolve(rawTarget, noteDir),
+      place: (source) => place(source, noteDir),
+      formatHref: href,
+      formatEmbed: (destination, size) => (IMAGE_EXTENSIONS.test(destination)
         ? `![${size && !/^\d+(x\d+)?$/.test(size) ? size : ''}](${href(destination)})`
-        : `![[${path.basename(destination)}]]`;
-    }).content;
-
-    text = replaceOutsideCode(text, HTML_IMAGE, (whole, head, quote, src) => {
-      const source = resolve(src, noteDir);
-      if (!source) return null;
-      relinked += 1;
-      return `${head}${quote}${href(place(source, noteDir))}${quote}`;
-    }).content;
+        : `![[${path.basename(destination)}]]`),
+      shouldIncludeMarkdown: (source) => FILE_EXTENSIONS.test(source),
+      onUnresolved: ({ bang, rawTarget, target }) => {
+        if ((bang && !/^(https?:|data:|mailto:|#)/i.test(rawTarget.trim()) && IMAGE_EXTENSIONS.test(target)) || /^:\//.test(rawTarget.trim())) {
+          unresolved.push(`${path.basename(notePath)}: ${target}`);
+        }
+      },
+    });
+    text = result.content;
+    relinked += result.relinked;
 
     if (text !== before) fs.writeFileSync(notePath, text, 'utf-8');
     texts.set(notePath, text);
