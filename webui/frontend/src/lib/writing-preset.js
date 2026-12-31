@@ -11,7 +11,7 @@
 
 /** @type {WritingPreset} */
 export const WRITING_PRESET = {
-  fontFamily: 'Georgia',
+  fontFamily: 'Source Serif 4',
   editorFontSize: 'md',
   contentWidth: 'narrow',
   lineHeight: 'normal',

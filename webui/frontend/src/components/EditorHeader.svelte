@@ -107,6 +107,12 @@
   const SYSTEM_PROP_KEYS = new Set(['tags', 'title', 'pinned', 'due', 'monos-favorite', 'color', 'source', 'source_url']);
   $: extraProps = (Array.isArray(customProperties) ? customProperties : [])
     .filter((p) => p?.key && !SYSTEM_PROP_KEYS.has(String(p.key).toLowerCase()));
+  const isStatusPropKey = (key) => {
+    const normalized = String(key || '').trim().toLowerCase();
+    return normalized === 'статус' || normalized === 'status';
+  };
+  $: statusProps = extraProps.filter((p) => isStatusPropKey(p.key));
+  $: otherExtraProps = extraProps.filter((p) => !isStatusPropKey(p.key));
   $: hasTasks = Boolean(taskProgress && taskProgress.total > 0);
   $: filledPropCount = (visibleTags.length > 0 ? 1 : 0)
     + (dueText ? 1 : 0)
@@ -412,7 +418,7 @@
           title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
           aria-label={$localizedText.editorHeader.noteTitle}
           placeholder={$localizedText.editorHeader.noteTitle}
-          class="block flex-1 min-w-0 resize-none overflow-hidden text-xl lg:text-3xl leading-snug font-serif font-semibold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
+          class="block flex-1 min-w-0 resize-none overflow-hidden text-xl lg:text-3xl leading-snug font-serif font-note-heading font-semibold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
         />
         {#if isCloud && pinnedNow && !inConflict && !focusMode}
           <IconButton
@@ -506,8 +512,63 @@
           {:else}
             {#if filledPropCount > 0}
               <div class="space-y-0.5 text-xs">
+                {#each statusProps as prop (prop.key)}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2" data-testid="property-status-row">
+                    <span class="flex min-w-0 items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <SlidersHorizontal size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{prop.key}</span>
+                    </span>
+                    <button
+                      type="button"
+                      data-panel-anchor="properties"
+                      on:click={() => togglePanel('properties')}
+                      class="inline-flex min-h-7 max-w-full flex-wrap items-center gap-1 rounded-ui px-2 py-0.5 text-left transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]"
+                    >
+                      {#if prop.type === 'checkbox'}
+                        <span class="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                          {#if prop.value}
+                            <CheckSquare size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                          {:else}
+                            <Square size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+                          {/if}
+                          <span>{$locale === 'ru' ? (prop.value ? 'Да' : 'Нет') : (prop.value ? 'Yes' : 'No')}</span>
+                        </span>
+                      {:else if Array.isArray(prop.value)}
+                        {#each prop.value as item, itemIndex (`${prop.key}-${itemIndex}-${item}`)}
+                          <span class="rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_12%,transparent)] px-2 py-0.5 font-medium text-[var(--ui-accent-text)]">{item}</span>
+                        {/each}
+                      {:else}
+                        <span class="truncate rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_12%,transparent)] px-2 py-0.5 font-medium text-[var(--ui-accent-text)]">{prop.value}</span>
+                      {/if}
+                    </button>
+                  </div>
+                {/each}
+                {#if dueText}
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2" data-testid="property-due-row">
+                    <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
+                      <CalendarDays size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+                      <span class="truncate">{$localizedText.editor.footer.due}</span>
+                    </span>
+                    <div class="relative flex min-w-0 items-center" data-panel-anchor="due">
+                      <button
+                        type="button"
+                        data-testid="property-due-button"
+                        aria-haspopup="dialog"
+                        aria-expanded={openPanel === 'due'}
+                        aria-label={dueLabel || $localizedText.editor.footer.due}
+                        on:click={() => togglePanel('due')}
+                        class="inline-flex h-7 items-center rounded-ui px-2 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)]' : ''} {dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : 'text-[var(--text-primary)]'}"
+                      >
+                        <span>{dueText}</span>
+                      </button>
+                      {#if openPanel === 'due'}
+                        <slot name="due" />
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
                 {#if visibleTags.length > 0}
-                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2" data-testid="property-tags-row">
                     <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
                       <Tag size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
                       <span class="truncate">{$localizedText.editor.footer.tags}</span>
@@ -531,30 +592,6 @@
                       </button>
                       {#if openPanel === 'tags'}
                         <slot name="tags" />
-                      {/if}
-                    </div>
-                  </div>
-                {/if}
-                {#if dueText}
-                  <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
-                    <span class="flex items-center gap-1.5 text-[var(--text-tertiary)]">
-                      <CalendarDays size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-                      <span class="truncate">{$localizedText.editor.footer.due}</span>
-                    </span>
-                    <div class="relative flex min-w-0 items-center" data-panel-anchor="due">
-                      <button
-                        type="button"
-                        data-testid="property-due-button"
-                        aria-haspopup="dialog"
-                        aria-expanded={openPanel === 'due'}
-                        aria-label={dueLabel || $localizedText.editor.footer.due}
-                        on:click={() => togglePanel('due')}
-                        class="inline-flex h-7 items-center rounded-ui px-2 transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] {openPanel === 'due' ? 'bg-[var(--bg-secondary)]' : ''} {dueStatus === 'overdue' ? 'text-[var(--red-text)]' : dueStatus === 'today' ? 'text-[var(--yellow-text)]' : 'text-[var(--text-primary)]'}"
-                      >
-                        <span>{dueText}</span>
-                      </button>
-                      {#if openPanel === 'due'}
-                        <slot name="due" />
                       {/if}
                     </div>
                   </div>
@@ -632,7 +669,7 @@
                     >{safeSourceHost}</a>
                   </div>
                 {/if}
-                {#each extraProps as prop (prop.key)}
+                {#each otherExtraProps as prop (prop.key)}
                   <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
                     <span class="flex min-w-0 items-center gap-1.5 text-[var(--text-tertiary)]">
                       <SlidersHorizontal size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />

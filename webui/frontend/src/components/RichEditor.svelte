@@ -1240,6 +1240,13 @@
     overflow-x: auto;
   }
   :global(.ProseMirror .math-block .katex-display) { margin: 0; }
+  :global(.ProseMirror) { font-family: var(--font-family); }
+  :global(.ProseMirror h1),
+  :global(.ProseMirror h2),
+  :global(.ProseMirror h3),
+  :global(.ProseMirror h4),
+  :global(.ProseMirror h5),
+  :global(.ProseMirror h6) { font-family: var(--font-note-heading, var(--font-heading)); }
   :global(.ProseMirror code),
   :global(.ProseMirror pre) { font-family: var(--font-mono); }
   :global(.ProseMirror .math-error) {

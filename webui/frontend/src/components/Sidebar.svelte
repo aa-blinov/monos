@@ -2658,6 +2658,7 @@
   }
 
   :global(.template-preview) {
+    font-family: var(--font-family, 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif);
     line-height: 1.55;
     font-size: 0.8125rem;
   }
@@ -2665,7 +2666,7 @@
   :global(.template-preview h1) {
     margin-bottom: 1.25rem;
     color: var(--text-primary);
-    font-family: var(--font-family, 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif);
+    font-family: var(--font-heading, 'Manrope', 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif);
     font-size: 1.25rem;
     font-weight: 600;
     line-height: 1.25;

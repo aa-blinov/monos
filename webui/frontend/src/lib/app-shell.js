@@ -1,4 +1,5 @@
 import { themes, normalizeThemeName } from './themes.js';
+import { UI_FONT_FAMILY } from './fonts.js';
 
 export function themeColorFor(activeTheme, isDarkMode) {
   const resolved = normalizeThemeName(activeTheme);
@@ -39,9 +40,15 @@ export function applyTypographyVars({
   // 12px (text-xs) for its labels, at the default 16px base.
   root.style.setProperty('--text-whisper', `${(baseSize * 0.6875).toFixed(2)}px`);
   root.style.setProperty('--text-whisper-lg', `${(baseSize * 0.75).toFixed(2)}px`);
-  const resolvedFont = (fontOptions.find((item) => item.name === fontFamily) || fontOptions.find((item) => item.family.includes(fontFamily)))?.family || fontFamily;
+  const matched = fontOptions.find((item) => item.name === fontFamily);
+  const resolvedFont = matched?.family || fontFamily;
+  const noteHeadingFont = matched && (matched.category === 'serif' || matched.category === 'mono')
+    ? resolvedFont
+    : UI_FONT_FAMILY;
+  root.style.setProperty('--ui-font', UI_FONT_FAMILY);
+  root.style.setProperty('--font-heading', UI_FONT_FAMILY);
+  root.style.setProperty('--font-note-heading', noteHeadingFont);
   root.style.setProperty('--font-family', resolvedFont);
-  root.style.setProperty('--ui-font', resolvedFont);
 }
 
 export function detectDarkMode(themeMode = localStorage.getItem('themeMode') || 'system') {

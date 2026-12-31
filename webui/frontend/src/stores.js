@@ -22,7 +22,19 @@ function initialThemeMode() {
 
 export const activeTheme = persisted('theme', DEFAULT_THEME, { deserialize: normalizeThemeName });
 export const themeMode = writable(initialThemeMode());
-export const fontFamily = persisted('fontFamily', DEFAULT_FONT, { server: true, deserialize: currentFontName });
+export const fontFamily = persisted('fontFamily', DEFAULT_FONT, {
+  server: true,
+  deserialize: currentFontName,
+  migrate: (saved, read) => {
+    if (!saved) return DEFAULT_FONT;
+    const normalized = currentFontName(saved);
+    if (read('fontFamilyDefaultGolos') !== 'true' && normalized === 'IBM Plex Sans') return DEFAULT_FONT;
+    return normalized;
+  },
+});
+fontFamily.subscribe(() => {
+  localStorage.setItem('fontFamilyDefaultGolos', 'true');
+});
 export const fontSize = persisted('fontSize', 'medium', { server: true });
 export const lineHeight = persisted('lineHeight', 'normal', { server: true });
 export const editorFontSize = persisted('editorFontSize', 'md', { server: true });

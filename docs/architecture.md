@@ -411,25 +411,29 @@ identity; only the two secondary text steps are accessibility-governed.
 
 ## Self-hosted fonts
 
-The `@monos/ui` font preset (`JetBrains Mono`, `IBM Plex Sans`, and `Source Serif 4`)
-ships inside the repository. The interface makes no network request of its own
-and enforces `font-src 'self'`, so no font is fetched from a CDN at runtime.
+`Manrope` (UI chrome and headings), `Golos Text` (default note body), `JetBrains Mono`
+(code and terminal), `IBM Plex Sans`, and `Source Serif 4` ship inside the repository.
+The interface makes no network request of its own and enforces `font-src 'self'`, so no
+font is fetched from a CDN at runtime.
 
 - `webui/frontend/public/fonts/*.woff2`: one variable file per subset
-  (`latin`, `latin-ext`, `cyrillic`, `cyrillic-ext`) for normal and italic styles.
+  (`latin`, `latin-ext`, `cyrillic`, `cyrillic-ext`), with italic files for
+  `JetBrains Mono`, `IBM Plex Sans`, and `Source Serif 4`.
 - `webui/frontend/src/fonts.css`: `@font-face` rules, imported first in
   `app.css` so the faces are registered before Tailwind's base layer.
 - One file per subset covers the 400-700 weight range, so 400/500/600/700
   are real strokes rather than synthetic bold.
 - Cyrillic subsets are required: `en` and `ru` are both first-class.
 - Licensed under SIL OFL 1.1; the licenses travel with the files as
-  `LICENSE-JetBrainsMono.txt`, `LICENSE-IBMPlexSans.txt`, and
-  `LICENSE-SourceSerif4.txt`.
+  `LICENSE-Manrope.txt`, `LICENSE-GolosText.txt`, `LICENSE-JetBrainsMono.txt`,
+  `LICENSE-IBMPlexSans.txt`, and `LICENSE-SourceSerif4.txt`.
 
-Replacing the family means swapping the files in `public/fonts/`, the `src`
-value in `fonts.css`, and the `fontOptions` list in `lib/fonts.js` together;
-the system collapses `.font-serif`, `.font-sans`, and `.font-mono` onto one
-stack on purpose, so the swap must be all-or-nothing.
+UI chrome (`--ui-font`) and default headings (`--font-heading`) stay in `Manrope`,
+while note prose (`--font-family`) follows the person's choice (`Golos Text` by
+default); selecting a serif or mono note font also switches `--font-note-heading`
+inside the note, and `.font-mono` stays in `JetBrains Mono`. Replacing a family
+means updating the files in `public/fonts/`, the `@font-face` rules in
+`fonts.css`, and `fontOptions` in `lib/fonts.js` together.
 
 ## Print and PDF
 

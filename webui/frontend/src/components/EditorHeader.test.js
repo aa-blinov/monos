@@ -1,0 +1,48 @@
+import { render, screen } from '@testing-library/svelte';
+import { beforeEach, expect, test } from 'vitest';
+import EditorHeader from './EditorHeader.svelte';
+import { locale } from '../lib/strings.js';
+import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
+
+beforeEach(() => {
+  locale.set('ru');
+  configureVaultRuntime(createCloudRuntime({
+    user: { id: 'user-1', email: 'test@example.com' },
+    vaultId: 'vault-1',
+    capabilities: ['properties'],
+  }));
+});
+
+test('в Cloud-режиме срок стоит сразу под статусом, затем теги и прочие поля', () => {
+  render(EditorHeader, {
+    editedTitle: 'Дорожная карта Monos Cloud',
+    currentFile: { path: 'notes/Product/Roadmap.md', name: 'Roadmap' },
+    tags: ['план', 'дизайн'],
+    dueText: '4 янв.',
+    customProperties: [
+      { key: 'Приоритет', value: 'Высокий', type: 'text' },
+      { key: 'Статус', value: 'В работе', type: 'text' },
+    ],
+    propertiesAvailable: true,
+  });
+
+  const panel = screen.getByTestId('note-properties');
+  const rows = Array.from(panel.querySelectorAll('.space-y-0\\.5 > div'));
+  const labels = rows.map((row) => row.textContent.replace(/\s+/g, ' ').trim());
+
+  expect(labels.length).toBe(4);
+  expect(labels[0]).toContain('Статус');
+  expect(labels[0]).toContain('В работе');
+  expect(labels[1]).toContain('Срок');
+  expect(labels[1]).toContain('4 янв.');
+  expect(labels[2]).toContain('Теги');
+  expect(labels[2]).toContain('#план');
+  expect(labels[3]).toContain('Приоритет');
+  expect(labels[3]).toContain('Высокий');
+
+  const statusRow = screen.getByTestId('property-status-row');
+  const dueRow = screen.getByTestId('property-due-row');
+  const tagsRow = screen.getByTestId('property-tags-row');
+  expect(statusRow.nextElementSibling).toBe(dueRow);
+  expect(dueRow.nextElementSibling).toBe(tagsRow);
+});

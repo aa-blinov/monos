@@ -30,7 +30,7 @@ Current persisted stores:
 |-------|---------|-------|
 | `activeTheme` | `'washi'` | palette name (legacy ids mapped via `LEGACY_THEME_MAP`) |
 | `themeMode` | `'system'` (in `localStorage`) | `light` / `dark` / `system`; legacy `darkMode` boolean is migrated on first read |
-| `fontFamily` | `'JetBrains Mono'` | |
+| `fontFamily` | `'Golos Text'` | has a one-time `migrate` from legacy `'IBM Plex Sans'` default |
 | `fontSize` | `'medium'` | UI font scale |
 | `lineHeight` | `'normal'` | |
 | `editorFontSize` | `'md'` | editor-only override |

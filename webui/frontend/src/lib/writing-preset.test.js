@@ -16,7 +16,7 @@ function spyStores() {
 }
 
 test('пресет для письма: засечки, мера около 65 знаков, обычный интерлиньяж', () => {
-  assert.equal(WRITING_PRESET.fontFamily, 'Georgia');
+  assert.equal(WRITING_PRESET.fontFamily, 'Source Serif 4');
   assert.equal(WRITING_PRESET.contentWidth, 'narrow');
   assert.equal(WRITING_PRESET.lineHeight, 'normal');
   assert.equal(WRITING_PRESET.editorFontSize, 'md');

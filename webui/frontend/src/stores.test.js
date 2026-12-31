@@ -24,6 +24,7 @@ global.localStorage = new MemoryStorage({
   theme: 'nord',
   themeMode: 'dark',
   fontFamily: 'Fira Code',
+  fontFamilyDefaultGolos: 'true',
   fontSize: 'large',
   lineHeight: 'relaxed',
   contentWidth: 'wide',
@@ -43,7 +44,7 @@ function storesTest(name, fn) {
 storesTest('stores читают стартовые значения из localStorage', () => {
   assert.equal(get(stores.activeTheme), 'fjord');
   assert.equal(get(stores.themeMode), 'dark');
-  assert.equal(get(stores.fontFamily), 'Fira Code');
+  assert.equal(get(stores.fontFamily), 'JetBrains Mono');
   assert.equal(get(stores.fontSize), 'large');
   assert.equal(get(stores.lineHeight), 'relaxed');
   assert.equal(get(stores.contentWidth), 'wide');
@@ -96,4 +97,15 @@ storesTest('ширина контента: по умолчанию Узкая, �
   assert.equal(get((await fresh({ contentWidth: 'narrow' }, 'narrow')).contentWidth), 'narrow');
   // After the move the person's later choice of Very wide stays.
   assert.equal(get((await fresh({ contentWidth: 'wide', contentWidthDefaultSnug: 'true' }, 'chosen')).contentWidth), 'wide');
+});
+
+storesTest('шрифт по умолчанию: Golos Text, прежний IBM Plex Sans переносится один раз', async () => {
+  const fresh = async (initial, tag) => {
+    global.localStorage = new MemoryStorage(initial);
+    return import(`./stores.js?font-${tag}`);
+  };
+  assert.equal(get((await fresh({}, 'new')).fontFamily), 'Golos Text');
+  assert.equal(get((await fresh({ fontFamily: 'IBM Plex Sans' }, 'old-default')).fontFamily), 'Golos Text');
+  assert.equal(get((await fresh({ fontFamily: 'IBM Plex Sans', fontFamilyDefaultGolos: 'true' }, 'chosen-plex')).fontFamily), 'IBM Plex Sans');
+  assert.equal(get((await fresh({ fontFamily: 'Source Serif 4' }, 'serif')).fontFamily), 'Source Serif 4');
 });
