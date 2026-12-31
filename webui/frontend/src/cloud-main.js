@@ -57,8 +57,10 @@ if (darkQuery?.addEventListener) {
   })
 }
 
+const target = document.getElementById('app')
+if (target) target.innerHTML = ''
 const app = mount(CloudRoot, {
-  target: document.getElementById('app'),
+  target,
   props: { reload: () => window.location.reload() },
 })
 

@@ -14,9 +14,46 @@
     <meta name="apple-mobile-web-app-title" content="Monos" />
     <meta name="description" content="Your notes in the browser" />
     <title>Monos Cloud</title>
+    <style>
+      html, body {
+        margin: 0;
+        background: #fbf8f1;
+        color: #756b62;
+      }
+      @media (prefers-color-scheme: dark) {
+        html, body {
+          background: #141211;
+          color: #9c9288;
+        }
+      }
+      .boot-splash {
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .boot-splash svg {
+        width: 20px;
+        height: 20px;
+        animation: boot-spin 1s linear infinite;
+      }
+      @keyframes boot-spin {
+        to { transform: rotate(360deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-splash svg { animation: none; }
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="boot-splash" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
+          <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+        </svg>
+      </div>
+    </div>
     <script type="module" src="/src/cloud-main.js"></script>
   </body>
 </html>

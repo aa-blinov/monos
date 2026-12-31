@@ -20,7 +20,8 @@
   import { Plus } from 'lucide-svelte';
 import { get } from 'svelte/store';
   import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
-  import { Button, FieldControl, IconButton, Modal } from '@monos/ui';
+  import { Button, FieldControl, IconButton, Modal, Spinner } from '@monos/ui';
+  import PageLoader from './components/PageLoader.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
   import NoteBoard from './components/NoteBoard.svelte';
@@ -36,7 +37,7 @@ import { get } from 'svelte/store';
   import { isSupportedLocale, localizedText, locale } from './lib/strings.js';
   import { activeTheme, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
-  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentError, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
+  import { homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentLoaded, homeRecentError, loadHomeRecentNotes, noteKey } from './lib/dashboard.js';
 import { pickAndImport } from './lib/backup.js';
 import { focusNoteBody, settingsSection } from './stores.js';
 import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyncPolicy, setBusyCheck, startAutoSync, stopAutoSync } from './lib/git-sync.js';
@@ -634,8 +635,106 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     }
   }
 
+  const VIEW_LOADERS = {
+    searchResults: () => import('./components/SearchResults.svelte'),
+    notePage: () => import('./components/NotePage.svelte'),
+    settings: () => import('./components/Settings.svelte'),
+    cloudSettings: () => import('./components/CloudSettings.svelte'),
+    help: () => import('./components/HelpView.svelte'),
+    tasks: () => import('./components/TasksView.svelte'),
+    inbox: () => import('./components/InboxView.svelte'),
+    shared: () => import('./components/SharedFoldersView.svelte'),
+    trash: () => import('./components/TrashView.svelte'),
+    templates: () => import('./components/TemplateManager.svelte'),
+    properties: () => import('./components/PropertiesView.svelte'),
+    favorites: () => import('./components/FavoritesView.svelte'),
+    attachments: () => import('./components/AttachmentsView.svelte'),
+    map: () => import('./components/NoteMap.svelte'),
+  };
+  const ASYNC_DATA_VIEWS = new Set([
+    'notePage', 'tasks', 'inbox', 'shared', 'trash', 'properties', 'favorites', 'attachments', 'map',
+  ]);
+  let loadedViews = {};
+  const pendingViews = new Map();
+
+  function ensureView(key) {
+    if (!key || loadedViews[key] || pendingViews.has(key)) return;
+    const loader = VIEW_LOADERS[key];
+    if (!loader) return;
+    const flight = loader()
+      .then((mod) => {
+        loadedViews = { ...loadedViews, [key]: mod.default };
+      })
+      .catch((err) => {
+        console.error(`Failed to load view "${key}":`, err);
+      })
+      .finally(() => {
+        pendingViews.delete(key);
+      });
+    pendingViews.set(key, flight);
+  }
+
+  $: activeViewKey = activeSearchQuery
+    ? 'searchResults'
+    : unavailableRoute
+      ? null
+      : noteRouteParam(routePath) !== null
+        ? 'notePage'
+        : routePath === '/settings'
+          ? (localMode ? 'settings' : 'cloudSettings')
+          : routePath === '/help'
+            ? 'help'
+            : routePath === '/tasks'
+              ? 'tasks'
+              : routePath === '/inbox'
+                ? 'inbox'
+                : (routePath === '/shared' || routePath.startsWith('/shared/'))
+                  ? 'shared'
+                  : routePath === '/trash'
+                    ? 'trash'
+                    : routePath === '/templates'
+                      ? 'templates'
+                      : routePath === '/properties'
+                        ? 'properties'
+                        : routePath === '/favorites'
+                          ? 'favorites'
+                          : routePath === '/attachments'
+                            ? 'attachments'
+                            : routePath === '/map'
+                              ? 'map'
+                              : null;
+
+  $: if (activeViewKey) ensureView(activeViewKey);
+
+  let bootCurtainActive = embedded;
+  let bootRouteReady = false;
+  let bootCurtainTimer = null;
+  function markBootRouteReady() {
+    bootRouteReady = true;
+  }
+  $: initialReady = unavailableRoute || activeSearchQuery
+    ? true
+    : routePath === '/'
+      ? ($homeRecentLoaded || Boolean($homeRecentError))
+      : activeViewKey
+        ? (ASYNC_DATA_VIEWS.has(activeViewKey) ? bootRouteReady : Boolean(loadedViews[activeViewKey]))
+        : true;
+  $: if (bootCurtainActive && initialReady) {
+    bootCurtainActive = false;
+    if (bootCurtainTimer) {
+      clearTimeout(bootCurtainTimer);
+      bootCurtainTimer = null;
+    }
+  }
+
   onMount(() => {
     setSidebarOpen(true);
+    if (embedded && bootCurtainActive) {
+      bootCurtainTimer = setTimeout(() => {
+        bootCurtainActive = false;
+        bootCurtainTimer = null;
+      }, 3500);
+    }
     if (!localMode && typeof localStorage !== 'undefined') {
       const migrated = localStorage.getItem('cloudSidebarScaleV1');
       const saved = localStorage.getItem(SIDEBAR_CONSTANTS.WIDTH_KEY);
@@ -782,6 +881,10 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     systemThemeQuery?.addEventListener?.('change', handleSystemThemeChange);
     systemThemeQuery?.addListener?.(handleSystemThemeChange);
     return () => {
+      if (bootCurtainTimer) {
+        clearTimeout(bootCurtainTimer);
+        bootCurtainTimer = null;
+      }
       window.removeEventListener('popstate', handlePopState);
       systemThemeQuery?.removeEventListener?.('change', handleSystemThemeChange);
       systemThemeQuery?.removeListener?.(handleSystemThemeChange);
@@ -1554,6 +1657,11 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
     {#if !embedded}
       <TitleBar title={windowTitle} />
     {/if}
+    {#if bootCurtainActive}
+      <div class="fixed inset-0 z-50 flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]" data-testid="app-boot-loader">
+        <PageLoader full immediate label={$localizedText.cloud.loading} />
+      </div>
+    {/if}
     <!-- The first Tab stop: past the sidebar straight to the content. -->
     <a
       href="#main-content"
@@ -1694,9 +1802,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           />
         {/if}
         {#if activeSearchQuery}
-          {#await import('./components/SearchResults.svelte') then searchResultsModule}
+          {#if loadedViews.searchResults}
             <svelte:component
-              this={searchResultsModule.default}
+              this={loadedViews.searchResults}
               query={activeSearchQuery}
               results={$searchResults}
               hasMore={$searchHasMore}
@@ -1709,7 +1817,9 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:clear={clearSearch}
               on:loadMore={loadMoreSearch}
             />
-          {/await}
+          {:else}
+            <PageLoader label={$localizedText.searchResults.searching} />
+          {/if}
         {:else}
         {#if unavailableRoute}
           <!-- A known address whose screen the current vault does not carry: say so
@@ -1725,12 +1835,13 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           </section>
         {:else}
         {#if noteRouteParam(routePath) !== null}
-          {#await import('./components/NotePage.svelte') then notePage}
+          {#if loadedViews.notePage}
             <svelte:component
-              this={notePage.default}
+              this={loadedViews.notePage}
               path={noteRouteParam(routePath)}
               editorCommand={$editorViewCommand}
               showCloudAccount={!sidebarShowsAccountMenu}
+              on:ready={markBootRouteReady}
               on:navigate={handleNavigate}
               on:goHome={goHome}
               on:renamed={handleNoteRenamed}
@@ -1738,6 +1849,7 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:openInbox={openInbox}
               on:fileDeleted={() => showDashboard({ refreshTree: true, replace: true, closeSidebar: false, skipFlush: true })}
               on:fileOpened={(e) => {
+                markBootRouteReady();
                 const detail = e.detail;
                 const selectedPath = typeof detail === 'string' ? detail : detail?.path;
                 if (sidebarComponent && selectedPath) sidebarComponent.setSelected(selectedPath);
@@ -1763,70 +1875,94 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
               on:showOnMap={(e) => openMap(e.detail.path)}
               on:openFolderShare={openFolderShareModal}
             />
-          {/await}
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/settings'}
           {#if localMode}
-            <!-- Loaded when opened: the largest screen in the app, and the board opens without it. -->
-            {#await import('./components/Settings.svelte') then settingsModule}
-              <svelte:component this={settingsModule.default} on:openAttachments={openAttachments} on:archivePickerOpened={rememberSettingsRoute} on:navigate={handleNavigate} on:notesImported={handleNotesImported} on:openHelp={openHelp} />
-            {/await}
+            {#if loadedViews.settings}
+              <svelte:component this={loadedViews.settings} on:openAttachments={openAttachments} on:archivePickerOpened={rememberSettingsRoute} on:navigate={handleNavigate} on:notesImported={handleNotesImported} on:openHelp={openHelp} />
+            {:else}
+              <PageLoader />
+            {/if}
           {:else}
-            {#await import('./components/CloudSettings.svelte') then cloudSettingsModule}
-              <svelte:component this={cloudSettingsModule.default} on:notesImported={handleNotesImported} />
-            {/await}
+            {#if loadedViews.cloudSettings}
+              <svelte:component this={loadedViews.cloudSettings} on:notesImported={handleNotesImported} />
+            {:else}
+              <PageLoader />
+            {/if}
           {/if}
         {:else if routePath === '/help'}
-          <!-- Loaded when opened: a long text no other page needs. -->
           {#key helpRequest}
-            {#await import('./components/HelpView.svelte') then helpModule}
-              <svelte:component this={helpModule.default} />
-            {/await}
+            {#if loadedViews.help}
+              <svelte:component this={loadedViews.help} />
+            {:else}
+              <PageLoader />
+            {/if}
           {/key}
         {:else if routePath === '/tasks'}
-          {#await import('./components/TasksView.svelte') then tasksModule}
+          {#if loadedViews.tasks}
             <svelte:component
-              this={tasksModule.default}
+              this={loadedViews.tasks}
+              on:ready={markBootRouteReady}
               on:openNote={(event) => handleNavigate({ detail: localMode ? { path: event.detail.path, name: event.detail.name, isDir: false } : { id: event.detail.id, path: event.detail.path, name: event.detail.name, isDir: false } })}
             />
-          {/await}
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/inbox'}
-          {#await import('./components/InboxView.svelte') then inboxModule}
-            <svelte:component this={inboxModule.default} />
-          {/await}
+          {#if loadedViews.inbox}
+            <svelte:component this={loadedViews.inbox} on:ready={markBootRouteReady} />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/shared' || routePath.startsWith('/shared/')}
-          {#await import('./components/SharedFoldersView.svelte') then sharedModule}
-            <svelte:component this={sharedModule.default} {routePath} showCloudAccount={!sidebarShowsAccountMenu} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} on:openInbox={openInbox} />
-          {/await}
+          {#if loadedViews.shared}
+            <svelte:component this={loadedViews.shared} {routePath} showCloudAccount={!sidebarShowsAccountMenu} on:ready={markBootRouteReady} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} on:openInbox={openInbox} />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/trash'}
-          {#await import('./components/TrashView.svelte') then trashModule}
-            <svelte:component this={trashModule.default} on:restored={handleTrashRestored} on:deleted={refreshAfterTrashChange} />
-          {/await}
+          {#if loadedViews.trash}
+            <svelte:component this={loadedViews.trash} on:ready={markBootRouteReady} on:restored={handleTrashRestored} on:deleted={refreshAfterTrashChange} />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/templates'}
-          <!-- Редкий экран: его код грузится, только когда пользователь туда пришёл. -->
-          {#await import('./components/TemplateManager.svelte') then templateManager}
-            <svelte:component this={templateManager.default} />
-          {/await}
+          {#if loadedViews.templates}
+            <svelte:component this={loadedViews.templates} />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/properties'}
-          {#await import('./components/PropertiesView.svelte') then propertiesView}
-            <svelte:component this={propertiesView.default} on:navigate={handleNavigate} />
-          {/await}
+          {#if loadedViews.properties}
+            <svelte:component this={loadedViews.properties} on:ready={markBootRouteReady} on:navigate={handleNavigate} />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/favorites'}
-          {#await import('./components/FavoritesView.svelte') then favoritesView}
-            <svelte:component this={favoritesView.default} on:navigate={handleNavigate} />
-          {/await}
+          {#if loadedViews.favorites}
+            <svelte:component this={loadedViews.favorites} on:ready={markBootRouteReady} on:navigate={handleNavigate} />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/attachments'}
-          {#await import('./components/AttachmentsView.svelte') then attachmentsView}
-            <svelte:component this={attachmentsView.default} on:navigate={handleNavigate} />
-          {/await}
+          {#if loadedViews.attachments}
+            <svelte:component this={loadedViews.attachments} on:ready={markBootRouteReady} on:navigate={handleNavigate} />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/map'}
-          <!-- Fetched when the map is first opened: it carries the layout engine, which nothing else needs. -->
-          {#await import('./components/NoteMap.svelte') then noteMap}
+          {#if loadedViews.map}
             <svelte:component
-              this={noteMap.default}
+              this={loadedViews.map}
+              on:ready={markBootRouteReady}
               on:open={(event) => handleNavigate({ detail: { path: event.detail, isDir: false } })}
               on:clearFocus={() => navigate('/map', { replace: true })}
             />
-          {/await}
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/'}
           <div bind:this={boardScrollContainer} class="safe-bottom-scroll {$homeRecentNotes.length > 0 && isMobile && caps.create ? 'safe-bottom-scroll-fab' : ''} h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
             <div class="mx-auto max-w-6xl">
@@ -1843,10 +1979,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                       {$localizedText.app.board.retry}
                     </Button>
                   </div>
-                {:else if $homeRecentLoading}
-                  <div class="py-16 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
-                    {$localizedText.searchResults.searching}
-                  </div>
+                {:else if $homeRecentLoading || !$homeRecentLoaded}
+                  <PageLoader label={$localizedText.sidebar.loading} />
                 {:else}
                   <FirstRunWelcome
                     mobile={isMobile}
@@ -1874,8 +2008,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
                   on:noteTouched={(e) => promoteRecentNote(e.detail)}
                 />
                 {#if $homeRecentLoading}
-                  <div class="py-8 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
-                    {$localizedText.searchResults.searching}
+                  <div class="flex justify-center py-6 text-[var(--text-tertiary)]">
+                    <Spinner size="sm" label={$localizedText.sidebar.loading} />
                   </div>
                 {/if}
               {/if}

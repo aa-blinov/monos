@@ -6,12 +6,20 @@
   import { isoDate } from '../lib/date-format.js';
   import { loadFavoriteNotes, setFavoriteRequest } from '../lib/favorites.js';
   import EmptyState from './EmptyState.svelte';
+  import PageLoader from './PageLoader.svelte';
 
   // The notes marked as favorites, apart from the pinned ones. A click opens a note; the star takes it off the list.
   const dispatch = createEventDispatcher();
 
   let rows = [];
   let status = 'loading';
+  let readyDispatched = false;
+
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
 
   async function load() {
     try {
@@ -20,6 +28,8 @@
     } catch (error) {
       console.error('Failed to load favorites:', error);
       status = 'error';
+    } finally {
+      emitReady();
     }
   }
   onMount(load);
@@ -45,7 +55,7 @@
     </div>
 
     {#if status === 'loading'}
-      <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.favorites.loading}</p>
+      <PageLoader label={$localizedText.favorites.loading} />
     {:else if status === 'error'}
       <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.favorites.loadFailed}</p>
     {:else if rows.length === 0}

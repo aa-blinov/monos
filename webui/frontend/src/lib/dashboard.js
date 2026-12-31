@@ -17,6 +17,7 @@ export function noteKey(note) {
 export const homeRecentNotes = writable([]);
 export const homeRecentHasMore = writable(true);
 export const homeRecentLoading = writable(false);
+export const homeRecentLoaded = writable(false);
 export const homeRecentError = writable(null);
 /** The tag the board is narrowed to ('' for all notes) and how many notes it holds in all. */
 export const boardTag = writable('');
@@ -87,6 +88,7 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
       console.error('Failed to load recent notes:', err);
     }
   } finally {
+    homeRecentLoaded.set(true);
     homeRecentLoading.set(false);
     if (reloadQueued) {
       reloadQueued = false;

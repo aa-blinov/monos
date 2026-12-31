@@ -7,6 +7,7 @@
    */
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { Button, Checkbox, IconButton, SearchField } from '@monos/ui';
+  import PageLoader from './PageLoader.svelte';
   import { useLocation } from '../lib/router.js';
   import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
   import { Maximize2, Minus, Plus, X } from 'lucide-svelte';
@@ -89,6 +90,13 @@
     };
   }
 
+  let readyDispatched = false;
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
+
   async function load() {
     const request = ++latest;
     status = 'loading';
@@ -114,6 +122,8 @@
       if (request !== latest) return;
       console.error('Failed to load the map:', error);
       status = 'error';
+    } finally {
+      if (request === latest) emitReady();
     }
   }
 
@@ -490,7 +500,7 @@
         {counts}{#if info.truncated}. {$localizedText.map.truncated(nodes.length, info.noteCount)}{/if}
       </p>
     {:else if status === 'loading'}
-      <p class="absolute inset-0 flex items-center justify-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]" role="status">{$localizedText.map.loading}</p>
+      <PageLoader overlay label={$localizedText.map.loading} />
     {:else if status === 'empty'}
       <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center" data-testid="map-empty">
         <p class="font-serif text-xl text-[var(--text-primary)]">{$localizedText.map.emptyTitle}</p>

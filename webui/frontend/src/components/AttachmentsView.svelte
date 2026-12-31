@@ -17,6 +17,7 @@
   import { attachmentExtension } from '../lib/attachments.js';
   import { openLocalPath } from '../lib/local-file-open.js';
   import EmptyState from './EmptyState.svelte';
+  import PageLoader from './PageLoader.svelte';
   import { Button, FieldControl, FilterChip, IconButton, SearchField, Modal, Portal } from '@monos/ui';
 
   // Every picture and PDF of the notes in one grid, as large as the vault: sorted, narrowed by type, folder and
@@ -56,6 +57,13 @@
   let folderPickerOpen = false;
   let folderQuery = '';
 
+  let readyDispatched = false;
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
+
   async function load() {
     try {
       const data = await fetchAllAttachments();
@@ -67,6 +75,8 @@
     } catch (error) {
       console.error('Failed to load attachments:', error);
       status = 'error';
+    } finally {
+      emitReady();
     }
   }
 
@@ -309,7 +319,7 @@
     </div>
 
     {#if status === 'loading'}
-      <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.loading}</p>
+      <PageLoader label={$localizedText.attachments.loading} />
     {:else if status === 'error'}
       <p role="alert" class="flex items-center gap-4 text-xs text-[var(--red-text)]">
         {$localizedText.attachments.loadFailed}

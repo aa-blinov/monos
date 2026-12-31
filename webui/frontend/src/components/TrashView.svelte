@@ -2,6 +2,7 @@
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button } from '@monos/ui';
   import ConfirmModal from './ConfirmModal.svelte';
+  import PageLoader from './PageLoader.svelte';
   import { deleteFilePermanentlyRequest, loadTrashNotesRequest, restoreNoteRequest } from '../lib/editor-api.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
@@ -24,10 +25,18 @@
   let error = '';
   let busyPath = '';
   let pendingDelete = null;
+  let readyDispatched = false;
+
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
 
   $: if (Array.isArray(initialNotes) && isLoading) {
     notes = initialNotes;
     isLoading = false;
+    emitReady();
   }
 
   // Where the note was, by folder: the file name only repeats the title above it.
@@ -46,6 +55,7 @@
       error = err.message || $localizedText.trash.loadFailed;
     } finally {
       isLoading = false;
+      emitReady();
     }
   }
 
@@ -113,9 +123,7 @@
     </div>
 
     {#if isLoading}
-      <div class="py-16 text-center text-xs uppercase text-[var(--text-secondary)] tracking-[0.12em]">
-        {$localizedText.trash.loading}
-      </div>
+      <PageLoader label={$localizedText.trash.loading} />
     {:else if error}
       <div class="rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_12%,transparent)] px-4 py-3 text-sm text-[var(--red-text)]">
         {error}

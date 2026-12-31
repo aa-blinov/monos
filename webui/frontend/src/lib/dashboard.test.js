@@ -5,6 +5,7 @@ import {
   homeRecentNotes,
   homeRecentHasMore,
   homeRecentLoading,
+  homeRecentLoaded,
   homeRecentError,
   homeRecentTotal,
   boardSort,
@@ -65,6 +66,7 @@ test.beforeEach(() => {
   homeRecentNotes.set([]);
   homeRecentHasMore.set(true);
   homeRecentLoading.set(false);
+  homeRecentLoaded.set(false);
   homeRecentError.set(null);
   homeRecentTotal.set(null);
   boardSort.set('modified');
@@ -83,9 +85,11 @@ test('loadHomeRecentNotes загружает заметки и обновляе�
     return jsonResponse(500, {});
   });
 
+  assert.equal(get(homeRecentLoaded), false);
   await loadHomeRecentNotes();
 
   assert.equal(get(homeRecentNotes).length, 2);
+  assert.equal(get(homeRecentLoaded), true);
   assert.equal(get(homeRecentNotes)[0].id, 'notes/a.md', 'Local identity is the path');
   assert.equal(get(homeRecentHasMore), false);
   assert.equal(get(homeRecentLoading), false);

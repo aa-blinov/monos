@@ -15,6 +15,7 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, SearchField } from '@monos/ui';
+  import PageLoader from './PageLoader.svelte';
   import { Check, SlidersHorizontal } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { localizedText, locale } from '../lib/strings.js';
@@ -68,6 +69,13 @@
   onMount(() => { load(); });
   onDestroy(() => { clearTimeout(timer); session.query = query; });
 
+  let readyDispatched = false;
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
+
   async function load() {
     const request = ++latest;
     try {
@@ -84,6 +92,8 @@
       if (request !== latest) return;
       console.error('Failed to load properties:', error);
       status = 'error';
+    } finally {
+      if (request === latest) emitReady();
     }
   }
 
@@ -438,7 +448,7 @@
     {/if}
 
     {#if status === 'loading'}
-      <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.properties.loading}</p>
+      <PageLoader label={$localizedText.properties.loading} />
     {:else if status === 'error'}
       <p role="alert" class="text-xs text-[var(--red-text)]">{$localizedText.properties.loadFailed}</p>
     {:else if keys.length === 0 && !query.trim()}

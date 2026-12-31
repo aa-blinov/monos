@@ -1667,8 +1667,11 @@
               on:drop={handleRootDrop}
             >
               {#if isLoading}
-                <div class="flex h-20 items-center justify-center">
-                  <span class="text-xs uppercase motion-safe:animate-pulse tracking-[0.12em]">{$localizedText.sidebar.loading}</span>
+                <div class="monos-loader-fade space-y-2 px-3 py-2" role="status">
+                  <div class="h-4 w-3/4 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+                  <div class="h-4 w-1/2 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+                  <div class="h-4 w-2/3 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+                  <span class="sr-only">{$localizedText.sidebar.loading}</span>
                 </div>
               {:else if tree}
                 <div class="space-y-0.5">
@@ -2073,8 +2076,11 @@
       on:drop={handleRootDrop}
     >
     {#if isLoading}
-      <div class="flex items-center justify-center h-32">
-        <span class="text-xs uppercase motion-safe:animate-pulse tracking-[0.12em]">{$localizedText.sidebar.loading}</span>
+      <div class="monos-loader-fade space-y-2 px-3 py-2" role="status">
+        <div class="h-4 w-3/4 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+        <div class="h-4 w-1/2 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+        <div class="h-4 w-2/3 rounded-ui bg-[color-mix(in_srgb,var(--text-tertiary)_14%,transparent)]"></div>
+        <span class="sr-only">{$localizedText.sidebar.loading}</span>
       </div>
     {:else if tree}
       <div class="space-y-0.5 lg:space-y-1">

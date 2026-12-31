@@ -1,6 +1,7 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
-  import { Button, FieldControl, IconButton, Spinner } from '@monos/ui';
+  import { Button, FieldControl, IconButton } from '@monos/ui';
+  import PageLoader from './PageLoader.svelte';
   import { ALargeSmall, ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession, invite } from '../lib/cloud/session.js';
@@ -316,6 +317,13 @@
     }
   }
 
+  let readyDispatched = false;
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
+
   async function loadAll() {
     loading = true;
     error = '';
@@ -349,6 +357,7 @@
       error = err?.message || 'Failed to load shared folders';
     } finally {
       loading = false;
+      if (parseSharedRoute(routePath).kind === 'none') emitReady();
     }
   }
 
@@ -446,6 +455,8 @@
       if (seq === routeSyncSeq) {
         error = err?.body?.detail || err?.message || 'Failed to open shared item';
       }
+    } finally {
+      if (seq === routeSyncSeq) emitReady();
     }
   }
 
@@ -981,7 +992,7 @@
         <p role="alert" class="w-full max-w-lg rounded-ui border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">{error}</p>
       </div>
     {:else}
-      <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
+      <PageLoader />
     {/if}
   {:else}
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
@@ -1015,7 +1026,7 @@
       {/if}
 
       {#if loading}
-        <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
+        <PageLoader />
       {:else if activeShare}
         <div class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">

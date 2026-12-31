@@ -1115,3 +1115,40 @@ test('Cloud: Linear inset-sheet и горячие клавиши [, c, g→i (и
   await fireEvent.keyDown(window, { key: 'i', code: 'KeyI' });
   await waitFor(() => expect(window.location.pathname).toBe('/inbox'));
 });
+
+test('board waits for initial load before showing welcome and never renders Searching text', async () => {
+  let resolveList;
+  const pending = new Promise((resolve) => { resolveList = resolve; });
+  installCloudRuntime();
+  installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': () => pending,
+  });
+
+  render(App, { embedded: false });
+  await tick();
+
+  expect(screen.queryByTestId('welcome-write-action')).toBeNull();
+  expect(screen.queryByText(uiText.searchResults.searching)).toBeNull();
+
+  resolveList(cloudListPage([cloudSummary()], { total: 1 }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy());
+  expect(screen.queryByTestId('welcome-write-action')).toBeNull();
+});
+
+test('Cloud embedded boot curtain stays up until initial notes load settles and then lifts', async () => {
+  let resolveList;
+  const pending = new Promise((resolve) => { resolveList = resolve; });
+  installCloudRuntime();
+  installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': () => pending,
+  });
+
+  render(App, { embedded: true });
+  await tick();
+
+  expect(screen.getByTestId('app-boot-loader')).toBeTruthy();
+
+  resolveList(cloudListPage([cloudSummary()], { total: 1 }));
+  await waitFor(() => expect(screen.queryByTestId('app-boot-loader')).toBeNull());
+  expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy();
+});

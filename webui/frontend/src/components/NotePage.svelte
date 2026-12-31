@@ -42,6 +42,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import Editor from './Editor.svelte';
+  import PageLoader from './PageLoader.svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { localizedText } from '../lib/strings.js';
 
@@ -55,6 +56,13 @@
   let initialSnapshot = null;
   let routeError = null;
   let openSeq = 0;
+  let readyDispatched = false;
+
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
 
   // A newer route supersedes an answer still in flight.
   async function open(cleanPath) {
@@ -64,6 +72,7 @@
       // An empty address intentionally unmounts the editor.
       currentFile = null;
       initialSnapshot = null;
+      emitReady();
       return;
     }
     try {
@@ -74,11 +83,13 @@
       // save gate) runs exactly as before instead of the destroy-time save.
       currentFile = opened.currentFile;
       initialSnapshot = opened.initialSnapshot;
+      emitReady();
     } catch (err) {
       if (seq !== openSeq) return;
       // note_ref_required and friends: the address carries no identity this
       // vault can open. Say so without destroying the previous editor.
       routeError = err;
+      emitReady();
     }
   }
 
@@ -124,4 +135,8 @@
   <section class="flex h-full flex-col items-center justify-center gap-3 px-4 py-8" data-testid="note-route-unavailable">
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.app.unavailable.noteText}</p>
   </section>
+{:else}
+  <div class="flex h-full flex-col">
+    <PageLoader full />
+  </div>
 {/if}

@@ -1,9 +1,10 @@
 <script>
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, Card, Notice, Spinner } from '@monos/ui';
+  import { Button, Card, Notice } from '@monos/ui';
   import CloudAuthView from './CloudAuthView.svelte';
   import CloudSessionBar from './CloudSessionBar.svelte';
+  import PageLoader from './PageLoader.svelte';
   import TitleBar from './TitleBar.svelte';
   import { localizedText } from '../lib/strings.js';
   import {
@@ -158,13 +159,10 @@
     {/if}
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#await loadApp()}
-        <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
+        <div class="pointer-events-none fixed right-0 top-0 opacity-0" aria-hidden="true">
           <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} />
         </div>
-        <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8" data-testid="cloud-app-loading">
-          <Spinner size="md" />
-          <p class="text-sm text-ink-soft">{$localizedText.cloud.loading}</p>
-        </div>
+        <PageLoader full immediate testid="cloud-app-loading" label={$localizedText.cloud.loading} />
       {:then appModule}
         <svelte:component this={appModule.default} embedded={true} />
       {:catch}
@@ -204,9 +202,6 @@
 {:else}
   <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-loading">
     <TitleBar standalone />
-    <div class="flex flex-1 flex-col items-center justify-center gap-3">
-      <Spinner size="md" />
-      <p class="text-sm text-ink-soft">{$localizedText.cloud.loading}</p>
-    </div>
+    <PageLoader full immediate label={$localizedText.cloud.loading} />
   </div>
 {/if}

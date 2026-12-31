@@ -3,6 +3,7 @@
   import { get } from 'svelte/store';
   import { sidebarOpen, setSidebarOpen } from '../lib/sidebar.js';
   import EditorHeader from './EditorHeader.svelte';
+  import PageLoader from './PageLoader.svelte';
   import RichEditor from './RichEditor.svelte';
   import OutlinePanel from './OutlinePanel.svelte';
   import { scrollBehavior } from '../lib/motion.js';
@@ -2350,9 +2351,7 @@
   {/if}
   <!-- Content Area -->
   {#if isLoading && !displayedFile}
-    <div class="flex-1 flex items-center justify-center">
-      <span class="text-xs uppercase motion-safe:animate-pulse tracking-[0.12em]">{$localizedText.editor.gatheringThoughts}</span>
-    </div>
+    <PageLoader label={$localizedText.editor.gatheringThoughts} />
   {:else}
     <div class="flex-1 flex min-w-0 min-h-0">
       <div class="flex-1 flex flex-col min-w-0 min-h-0">

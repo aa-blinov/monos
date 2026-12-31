@@ -951,3 +951,19 @@ textarea::placeholder,
 .monos-comment-highlight:hover {
   background: color-mix(in srgb, var(--yellow) 44%, transparent);
 }
+
+@keyframes monos-loader-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.monos-loader-fade {
+  animation: monos-loader-in 150ms ease-out 100ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monos-loader-fade {
+    animation: none;
+    opacity: 1;
+  }
+}

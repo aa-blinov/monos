@@ -137,6 +137,12 @@ beforeEach(async () => {
 
   const sidebar = await import('../lib/sidebar.js');
   sidebar.setSidebarOpen(true);
+
+  const dashboard = await import('../lib/dashboard.js');
+  dashboard.homeRecentNotes.set([]);
+  dashboard.homeRecentLoading.set(false);
+  dashboard.homeRecentLoaded.set(false);
+  dashboard.homeRecentError.set(null);
 });
 
 afterEach(() => {

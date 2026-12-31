@@ -2,6 +2,7 @@
   import { createEventDispatcher } from 'svelte';
   import { Button } from '@monos/ui';
   import NoteBoard from './NoteBoard.svelte';
+  import PageLoader from './PageLoader.svelte';
   import { localizedText } from '../lib/strings.js';
 
   export let query = '';
@@ -45,7 +46,9 @@
         </div>
       {/if}
     </div>
-  {:else if !isSearching}
+  {:else if isSearching}
+    <PageLoader label={$localizedText.searchResults.searching} />
+  {:else}
     <div class="flex h-32 flex-col items-center justify-center gap-3 px-4 text-center" role="status">
       <span class="text-xs uppercase opacity-70 tracking-[0.12em]">{$localizedText.searchResults.noResults}</span>
       <p class="max-w-md text-sm text-[var(--text-secondary)]">{$localizedText.searchResults.noResultsHint}</p>

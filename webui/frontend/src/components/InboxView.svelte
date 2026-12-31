@@ -1,6 +1,7 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
-  import { Button, IconButton, Spinner } from '@monos/ui';
+  import { Button, IconButton } from '@monos/ui';
+  import PageLoader from './PageLoader.svelte';
   import { Bell, Check, CheckCheck, FileText, Folder, MessageSquare } from 'lucide-svelte';
   import {
     cloudNotifications,
@@ -102,6 +103,13 @@
   $: unreadItems = allItems.filter((n) => !n.readAt);
   $: visibleItems = filter === 'unread' ? unreadItems : allItems;
 
+  let readyDispatched = false;
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
+
   async function reload() {
     loading = allItems.length === 0;
     error = '';
@@ -114,6 +122,7 @@
       error = err?.body?.detail || err?.message || 'Failed to load notifications';
     } finally {
       loading = false;
+      emitReady();
     }
   }
 
@@ -210,7 +219,7 @@
   {/if}
 
   {#if loading}
-    <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
+    <PageLoader />
   {:else if visibleItems.length === 0}
     <p class="py-8 text-center text-sm text-[var(--text-tertiary)]" data-testid="inbox-empty">
       {filter === 'unread' ? labels.emptyUnread : labels.emptyAll}

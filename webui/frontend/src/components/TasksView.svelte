@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
-  import { Spinner } from '@monos/ui';
+  import PageLoader from './PageLoader.svelte';
   import { CheckSquare, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { localizedText, locale } from '../lib/strings.js';
@@ -40,6 +40,13 @@
         openChecklists: 'open items',
       };
 
+  let readyDispatched = false;
+  function emitReady() {
+    if (readyDispatched) return;
+    readyDispatched = true;
+    dispatch('ready');
+  }
+
   async function loadTasks() {
     loading = true;
     error = '';
@@ -56,6 +63,7 @@
       error = err?.message || 'Failed to load tasks';
     } finally {
       loading = false;
+      emitReady();
     }
   }
 
@@ -148,7 +156,7 @@
   {/if}
 
   {#if loading}
-    <div class="flex flex-1 items-center justify-center py-8"><Spinner size="md" /></div>
+    <PageLoader />
   {:else if filtered.length === 0}
     <p class="py-8 text-center text-sm text-[var(--text-tertiary)]">{labels.empty}</p>
   {:else}
