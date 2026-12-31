@@ -1520,16 +1520,6 @@
           <div class="flex shrink-0 items-center gap-1">
             <IconButton
               bare
-              data-testid="sidebar-search-btn"
-              on:click={() => dispatch('openQuickSwitcher')}
-              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] hover:text-[var(--text-primary)]"
-              label={$locale === 'ru' ? 'Поиск' : 'Search'}
-              tooltipText={$locale === 'ru' ? `Поиск (${shortcutLabel('Ctrl+O')})` : `Search (${shortcutLabel('Ctrl+O')})`}
-            >
-              <Search size="16" strokeWidth="1.7" aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              bare
               data-testid="tree-new-note"
               on:click={() => dispatch('openCreateNote')}
               class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm transition hover:bg-[var(--bg-secondary)]"
@@ -1778,7 +1768,7 @@
                 class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
               >
                 <svelte:fragment slot="icon">
-                  <Users size="16" strokeWidth="1.7" class="shrink-0 text-[var(--blue)]" aria-hidden="true" />
+                  <Users size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                 </svelte:fragment>
                 <span class="truncate">{$locale === 'ru' ? 'Общие' : 'Shared'}</span>
                 <svelte:fragment slot="trailing">

@@ -14,6 +14,14 @@
   let filter = 'all'; // 'all' | 'overdue' | 'today' | 'upcoming' | 'completed'
 
   $: isRu = $locale === 'ru';
+  function pluralRu(n, one, few, many) {
+    const abs = Math.abs(Number(n) || 0) % 100;
+    const mod10 = abs % 10;
+    if (abs >= 11 && abs <= 19) return many;
+    if (mod10 === 1) return one;
+    if (mod10 >= 2 && mod10 <= 4) return few;
+    return many;
+  }
   $: labels = isRu
     ? {
         title: 'Задачи и сроки',
@@ -25,7 +33,7 @@
         completed: 'Готово',
         openNote: 'Открыть',
         todoBadge: 'Задача',
-        openChecklists: 'открытых пунктов',
+        openItems: (n) => `${n} ${pluralRu(n, 'открытый пункт', 'открытых пункта', 'открытых пунктов')}`,
         emptyFiltered: 'В этом разделе задач нет',
         markComplete: 'Отметить выполненной',
         markIncomplete: 'Снять отметку выполнения',
@@ -44,7 +52,7 @@
         completed: 'Completed',
         openNote: 'Open',
         todoBadge: 'To-Do',
-        openChecklists: 'open items',
+        openItems: (n) => `${n} ${n === 1 ? 'open item' : 'open items'}`,
         emptyFiltered: 'No tasks in this view',
         markComplete: 'Mark complete',
         markIncomplete: 'Mark incomplete',
@@ -140,10 +148,10 @@
     <div>
       <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">{labels.title}</h1>
       <p class="mt-0.5 text-xs text-[var(--text-tertiary)]">
-        {counts.openChecklists} {labels.openChecklists}
+        {labels.openItems(counts.openChecklists)}
       </p>
     </div>
-    <div class="flex max-w-full items-center gap-1 overflow-x-auto rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
+    <div class="flex max-w-full flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1 sm:flex-nowrap" role="tablist">
       {#each [
         { id: 'all', label: labels.all, count: items.length },
         { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
@@ -155,7 +163,7 @@
           type="button"
           role="tab"
           aria-selected={filter === tab.id}
-          class="inline-flex h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 sm:px-2.5 {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = tab.id; }}
         >
           <span>{tab.label}</span>

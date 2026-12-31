@@ -106,6 +106,7 @@
         incoming: 'Доступные мне',
         sharedNotesTitle: 'Отдельные заметки',
         empty: 'Пока нет общих папок',
+        emptyHint: 'Откройте доступ к разделу выше, чтобы редактировать и комментировать заметки вместе',
         emptyNotes: 'В этой папке пока нет заметок',
         emptyPub: 'Опубликованных разделов пока нет',
         revoke: 'Отозвать',
@@ -160,6 +161,7 @@
         incoming: 'Shared with me',
         sharedNotesTitle: 'Individual notes',
         empty: 'No shared folders yet',
+        emptyHint: 'Share a section above to edit and comment on notes together',
         emptyNotes: 'No notes in this folder yet',
         emptyPub: 'No published sections yet',
         revoke: 'Revoke',
@@ -1016,9 +1018,8 @@
   {:else}
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
       <div class="flex items-center justify-between gap-3">
-        <h1 class="flex items-center gap-2 font-serif text-3xl font-semibold text-[var(--text-primary)]">
-          <Users size="24" strokeWidth="1.7" aria-hidden="true" />
-          <span>{labels.title}</span>
+        <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">
+          {labels.title}
         </h1>
         {#if activeShare}
           <Button variant="text" size="sm" on:click={() => { teardownCollab(); navigate('/shared'); }}>
@@ -1108,102 +1109,136 @@
 
         {#if tab === 'collab'}
           <form class="grid grid-cols-1 gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4 sm:grid-cols-[1fr_1.4fr_auto_auto]" on:submit|preventDefault={createShare}>
-            <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={shareFolder} aria-label={labels.folder}>
-              {#each folders as f (f)}<option value={f}>{f}</option>{/each}
-            </select>
+            <FieldControl
+              as="select"
+              variant="boxed"
+              size="md"
+              bind:value={shareFolder}
+              aria-label={labels.folder}
+              options={folders.map((f) => ({ value: f, label: f }))}
+              class="w-full"
+            />
             <FieldControl variant="boxed" size="md" type="email" bind:value={shareEmail} placeholder={labels.email} aria-label={labels.email} class="w-full" />
-            <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={sharePermission} aria-label={labels.permission}>
-              <option value="read">{labels.readOnly}</option>
-              <option value="comment">{labels.commentOnly}</option>
-              <option value="write">{labels.readWrite}</option>
-            </select>
+            <FieldControl
+              as="select"
+              variant="boxed"
+              size="md"
+              bind:value={sharePermission}
+              aria-label={labels.permission}
+              options={[
+                { value: 'read', label: labels.readOnly },
+                { value: 'comment', label: labels.commentOnly },
+                { value: 'write', label: labels.readWrite },
+              ]}
+              class="w-full sm:w-auto"
+            />
             <Button variant="primary" size="md" type="submit" disabled={busy || !shareFolder || !shareEmail} class="justify-self-end font-medium normal-case tracking-normal">{labels.shareBtn}</Button>
           </form>
 
-          <section class="space-y-2">
-            <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.incoming}</h2>
-            {#if incoming.length === 0 && incomingNotes.length === 0}
-              <p class="text-xs text-[var(--text-tertiary)]">{labels.empty}</p>
-            {:else}
-              {#each incoming as s (s.id)}
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openSharedFolder(s)}>
-                    <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                    <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
-                    <span class="text-xs text-[var(--text-tertiary)]">({s.ownerEmail}, {permissionLabel(s.permission)})</span>
-                  </button>
-                  <Button variant="text" size="sm" class="ml-auto shrink-0 font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeShare(s.id)}>{labels.leave}</Button>
-                </div>
-              {/each}
-              {#each incomingNotes as ns (ns.id)}
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openDirectSharedNote(ns)}>
-                    <span class="truncate text-sm font-medium text-[var(--text-primary)]">{ns.noteTitle}</span>
-                    <span class="text-xs text-[var(--text-tertiary)]">({ns.ownerEmail}, {permissionLabel(ns.permission)})</span>
-                  </button>
-                  <Button variant="text" size="sm" class="ml-auto shrink-0 font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeNoteShare(ns.id)}>{labels.leave}</Button>
-                </div>
-              {/each}
+          {#if incoming.length === 0 && incomingNotes.length === 0 && outgoing.length === 0 && outgoingNotes.length === 0}
+            <div class="flex flex-col items-center justify-center gap-2 py-8 text-center" data-testid="shared-empty">
+              <span class="inline-flex h-10 w-10 items-center justify-center rounded-ui bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
+                <Users size="20" strokeWidth="1.7" aria-hidden="true" />
+              </span>
+              <p class="text-sm font-medium text-[var(--text-secondary)]">{labels.empty}</p>
+              <p class="max-w-sm text-xs leading-relaxed text-[var(--text-tertiary)]">{labels.emptyHint}</p>
+            </div>
+          {:else}
+            {#if incoming.length > 0 || incomingNotes.length > 0}
+              <section class="space-y-2">
+                <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.incoming}</h2>
+                {#each incoming as s (s.id)}
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                    <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openSharedFolder(s)}>
+                      <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
+                      <span class="text-xs text-[var(--text-tertiary)]">({s.ownerEmail}, {permissionLabel(s.permission)})</span>
+                    </button>
+                    <Button variant="text" size="sm" class="ml-auto shrink-0 font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeShare(s.id)}>{labels.leave}</Button>
+                  </div>
+                {/each}
+                {#each incomingNotes as ns (ns.id)}
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                    <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openDirectSharedNote(ns)}>
+                      <span class="truncate text-sm font-medium text-[var(--text-primary)]">{ns.noteTitle}</span>
+                      <span class="text-xs text-[var(--text-tertiary)]">({ns.ownerEmail}, {permissionLabel(ns.permission)})</span>
+                    </button>
+                    <Button variant="text" size="sm" class="ml-auto shrink-0 font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeNoteShare(ns.id)}>{labels.leave}</Button>
+                  </div>
+                {/each}
+              </section>
             {/if}
-          </section>
 
-          <section class="space-y-2">
-            <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.outgoing}</h2>
-            {#if outgoing.length === 0 && outgoingNotes.length === 0}
-              <p class="text-xs text-[var(--text-tertiary)]">{labels.empty}</p>
-            {:else}
-              {#each outgoing as s (s.id)}
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openSharedFolder(s)}>
-                    <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-                    <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
-                    <span class="text-xs text-[var(--text-tertiary)]">({s.targetEmail})</span>
-                  </button>
-                  <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-                    <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={s.permission} aria-label={s.targetEmail} on:change={(e) => updateFolderRole(s.id, e.currentTarget.value)}>
-                      <option value="read">{labels.readOnly}</option>
-                      <option value="comment">{labels.commentOnly}</option>
-                      <option value="write">{labels.readWrite}</option>
-                    </select>
-                    <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeShare(s.id)}>
-                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
-                    </Button>
+            {#if outgoing.length > 0 || outgoingNotes.length > 0}
+              <section class="space-y-2">
+                <h2 class="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{labels.outgoing}</h2>
+                {#each outgoing as s (s.id)}
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                    <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openSharedFolder(s)}>
+                      <Folder size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <span class="truncate text-sm font-medium text-[var(--text-primary)]">{s.folderPath}</span>
+                      <span class="text-xs text-[var(--text-tertiary)]">({s.targetEmail})</span>
+                    </button>
+                    <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+                      <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={s.permission} aria-label={s.targetEmail} on:change={(e) => updateFolderRole(s.id, e.currentTarget.value)}>
+                        <option value="read">{labels.readOnly}</option>
+                        <option value="comment">{labels.commentOnly}</option>
+                        <option value="write">{labels.readWrite}</option>
+                      </select>
+                      <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeShare(s.id)}>
+                        <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              {/each}
-              {#each outgoingNotes as ns (ns.id)}
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
-                  <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openDirectSharedNote(ns)}>
-                    <span class="truncate text-sm font-medium text-[var(--text-primary)]">{ns.noteTitle}</span>
-                    <span class="text-xs text-[var(--text-tertiary)]">({ns.targetEmail})</span>
-                  </button>
-                  <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-                    <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={ns.permission} aria-label={ns.targetEmail} on:change={(e) => updateNoteShareRole(ns.noteId, ns.id, e.currentTarget.value)}>
-                      <option value="read">{labels.readOnly}</option>
-                      <option value="comment">{labels.commentOnly}</option>
-                      <option value="write">{labels.readWrite}</option>
-                    </select>
-                    <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeNoteShare(ns.id)}>
-                      <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
-                    </Button>
+                {/each}
+                {#each outgoingNotes as ns (ns.id)}
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] px-4 py-3">
+                    <button type="button" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left max-sm:min-h-11" on:click={() => openDirectSharedNote(ns)}>
+                      <span class="truncate text-sm font-medium text-[var(--text-primary)]">{ns.noteTitle}</span>
+                      <span class="text-xs text-[var(--text-tertiary)]">({ns.targetEmail})</span>
+                    </button>
+                    <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+                      <select class="h-8 max-sm:h-11 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" value={ns.permission} aria-label={ns.targetEmail} on:change={(e) => updateNoteShareRole(ns.noteId, ns.id, e.currentTarget.value)}>
+                        <option value="read">{labels.readOnly}</option>
+                        <option value="comment">{labels.commentOnly}</option>
+                        <option value="write">{labels.readWrite}</option>
+                      </select>
+                      <Button variant="text" size="sm" class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => removeNoteShare(ns.id)}>
+                        <Trash2 size="14" strokeWidth="1.7" class="mr-1" aria-hidden="true" />{labels.revoke}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              {/each}
+                {/each}
+              </section>
             {/if}
-          </section>
+          {/if}
         {:else}
           <form class="space-y-3 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4" on:submit|preventDefault={publishSection} data-testid="publish-section-form">
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={pubFolder} aria-label={labels.folder}>
-                {#each folders as f (f)}<option value={f}>{f}</option>{/each}
-              </select>
+              <FieldControl
+                as="select"
+                variant="boxed"
+                size="md"
+                bind:value={pubFolder}
+                aria-label={labels.folder}
+                options={folders.map((f) => ({ value: f, label: f }))}
+                class="w-full"
+              />
               <FieldControl variant="boxed" size="md" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
               <FieldControl variant="boxed" size="md" type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="w-full" />
               <FieldControl variant="boxed" size="md" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="w-full" />
-              <select class="h-9 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)]" bind:value={pubLang} aria-label={labels.publishLang}>
-                <option value="ru">Русский</option>
-                <option value="en">English</option>
-              </select>
+              <FieldControl
+                as="select"
+                variant="boxed"
+                size="md"
+                bind:value={pubLang}
+                aria-label={labels.publishLang}
+                options={[
+                  { value: 'ru', label: 'Русский' },
+                  { value: 'en', label: 'English' },
+                ]}
+                class="w-full"
+              />
               <FieldControl variant="boxed" size="md" type="text" bind:value={pubCustomDomain} placeholder={labels.publishDomain} class="w-full" />
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3">

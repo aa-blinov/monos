@@ -151,7 +151,22 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
   $: isDashboardRoute = routePath === '/';
   $: isNoteOpen = routePath.startsWith('/notes/');
   $: isSharedNoteOpen = /^\/shared\/(?:note\/[^/]+|[^/]+\/[^/]+)\/?$/.test(routePath.split(/[?#]/)[0]);
-  $: showHeaderBack = !isDashboardRoute;
+  $: showHeaderBack = !isDashboardRoute && (localMode || isMobile || !$sidebarOpen || routePath.startsWith('/shared/'));
+  $: headerSectionTitle = (() => {
+    if (localMode || isDashboardRoute) return '';
+    if (routePath === '/tasks') return $localizedText.sidebar?.tasks || '';
+    if (routePath === '/inbox') return $localizedText.sidebar?.inbox || '';
+    if (routePath === '/shared' || routePath.startsWith('/shared/')) return $localizedText.sidebar?.shared || '';
+    if (routePath === '/settings') return $localizedText.sidebar?.settings || '';
+    if (routePath === '/help') return $localizedText.help?.title || '';
+    if (routePath === '/map') return $localizedText.map?.title || '';
+    if (routePath === '/favorites') return $localizedText.favorites?.title || '';
+    if (routePath === '/attachments') return $localizedText.attachments?.title || '';
+    if (routePath === '/properties') return $localizedText.properties?.title || '';
+    if (routePath === '/templates') return $localizedText.sidebar?.templates || '';
+    if (routePath === '/trash') return $localizedText.sidebar?.trash || '';
+    return '';
+  })();
   $: sidebarShowsAccountMenu = !localMode && caps.tree && !isMobile && $sidebarOpen;
   // Which place behind the sidebar's Library row the open screen is, and whether it is the settings screen. The foot
   // marks both: without a mark the row looked the same on the board and inside the trash, and the place one had just
@@ -1804,6 +1819,8 @@ import { DEFAULT_SYNC_MINUTES, backgroundEvent, normalizeSyncMinutes, setAutoSyn
           on:createQuickNote={createQuickNoteFromHeader}
           showBack={showHeaderBack}
           showSearch={isDashboardRoute && caps.search}
+          title={headerSectionTitle}
+          onOpenQuickSearch={!isDashboardRoute && !localMode && caps.search ? () => openCommandPalette('notes') : null}
           sidebarOpen={$sidebarOpen}
           showCloudAccount={!sidebarShowsAccountMenu}
           newFolderInHeader={isDashboardRoute && isPhone && caps.tree && localMode}

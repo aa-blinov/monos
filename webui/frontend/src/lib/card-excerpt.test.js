@@ -19,10 +19,13 @@ test('cardExcerpt: ссылки, выделение и картинки чита
   assert.equal(cardExcerpt('snake_case_name stays'), 'snake_case_name stays');
 });
 
-test('cardExcerpt: длинный текст обрезается многоточием', () => {
+test('cardExcerpt: длинный текст обрезается многоточием без двойных точек', () => {
   const result = cardExcerpt('слово '.repeat(100), 40);
   assert.ok(result.length <= 40);
   assert.ok(result.endsWith('…'));
+  const dotted = cardExcerpt('Первое предложение. Второе предложение.', 20);
+  assert.equal(dotted.endsWith('.…'), false);
+  assert.ok(dotted.endsWith('…'));
 });
 
 test('cardExcerpt: убирает первый заголовок, если он повторяет имя карточки', () => {

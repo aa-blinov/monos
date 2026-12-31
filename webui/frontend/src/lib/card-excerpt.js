@@ -80,5 +80,5 @@ export function cardExcerpt(markdown, maxLength = 240, title = '') {
       if (rest) out = rest;
     }
   }
-  return out.length > maxLength ? `${out.slice(0, maxLength - 1).trimEnd()}…` : out;
+  return out.length > maxLength ? `${out.slice(0, maxLength - 1).trimEnd().replace(/[.,;:–-]+$/, '')}…` : out;
 }

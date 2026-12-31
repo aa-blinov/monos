@@ -236,7 +236,7 @@ const cloudRu = [
     title: 'Начало',
     summary: 'Monos Cloud хранит ваши заметки в личном облачном хранилище. Открывайте их с компьютера, планшета или телефона через один аккаунт.',
     items: [
-      { id: 'first-note', title: 'Первая заметка', body: 'Пока заметок нет, на доске экран «С чего начать». Нажмите «Новая заметка» на доске, кнопку «+» в верхнем ряду на телефоне или «+ Заметка» в строке фильтров на компьютере.\n\nСохранять вручную не нужно: заметка сохраняется сама, пока вы пишете.' },
+      { id: 'first-note', title: 'Первая заметка', body: 'Пока заметок нет, на доске экран «С чего начать». Нажмите «Новая заметка» на доске, кнопку «+ Заметка» внизу на телефоне или «+ Заметка» в строке фильтров на компьютере.\n\nСохранять вручную не нужно: заметка сохраняется сама, пока вы пишете.' },
       { id: 'where-notes', title: 'Где хранятся заметки', body: 'Заметки и вложения лежат в вашем личном облачном хранилище, привязанном к аккаунту. Каждая заметка остаётся обычным Markdown с шапкой свойств.\n\nЕсли хотите забрать копию к себе или перенести заметки в настольную версию, скачайте архив в **Настройки → Данные → Экспорт ZIP архива**.' },
       { id: 'layout', title: 'Как устроено окно', body: '- **Слева**: боковая панель с меню аккаунта (настройки, входящие, выход), поиском, кнопкой новой заметки, быстрыми разделами («Главная», «Входящие», «Задачи», «Общие»), закреплёнными, деревом папок и «Библиотекой». **⌘B** или **[** скрывает и открывает её.\n- **В центре**: доска с карточками заметок или открытый редактор со свойствами под заголовком.\n- **В шапке заметки**: хлебные крошки папки, статус сохранения, комментарии, структура и меню «…».\n- **⌘K**: палитра команд для быстрого перехода к любому разделу и заметке.' },
     ],
@@ -314,7 +314,7 @@ const cloudEn = [
     title: 'Getting started',
     summary: 'Monos Cloud keeps your notes in your personal cloud vault. Open them on desktop, tablet, or phone with one account.',
     items: [
-      { id: 'first-note', title: 'First note', body: 'When the vault is empty, the board shows a starting screen. Press "New note" on the board, "+" in the phone header, or "+ Note" in the desktop toolbar.\n\nNo manual saving is needed: notes save automatically as you write.' },
+      { id: 'first-note', title: 'First note', body: 'When the vault is empty, the board shows a starting screen. Press "New note" on the board, the "+ Note" button at the bottom on phones, or "+ Note" in the desktop toolbar.\n\nNo manual saving is needed: notes save automatically as you write.' },
       { id: 'where-notes', title: 'Where notes live', body: 'Notes and attachments live in your personal cloud vault tied to your account. Every note stays plain Markdown with frontmatter properties.\n\nTo keep a local copy or move notes to desktop Monos, export an archive from **Settings → Data → Export ZIP archive**.' },
       { id: 'layout', title: 'Around the window', body: '- **Left**: sidebar with the account menu (settings, inbox, log out), search, new note button, quick links (Home, Inbox, Tasks, Shared), pinned notes, folder tree, and Library. **⌘B** or **[** toggles it.\n- **Center**: the note board or the open editor with inline properties under the title.\n- **Note header**: folder breadcrumb, save status, comments, outline, and the "…" menu.\n- **⌘K**: command palette to jump to any screen or note.' },
     ],

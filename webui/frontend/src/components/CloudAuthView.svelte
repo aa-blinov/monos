@@ -247,7 +247,7 @@
 </script>
 
 <div class="flex min-h-full flex-1 flex-col bg-canvas text-ink">
-  <div class="{unverifiedUser ? 'py-4 sm:py-8' : 'safe-auth-shell'} monos-calm mx-auto flex w-full max-w-md flex-1 flex-col px-6 sm:justify-center sm:px-4" data-testid="cloud-auth-column">
+  <div class="{unverifiedUser ? 'py-4 sm:py-8' : 'safe-auth-shell'} monos-calm mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 sm:px-4" data-testid="cloud-auth-column">
     <div class="mb-6 flex items-center justify-between gap-3 sm:mb-4" data-testid="cloud-auth-header">
       <div class="flex items-center gap-3">
         <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} alt="" data-testid="cloud-auth-brand-mark" class="h-11 w-11 shrink-0 object-contain sm:h-16 sm:w-16" aria-hidden="true" />
@@ -284,7 +284,7 @@
       </div>
     </div>
 
-    <Card padding="none" bare class="flex flex-1 flex-col gap-6 rounded-ui sm:flex-none sm:border sm:border-[var(--monos-card-border)] sm:bg-[var(--monos-card-bg)] sm:p-6 sm:[box-shadow:var(--monos-card-shadow)]">
+    <Card padding="none" bare class="monos-auth-fields flex flex-col gap-6 rounded-ui sm:border sm:border-[var(--monos-card-border)] sm:bg-[var(--monos-card-bg)] sm:p-6 sm:[box-shadow:var(--monos-card-shadow)]">
       {#if initialError}
         <div class="space-y-3">
           <Notice tone="danger">{cloudErrorText(initialError, $localizedText)}</Notice>
@@ -295,7 +295,7 @@
       {/if}
 
       {#if view === 'login'}
-        <form data-testid="cloud-login-form" class="flex flex-1 flex-col gap-6 sm:flex-none" on:submit|preventDefault={submitLogin}>
+        <form data-testid="cloud-login-form" class="flex flex-col gap-6" on:submit|preventDefault={submitLogin}>
           <div class="space-y-4">
             <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.login.title}</h1>
             <TextField
@@ -308,33 +308,33 @@
               disabled={busy}
               autocomplete="username"
             />
-            <PasswordField
-              id="cloud-login-password"
-              variant="boxed"
-              size="md"
-              label={$localizedText.cloud.login.password}
-              showLabel={$localizedText.cloud.showPassword}
-              bind:value={password}
-              disabled={busy}
-              autocomplete="current-password"
-            />
+            <div class="space-y-1.5">
+              <PasswordField
+                id="cloud-login-password"
+                variant="boxed"
+                size="md"
+                label={$localizedText.cloud.login.password}
+                showLabel={$localizedText.cloud.showPassword}
+                bind:value={password}
+                disabled={busy}
+                autocomplete="current-password"
+              />
+              <div class="flex justify-end text-xs">
+                <Link href="/recovery" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/recovery'); }}>{$localizedText.cloud.login.recovery}</Link>
+              </div>
+            </div>
             {#if error}
               <Notice tone="danger">{error}</Notice>
             {/if}
           </div>
-          <div class="mt-auto flex flex-col gap-3 pt-6 sm:mt-0 sm:pt-0" data-testid="cloud-login-actions">
-            <div class="flex flex-col gap-1 sm:gap-3">
-              <div class="flex justify-end text-xs">
-                <Link href="/recovery" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/recovery'); }}>{$localizedText.cloud.login.recovery}</Link>
-              </div>
-              <nav class="flex flex-col items-end gap-1 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
-                <Link href="/invite" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
-                <Link href="/verify" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.login.verify}</Link>
-                {#if !import.meta.env.PROD}
-                  <Link href="/bootstrap" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/bootstrap'); }}>{$localizedText.cloud.login.bootstrapOwner}</Link>
-                {/if}
-              </nav>
-            </div>
+          <div class="flex flex-col gap-3" data-testid="cloud-login-actions">
+            <nav class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
+              <Link href="/invite" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
+              <Link href="/verify" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.login.verify}</Link>
+              {#if !import.meta.env.PROD}
+                <Link href="/bootstrap" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/bootstrap'); }}>{$localizedText.cloud.login.bootstrapOwner}</Link>
+              {/if}
+            </nav>
             <Separator />
             <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
           </div>

@@ -26,14 +26,14 @@ export const MONOS_PALETTES = {
     light: {
       bg: '#fbf8f1', surface: '#f4efe3', surface2: '#ebe4d4',
       ink: '#2e2925', inkSoft: '#544b43', inkFaint: '#6b6057', inkMuted: '#968a7e', line: '#d6ccbc',
-      accent: '#2e6f73', danger: '#c2362a', warning: '#c85a17', success: '#627a24', info: '#477b59',
-      accentText: '#235a5e', dangerText: '#9e251b', warningText: '#8c3c0c', successText: '#495c19', infoText: '#315d41',
+      accent: '#a64d1b', danger: '#c2362a', warning: '#c85a17', success: '#627a24', info: '#477b59',
+      accentText: '#7d360d', dangerText: '#9e251b', warningText: '#8c3c0c', successText: '#495c19', infoText: '#315d41',
     },
     dark: {
       bg: '#1e1c1a', surface: '#282522', surface2: '#34302c',
       ink: '#ebe4d6', inkSoft: '#c5bcac', inkFaint: '#aba191', inkMuted: '#7f7568', line: '#453f39',
-      accent: '#7fb3ad', danger: '#eb6c60', warning: '#f09448', success: '#a6ba58', info: '#83be8d',
-      accentText: '#98c7c1', dangerText: '#f7958b', warningText: '#f7ad6e', successText: '#b8cb6d', infoText: '#9ad0a3',
+      accent: '#e09356', danger: '#eb6c60', warning: '#f09448', success: '#a6ba58', info: '#83be8d',
+      accentText: '#f0b17d', dangerText: '#f7958b', warningText: '#f7ad6e', successText: '#b8cb6d', infoText: '#9ad0a3',
     },
   },
   canvas: {

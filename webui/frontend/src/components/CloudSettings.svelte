@@ -1097,6 +1097,7 @@
         >
           <SelectField
             id="cloud-pref-locale"
+            variant="boxed"
             label={$localizedText.settings.interfaceLanguage}
             options={localeSelectOptions}
             value={$locale}
@@ -1157,6 +1158,7 @@
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
               <SelectField
                 id="cloud-pref-font"
+                variant="boxed"
                 label={$localizedText.settings.font}
                 options={fontSelectOptions}
                 value={$fontFamily}
@@ -1164,6 +1166,7 @@
               />
               <SelectField
                 id="cloud-pref-size"
+                variant="boxed"
                 label={$localizedText.settings.size}
                 hint={$localizedText.settings.sizeHint}
                 options={fontSizeSelectOptions}
@@ -1172,6 +1175,7 @@
               />
               <SelectField
                 id="cloud-pref-editor-size"
+                variant="boxed"
                 label={$localizedText.settings.fontSize}
                 hint={$localizedText.settings.fontSizeHint}
                 options={editorFontSizeSelectOptions}
@@ -1195,6 +1199,7 @@
                 <div class="grid grid-cols-1 gap-4 pb-2 pt-2 sm:grid-cols-2 sm:gap-6">
                   <SelectField
                     id="cloud-pref-tabs"
+                    variant="boxed"
                     label={$localizedText.settings.tabsToSpaces}
                     options={tabsSelectOptions}
                     value={$tabsToSpaces}
@@ -1202,6 +1207,7 @@
                   />
                   <SelectField
                     id="cloud-pref-note-mode"
+                    variant="boxed"
                     label={$localizedText.settings.noteMode}
                     options={noteModeSelectOptions}
                     value={$noteMode}
@@ -1209,6 +1215,7 @@
                   />
                   <SelectField
                     id="cloud-pref-content-width"
+                    variant="boxed"
                     label={$localizedText.richEditor.contentWidth}
                     options={contentWidthSelectOptions}
                     value={$contentWidth}
@@ -1216,6 +1223,7 @@
                   />
                   <SelectField
                     id="cloud-pref-line-height"
+                    variant="boxed"
                     label={$localizedText.richEditor.lineHeight}
                     options={lineHeightSelectOptions}
                     value={$lineHeight}

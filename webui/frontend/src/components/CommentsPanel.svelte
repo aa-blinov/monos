@@ -296,11 +296,11 @@
 
 <svelte:window on:keydown={handleKeydown} />
 <aside
-  class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-l-0 max-md:pt-[var(--safe-top)] max-md:pb-[var(--safe-bottom)]"
+  class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--monos-hairline)] bg-[var(--bg-primary)] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-l-0 max-md:pt-[var(--safe-top)] max-md:pb-[var(--safe-bottom)]"
   data-testid="comments-panel"
   aria-label={labels.title}
 >
-  <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4">
+  <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--monos-hairline)] px-4">
     <h2 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
       <MessageSquare size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
       <span>{labels.title}</span>
@@ -313,25 +313,27 @@
     </IconButton>
   </div>
 
-  <div class="shrink-0 border-b border-[var(--border-subtle)] px-4 py-2.5">
+  <div class="shrink-0 border-b border-[var(--monos-hairline)] px-4 py-2.5">
     <div class="grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
       <button
         type="button"
         role="tab"
         aria-selected={filter === 'open'}
-        class="inline-flex h-9 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'open' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'open' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         on:click={() => { filter = 'open'; }}
       >
-        {labels.openTab} ({openRoots.length})
+        <span>{labels.openTab}</span>
+        <span class="tabular-nums text-[var(--text-tertiary)]">{openRoots.length}</span>
       </button>
       <button
         type="button"
         role="tab"
         aria-selected={filter === 'resolved'}
-        class="inline-flex h-9 items-center justify-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'resolved' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'resolved' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         on:click={() => { filter = 'resolved'; }}
       >
-        {labels.resolvedTab} ({resolvedRoots.length})
+        <span>{labels.resolvedTab}</span>
+        <span class="tabular-nums text-[var(--text-tertiary)]">{resolvedRoots.length}</span>
       </button>
     </div>
   </div>

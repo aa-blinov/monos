@@ -3,6 +3,8 @@ import express from 'express';
 import { CloudError } from '../errors.js';
 import { extractAttachmentRefs } from './links.js';
 import {
+  MONOS_BRAND_SVG,
+  THEME_TOGGLE_ICONS,
   extractPlainExcerpt,
   markdownToSafeHtml,
   renderMetaBar,
@@ -41,6 +43,7 @@ const PUBLIC_STRINGS = {
     protectedNote: 'Заметка защищена паролем',
     enterPassword: 'Введите пароль, чтобы открыть ссылку',
     passwordPlaceholder: 'Пароль',
+    passwordInputPlaceholder: 'Введите пароль',
     open: 'Открыть',
     wrongPassword: 'Неверный пароль',
     tooManyAttempts: 'Слишком много попыток. Подождите минуту',
@@ -68,6 +71,7 @@ const PUBLIC_STRINGS = {
     protectedNote: 'Protected note',
     enterPassword: 'Enter the password to open this link',
     passwordPlaceholder: 'Password',
+    passwordInputPlaceholder: 'Enter password',
     open: 'Open',
     wrongPassword: 'Incorrect password',
     tooManyAttempts: 'Too many attempts. Please wait a minute',
@@ -167,15 +171,19 @@ function passwordPageHtml(actionUrl, { lang = 'ru', isSection = false, errorMess
   const err = errorMessage ? `<p class="pub-error" role="alert">${escapeHtml(errorMessage)}</p>` : '';
   return wrapDocument(
     title,
-    `<form class="pub-card" method="POST" action="${escapeHtml(actionUrl)}">
-      <h1>${escapeHtml(title)}</h1>
-      <p>${escapeHtml(t.enterPassword)}</p>
-      ${err}
-      <label for="share-password">${escapeHtml(t.passwordPlaceholder)}</label>
-      <input id="share-password" type="password" name="password" autofocus required placeholder="${escapeHtml(t.passwordPlaceholder)}" autocomplete="current-password">
-      <button type="submit">${escapeHtml(t.open)}</button>
-    </form>`,
+    `<div class="pub-center-shell">
+      <div class="pub-card-brand">${MONOS_BRAND_SVG}<span>Monos</span></div>
+      <form class="pub-card" method="POST" action="${escapeHtml(actionUrl)}">
+        <h1>${escapeHtml(title)}</h1>
+        <p>${escapeHtml(t.enterPassword)}</p>
+        ${err}
+        <label for="share-password">${escapeHtml(t.passwordPlaceholder)}</label>
+        <input id="share-password" type="password" name="password" autofocus required placeholder="${escapeHtml(t.passwordInputPlaceholder)}" autocomplete="current-password">
+        <button type="submit">${escapeHtml(t.open)}</button>
+      </form>
+    </div>`,
     {
+      rawLayout: true,
       lang,
       meta: { title, type: 'website' },
     },
@@ -189,8 +197,11 @@ function renderNotFoundHtml(heading, { lang = 'ru', backHref = '', backLabel = '
     : '';
   return wrapDocument(
     t.notFoundTitle,
-    `<div class="pub-card"><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(t.invalidLink)}</p>${backLink}</div>`,
-    { lang },
+    `<div class="pub-center-shell">
+      <div class="pub-card-brand">${MONOS_BRAND_SVG}<span>Monos</span></div>
+      <div class="pub-card"><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(t.invalidLink)}</p>${backLink}</div>
+    </div>`,
+    { rawLayout: true, lang },
   );
 }
 
@@ -286,8 +297,9 @@ const SITE_CSS = `
   .site-shell { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); min-height: 100vh; }
   .site-nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: var(--pub-surface); border-right: 1px solid var(--pub-border); padding: 1.25rem 1rem; font-family: var(--pub-font-sans); font-size: 0.9rem; display: flex; flex-direction: column; gap: 0.85rem; }
   .site-nav-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-  .site-brand { font-family: var(--pub-font-serif); font-size: 1.1rem; font-weight: 700; margin: 0; color: var(--pub-text-strong); text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .site-search { display: flex; gap: 0.35rem; }
+  .site-brand { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--pub-font-sans); font-size: 1rem; font-weight: 700; letter-spacing: -0.025em; margin: 0; color: var(--pub-text-strong); text-decoration: none; min-width: 0; }
+  .site-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-search { display: flex; gap: 0.5rem; }
   .site-search input { flex: 1; min-width: 0; min-height: 2.25rem; box-sizing: border-box; padding: 0.35rem 0.6rem; font-size: 0.85rem; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text); }
   .site-search button { min-height: 2.25rem; padding: 0.35rem 0.65rem; font-size: 0.82rem; font-weight: 500; border-radius: 6px; border: 1px solid var(--pub-border); background: var(--pub-bg); color: var(--pub-text-strong); cursor: pointer; }
   .site-search button:hover { background: var(--pub-surface-hover); }
@@ -485,8 +497,8 @@ function createSharedHelpers({ vaultRepo, objects, config, clock }) {
     const shell = `<div class="site-shell">
       <nav class="site-nav" aria-label="${escapeHtml(siteTitle)}">
         <div class="site-nav-head">
-          <a class="site-brand" href="${escapeHtml(homeHref)}">${escapeHtml(siteTitle)}</a>
-          <label class="pub-theme-label" for="monos-theme-toggle">${escapeHtml(t.theme)}</label>
+          <a class="site-brand" href="${escapeHtml(homeHref)}">${MONOS_BRAND_SVG}<span>${escapeHtml(siteTitle)}</span></a>
+          <label class="pub-theme-label" for="monos-theme-toggle" title="${escapeHtml(t.theme)}" aria-label="${escapeHtml(t.theme)}">${THEME_TOGGLE_ICONS}<span class="sr-only">${escapeHtml(t.theme)}</span></label>
         </div>
         <form class="site-search" method="GET" action="${escapeHtml(homeHref)}">
           <input type="search" name="q" value="${escapeHtml(cleanQuery)}" placeholder="${escapeHtml(t.searchPlaceholder)}" aria-label="${escapeHtml(t.searchPlaceholder)}">

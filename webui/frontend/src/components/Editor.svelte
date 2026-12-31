@@ -2127,8 +2127,8 @@
   const NEUTRAL_PAGE = '--note-page-bg: var(--bg-primary); --note-page-panel: var(--bg-primary); --note-page-border: var(--border-subtle);';
   // The Structure column or Comments drawer sits beside the text but not beside the header: the header leaves the same room, so the
   // title and the text are centred on one axis.
-  $: outlineInset = wideWindow && !focusMode && !inConflict
-    ? (commentsOpen && showCommentsButton ? '20rem' : (outlineColumnShown ? `min(${$outlineWidth}px, 45vw)` : '0px'))
+  $: outlineInset = wideWindow && !focusMode && !inConflict && outlineColumnShown && !commentsOpen
+    ? `min(${$outlineWidth}px, 45vw)`
     : '0px';
   $: noteSurfaceStyle = `--outline-inset: ${outlineInset}; ${surfaceStyle}`;
   $: surfaceStyle = focusMode
@@ -2153,12 +2153,13 @@
 <svelte:window on:pointerdown={closePopoversOnPress} on:keydown={closePopoversOnEscape} on:keydown={handleKeydown} />
 
 <div
-  class="h-full flex flex-col bg-[var(--note-page-bg)] overflow-hidden relative min-h-0"
+  class="h-full flex bg-[var(--note-page-bg)] overflow-hidden relative min-h-0"
   style={noteSurfaceStyle}
   data-testid="editor-shell"
   role="region"
   aria-label={$localizedText.settings.editor}
 >
+<div class="flex min-w-0 flex-1 flex-col overflow-hidden relative min-h-0">
   <EditorHeader
     bind:editedTitle
     currentFile={visibleFile}
@@ -2555,33 +2556,6 @@
       </div>
       <!-- No outline over a conflict: the merge markers would read as Markdown headings and list both
            versions of a title as if they were the note's structure. -->
-      {#if !focusMode && !inConflict && commentsOpen && showCommentsButton}
-        <CommentsPanel
-          noteId={activeCloudNoteId}
-          canWrite={true}
-          selectedQuote={commentsQuote}
-          {highlightCommentId}
-          refreshTick={commentsRefreshTick}
-          on:count={(e) => { commentsCount = e.detail; }}
-          on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
-          on:jumpQuote={(e) => {
-            if (rawMode || splitMode) {
-              const rawEl = document.querySelector('[data-testid="raw-source"]');
-              const needle = String(e.detail || '').trim();
-              if (rawEl && needle) {
-                const idx = editedContent.toLowerCase().indexOf(needle.toLowerCase());
-                if (idx >= 0) {
-                  rawEl.focus();
-                  rawEl.setSelectionRange(idx, idx + needle.length);
-                }
-              }
-            } else {
-              richEditor?.findText?.(e.detail);
-            }
-          }}
-          onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
-        />
-      {/if}
       {#if !focusMode && !inConflict && !commentsOpen}
         <OutlinePanel
           content={editedContent}
@@ -2890,6 +2864,34 @@
       {/if}
     </footer>
   {/if}
+</div>
+{#if displayedFile && !displayedFile.isDir && !focusMode && !inConflict && commentsOpen && showCommentsButton}
+  <CommentsPanel
+    noteId={activeCloudNoteId}
+    canWrite={true}
+    selectedQuote={commentsQuote}
+    {highlightCommentId}
+    refreshTick={commentsRefreshTick}
+    on:count={(e) => { commentsCount = e.detail; }}
+    on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
+    on:jumpQuote={(e) => {
+      if (rawMode || splitMode) {
+        const rawEl = document.querySelector('[data-testid="raw-source"]');
+        const needle = String(e.detail || '').trim();
+        if (rawEl && needle) {
+          const idx = editedContent.toLowerCase().indexOf(needle.toLowerCase());
+          if (idx >= 0) {
+            rawEl.focus();
+            rawEl.setSelectionRange(idx, idx + needle.length);
+          }
+        }
+      } else {
+        richEditor?.findText?.(e.detail);
+      }
+    }}
+    onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
+  />
+{/if}
 </div>
 
 

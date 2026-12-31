@@ -7,7 +7,6 @@
    * the page. Both stay in sight while the page scrolls.
    */
   import { createEventDispatcher, onMount } from 'svelte';
-  import { Button } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
 
   /** @type {Array<{ id: string, label: string }>} */
@@ -36,17 +35,17 @@
   aria-label={$localizedText.settings.navLabel}
   data-testid="settings-nav"
   bind:this={navEl}
-  class="sticky -top-4 z-10 -mx-4 mb-6 flex flex-wrap gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-4 pb-2 pt-6 sm:-top-6 sm:pt-8 lg:top-8 lg:mx-0 lg:mb-0 lg:flex-col lg:flex-nowrap lg:self-start lg:border-0 lg:bg-transparent lg:p-0"
+  class="sticky -top-4 z-10 -mx-4 mb-6 flex flex-wrap gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-4 pb-2 pt-6 sm:-top-6 sm:pt-8 lg:top-6 lg:mx-0 lg:mb-0 lg:flex-col lg:flex-nowrap lg:self-start lg:border-0 lg:bg-transparent lg:p-0"
 >
   {#each items as item (item.id)}
-    <Button variant="text" size="sm"
+    <button
       type="button"
       aria-current={active === item.id ? 'true' : undefined}
       data-nav-id={item.id}
       on:click={() => dispatch('go', item.id)}
-      class="shrink-0 justify-start rounded-ui border-0 px-3 py-2 text-left text-sm font-medium normal-case tracking-normal transition {active === item.id
+      class="inline-flex shrink-0 items-center justify-start rounded-ui border-0 px-2.5 py-1.5 text-left text-xs font-medium normal-case tracking-normal transition max-sm:min-h-10 sm:px-3 sm:py-2 sm:text-sm {active === item.id
         ? 'bg-[color-mix(in_srgb,var(--ui-accent)_14%,transparent)] font-semibold text-[var(--text-primary)]'
         : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)]'}"
-    >{item.label}</Button>
+    >{item.label}</button>
   {/each}
 </nav>

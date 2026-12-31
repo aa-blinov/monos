@@ -32,6 +32,7 @@
         markRead: 'Отметить прочитанным',
         emptyUnread: 'Непрочитанных уведомлений нет',
         emptyAll: 'Пока нет уведомлений',
+        emptyHint: 'Здесь появляются упоминания @email, ответы на комментарии и открытые для вас разделы',
         someone: 'Пользователь',
         mention: (actor, title) => `${actor} упомянул вас${title ? ` в «${title}»` : ''}`,
         reply: (actor, title) => `${actor} оставил комментарий${title ? ` в «${title}»` : ''}`,
@@ -51,6 +52,7 @@
         markRead: 'Mark as read',
         emptyUnread: 'No unread notifications',
         emptyAll: 'No notifications yet',
+        emptyHint: 'Mentions, comment replies, and sections shared with you appear here',
         someone: 'Someone',
         mention: (actor, title) => `${actor} mentioned you${title ? ` in "${title}"` : ''}`,
         reply: (actor, title) => `${actor} commented${title ? ` in "${title}"` : ''}`,
@@ -185,9 +187,8 @@
   <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8">
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="flex items-center gap-2 font-serif text-3xl font-semibold text-[var(--text-primary)]">
-      <Bell size="24" strokeWidth="1.7" aria-hidden="true" />
-      <span>{labels.title}</span>
+    <h1 class="font-serif text-3xl font-semibold text-[var(--text-primary)]">
+      {labels.title}
     </h1>
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
       {#if $cloudUnreadCount > 0 && !isPhone}
@@ -202,20 +203,22 @@
           role="tab"
           aria-selected={filter === 'unread'}
           data-testid="inbox-tab-unread"
-          class="inline-flex h-9 items-center justify-center rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'unread' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'unread' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = 'unread'; }}
         >
-          {labels.unreadTab} ({$cloudUnreadCount})
+          <span>{labels.unreadTab}</span>
+          <span class="tabular-nums text-[var(--text-tertiary)]">{$cloudUnreadCount}</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={filter === 'all'}
           data-testid="inbox-tab-all"
-          class="inline-flex h-9 items-center justify-center rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'all' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'all' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
           on:click={() => { filter = 'all'; }}
         >
-          {labels.allTab} ({allItems.length})
+          <span>{labels.allTab}</span>
+          <span class="tabular-nums text-[var(--text-tertiary)]">{allItems.length}</span>
         </button>
       </div>
     </div>
@@ -228,9 +231,15 @@
   {#if loading}
     <PageLoader />
   {:else if visibleItems.length === 0}
-    <p class="py-8 text-center text-sm text-[var(--text-tertiary)]" data-testid="inbox-empty">
-      {filter === 'unread' ? labels.emptyUnread : labels.emptyAll}
-    </p>
+    <div class="flex flex-col items-center justify-center gap-2 py-8 text-center" data-testid="inbox-empty">
+      <span class="inline-flex h-10 w-10 items-center justify-center rounded-ui bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
+        <Bell size="20" strokeWidth="1.7" aria-hidden="true" />
+      </span>
+      <p class="text-sm font-medium text-[var(--text-secondary)]">
+        {filter === 'unread' ? labels.emptyUnread : labels.emptyAll}
+      </p>
+      <p class="max-w-sm text-xs leading-relaxed text-[var(--text-tertiary)]">{labels.emptyHint}</p>
+    </div>
   {:else}
     <div class="space-y-2">
       {#each visibleItems as item (item.id)}

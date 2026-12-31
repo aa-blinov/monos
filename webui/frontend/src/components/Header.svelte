@@ -9,7 +9,7 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
-  import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, PanelLeft, Plus } from 'lucide-svelte';
+  import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, PanelLeft, Plus, Search } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
 
@@ -26,6 +26,8 @@
 
   export let showBack = false;
   export let showSearch = true;
+  export let title = '';
+  export let onOpenQuickSearch = null;
   export let sidebarOpen = false;
   export let showCloudAccount = true;
   // The way to write, in the one bar a phone always shows: a floating button over the cards covered what it was
@@ -241,6 +243,20 @@
   </div>
   {:else}
   <div class="flex-1"></div>
+  {/if}
+{:else if isCloud && title}
+  <span class="ml-1 min-w-0 flex-1 truncate text-sm font-medium text-[var(--text-secondary)]" data-testid="header-section-title">{title}</span>
+  {#if caps.search && onOpenQuickSearch}
+    <button
+      type="button"
+      data-testid="header-quick-search"
+      on:click={onOpenQuickSearch}
+      class="hidden h-8 shrink-0 items-center gap-2 rounded-ui border border-[var(--monos-hairline)] bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] px-2.5 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] md:inline-flex"
+    >
+      <Search size="14" strokeWidth="1.7" aria-hidden="true" />
+      <span>{$localizedText.header.search}</span>
+      <span class="rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] px-1.5 py-0.5 font-mono text-[length:var(--text-whisper)] leading-none text-[var(--text-tertiary)]">{searchShortcut}</span>
+    </button>
   {/if}
 {:else}
   <div class="flex-1"></div>

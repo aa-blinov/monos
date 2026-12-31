@@ -104,8 +104,8 @@
     ? `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 11%, transparent); --note-glow: color-mix(in srgb, ${accent} 16%, transparent);`
     : `--note-accent: ${accent};`;
   $: cardClass = compact
-    ? 'note-card group relative flex min-h-36 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))]'
-    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))] sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-lg sm:hover:shadow-black/5';
+    ? 'note-card group relative flex min-h-28 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))]'
+    : 'note-card group relative flex h-44 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition hover:border-[color-mix(in_srgb,var(--monos-cta)_50%,var(--monos-card-border))] sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-lg sm:hover:shadow-black/5';
 </script>
 
 <div
@@ -154,7 +154,7 @@
     </span>
   {/if}
 
-  <span class="relative mt-2 block shrink-0 font-note-body {compact ? 'compact-excerpt text-xs leading-relaxed' : 'desktop-excerpt text-sm leading-relaxed'} text-[var(--text-secondary)] break-anywhere">
+  <span class="relative mt-2 block shrink-0 font-note-body {compact ? 'compact-excerpt text-xs leading-relaxed' : `${visibleTags.length === 0 ? 'desktop-excerpt-expanded' : 'desktop-excerpt'} text-sm leading-relaxed`} text-[var(--text-secondary)] break-anywhere">
     {#if inConflict}
       <span data-testid="card-conflict-excerpt"><span class="font-bold uppercase text-[var(--red-text)] tracking-[0.12em]">{$localizedText.app.board.conflict}</span> {$localizedText.app.board.conflictHint}</span>
     {:else if note?.locked === true}
@@ -198,21 +198,21 @@
       {/if}
     </span>
   {:else if !compact}
-    <span class="relative mt-auto flex min-w-0 shrink-0 flex-col gap-2.5 pt-3">
-      <span class="flex h-6 min-w-0 flex-wrap gap-1.5 overflow-hidden">
+    <span class="relative mt-auto flex min-w-0 shrink-0 flex-col gap-2 pt-3">
       {#if visibleTags.length > 0}
-        {#each visibleTags as tag}
-          <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
-            #{tag}
-          </span>
-        {/each}
-        {#if hiddenTagCount > 0}
-          <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
-            +{hiddenTagCount}
-          </span>
-        {/if}
+        <span class="flex h-6 min-w-0 flex-wrap gap-1.5 overflow-hidden">
+          {#each visibleTags as tag}
+            <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
+              #{tag}
+            </span>
+          {/each}
+          {#if hiddenTagCount > 0}
+            <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
+              +{hiddenTagCount}
+            </span>
+          {/if}
+        </span>
       {/if}
-      </span>
       {#if openedDate || $agentTouched.has(noteKey(note)) || inConflict}
         <!-- The day and the marks sit on one line: a mark above the day would take a row of its own and push
              the text around whenever the agent touched a note. -->
@@ -254,8 +254,8 @@
   .compact-excerpt {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
   }
 
@@ -265,6 +265,15 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     max-height: 3.25em;
+    overflow: hidden;
+  }
+
+  .desktop-excerpt-expanded {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    max-height: 4.875em;
     overflow: hidden;
   }
 </style>

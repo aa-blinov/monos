@@ -419,7 +419,7 @@
           title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
           aria-label={$localizedText.editorHeader.noteTitle}
           placeholder={$localizedText.editorHeader.noteTitle}
-          class="block flex-1 min-w-0 resize-none overflow-hidden text-xl lg:text-3xl leading-snug font-serif font-note-heading font-semibold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
+          class="block flex-1 min-w-0 resize-none overflow-hidden text-2xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
         />
         {#if isCloud && pinnedNow && !inConflict && !focusMode}
           <IconButton
@@ -517,7 +517,7 @@
                   <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2" data-testid="property-status-row">
                     <span class="flex min-w-0 items-center gap-1.5 text-[var(--text-tertiary)]">
                       <SlidersHorizontal size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-                      <span class="truncate">{prop.key}</span>
+                      <span class="truncate">{isStatusPropKey(prop.key) ? ($locale === 'ru' ? 'Статус' : 'Status') : prop.key}</span>
                     </span>
                     <button
                       type="button"
@@ -536,10 +536,10 @@
                         </span>
                       {:else if Array.isArray(prop.value)}
                         {#each prop.value as item, itemIndex (`${prop.key}-${itemIndex}-${item}`)}
-                          <span class="rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_12%,transparent)] px-2 py-0.5 font-medium text-[var(--ui-accent-text)]">{item}</span>
+                          <span class="rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_12%,transparent)] px-2.5 py-0.5 font-medium tracking-normal text-[var(--ui-accent-text)]">{item}</span>
                         {/each}
                       {:else}
-                        <span class="truncate rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_12%,transparent)] px-2 py-0.5 font-medium text-[var(--ui-accent-text)]">{prop.value}</span>
+                        <span class="truncate rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_12%,transparent)] px-2.5 py-0.5 font-medium tracking-normal text-[var(--ui-accent-text)]">{prop.value}</span>
                       {/if}
                     </button>
                   </div>
@@ -674,7 +674,7 @@
                   <div class="grid min-h-7 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
                     <span class="flex min-w-0 items-center gap-1.5 text-[var(--text-tertiary)]">
                       <SlidersHorizontal size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
-                      <span class="truncate">{prop.key}</span>
+                      <span class="truncate">{isStatusPropKey(prop.key) ? ($locale === 'ru' ? 'Статус' : 'Status') : prop.key}</span>
                     </span>
                     <button
                       type="button"

@@ -351,6 +351,10 @@ function renderMetaTags(meta) {
   return tags.length ? `\n${tags.join('\n')}` : '';
 }
 
+export const MONOS_BRAND_SVG = '<svg class="pub-logo" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8.5" r="3" fill="var(--pub-accent)"/><path d="M2.5 18.5 8.5 10.5l4.2 5.2 3.1-3.8 5.7 6.6" stroke="var(--pub-text-strong)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 19.5c3.5-1.1 6.8-1.1 10 0 3.2-1.1 6.5-1.1 10 0" stroke="var(--pub-border)" stroke-width="1.4" stroke-linecap="round"/></svg>';
+
+export const THEME_TOGGLE_ICONS = '<svg class="pub-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="pub-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+
 export function wrapDocument(title, bodyHtml, {
   autoPrint = false,
   footer = '',
@@ -370,7 +374,7 @@ export function wrapDocument(title, bodyHtml, {
     ? '<input id="monos-theme-toggle" class="monos-theme-checkbox" type="checkbox" aria-label="Toggle theme">'
     : '';
   const inlineThemeBtn = themeToggle && !rawLayout
-    ? `<div class="pub-topbar"><span class="pub-brand-mark">Monos</span><label class="pub-theme-label" for="monos-theme-toggle">${escapeHtml(themeToggleLabel)}</label></div>`
+    ? `<div class="pub-topbar"><span class="pub-brand-mark">${MONOS_BRAND_SVG}<span>Monos</span></span><label class="pub-theme-label" for="monos-theme-toggle" title="${escapeHtml(themeToggleLabel)}" aria-label="${escapeHtml(themeToggleLabel)}">${THEME_TOGGLE_ICONS}<span class="sr-only">${escapeHtml(themeToggleLabel)}</span></label></div>`
     : '';
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}">
@@ -382,7 +386,7 @@ export function wrapDocument(title, bodyHtml, {
   :root {
     color-scheme: light;
     --pub-font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --pub-font-serif: Georgia, "Times New Roman", serif;
+    --pub-font-serif: var(--pub-font-sans);
     --pub-bg: #fbf8f1;
     --pub-surface: #f2ece0;
     --pub-surface-hover: #e8dfd0;
@@ -477,18 +481,32 @@ export function wrapDocument(title, bodyHtml, {
       --pub-mark-text: #2a241f;
     }
   }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .monos-theme-checkbox { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pub-icon-sun { display: none; }
+  .pub-icon-moon { display: block; }
+  @media (prefers-color-scheme: dark) {
+    .pub-icon-sun { display: block; }
+    .pub-icon-moon { display: none; }
+  }
+  :root:has(#monos-theme-toggle:checked) .pub-icon-sun { display: block; }
+  :root:has(#monos-theme-toggle:checked) .pub-icon-moon { display: none; }
+  @media (prefers-color-scheme: dark) {
+    :root:has(#monos-theme-toggle:checked) .pub-icon-sun { display: none; }
+    :root:has(#monos-theme-toggle:checked) .pub-icon-moon { display: block; }
+  }
+  .pub-logo { display: block; flex-shrink: 0; }
   .pub-topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--pub-border); font-family: var(--pub-font-sans); }
-  .pub-brand-mark { font-family: var(--pub-font-serif); font-size: 1.05rem; font-weight: 700; color: var(--pub-text-strong); letter-spacing: -0.01em; }
-  .pub-theme-label { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 2.25rem; box-sizing: border-box; cursor: pointer; user-select: none; font-size: 0.82rem; font-weight: 500; color: var(--pub-text); border: 1px solid var(--pub-border); background: var(--pub-surface); border-radius: 6px; padding: 0.25rem 0.75rem; }
+  .pub-brand-mark { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--pub-font-sans); font-size: 1.05rem; font-weight: 700; color: var(--pub-text-strong); letter-spacing: -0.025em; }
+  .pub-theme-label { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2.25rem; height: 2.25rem; box-sizing: border-box; cursor: pointer; user-select: none; color: var(--pub-text); border: 1px solid var(--pub-border); background: var(--pub-surface); border-radius: 6px; }
   .pub-theme-label:hover { color: var(--pub-text-strong); background: var(--pub-surface-hover); }
   body:has(#monos-theme-toggle:focus-visible) .pub-theme-label { outline: 2px solid var(--pub-accent); outline-offset: 2px; }
   @media (max-width: 640px) {
-    .pub-theme-label { min-height: 2.75rem; padding: 0.4rem 0.9rem; }
+    .pub-theme-label { width: 2.75rem; height: 2.75rem; }
   }
   ${bodyCss}
   article, main { overflow-wrap: anywhere; }
-  h1, h2, h3, h4 { font-family: var(--pub-font-serif); line-height: 1.25; margin-top: 1.75em; margin-bottom: 0.6em; color: var(--pub-text-strong); letter-spacing: -0.01em; }
+  h1, h2, h3, h4 { font-family: var(--pub-font-sans); font-weight: 700; line-height: 1.25; margin-top: 1.75em; margin-bottom: 0.6em; color: var(--pub-text-strong); letter-spacing: -0.025em; }
   h1 { margin-top: 0; font-size: clamp(1.75rem, 3.5vw, 2.25rem); }
   p { margin: 0.75rem 0; }
   pre { background: var(--pub-code); padding: 1rem; overflow-x: auto; border-radius: 6px; border: 1px solid var(--pub-border); line-height: 1.5; }
@@ -511,8 +529,9 @@ export function wrapDocument(title, bodyHtml, {
   th { background: var(--pub-surface); color: var(--pub-text-strong); font-weight: 600; white-space: nowrap; }
   ul.tasks { list-style: none; padding-left: 0; }
   li.task { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0.35rem 0; }
-  li.task input { margin: 0.3rem 0 0; flex-shrink: 0; accent-color: var(--pub-accent); }
-  li.task input:checked + span { text-decoration: line-through; color: var(--pub-muted); }
+  li.task input[type="checkbox"] { -webkit-appearance: none; appearance: none; width: 1.05rem; height: 1.05rem; margin: 0.3rem 0 0; flex-shrink: 0; border-radius: 4px; border: 1.5px solid var(--pub-border); background-color: var(--pub-bg); opacity: 1; background-repeat: no-repeat; background-position: center; background-size: 0.75rem 0.75rem; }
+  li.task input[type="checkbox"]:checked { border-color: var(--pub-accent); background-color: var(--pub-accent); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.2 5 8.7l4.5-5'/%3E%3C/svg%3E"); }
+  li.task input[type="checkbox"]:checked + span { text-decoration: line-through; color: var(--pub-muted); }
   hr { border: 0; border-top: 1px solid var(--pub-border); margin: 2rem 0; }
   a { color: var(--pub-accent); text-underline-offset: 2px; }
   mark { background: var(--pub-mark); color: var(--pub-mark-text); padding: 0 0.15em; border-radius: 3px; }
@@ -524,7 +543,9 @@ export function wrapDocument(title, bodyHtml, {
   .meta-tag { color: var(--pub-muted); }
   .meta-link { color: var(--pub-accent); }
   .meta-link:hover { background: var(--pub-surface-hover); }
-  .pub-card { max-width: 24rem; margin: 4rem auto; padding: 1.5rem; border: 1px solid var(--pub-border); border-radius: 10px; background: var(--pub-surface); font-family: var(--pub-font-sans); }
+  .pub-center-shell { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.25rem; padding: 1.5rem; box-sizing: border-box; }
+  .pub-card-brand { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--pub-font-sans); font-size: 1.15rem; font-weight: 700; color: var(--pub-text-strong); letter-spacing: -0.025em; }
+  .pub-card { width: 100%; max-width: 24rem; box-sizing: border-box; margin: 0; padding: 1.5rem; border: 1px solid var(--pub-border); border-radius: 10px; background: var(--pub-surface); font-family: var(--pub-font-sans); }
   .pub-card h1 { font-size: 1.35rem; margin: 0 0 0.6rem; }
   .pub-card p { color: var(--pub-muted); font-size: 0.92rem; margin: 0 0 1rem; }
   .pub-card .pub-error { color: var(--pub-danger); font-weight: 500; }

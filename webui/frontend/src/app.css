@@ -44,6 +44,15 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--monos-cta) 24%, transparent);
 }
 
+:root[data-theme] button:disabled,
+.monos-cta.monos-cta.monos-cta:disabled {
+  opacity: 0.52;
+}
+
+.monos-auth-fields input {
+  background-color: var(--bg-primary);
+}
+
 @media (forced-colors: active) {
   .ui-selected.ui-selected.ui-selected {
     border-color: Highlight;
@@ -515,10 +524,12 @@ input[type="number"]::-webkit-outer-spin-button {
 /* Выноска Obsidian (`> [!тип] Заголовок`): мягкий фон и тонкая рамка по тону типа, без акцентной полосы сбоку. */
 .ProseMirror blockquote.callout {
   --callout-tone: var(--text-secondary);
-  border: 1px solid color-mix(in srgb, var(--callout-tone) 35%, transparent);
-  background: color-mix(in srgb, var(--callout-tone) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--callout-tone) 24%, transparent);
+  border-left: 3px solid var(--callout-tone);
+  background: color-mix(in srgb, var(--callout-tone) 7%, transparent);
   border-radius: var(--radius);
-  padding: 0.5rem 0.75rem;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
 }
 /* The `[!type]` marker hides while the caret is elsewhere; the title is bold, on its own line. */
 .ProseMirror blockquote.callout, .ProseMirror blockquote.callout p { font-style: normal; }
