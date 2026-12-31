@@ -445,7 +445,7 @@
                 on:click={() => selectItem(item)}
               >
                 <span class="flex min-w-0 items-baseline gap-2">
-                  <span class="truncate text-sm font-medium normal-case">{item.label}</span>
+                  <span class="shrink-0 truncate text-sm font-medium normal-case max-sm:min-w-0 max-sm:shrink">{item.label}</span>
                   {#if item.detail}
                     <span class="max-sm:hidden truncate text-xs font-normal normal-case text-[var(--text-tertiary)]">{item.detail}</span>
                   {/if}

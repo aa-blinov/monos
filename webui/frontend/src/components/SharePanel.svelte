@@ -39,8 +39,8 @@
   $: labels = isRu
     ? {
         title: 'Поделиться заметкой',
-        tabCollab: 'Совместный доступ',
-        tabLink: 'Публичная ссылка',
+        tabCollab: 'Доступ',
+        tabLink: 'Ссылка',
         emailPlaceholder: 'name@example.com',
         readOnly: 'Только чтение',
         commentOnly: 'Комментарии',
@@ -65,7 +65,7 @@
       }
     : {
         title: 'Share note',
-        tabCollab: 'Collaborators',
+        tabCollab: 'Access',
         tabLink: 'Public link',
         emailPlaceholder: 'name@example.com',
         readOnly: 'Read only',
