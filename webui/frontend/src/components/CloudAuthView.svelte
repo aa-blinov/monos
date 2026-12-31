@@ -386,7 +386,7 @@
       {/if}
 
       {#if view === 'verify'}
-        <div class="flex flex-1 flex-col gap-5 sm:flex-none">
+        <div class="flex flex-1 flex-col gap-6 sm:flex-none">
           <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.verifyView.title}</h1>
           <form data-testid="cloud-verify-form" class="space-y-4" on:submit|preventDefault={submitVerify}>
             <TextField
@@ -559,7 +559,7 @@
       {/if}
 
       {#if view === 'unverified'}
-        <div data-testid="cloud-unverified" class="flex flex-1 flex-col gap-5 sm:flex-none">
+        <div data-testid="cloud-unverified" class="flex flex-1 flex-col gap-6 sm:flex-none">
           <div class="space-y-4">
             <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.unverified.title}</h1>
             <p class="text-sm leading-relaxed text-ink-soft">{$localizedText.cloud.unverified.hint(unverifiedUser?.email ?? '')}</p>
