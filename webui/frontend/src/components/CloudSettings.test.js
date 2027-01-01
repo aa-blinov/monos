@@ -350,3 +350,32 @@ test('MCP settings lists/revokes connected OAuth apps and creates scoped named t
   expect(secretBox.querySelector('input')?.value).toBe('mcp_ro123456_secret');
   expect(connection.textContent).toContain('mcp_ro123456_secret');
 });
+
+test('the Android app has its own section with its version and the update in one button', async () => {
+  globalThis.fetch = vi.fn(async () => new Response(null, { status: 204 }));
+  const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile MonosAndroid/1.31.0');
+  const url = 'https://github.com/aa-blinov/monos/releases/download/android-v1.31.1/monos-android-v1.31.1.apk';
+  window.MonosAndroid = { checkForUpdates: vi.fn(), downloadUpdate: vi.fn() };
+  try {
+    const text = uiText.cloud.androidApp;
+    render(CloudSettings);
+    expect(screen.getByTestId('cloud-app-version').textContent).toBe('Monos for Android 1.31.0');
+    await fireEvent.click(screen.getByRole('button', { name: text.check }));
+    expect(window.MonosAndroid.checkForUpdates).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(window.__monosOnUpdateCheckResult).toBeTypeOf('function'));
+    window.__monosOnUpdateCheckResult({ available: true, version: '1.31.1', downloadUrl: url, currentVersion: '1.31.0' });
+    await fireEvent.click(await screen.findByRole('button', { name: text.update }));
+    expect(window.MonosAndroid.downloadUpdate).toHaveBeenCalledWith(url);
+    expect(screen.getByTestId('cloud-app-update-status').textContent).toBe('Update 1.31.1 is available');
+  } finally {
+    delete window.MonosAndroid;
+    agent.mockRestore();
+  }
+});
+
+test('the browser has no app section', () => {
+  globalThis.fetch = vi.fn(async () => new Response(null, { status: 204 }));
+  render(CloudSettings);
+  expect(screen.queryByTestId('cloud-settings-app')).toBeNull();
+});

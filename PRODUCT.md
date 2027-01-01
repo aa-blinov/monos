@@ -69,6 +69,7 @@ The landing page states it plainly: "A calm, self-hosted cloud workspace for not
 - Argon2id password hashing, HttpOnly/Secure/SameSite=Lax session cookies, strict `Origin` checks, CSP/HSTS headers, and rate-limited auth routes.
 - Opt-in AES-256-GCM note locking seals notes immediately on logout, password recovery, or server restart; MCP and offline caches never receive plaintext locked notes.
 - Zero analytics, tracking pixels, or third-party scripts.
+- The Android app updates itself from GitHub releases tagged `android-v*`, apart from desktop releases and without waiting for the page (`scripts/release-android.sh --publish`). Android still asks the person to confirm every install, and the first install is by hand.
 
 **Not true today**
 

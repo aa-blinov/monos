@@ -119,6 +119,11 @@ const enText = {
     themeLight: 'Light',
     themeDark: 'Dark',
     accountMenu: 'Account menu',
+    androidApp: {
+      version: (v) => `Monos for Android ${v}`,
+      update: 'Update',
+      check: 'Check for updates',
+    },
     settings: {
       title: 'Cloud settings',
       hint: 'Appearance, archive transfer and account settings for this Cloud vault',
@@ -127,6 +132,7 @@ const enText = {
         data: 'Data',
         mcp: 'MCP',
         account: 'Account',
+        app: 'App',
       },
       typographyTitle: 'Typography and editor',
       dataHint: 'Export a versioned ZIP archive of your Cloud vault, or inspect and import a transfer ZIP',
@@ -1918,6 +1924,11 @@ const ruText = {
     themeLight: 'Светлая',
     themeDark: 'Тёмная',
     accountMenu: 'Меню аккаунта',
+    androidApp: {
+      version: (v) => `Monos для Android ${v}`,
+      update: 'Обновить',
+      check: 'Проверить обновления',
+    },
     settings: {
       title: 'Настройки облака',
       hint: 'Внешний вид, перенос архивов и настройки аккаунта для этого облачного хранилища',
@@ -1926,6 +1937,7 @@ const ruText = {
         data: 'Данные',
         mcp: 'MCP',
         account: 'Аккаунт',
+        app: 'Приложение',
       },
       typographyTitle: 'Типографика и редактор',
       dataHint: 'Выгрузите архив облачного хранилища в ZIP с манифестом или проверьте и импортируйте перенос из ZIP',

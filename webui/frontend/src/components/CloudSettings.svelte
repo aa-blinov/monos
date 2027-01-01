@@ -194,6 +194,7 @@
     { id: 'cloud-settings-data', label: $localizedText.cloud.settings.sections.data },
     { id: 'cloud-settings-mcp', label: $localizedText.cloud.settings.sections.mcp },
     { id: 'cloud-settings-account', label: $localizedText.cloud.settings.sections.account },
+    ...(androidBridge ? [{ id: 'cloud-settings-app', label: $localizedText.cloud.settings.sections.app }] : []),
   ];
 
   $: mcpUrlResolved = mcp.url || (typeof window !== 'undefined' ? `${window.location.origin}/mcp` : '');
@@ -334,6 +335,7 @@
   const passkeysSupported = isWebAuthnSupported();
 
   const androidBridge = typeof window !== 'undefined' ? window.MonosAndroid : null;
+  const androidVersion = androidBridge ? navigator.userAgent.match(/MonosAndroid\/([\w.-]+)/)?.[1] || '' : '';
   let androidBioAvailable = Boolean(androidBridge?.isBiometricAvailable?.());
   let androidBioEnabled = Boolean(androidBridge?.isBiometricLockEnabled?.());
   let androidUpdateStatus = '';
@@ -2878,29 +2880,6 @@
                 </div>
             </SettingsDisclosure>
 
-            {#if androidBridge}
-              <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-android-section">
-                <h3 class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Приложение Android' : 'Android app'}</h3>
-                {#if androidBioAvailable}
-                  <Checkbox id="cloud-android-biometric" checked={androidBioEnabled} on:change={(e) => toggleAndroidBiometric(e.target.checked)}>
-                    {$locale === 'ru' ? 'Запрашивать биометрию при входе' : 'Require biometrics to unlock'}
-                  </Checkbox>
-                {/if}
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-xs text-ink-soft">{androidUpdateStatus || ($locale === 'ru' ? 'Проверка новых сборок APK' : 'Check for newer APK releases')}</span>
-                  <div class="flex flex-wrap gap-2">
-                    {#if androidUpdateUrl}
-                      <Button variant="primary" size="sm" class="monos-cta normal-case tracking-normal font-semibold" on:click={() => androidBridge?.downloadUpdate?.(androidUpdateUrl)}>
-                        {$locale === 'ru' ? 'Скачать APK' : 'Download APK'}
-                      </Button>
-                    {/if}
-                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={triggerAndroidUpdateCheck}>
-                      {$locale === 'ru' ? 'Проверить обновления APK' : 'Check APK updates'}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            {/if}
             {#if confirmingE2eeAction === 'encrypt'}
               <ConfirmModal
                 title={$locale === 'ru' ? 'Зашифровать все заметки?' : 'Encrypt all notes?'}
@@ -2950,6 +2929,36 @@
             {/if}
           </Card>
         </section>
+
+        {#if androidBridge}
+          <section id="cloud-settings-app" class="scroll-mt-[calc(var(--settings-nav-h,6rem)+1rem)] lg:scroll-mt-6" data-testid="cloud-settings-app">
+            <Card padding="lg" class="space-y-4 !border-[var(--monos-card-border)] !bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)]">
+              <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.settings.sections.app}</h2>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0 space-y-1">
+                  {#if androidVersion}
+                    <p class="text-sm text-ink" data-testid="cloud-app-version">{$localizedText.cloud.androidApp.version(androidVersion)}</p>
+                  {/if}
+                  <p class="text-xs text-ink-soft" role="status" data-testid="cloud-app-update-status">{androidUpdateStatus}</p>
+                </div>
+                {#if androidUpdateUrl}
+                  <Button variant="primary" size="sm" class="monos-cta normal-case tracking-normal font-semibold" on:click={() => androidBridge?.downloadUpdate?.(androidUpdateUrl)}>
+                    {$localizedText.cloud.androidApp.update}
+                  </Button>
+                {:else}
+                  <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={triggerAndroidUpdateCheck}>
+                    {$localizedText.cloud.androidApp.check}
+                  </Button>
+                {/if}
+              </div>
+              {#if androidBioAvailable}
+                <Checkbox id="cloud-android-biometric" checked={androidBioEnabled} on:change={(e) => toggleAndroidBiometric(e.target.checked)}>
+                  {$locale === 'ru' ? 'Запрашивать биометрию при входе' : 'Require biometrics to unlock'}
+                </Checkbox>
+              {/if}
+            </Card>
+          </section>
+        {/if}
       </div>
     </div>
   </div>

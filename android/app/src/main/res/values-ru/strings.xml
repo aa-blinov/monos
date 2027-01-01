@@ -13,4 +13,11 @@
     <string name="biometric_title">Разблокировать Monos</string>
     <string name="biometric_subtitle">Подтвердите личность для доступа к заметкам</string>
     <string name="share_files_skipped">Не сохранено файлов: %1$d из %2$d. Один файл до 15 МБ, все вместе до 24 МБ, не больше 5 за раз</string>
+    <string name="update_title">Вышла версия Monos %1$s</string>
+    <string name="update_message">Сейчас стоит %1$s. Monos скачает обновление, а Android попросит его подтвердить. Заметки останутся на месте</string>
+    <string name="update_install">Обновить</string>
+    <string name="update_later">Позже</string>
+    <string name="update_downloading">Скачиваем обновление</string>
+    <string name="update_cancel">Отмена</string>
+    <string name="update_failed">Не удалось обновить. Проверьте соединение и попробуйте ещё раз</string>
 </resources>

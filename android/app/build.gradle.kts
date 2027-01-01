@@ -21,8 +21,8 @@ android {
         applicationId = "monster.blinov.monos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13001
-        versionName = "1.30.0"
+        versionCode = 13100
+        versionName = "1.31.0"
 
         buildConfigField("String", "MONOS_BASE_URL", "\"https://monos.blinov.monster\"")
         buildConfigField("String", "MONOS_HOST", "\"monos.blinov.monster\"")
@@ -95,4 +95,6 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.biometric:biometric:1.1.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
     private var lastRequestedUrl = BuildConfig.MONOS_BASE_URL + "/"
     private var currentBgColor = Color.parseColor("#FBF8F1")
     private var currentIsDark = false
-    private var updateCheckedThisSession = false
+    private val updater by lazy { AppUpdater(this) }
 
     private val pendingSharedFilesLock = Any()
     private val pendingSharedFiles = ArrayDeque<String>()
@@ -235,6 +235,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         unregisterNetworkMonitor()
+        updater.destroy()
         ioExecutor.shutdownNow()
         fileUploadCallback?.onReceiveValue(null)
         fileUploadCallback = null
@@ -306,12 +307,6 @@ class MainActivity : AppCompatActivity() {
                     val hasPendingFiles = synchronized(pendingSharedFilesLock) { pendingSharedFiles.isNotEmpty() }
                     if (hasPendingFiles) {
                         webView.evaluateJavascript("window.__monosOnSharedFiles && window.__monosOnSharedFiles();", null)
-                    }
-                    if (!updateCheckedThisSession) {
-                        updateCheckedThisSession = true
-                        UpdateChecker.checkAsync(this@MainActivity, force = false) { info ->
-                            dispatchUpdateInfoToWeb(info, fromManualCheck = false)
-                        }
                     }
                 }
             }
@@ -670,6 +665,7 @@ class MainActivity : AppCompatActivity() {
                     biometricUnlocked = true
                     lastBackgroundedAt = 0L
                     lockOverlay.visibility = View.GONE
+                    updater.onResume()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -692,10 +688,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dispatchUpdateInfoToWeb(info: UpdateInfo?, fromManualCheck: Boolean) {
+    private fun dispatchUpdateInfoToWeb(info: UpdateInfo?) {
         val payload = JSONObject().apply {
             put("currentVersion", BuildConfig.VERSION_NAME)
-            put("manual", fromManualCheck)
+            put("manual", true)
             if (info == null) {
                 put("available", false)
                 put("error", true)
@@ -709,9 +705,6 @@ class MainActivity : AppCompatActivity() {
         mainHandler.post {
             if (isDestroyed || !currentHostTrusted) return@post
             webView.evaluateJavascript("window.__monosOnUpdateCheckResult && window.__monosOnUpdateCheckResult($json);", null)
-            if (info?.available == true) {
-                webView.evaluateJavascript("window.__monosOnUpdateAvailable && window.__monosOnUpdateAvailable($json);", null)
-            }
         }
     }
 
@@ -852,7 +845,8 @@ class MainActivity : AppCompatActivity() {
         fun checkForUpdates() {
             if (!currentHostTrusted) return
             UpdateChecker.checkAsync(applicationContext, force = true) { info ->
-                dispatchUpdateInfoToWeb(info, fromManualCheck = true)
+                dispatchUpdateInfoToWeb(info)
+                if (info?.available == true) updater.offer(info)
             }
         }
 
@@ -871,21 +865,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun downloadUpdate(url: String?) {
             if (!currentHostTrusted || !UpdateChecker.isSafeApkUrl(url)) return
-            mainHandler.post {
-                try {
-                    val req = DownloadManager.Request(Uri.parse(url)).apply {
-                        setMimeType("application/vnd.android.package-archive")
-                        setTitle("Monos update")
-                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "monos-update.apk")
-                    }
-                    val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                    dm.enqueue(req)
-                    Toast.makeText(this@MainActivity, R.string.download_started, Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, R.string.download_failed, Toast.LENGTH_SHORT).show()
-                }
-            }
+            val info = UpdateChecker.getCached(applicationContext)?.takeIf { it.available } ?: return
+            updater.start(info)
         }
     }
 
@@ -901,6 +882,7 @@ class MainActivity : AppCompatActivity() {
                 promptBiometricUnlock()
             }
         }
+        if (biometricUnlocked) updater.onResume()
     }
 
     companion object {
