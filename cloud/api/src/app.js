@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { CloudError, errorHandler } from './errors.js';
 import { isLoadedConfig } from './config.js';
+import { requireOwner, requireSession, requireVerified } from './auth/middleware.js';
 import { createAuthRouter } from './auth/routes.js';
 import { createAuthService } from './auth/service.js';
 import { createVaultRouter } from './vault/routes.js';
@@ -12,12 +13,19 @@ import { createVaultEventBus, runWithEventClientId } from './vault/events.js';
 import { createAsrRouter } from './asr/routes.js';
 import { createAsrModelsService } from './asr/service.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
-import { createMcpOAuthRouter, createMcpWellKnownRouter } from './mcp/oauth.js';
+import { canonicalOrigin, createMcpOAuthRouter, createMcpWellKnownRouter } from './mcp/oauth.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
 import { createCloudClipRouter } from './vault/clip.js';
 import { createCustomDomainMiddleware, createPublicShareRouter } from './vault/share.js';
 import { createInboundEmailRouter } from './vault/inbound-email.js';
 import { createCollabHub } from './vault/collab.js';
+import {
+  createMetricsRegistry,
+  createObservabilityMiddleware,
+  createSafeErrorLogger,
+} from './http/observability.js';
+import { createIdempotencyMiddleware } from './http/idempotency.js';
+import { buildOpenApiDocument } from './http/openapi.js';
 import {
   createDynamicCompressionMiddleware,
   createPrecompressedStaticMiddleware,
@@ -97,6 +105,8 @@ export function createApp(args) {
     instanceId = randomUUID().slice(0, 12),
     readinessCheck = null,
     jobClient = null,
+    logger = null,
+    logRequests,
   } = args ?? {};
   // Fail closed: only a config produced by loadConfig establishes production
   // state. An omitted, forged, or tampered config is refused before any
@@ -106,11 +116,27 @@ export function createApp(args) {
   }
   assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, modelsStore }, config);
 
+  const shouldLogRequests = logRequests !== undefined
+    ? Boolean(logRequests)
+    : (config.isProduction || process.env.CLOUD_LOG_REQUESTS === '1');
+  const metrics = createMetricsRegistry({ instanceId, clock });
+  const logError = createSafeErrorLogger({ instanceId, isProduction: config.isProduction, logger });
+  const idempotency = createIdempotencyMiddleware({ redis, clock });
+
   const app = express();
+  app.locals.metrics = metrics;
+  app.locals.logError = logError;
   app.disable('x-powered-by');
   if (config.trustProxy) {
     app.set('trust proxy', config.trustProxy);
   }
+  app.use(createObservabilityMiddleware({
+    instanceId,
+    isProduction: config.isProduction,
+    logRequests: shouldLogRequests,
+    logger,
+    metrics,
+  }));
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('X-Frame-Options', 'DENY');
@@ -215,11 +241,11 @@ export function createApp(args) {
     onDiagnostic: (code) => console.error(`monos-cloud-api vault diagnostic [${code}]`),
   });
   collabHub = createCollabHub({ repo, vaultRepo, vaultService, config, clock, pubsub, redis, instanceId });
-  const clipRouter = createCloudClipRouter({ repo, vaultService, config, clock });
+  const clipRouter = createCloudClipRouter({ repo, vaultService, config, clock, rateLimitStore, idempotency });
   app.use('/api/cloud/clip', clipRouter);
   const inboundEmailRouter = createInboundEmailRouter({ repo, vaultRepo, vaultService, config, clock, rateLimitStore });
   app.use('/api/cloud/inbound-email', inboundEmailRouter);
-  const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock, eventBus });
+  const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock, eventBus, idempotency });
   app.use('/api/cloud', vaultRouter);
   const asrService = modelsStore ? createAsrModelsService({ modelsStore }) : null;
   const asrRouter = createAsrRouter({ asrService, repo, clock });
@@ -251,7 +277,7 @@ export function createApp(args) {
   const mcpManagementRouter = createMcpManagementRouter({ repo, config, clock });
   app.use('/api/cloud/mcp', mcpManagementRouter);
 
-  const mcpRuntime = createCloudMcpMiddleware({ repo, vaultService, config, clock });
+  const mcpRuntime = createCloudMcpMiddleware({ repo, vaultService, config, clock, rateLimitStore, metrics });
   app.all('/mcp', mcpRuntime.middleware);
   app.locals.closeMcp = mcpRuntime.close;
 
@@ -270,6 +296,30 @@ export function createApp(args) {
     } catch {
       res.status(503).json({ status: 'not_ready' });
     }
+  });
+
+  app.get(
+    '/api/cloud/metrics',
+    requireSession(repo, { clock }),
+    requireVerified(),
+    requireOwner(),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const wantsProm = req.query?.format === 'prometheus'
+        || String(req.get('accept') || '').toLowerCase().includes('text/plain');
+      if (wantsProm) {
+        res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+        res.send(metrics.toPrometheus());
+        return;
+      }
+      res.json(metrics.snapshot());
+    },
+  );
+
+  app.get('/api/cloud/openapi.json', (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(buildOpenApiDocument({ origin: canonicalOrigin(req, config) }));
   });
 
   // Every other /api route is a JSON 404 rather than an HTML error page.

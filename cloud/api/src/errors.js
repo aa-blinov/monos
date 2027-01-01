@@ -19,6 +19,9 @@ export function errorHandler(err, req, res, next) {
     return;
   }
   if (err instanceof CloudError) {
+    if (err.status >= 500) {
+      req?.app?.locals?.logError?.(err, req, err.status, err.code);
+    }
     res.status(err.status).json({ detail: err.detail, code: err.code });
     return;
   }
@@ -32,5 +35,6 @@ export function errorHandler(err, req, res, next) {
     res.status(413).json({ detail: 'Request body is too large', code: 'payload_too_large' });
     return;
   }
+  req?.app?.locals?.logError?.(err, req, 500, 'internal_error');
   res.status(500).json({ detail: 'Internal server error', code: 'internal_error' });
 }

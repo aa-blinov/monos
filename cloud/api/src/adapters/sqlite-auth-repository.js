@@ -122,6 +122,17 @@ function mapOAuthCode(row) {
   };
 }
 
+const SCOPE_RANK = { 'mcp:read': 1, 'mcp:write': 2, 'mcp:admin': 3 };
+
+function maxScopeRank(scopeStr) {
+  let max = 0;
+  for (const part of String(scopeStr || '').split(/[\s,]+/)) {
+    const r = SCOPE_RANK[part.trim()] || 0;
+    if (r > max) max = r;
+  }
+  return max;
+}
+
 function mapOAuthToken(row) {
   if (!row) return null;
   return {
@@ -220,6 +231,22 @@ export function createSqliteAuthRepository(handle) {
   const stmtRevokeUserOAuthGrant = db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND grant_id = ? AND revoked_at IS NULL');
   const stmtRevokeUserOAuthTokens = db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL');
   const stmtListUserOAuthTokens = db.prepare('SELECT * FROM oauth_tokens WHERE user_id = ? AND revoked_at IS NULL AND rotated_at IS NULL ORDER BY created_at DESC');
+  const stmtPruneSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
+  const stmtPruneCodes = db.prepare('DELETE FROM codes WHERE expires_at <= ? OR (used_at IS NOT NULL AND used_at <= ?)');
+  const stmtPruneOAuthCodes = db.prepare('DELETE FROM oauth_codes WHERE expires_at <= ? OR (used_at IS NOT NULL AND used_at <= ?)');
+  const stmtPruneOAuthTokens = db.prepare(`
+    DELETE FROM oauth_tokens
+    WHERE (revoked_at IS NOT NULL AND revoked_at <= ?)
+       OR (rotated_at IS NOT NULL AND rotated_at <= ?)
+       OR (refresh_expires_at IS NOT NULL AND refresh_expires_at <= ?)
+       OR (refresh_expires_at IS NULL AND access_expires_at <= ?)
+  `);
+  const stmtPruneOAuthClients = db.prepare(`
+    DELETE FROM oauth_clients
+    WHERE created_at <= ?
+      AND NOT EXISTS (SELECT 1 FROM oauth_tokens WHERE oauth_tokens.client_id = oauth_clients.client_id)
+      AND NOT EXISTS (SELECT 1 FROM oauth_codes WHERE oauth_codes.client_id = oauth_clients.client_id)
+  `);
   const stmtInsertMcpAudit = db.prepare(`
     INSERT INTO mcp_audit_log (id, user_id, token_id, token_name, method, tool_name, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -798,6 +825,7 @@ export function createSqliteAuthRepository(handle) {
       nextAccessTokenHash,
       nextRefreshTokenHash,
       nextScope = null,
+      expectedClientId = null,
       nextAccessExpiresAt,
       nextRefreshExpiresAt,
       now,
@@ -815,6 +843,13 @@ export function createSqliteAuthRepository(handle) {
         }
         if (row.refresh_expires_at != null && row.refresh_expires_at <= now) {
           return { status: 'expired' };
+        }
+        if (expectedClientId && row.client_id !== expectedClientId) {
+          stmtRevokeOAuthGrantAll.run(now, row.grant_id);
+          return { status: 'client_mismatch', grantId: row.grant_id };
+        }
+        if (nextScope && maxScopeRank(nextScope) > maxScopeRank(row.scope)) {
+          return { status: 'invalid_scope' };
         }
         const info = stmtRotateOAuthToken.run(now, row.id);
         if (Number(info?.changes ?? 0) === 0) {
@@ -874,6 +909,25 @@ export function createSqliteAuthRepository(handle) {
       assertEpoch(now, 'now');
       const info = stmtRevokeUserOAuthGrant.run(now, userId, grantId);
       return Number(info?.changes ?? 0) > 0;
+    },
+
+    pruneExpiredAuthRecords({
+      now,
+      codeRetentionMs = 60 * 60 * 1000,
+      tokenRetentionMs = 7 * 24 * 60 * 60 * 1000,
+      clientRetentionMs = 30 * 24 * 60 * 60 * 1000,
+    }) {
+      assertEpoch(now, 'now');
+      const codeCutoff = now - codeRetentionMs;
+      const tokenCutoff = now - tokenRetentionMs;
+      const clientCutoff = now - clientRetentionMs;
+      return runInTransaction(() => ({
+        removedSessions: Number(stmtPruneSessions.run(now)?.changes ?? 0),
+        removedCodes: Number(stmtPruneCodes.run(codeCutoff, codeCutoff)?.changes ?? 0),
+        removedOAuthCodes: Number(stmtPruneOAuthCodes.run(codeCutoff, codeCutoff)?.changes ?? 0),
+        removedOAuthTokens: Number(stmtPruneOAuthTokens.run(tokenCutoff, tokenCutoff, tokenCutoff, tokenCutoff)?.changes ?? 0),
+        removedOAuthClients: Number(stmtPruneOAuthClients.run(clientCutoff)?.changes ?? 0),
+      }));
     },
   };
 }

@@ -316,6 +316,9 @@ export function rateLimit(args = {}) {
         next(new CloudError(500, 'invalid_rate_limit_result', 'Rate-limit store returned a malformed result'));
         return;
       }
+      res.setHeader('X-RateLimit-Limit', String(max));
+      res.setHeader('X-RateLimit-Remaining', String(Math.max(0, max - result.count)));
+      res.setHeader('X-RateLimit-Reset', String(Math.ceil(result.resetAt / 1000)));
       if (result.count > max) {
         const retryAfterSeconds = Math.max(1, Math.ceil((result.resetAt - now) / 1000));
         res.setHeader('Retry-After', String(retryAfterSeconds));

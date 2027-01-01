@@ -21,6 +21,8 @@ see [CLOUD-API.md](CLOUD-API.md).
 | POST | `/admin/users/:id/disable` | `auth/routes.js` |
 | POST | `/admin/users/:id/enable` | `auth/routes.js` |
 | GET | `/api/cloud/health` | `app.js` |
+| GET | `/api/cloud/metrics` | `app.js` |
+| GET | `/api/cloud/openapi.json` | `app.js` |
 | GET | `/api/cloud/ready` | `app.js` |
 | POST | `/attachments` | `vault/routes-attachments.js` |
 | GET | `/attachments/all` | `vault/routes-attachments.js` |

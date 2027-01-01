@@ -538,6 +538,8 @@ export function createCloudMcpMiddleware({
   vaultService,
   config = null,
   clock = () => Date.now(),
+  rateLimitStore = null,
+  metrics = null,
 } = {}) {
   const handler = createMcpHandler(
     () => createCloudMcpServer({ vaultService }),
@@ -557,7 +559,28 @@ export function createCloudMcpMiddleware({
     },
   });
 
-  function unauthorized(req, res, code, detail) {
+  const MCP_BURST_MAX = 300;
+  const MCP_BURST_WINDOW_MS = 60_000;
+  const MCP_AUTHFAIL_MAX = 30;
+  const MCP_AUTHFAIL_WINDOW_MS = 5 * 60_000;
+  const hasLimiter = Boolean(rateLimitStore && typeof rateLimitStore.hit === 'function');
+
+  function sendRateLimited(res, resetAt, now) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - now) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    res.status(429).json({ detail: 'Too many requests', code: 'too_many_requests' });
+  }
+
+  async function unauthorized(req, res, code, detail, { countFailure = false } = {}) {
+    if (countFailure && hasLimiter) {
+      const now = clock();
+      const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+      const failHit = await rateLimitStore.hit(`mcp:authfail:${ip}`, now, MCP_AUTHFAIL_WINDOW_MS);
+      if (failHit && Number.isInteger(failHit.count) && failHit.count > MCP_AUTHFAIL_MAX) {
+        sendRateLimited(res, failHit.resetAt, now);
+        return;
+      }
+    }
     const origin = canonicalOrigin(req, config);
     const metaUrl = `${origin}/.well-known/oauth-protected-resource/mcp`;
     res.setHeader(
@@ -572,30 +595,46 @@ export function createCloudMcpMiddleware({
       res.status(403).json({ detail: 'MCP does not accept browser origins', code: 'origin' });
       return;
     }
-    const match = /^Bearer\s+(\S+)$/i.exec(String(req.get('Authorization') || '').trim());
-    if (!match?.[1]) {
-      unauthorized(req, res, 'mcp_token_required', 'MCP token required');
-      return;
-    }
-    const rawToken = match[1];
     try {
-      const tokenHash = hashCode(rawToken);
       const now = clock();
+      if (hasLimiter) {
+        const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+        const hit = await rateLimitStore.hit(`mcp:ip:${ip}`, now, MCP_BURST_WINDOW_MS);
+        if (!hit || typeof hit !== 'object' || !Number.isInteger(hit.count) || hit.count < 1 || !Number.isFinite(hit.resetAt)) {
+          next(new CloudError(500, 'invalid_rate_limit_result', 'Rate-limit store returned a malformed result'));
+          return;
+        }
+        res.setHeader('X-RateLimit-Limit', String(MCP_BURST_MAX));
+        res.setHeader('X-RateLimit-Remaining', String(Math.max(0, MCP_BURST_MAX - hit.count)));
+        res.setHeader('X-RateLimit-Reset', String(Math.ceil(hit.resetAt / 1000)));
+        if (hit.count > MCP_BURST_MAX) {
+          sendRateLimited(res, hit.resetAt, now);
+          return;
+        }
+      }
+
+      const match = /^Bearer\s+(\S+)$/i.exec(String(req.get('Authorization') || '').trim());
+      if (!match?.[1]) {
+        await unauthorized(req, res, 'mcp_token_required', 'MCP token required');
+        return;
+      }
+      const rawToken = match[1];
+      const tokenHash = hashCode(rawToken);
       let authCtx = null;
 
       if (rawToken.startsWith('mco_at_') && typeof repo?.findOAuthAccessToken === 'function') {
         const foundOAuth = await repo.findOAuthAccessToken({ tokenHash, now });
         if (!foundOAuth || foundOAuth.disabled || !foundOAuth.user) {
-          unauthorized(req, res, 'invalid_mcp_token', 'Invalid or expired OAuth token');
+          await unauthorized(req, res, 'invalid_mcp_token', 'Invalid or expired OAuth token', { countFailure: true });
           return;
         }
         assertPublicUserShape(foundOAuth.user);
         if (!Number.isInteger(foundOAuth.user.verifiedAt)) {
-          unauthorized(req, res, 'invalid_mcp_token', 'Invalid or expired OAuth token');
+          await unauthorized(req, res, 'invalid_mcp_token', 'Invalid or expired OAuth token', { countFailure: true });
           return;
         }
         if (!resourceMatchesOrigin(foundOAuth.token.resource, req, config)) {
-          unauthorized(req, res, 'invalid_mcp_token', `Token is not valid for ${mcpResourceUrl(req, config)}`);
+          await unauthorized(req, res, 'invalid_mcp_token', `Token is not valid for ${mcpResourceUrl(req, config)}`, { countFailure: true });
           return;
         }
         if (typeof repo.touchOAuthToken === 'function') {
@@ -611,14 +650,14 @@ export function createCloudMcpMiddleware({
         };
       } else {
         if (typeof repo?.findUserByMcpTokenHash !== 'function') {
-          unauthorized(req, res, 'invalid_mcp_token', 'Invalid or disabled MCP token');
+          await unauthorized(req, res, 'invalid_mcp_token', 'Invalid or disabled MCP token', { countFailure: true });
           return;
         }
         const found = await repo.findUserByMcpTokenHash(tokenHash);
         if (found && !found.disabled && found.mcp?.enabled && found.user) {
           assertPublicUserShape(found.user);
           if (!Number.isInteger(found.user.verifiedAt)) {
-            unauthorized(req, res, 'invalid_mcp_token', 'Invalid or disabled MCP token');
+            await unauthorized(req, res, 'invalid_mcp_token', 'Invalid or disabled MCP token', { countFailure: true });
             return;
           }
           if (found.mcp.tokenId && typeof repo.touchMcpToken === 'function') {
@@ -633,7 +672,7 @@ export function createCloudMcpMiddleware({
             tokenName: found.mcp.tokenName ?? 'Default',
           };
         } else {
-          unauthorized(req, res, 'invalid_mcp_token', 'Invalid or disabled MCP token');
+          await unauthorized(req, res, 'invalid_mcp_token', 'Invalid or disabled MCP token', { countFailure: true });
           return;
         }
       }
@@ -643,17 +682,21 @@ export function createCloudMcpMiddleware({
       const toolName = rpcMethod === 'resources/read'
         ? String(req.body?.params?.uri || '').slice(0, 160)
         : String(req.body?.params?.name || '').slice(0, 120);
-      if (auditedMethod && typeof repo.recordMcpAudit === 'function') {
+      if (auditedMethod) {
         res.once('finish', () => {
-          Promise.resolve(repo.recordMcpAudit({
-            userId: authCtx.userId,
-            tokenId: authCtx.tokenId,
-            tokenName: authCtx.tokenName,
-            method: rpcMethod,
-            toolName: toolName || null,
-            status: res.statusCode < 400 ? 'ok' : 'error',
-            now: Date.now(),
-          })).catch(() => {});
+          const callStatus = res.statusCode < 400 ? 'ok' : 'error';
+          metrics?.recordMcpCall({ method: rpcMethod, tool: toolName || 'unknown', status: callStatus });
+          if (typeof repo.recordMcpAudit === 'function') {
+            Promise.resolve(repo.recordMcpAudit({
+              userId: authCtx.userId,
+              tokenId: authCtx.tokenId,
+              tokenName: authCtx.tokenName,
+              method: rpcMethod,
+              toolName: toolName || null,
+              status: callStatus,
+              now: Date.now(),
+            })).catch(() => {});
+          }
         });
       }
       await mcpUserContext.run(authCtx, () => Promise.resolve(nodeHandler(req, res, req.body)));

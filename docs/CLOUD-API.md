@@ -137,6 +137,10 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | DELETE | `/api/cloud/mcp/tokens/:id` | session + verified + Origin | `200 { revoked }` |
 | GET | `/api/cloud/mcp/oauth/grants` | session + verified | `200 { grants, issuer, resourceUrl, metadataUrl }` |
 | DELETE | `/api/cloud/mcp/oauth/grants/:grantId` | session + verified + Origin | `200 { revoked }` |
+| GET | `/api/cloud/health` | public | `200 { status: "ok" }` (echoes/generates `X-Request-Id`) |
+| GET | `/api/cloud/ready` | public | `200 { status: "ready", instanceId }` or `503` |
+| GET | `/api/cloud/metrics` | session + verified + owner | `200` JSON snapshot or Prometheus 0.0.4 (`?format=prometheus` / `Accept: text/plain`) |
+| GET | `/api/cloud/openapi.json` | public + CORS | `200` OpenAPI 3.1.0 specification |
 | GET | `/api/cloud/mcp/audit` | session + verified; optional `limit` (1–100) | `200 { items }` |
 | POST | `/api/cloud/mcp/token` | session + verified + Origin | `200 { enabled, hasToken, tokenPrefix, url, updatedAt, token }` |
 | GET | `/.well-known/oauth-protected-resource` | public + CORS (also `/mcp` suffix) | `200` RFC 9728 metadata |
@@ -179,6 +183,15 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 
 `{ user }` is always exactly the public DTO `{ id, email, role, verifiedAt }`. Password hashes, raw
 invite/verification/recovery codes, session tokens, and token hashes never appear in any response body.
+
+## Observability, rate limiting, idempotency, and GC
+
+- **`X-Request-Id`.** Every response echoes a validated incoming `X-Request-Id` (`^[A-Za-z0-9._-]{1,64}$`) or generates a fresh UUID, propagated through `AsyncLocalStorage` and structured JSON logs. Request logs redact query strings, collapse UUID segments to `:id`, mask share/webhook tokens, and suppress healthy `/api/cloud/health` noise; 5xx errors log only safe metadata (`requestId`, `path`, `status`, `code`, `errorName`) without error messages or stack traces.
+- **Metrics (`GET /api/cloud/metrics`).** Owner-only endpoint returning an in-process JSON snapshot or Prometheus `0.0.4` text (`?format=prometheus` or `Accept: text/plain`) with cardinality caps (`http_requests_total`, `http_request_duration_ms` histogram, `http_in_flight_requests`, `http_errors_5xx_total`, `mcp_calls_total`, uptime, RSS, heap).
+- **OpenAPI 3.1 (`GET /api/cloud/openapi.json`).** Public CORS-enabled OpenAPI `3.1.0` contract documenting System, Auth, Vault, MCP, and OAuth 2.1 routes, security schemes, and standard headers.
+- **Rate-limit headers.** Shared Redis-backed rate limiters (with memory/SQLite adapters for dev/test) emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers (plus `Retry-After` on `429`). Applied across Auth, `/oauth/register`, `/oauth/authorize` login, `/oauth/token`, `/oauth/revoke`, `/mcp` (300/min burst + 30/5m auth-failure throttle), and `/api/cloud/clip` (60/min + PAT scope check).
+- **Idempotency (`Idempotency-Key`).** `POST /api/cloud/notes` and `POST /api/cloud/clip` honor an optional `Idempotency-Key` (`8–128` URL-safe characters), backed by Redis across API replicas: matching retries return the cached response with `Idempotency-Replayed: true`, payload mismatches return `409 idempotency_key_reused`, concurrent duplicates return `409 idempotency_in_progress`, and 5xx/aborted requests release the lock for safe retry.
+- **Auth & OAuth garbage collection.** Periodic worker GC calls `pruneExpiredAuthRecords` to remove expired sessions, old used/expired auth & OAuth authorization codes, expired/revoked/rotated OAuth tokens past retention, and stale unreferenced DCR clients (`oauth_clients`).
 
 ## Guards
 

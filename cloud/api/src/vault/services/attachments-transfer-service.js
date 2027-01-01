@@ -26,6 +26,7 @@ import {
 export function createAttachmentsTransferService(ctx) {
   const {
     repo,
+    authRepo = null,
     objects,
     generateId,
     jobClient = null,
@@ -555,7 +556,10 @@ export function createAttachmentsTransferService(ctx) {
         : (typeof objects.purgeOldThumbnails === 'function'
           ? await objects.purgeOldThumbnails({ maxAgeMs: maxTrashAgeMs })
           : 0);
-      return { removedExpiredBlobs, ...swept, removedThumbs };
+      const authPruned = typeof authRepo?.pruneExpiredAuthRecords === 'function'
+        ? await authRepo.pruneExpiredAuthRecords({ now })
+        : null;
+      return { removedExpiredBlobs, ...swept, removedThumbs, ...(authPruned ? { authPruned } : {}) };
     },
   };
 }

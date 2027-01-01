@@ -101,7 +101,7 @@ function validateListQuery(req, res, next) {
   next();
 }
 
-export function createVaultRouter({ service, repo, config, clock = () => Date.now(), eventBus = null } = {}) {
+export function createVaultRouter({ service, repo, config, clock = () => Date.now(), eventBus = null, idempotency = null } = {}) {
   const router = express.Router();
   const session = requireSession(repo, { clock });
   const verified = requireVerified();
@@ -150,6 +150,7 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     verified,
     origin,
     validateBody(createNoteBody),
+    ...(idempotency ? [idempotency] : []),
     asyncRoute(async (req, res) => {
       const { note, existed } = await service.createNoteWithStatus({
         userId: req.auth.user.id,

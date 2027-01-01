@@ -357,3 +357,63 @@ test('missing /assets/* file returns 404 text/plain instead of falling back to c
   assert.equal(spaRoute.status, 200);
   assert.match(String(spaRoute.headers.get('content-type') || ''), /text\/html/);
 });
+
+test('X-Request-Id header is generated/echoed, OpenAPI 3.1 is served, and /api/cloud/metrics is owner-only', async (t) => {
+  const { createMemoryAuthRepository } = await import('../support/memory-auth-repository.js');
+  const { hashCode } = await import('./auth/codes.js');
+  const { SESSION_TTL_MS } = await import('./config.js');
+  const repo = createMemoryAuthRepository();
+  const now = 1_800_000_000_000;
+  const owner = repo.createUser({ email: 'owner@metrics.test', passwordHash: 'h', role: 'owner', verifiedAt: now });
+  const member = repo.createUser({ email: 'member@metrics.test', passwordHash: 'h', role: 'member', verifiedAt: now });
+  const ownerTok = 'owner-sess-metrics';
+  const memberTok = 'member-sess-metrics';
+  repo.createSession({ userId: owner.id, tokenHash: hashCode(ownerTok), expiresAt: now + SESSION_TTL_MS });
+  repo.createSession({ userId: member.id, tokenHash: hashCode(memberTok), expiresAt: now + SESSION_TTL_MS });
+
+  const server = await bootTestServer({
+    ...memoryAdapters(),
+    repo,
+    config: developmentConfig,
+    clock: () => now,
+  });
+  t.after(() => server.stop());
+
+  const health = await fetch(`${server.base}/api/cloud/health`, {
+    headers: { 'X-Request-Id': 'req-app-test-1' },
+  });
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get('x-request-id'), 'req-app-test-1');
+
+  const specRes = await fetch(`${server.base}/api/cloud/openapi.json`);
+  assert.equal(specRes.status, 200);
+  const spec = await specRes.json();
+  assert.equal(spec.openapi, '3.1.0');
+  assert.ok(spec.paths['/api/cloud/metrics']);
+  assert.ok(spec.paths['/mcp']);
+
+  const anonMetrics = await fetch(`${server.base}/api/cloud/metrics`);
+  assert.equal(anonMetrics.status, 401);
+
+  const memberMetrics = await fetch(`${server.base}/api/cloud/metrics`, {
+    headers: { cookie: `monos_cloud_session=${memberTok}` },
+  });
+  assert.equal(memberMetrics.status, 403);
+
+  const ownerJson = await fetch(`${server.base}/api/cloud/metrics`, {
+    headers: { cookie: `monos_cloud_session=${ownerTok}` },
+  });
+  assert.equal(ownerJson.status, 200);
+  const snap = await ownerJson.json();
+  assert.ok(snap.http.total >= 4);
+  assert.equal(typeof snap.uptimeSeconds, 'number');
+
+  const ownerProm = await fetch(`${server.base}/api/cloud/metrics?format=prometheus`, {
+    headers: { cookie: `monos_cloud_session=${ownerTok}` },
+  });
+  assert.equal(ownerProm.status, 200);
+  assert.match(String(ownerProm.headers.get('content-type') || ''), /text\/plain/);
+  const promText = await ownerProm.text();
+  assert.match(promText, /monos_http_requests_total/);
+  assert.match(promText, /monos_http_request_duration_ms_count/);
+});

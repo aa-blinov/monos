@@ -39,6 +39,16 @@ export function createMemoryAuthRepository() {
   const oauthCodesByHash = new Map();
   const oauthTokensById = new Map();
   const DEFAULT_MCP_SCOPES = 'mcp:read mcp:write mcp:admin';
+  const SCOPE_RANK = { 'mcp:read': 1, 'mcp:write': 2, 'mcp:admin': 3 };
+
+  function maxScopeRank(scopeStr) {
+    let max = 0;
+    for (const part of String(scopeStr || '').split(/[\s,]+/)) {
+      const r = SCOPE_RANK[part.trim()] || 0;
+      if (r > max) max = r;
+    }
+    return max;
+  }
 
   function revokeUserOAuth(userId, now) {
     for (const tok of oauthTokensById.values()) {
@@ -692,6 +702,7 @@ export function createMemoryAuthRepository() {
       nextAccessTokenHash,
       nextRefreshTokenHash,
       nextScope = null,
+      expectedClientId = null,
       nextAccessExpiresAt,
       nextRefreshExpiresAt,
       now,
@@ -710,6 +721,13 @@ export function createMemoryAuthRepository() {
         return { status: 'reused', grantId: found.grantId };
       }
       if (found.refreshExpiresAt !== null && found.refreshExpiresAt <= now) return { status: 'expired' };
+      if (expectedClientId && found.clientId !== expectedClientId) {
+        revokeGrantTokens(found.grantId, now);
+        return { status: 'client_mismatch', grantId: found.grantId };
+      }
+      if (nextScope && maxScopeRank(nextScope) > maxScopeRank(found.scope)) {
+        return { status: 'invalid_scope' };
+      }
       found.rotatedAt = now;
       const nextRec = {
         id: nextId,
@@ -771,6 +789,75 @@ export function createMemoryAuthRepository() {
         }
       }
       return count > 0;
+    },
+
+    pruneExpiredAuthRecords({
+      now,
+      codeRetentionMs = 60 * 60 * 1000,
+      tokenRetentionMs = 7 * 24 * 60 * 60 * 1000,
+      clientRetentionMs = 30 * 24 * 60 * 60 * 1000,
+    }) {
+      assertEpoch(now, 'now');
+      const codeCutoff = now - codeRetentionMs;
+      const tokenCutoff = now - tokenRetentionMs;
+      const clientCutoff = now - clientRetentionMs;
+
+      let removedSessions = 0;
+      for (const [hash, rec] of sessionsByTokenHash.entries()) {
+        if (rec.expiresAt <= now) {
+          sessionsByTokenHash.delete(hash);
+          sessionMetaByTokenHash.delete(hash);
+          removedSessions += 1;
+        }
+      }
+
+      let removedCodes = 0;
+      for (const [id, rec] of codesById.entries()) {
+        if (rec.expiresAt <= codeCutoff || (rec.usedAt !== null && rec.usedAt <= codeCutoff)) {
+          codesById.delete(id);
+          removedCodes += 1;
+        }
+      }
+
+      let removedOAuthCodes = 0;
+      for (const [hash, rec] of oauthCodesByHash.entries()) {
+        if (rec.expiresAt <= codeCutoff || (rec.usedAt !== null && rec.usedAt <= codeCutoff)) {
+          oauthCodesByHash.delete(hash);
+          removedOAuthCodes += 1;
+        }
+      }
+
+      let removedOAuthTokens = 0;
+      for (const [id, rec] of oauthTokensById.entries()) {
+        const dead = (rec.revokedAt !== null && rec.revokedAt <= tokenCutoff)
+          || (rec.rotatedAt !== null && rec.rotatedAt <= tokenCutoff)
+          || (rec.refreshExpiresAt !== null && rec.refreshExpiresAt <= tokenCutoff)
+          || (rec.refreshExpiresAt === null && rec.accessExpiresAt <= tokenCutoff);
+        if (dead) {
+          oauthTokensById.delete(id);
+          removedOAuthTokens += 1;
+        }
+      }
+
+      const activeClientIds = new Set();
+      for (const rec of oauthTokensById.values()) activeClientIds.add(rec.clientId);
+      for (const rec of oauthCodesByHash.values()) activeClientIds.add(rec.clientId);
+
+      let removedOAuthClients = 0;
+      for (const [clientId, rec] of oauthClientsById.entries()) {
+        if (rec.createdAt <= clientCutoff && !activeClientIds.has(clientId)) {
+          oauthClientsById.delete(clientId);
+          removedOAuthClients += 1;
+        }
+      }
+
+      return {
+        removedSessions,
+        removedCodes,
+        removedOAuthCodes,
+        removedOAuthTokens,
+        removedOAuthClients,
+      };
     },
   };
 }

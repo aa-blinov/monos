@@ -499,3 +499,70 @@ test('OAuth authorize CSRF mismatch fails closed and client_secret_post works', 
   assert.equal(badGrant.status, 400);
   assert.equal((await badGrant.json()).error, 'invalid_grant');
 });
+
+test('OAuth refresh supports downscoping, refuses expansion without revoking grant, and rate-limits /oauth/token', async (t) => {
+  const { server, registerClient, authorizeViaForm } = await startOAuthCloud(t);
+  const redirectUri = 'http://127.0.0.1:41234/callback';
+  const reg = await registerClient({
+    client_name: 'ScopeTester',
+    redirect_uris: [redirectUri],
+    token_endpoint_auth_method: 'none',
+  });
+  const clientId = reg.body.client_id;
+  const p = pkcePair();
+  const { code } = await authorizeViaForm({ clientId, redirectUri, challenge: p.challenge, grantWrite: true, grantAdmin: false });
+  const tok1 = await (await fetch(`${server.base}/oauth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: p.verifier,
+    }),
+  })).json();
+  assert.equal(tok1.scope, 'mcp:read mcp:write');
+
+  // Trying to expand to mcp:admin returns 400 invalid_scope WITHOUT revoking the grant
+  const expand = await fetch(`${server.base}/oauth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: tok1.refresh_token,
+      scope: 'mcp:read mcp:write mcp:admin',
+    }),
+  });
+  assert.equal(expand.status, 400);
+  assert.equal((await expand.json()).error, 'invalid_scope');
+
+  // Downscoping to mcp:read still succeeds because the grant was preserved
+  const down = await fetch(`${server.base}/oauth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: tok1.refresh_token,
+      scope: 'mcp:read',
+    }),
+  });
+  assert.equal(down.status, 200);
+  assert.equal(down.headers.get('x-ratelimit-limit'), '60');
+  const tok2 = await down.json();
+  assert.equal(tok2.scope, 'mcp:read');
+
+  // Rate limit triggers 429 on /oauth/token after 60 hits in 5 min (3 already used)
+  let rlRes = null;
+  for (let i = 0; i < 58; i += 1) {
+    rlRes = await fetch(`${server.base}/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, code: 'missing', redirect_uri: redirectUri, code_verifier: p.verifier }),
+    });
+  }
+  assert.equal(rlRes.status, 429);
+  assert.ok(Number(rlRes.headers.get('retry-after')) >= 1);
+});

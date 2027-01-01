@@ -315,4 +315,46 @@ test('sqlite auth repository persists OAuth clients, codes, token rotation, repl
   assert.equal(reuse.status, 'reused');
   assert.equal(auth2.findOAuthAccessToken({ tokenHash: 'at-2', now: NOW + 4001 }), null);
   assert.equal(auth2.listOAuthGrants(user.id, NOW + 4001).length, 0);
+
+  // Add an unreferenced stale client and an active client, then run pruneExpiredAuthRecords
+  auth2.createOAuthClient({
+    clientId: 'mco_cli_stale',
+    clientName: 'Stale',
+    redirectUris: ['https://stale.example/cb'],
+    grantTypes: ['authorization_code'],
+    responseTypes: ['code'],
+    tokenEndpointAuthMethod: 'none',
+    scope: 'mcp:read',
+    now: NOW,
+  });
+  auth2.createOAuthClient({
+    clientId: 'mco_cli_keep',
+    clientName: 'Keep',
+    redirectUris: ['https://keep.example/cb'],
+    grantTypes: ['authorization_code', 'refresh_token'],
+    responseTypes: ['code'],
+    tokenEndpointAuthMethod: 'none',
+    scope: 'mcp:read',
+    now: NOW,
+  });
+  auth2.createOAuthToken({
+    id: 'tok-keep',
+    grantId: 'grant-keep',
+    userId: user.id,
+    clientId: 'mco_cli_keep',
+    clientName: 'Keep',
+    accessTokenHash: 'at-keep',
+    refreshTokenHash: 'rt-keep',
+    scope: 'mcp:read',
+    resource: 'https://monos.test/mcp',
+    accessExpiresAt: NOW + 60 * 24 * 60 * 60 * 1000,
+    refreshExpiresAt: NOW + 90 * 24 * 60 * 60 * 1000,
+    now: NOW,
+  });
+  const pruned = auth2.pruneExpiredAuthRecords({ now: NOW + 35 * 24 * 60 * 60 * 1000 });
+  assert.equal(pruned.removedOAuthCodes, 1);
+  assert.equal(pruned.removedOAuthTokens, 2);
+  assert.equal(pruned.removedOAuthClients, 2);
+  assert.equal(auth2.findOAuthClient('mco_cli_stale'), null);
+  assert.ok(auth2.findOAuthClient('mco_cli_keep'));
 });

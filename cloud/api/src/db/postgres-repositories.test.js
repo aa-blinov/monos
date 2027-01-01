@@ -149,4 +149,27 @@ test('drizzle postgres repositories enforce constraints, CAS, Cyrillic pg_trgm s
   assert.equal(refs.isVersionReferenced({ vaultId: v1.id, noteId, version: winner.currentVersion }), true);
   const restored = await vaultRepo.restoreTrashedNote({ vaultId: v1.id, noteId, targetPath: 'Projects/План.md', now: now + 30 });
   assert.equal(restored.status, 'restored');
+
+  // Auth / OAuth GC prunes expired sessions, stale codes, revoked tokens, and unreferenced clients.
+  await authRepo.createOAuthClient({
+    clientId: 'pg-stale-cli', clientName: 'Stale', redirectUris: ['https://stale.example/cb'],
+    grantTypes: ['authorization_code'], responseTypes: ['code'],
+    tokenEndpointAuthMethod: 'none', scope: 'mcp:read', now,
+  });
+  await authRepo.createOAuthClient({
+    clientId: 'pg-active-cli', clientName: 'Active', redirectUris: ['https://active.example/cb'],
+    grantTypes: ['authorization_code', 'refresh_token'], responseTypes: ['code'],
+    tokenEndpointAuthMethod: 'none', scope: 'mcp:read', now,
+  });
+  await authRepo.createOAuthToken({
+    id: randomUUID(), grantId: 'pg-grant-active', userId: owner.id, clientId: 'pg-active-cli', clientName: 'Active',
+    accessTokenHash: 'pg-at-active', refreshTokenHash: 'pg-rt-active', scope: 'mcp:read', resource: 'https://monos.test/mcp',
+    accessExpiresAt: now + 60 * 24 * 60 * 60 * 1000, refreshExpiresAt: now + 90 * 24 * 60 * 60 * 1000, now,
+  });
+  const pruned = await authRepo.pruneExpiredAuthRecords({ now: now + 35 * 24 * 60 * 60 * 1000 });
+  assert.ok(pruned.removedCodes >= 1);
+  assert.ok(pruned.removedOAuthTokens >= 1);
+  assert.equal(pruned.removedOAuthClients, 2); // pg-cli (token pruned) + pg-stale-cli (unreferenced)
+  assert.equal(await authRepo.findOAuthClient('pg-stale-cli'), null);
+  assert.ok(await authRepo.findOAuthClient('pg-active-cli'));
 });

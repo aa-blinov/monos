@@ -448,3 +448,19 @@ test('Cloud MCP exposes full 48-tool / 7-resource / 4-prompt catalog with PAT sc
   // Permanent delete with confirm: true and mcp:admin
   assert.equal((await callTool(fullTok, 'monos_delete_note_permanent', { path: dup.payload.result.id, confirm: true })).payload.result.permanent, true);
 });
+
+test('MCP endpoint emits X-RateLimit-* headers and throttles repeated invalid Bearer tokens with 429', async (t) => {
+  const { mcpCall } = await startCloud(t);
+  let lastRes = null;
+  for (let i = 0; i < 31; i += 1) {
+    lastRes = await mcpCall(`mcp_invalid_${i}`, 'tools/list');
+    if (i === 0) {
+      assert.equal(lastRes.status, 401);
+      assert.equal(lastRes.headers.get('x-ratelimit-limit'), '300');
+      assert.ok(lastRes.headers.get('x-ratelimit-remaining'));
+    }
+  }
+  assert.equal(lastRes.status, 429);
+  assert.equal(lastRes.body.code, 'too_many_requests');
+  assert.ok(Number(lastRes.headers.get('retry-after')) >= 1);
+});

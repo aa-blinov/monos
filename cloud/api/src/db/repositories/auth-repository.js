@@ -1,11 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { CloudError } from '../../errors.js';
 import { codes, mcpApiTokens, mcpAuditLog, mcpTokens, oauthClients, oauthCodes, oauthTokens, sessions, users } from '../schema.js';
 import { assertEpoch, isUniqueViolation, pgConstraintName, validStoredExpiry } from './helpers.js';
 
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
+}
+
+const SCOPE_RANK = { 'mcp:read': 1, 'mcp:write': 2, 'mcp:admin': 3 };
+
+function maxScopeRank(scopeStr) {
+  let max = 0;
+  for (const part of String(scopeStr || '').split(/[\s,]+/)) {
+    const r = SCOPE_RANK[part.trim()] || 0;
+    if (r > max) max = r;
+  }
+  return max;
 }
 
 function mapUser(row) {
@@ -807,6 +818,7 @@ export function createDrizzleAuthRepository(pgClient) {
       nextAccessTokenHash,
       nextRefreshTokenHash,
       nextScope = null,
+      expectedClientId = null,
       nextAccessExpiresAt,
       nextRefreshExpiresAt,
       now,
@@ -828,6 +840,13 @@ export function createDrizzleAuthRepository(pgClient) {
         }
         if (row.refreshExpiresAt !== null && row.refreshExpiresAt !== undefined && Number(row.refreshExpiresAt) <= now) {
           return { status: 'expired' };
+        }
+        if (expectedClientId && row.clientId !== expectedClientId) {
+          await tx.update(oauthTokens).set({ revokedAt: now }).where(and(eq(oauthTokens.grantId, row.grantId), isNull(oauthTokens.revokedAt)));
+          return { status: 'client_mismatch', grantId: row.grantId };
+        }
+        if (nextScope && maxScopeRank(nextScope) > maxScopeRank(row.scope)) {
+          return { status: 'invalid_scope' };
         }
         const marked = await tx
           .update(oauthTokens)
@@ -910,6 +929,58 @@ export function createDrizzleAuthRepository(pgClient) {
         .where(and(eq(oauthTokens.userId, userId), eq(oauthTokens.grantId, grantId), isNull(oauthTokens.revokedAt)))
         .returning({ id: oauthTokens.id });
       return rows.length > 0;
+    },
+
+    async pruneExpiredAuthRecords({
+      now,
+      codeRetentionMs = 60 * 60 * 1000,
+      tokenRetentionMs = 7 * 24 * 60 * 60 * 1000,
+      clientRetentionMs = 30 * 24 * 60 * 60 * 1000,
+    }) {
+      assertEpoch(now, 'now');
+      const codeCutoff = now - codeRetentionMs;
+      const tokenCutoff = now - tokenRetentionMs;
+      const clientCutoff = now - clientRetentionMs;
+
+      return db.transaction(async (tx) => {
+        const delSessions = await tx
+          .delete(sessions)
+          .where(lte(sessions.expiresAt, now))
+          .returning({ id: sessions.id });
+        const delCodes = await tx
+          .delete(codes)
+          .where(or(lte(codes.expiresAt, codeCutoff), and(isNotNull(codes.usedAt), lte(codes.usedAt, codeCutoff))))
+          .returning({ id: codes.id });
+        const delOAuthCodes = await tx
+          .delete(oauthCodes)
+          .where(or(lte(oauthCodes.expiresAt, codeCutoff), and(isNotNull(oauthCodes.usedAt), lte(oauthCodes.usedAt, codeCutoff))))
+          .returning({ codeHash: oauthCodes.codeHash });
+        const delOAuthTokens = await tx
+          .delete(oauthTokens)
+          .where(or(
+            and(isNotNull(oauthTokens.revokedAt), lte(oauthTokens.revokedAt, tokenCutoff)),
+            and(isNotNull(oauthTokens.rotatedAt), lte(oauthTokens.rotatedAt, tokenCutoff)),
+            and(isNotNull(oauthTokens.refreshExpiresAt), lte(oauthTokens.refreshExpiresAt, tokenCutoff)),
+            and(isNull(oauthTokens.refreshExpiresAt), lte(oauthTokens.accessExpiresAt, tokenCutoff)),
+          ))
+          .returning({ id: oauthTokens.id });
+        const delOAuthClients = await tx
+          .delete(oauthClients)
+          .where(and(
+            lte(oauthClients.createdAt, clientCutoff),
+            sql`NOT EXISTS (SELECT 1 FROM oauth_tokens WHERE oauth_tokens.client_id = ${oauthClients.clientId})`,
+            sql`NOT EXISTS (SELECT 1 FROM oauth_codes WHERE oauth_codes.client_id = ${oauthClients.clientId})`,
+          ))
+          .returning({ clientId: oauthClients.clientId });
+
+        return {
+          removedSessions: delSessions.length,
+          removedCodes: delCodes.length,
+          removedOAuthCodes: delOAuthCodes.length,
+          removedOAuthTokens: delOAuthTokens.length,
+          removedOAuthClients: delOAuthClients.length,
+        };
+      });
     },
   };
 }

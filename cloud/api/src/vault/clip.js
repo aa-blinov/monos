@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { CloudError } from '../errors.js';
 import { hashCode } from '../auth/codes.js';
-import { requireOrigin, requireSession, requireVerified } from '../auth/middleware.js';
+import { rateLimit, requireOrigin, requireSession, requireVerified } from '../auth/middleware.js';
+import { hasScope } from '../mcp/oauth.js';
 import { readValidClock } from '../auth/time.js';
 import { stripNotesPrefix, validatePortableFolderPath } from './path.js';
 import { encodeMarkdownAttPath, sanitizeSegment } from '../../../../shared/filename-rules.js';
@@ -177,12 +178,15 @@ function normalizeSafeUrl(raw) {
   }
 }
 
-export function createCloudClipRouter({ repo, vaultService, config, clock = () => Date.now() } = {}) {
+export function createCloudClipRouter({ repo, vaultService, config, clock = () => Date.now(), rateLimitStore = null, idempotency = null } = {}) {
   const router = express.Router();
   const sessionAuth = requireSession(repo, { clock });
   const verifiedAuth = requireVerified();
   const originCheck = requireOrigin(config);
   const allowedOrigins = new Set(config?.allowedOrigins || []);
+  const clipLimiter = rateLimitStore
+    ? rateLimit({ windowMs: 60_000, max: 60, clock, store: rateLimitStore })
+    : (_req, _res, next) => next();
 
   // Dedicated CORS for browser extensions (chrome-extension://, moz-extension://) and allowed origins.
   router.use((req, res, next) => {
@@ -201,6 +205,8 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
     next();
   });
 
+  router.use(clipLimiter);
+
   async function authenticate(req, res, next) {
     const token = presentedToken(req);
     if (token) {
@@ -211,6 +217,10 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
         const found = await repo.findUserByMcpTokenHash(hashCode(token));
         if (!found || found.disabled || !found.mcp?.enabled || !found.user || !Number.isInteger(found.user.verifiedAt)) {
           return next(new CloudError(401, 'unauthorized', 'Invalid clip token'));
+        }
+        const requiredScope = req.method === 'GET' ? 'mcp:read' : 'mcp:write';
+        if (!hasScope(found.mcp.scopes || 'mcp:read mcp:write mcp:admin', requiredScope)) {
+          return next(new CloudError(403, 'insufficient_scope', `Token does not have required scope: ${requiredScope}`));
         }
         req.auth = {
           user: found.user,
@@ -253,7 +263,7 @@ export function createCloudClipRouter({ repo, vaultService, config, clock = () =
     });
   }));
 
-  router.post('/', authenticate, validateBody(clipBodySchema, () => new CloudError(400, 'invalid_request', 'Invalid clip payload')), asyncRoute(async (req, res) => {
+  router.post('/', authenticate, validateBody(clipBodySchema, () => new CloudError(400, 'invalid_request', 'Invalid clip payload')), ...(idempotency ? [idempotency] : []), asyncRoute(async (req, res) => {
     const data = req.body;
     const userId = req.auth.user.id;
     const now = readValidClock(clock, 'invalid_clock', 'Clock error');

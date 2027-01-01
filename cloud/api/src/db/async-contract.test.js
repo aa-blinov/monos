@@ -93,4 +93,7 @@ test('Cloud API works cleanly when every repository and object-store method retu
 
   const gc = await app.locals.runGarbageCollection();
   assert.ok(gc);
+  assert.equal(typeof gc.authPruned?.removedSessions, 'number');
+  assert.equal(typeof gc.authPruned?.removedOAuthTokens, 'number');
+  assert.equal(typeof gc.authPruned?.removedOAuthClients, 'number');
 });

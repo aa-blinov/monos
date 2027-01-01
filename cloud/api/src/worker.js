@@ -209,7 +209,20 @@ export async function startWorker(env = process.env, { clock = () => Date.now() 
           return vaultService.checkDueReminders();
         }
         if (job.name === 'gc') {
-          return vaultService.runGarbageCollection();
+          const result = await vaultService.runGarbageCollection();
+          const cleaned = Number(result?.removedExpiredBlobs || 0)
+            + Number(result?.removedVersions || 0)
+            + Number(result?.removedBlobs || 0)
+            + Number(result?.removedThumbs || 0)
+            + Number(result?.authPruned?.removedSessions || 0)
+            + Number(result?.authPruned?.removedCodes || 0)
+            + Number(result?.authPruned?.removedOAuthCodes || 0)
+            + Number(result?.authPruned?.removedOAuthTokens || 0)
+            + Number(result?.authPruned?.removedOAuthClients || 0);
+          if (cleaned > 0) {
+            process.stdout.write(`${JSON.stringify({ ts: new Date(clock()).toISOString(), level: 'info', event: 'worker_gc', instanceId, ...result })}\n`);
+          }
+          return result;
         }
         return { skipped: true };
       },

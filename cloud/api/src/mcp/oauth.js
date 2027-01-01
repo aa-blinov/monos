@@ -750,6 +750,14 @@ export function createMcpOAuthRouter({
     clock,
     store: rateLimitStore,
   });
+  const tokenLimiter = rateLimitStore
+    ? rateLimit({
+      windowMs: 5 * 60 * 1000,
+      max: 60,
+      clock,
+      store: rateLimitStore,
+    })
+    : (_req, _res, next) => next();
 
   function readNow() {
     return readValidClock(clock, 'invalid_clock', 'Service clock must return a nonnegative safe-integer epoch');
@@ -1046,6 +1054,7 @@ export function createMcpOAuthRouter({
 
   router.post(
     '/token',
+    tokenLimiter,
     asyncRoute(async (req, res) => {
       const grantType = typeof req.body?.grant_type === 'string' ? req.body.grant_type : '';
       const creds = parseTokenClientCredentials(req);
@@ -1122,6 +1131,13 @@ export function createMcpOAuthRouter({
         if (resource && !isAllowedResource(resource, req, config)) {
           return oauthError(res, 400, 'invalid_target', 'Requested resource does not match this MCP server');
         }
+        let normalizedReq = null;
+        if (requestedScope) {
+          normalizedReq = normalizeScopeString(requestedScope, { fallback: '' });
+          if (!normalizedReq) {
+            return oauthError(res, 400, 'invalid_scope', 'Requested scope is invalid');
+          }
+        }
         const nextAccessToken = `mco_at_${randomBytes(32).toString('base64url')}`;
         const nextRefreshToken = `mco_rt_${randomBytes(32).toString('base64url')}`;
         const rotated = await repo.rotateOAuthRefreshToken({
@@ -1129,24 +1145,20 @@ export function createMcpOAuthRouter({
           nextId: randomUUID(),
           nextAccessTokenHash: hashCode(nextAccessToken),
           nextRefreshTokenHash: hashCode(nextRefreshToken),
-          nextScope: null,
+          nextScope: normalizedReq || null,
+          expectedClientId: client.clientId,
           nextAccessExpiresAt: now + OAUTH_ACCESS_TTL_MS,
           nextRefreshExpiresAt: now + OAUTH_REFRESH_TTL_MS,
           now,
         });
-        if (rotated.status !== 'ok') {
-          return oauthError(res, 400, 'invalid_grant', 'Refresh token is invalid, expired, or revoked');
+        if (rotated.status === 'invalid_scope') {
+          return oauthError(res, 400, 'invalid_scope', 'Cannot expand scope on refresh');
         }
-        if (rotated.previous.clientId !== client.clientId) {
-          await repo.revokeOAuthGrant({ userId: rotated.previous.userId, grantId: rotated.previous.grantId, now });
+        if (rotated.status === 'client_mismatch') {
           return oauthError(res, 400, 'invalid_grant', 'Refresh token does not belong to this client');
         }
-        if (requestedScope) {
-          const normalizedReq = normalizeScopeString(requestedScope, { fallback: '' });
-          if (normalizedReq && !hasScope(rotated.previous.scope, normalizedReq.split(' ').at(-1))) {
-            await repo.revokeOAuthGrant({ userId: rotated.previous.userId, grantId: rotated.previous.grantId, now });
-            return oauthError(res, 400, 'invalid_scope', 'Cannot expand scope on refresh');
-          }
+        if (rotated.status !== 'ok') {
+          return oauthError(res, 400, 'invalid_grant', 'Refresh token is invalid, expired, or revoked');
         }
         const user = await repo.findUserById(rotated.token.userId);
         const disabled = typeof repo.isUserDisabled === 'function' ? await repo.isUserDisabled(rotated.token.userId) : false;
@@ -1171,6 +1183,7 @@ export function createMcpOAuthRouter({
 
   router.post(
     '/revoke',
+    tokenLimiter,
     asyncRoute(async (req, res) => {
       const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
       if (token && typeof repo?.revokeOAuthTokenByHash === 'function') {
