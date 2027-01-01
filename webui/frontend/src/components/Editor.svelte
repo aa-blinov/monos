@@ -25,6 +25,9 @@
   import CommentsPanel from './CommentsPanel.svelte';
   import SplitMarkdownEditor from './SplitMarkdownEditor.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
+  import DictationBar from './DictationBar.svelte';
+  import { asrState, isTinyAsrSupported, tinyAsr } from '../lib/tinyasr.js';
+  import { mergeInsertedDictation } from '../lib/tinyasr-transcript.js';
   import { createCollabSession } from '../lib/cloud/collab.js';
   import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -88,12 +91,14 @@
   import { taskProgress as taskProgressOf, wordStats } from '../lib/note-stats.js';
   import { summarizeConflicts } from '../lib/conflict-markers.js';
 
-  import { ALargeSmall, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
+  import { ALargeSmall, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
 
   import { interfaceDateTime } from '../lib/date-format.js';
   import LockedNote from './LockedNote.svelte';
 
   let richEditor;
+  let rawTextareaEl = null;
+  let lastDictationPath = '';
 
   const dispatch = createEventDispatcher();
 
@@ -202,6 +207,53 @@
     if (!uploaded?.name || !targetPath || (loadedFilePath || currentFile?.path) !== targetPath) return;
     const embed = `![[${uploaded.name}]]`;
     editedContent = `${editedContent.trimEnd()}\n\n${embed}\n`;
+  }
+
+  $: dictationAvailable = Boolean(!localMode && !lockedFilePath && !cloudCopyHandoff && !inConflict && isTinyAsrSupported());
+  $: if (loadedFilePath !== lastDictationPath) {
+    if (lastDictationPath && $asrState.status !== 'idle') {
+      tinyAsr.cancel();
+    }
+    lastDictationPath = loadedFilePath || '';
+  }
+
+  function handleDictationFinal(text, targetPath) {
+    const clean = String(text || '').trim();
+    if (!clean || !targetPath || (loadedFilePath || currentFile?.path) !== targetPath) return;
+    if (splitMode && splitEditor?.insertText) {
+      void splitEditor.insertText(clean);
+      return;
+    }
+    if (rawMode) {
+      const start = rawTextareaEl?.selectionStart ?? editedContent.length;
+      const end = rawTextareaEl?.selectionEnd ?? start;
+      const next = mergeInsertedDictation(editedContent, start, end, clean);
+      editedContent = next.value;
+      tick().then(() => {
+        rawTextareaEl?.focus?.();
+        rawTextareaEl?.setSelectionRange?.(next.cursor, next.cursor);
+      });
+      return;
+    }
+    richEditor?.insertText?.(clean);
+  }
+
+  function startDictation() {
+    const targetPath = loadedFilePath || currentFile?.path;
+    void tinyAsr.start({
+      contextTitle: editedTitle,
+      onFinal: (text) => handleDictationFinal(text, targetPath),
+    });
+  }
+
+  function toggleDictation() {
+    if ($asrState.status === 'listening') {
+      void tinyAsr.stop();
+    } else if ($asrState.status === 'downloading' || $asrState.status === 'loading') {
+      tinyAsr.cancel();
+    } else {
+      startDictation();
+    }
   }
   // «Только текст»: одна мысль на экране — узкая колонка и никакой второстепенной панели. Выбор живёт в настройке
   // (`quietMode`), а не в этой заметке: иначе каждую главу начинают с нажатия на переключатель.
@@ -1999,6 +2051,7 @@
   }
 
   onDestroy(() => {
+    if ($asrState.status !== 'idle') tinyAsr.cancel();
     const collabHandled = Boolean(collabSession);
     teardownCollab();
     flushEditorMarkdown();
@@ -2171,6 +2224,9 @@
     formatToolbarOpen={formatToolbarOpen}
     onToggleFormatToolbar={() => { formatToolbarOpen = !formatToolbarOpen; }}
     showFormatToolbarToggle={!rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
+    dictationAvailable={dictationAvailable}
+    dictationActive={$asrState.status !== 'idle'}
+    onToggleDictation={toggleDictation}
     folderAvailable={can('notes.move')}
     folderLabel={currentFolderLabel}
     tags={editableTags}
@@ -2327,6 +2383,16 @@
     </svelte:fragment>
   </EditorHeader>
 
+  {#if $asrState.status !== 'idle'}
+    <DictationBar
+      state={$asrState}
+      onStop={() => { void tinyAsr.stop(); }}
+      onCancel={() => tinyAsr.cancel()}
+      onRetry={startDictation}
+      onChangeLang={(lang) => { void tinyAsr.setLang(lang); }}
+    />
+  {/if}
+
   <!-- After the header in the DOM, although it paints over everything (absolute, z-40): the header carries
        the page's H1 (the note title), and the locked heading inside the overlay is an H2 under it. Before the
        header the outline read H2 then H1. -->
@@ -2410,6 +2476,7 @@
           <FieldControl
             bare
             as="textarea"
+            bind:inputEl={rawTextareaEl}
             data-testid="raw-source"
             readonly={cloudCopyHandoff ? true : null}
             class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 max-sm:pb-16 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-12 lg:py-8"
@@ -2625,6 +2692,20 @@
         >
           <ALargeSmall size="16" strokeWidth="1.7" aria-hidden="true" />
           <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$locale === 'ru' ? 'Формат' : 'Format'}</span>
+        </IconButton>
+      {/if}
+      {#if dictationAvailable}
+        <IconButton
+          bare
+          type="button"
+          data-testid="voice-dictation-button"
+          aria-pressed={$asrState.status !== 'idle'}
+          label={$asrState.status !== 'idle' ? $localizedText.dictation.stop : $localizedText.dictation.start}
+          class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui transition {$asrState.status !== 'idle' ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
+          on:click={toggleDictation}
+        >
+          <Mic size="16" strokeWidth="1.7" aria-hidden="true" />
+          <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$localizedText.dictation.mobileLabel}</span>
         </IconButton>
       {/if}
       {#if showCommentsButton}

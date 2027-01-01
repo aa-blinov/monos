@@ -162,6 +162,58 @@ export function loadConfig(env = process.env) {
     });
   }
 
+  const rawModelsEndpoint = typeof env.CLOUD_S3_MODELS_ENDPOINT === 'string' ? env.CLOUD_S3_MODELS_ENDPOINT.trim() : '';
+  const rawModelsRegion = typeof env.CLOUD_S3_MODELS_REGION === 'string' ? env.CLOUD_S3_MODELS_REGION.trim() : '';
+  const rawModelsBucket = typeof env.CLOUD_S3_MODELS_BUCKET === 'string' ? env.CLOUD_S3_MODELS_BUCKET.trim() : '';
+  const rawModelsAccessKeyId = typeof env.CLOUD_S3_MODELS_ACCESS_KEY_ID === 'string' ? env.CLOUD_S3_MODELS_ACCESS_KEY_ID.trim() : '';
+  const rawModelsSecretAccessKey = typeof env.CLOUD_S3_MODELS_SECRET_ACCESS_KEY === 'string' ? env.CLOUD_S3_MODELS_SECRET_ACCESS_KEY.trim() : '';
+  const rawModelsPathStyle = typeof env.CLOUD_S3_MODELS_FORCE_PATH_STYLE === 'string' ? env.CLOUD_S3_MODELS_FORCE_PATH_STYLE.trim().toLowerCase() : '';
+  const anyS3Models = Boolean(
+    rawModelsEndpoint
+    || rawModelsRegion
+    || rawModelsBucket
+    || rawModelsAccessKeyId
+    || rawModelsSecretAccessKey
+    || rawModelsPathStyle,
+  );
+  let s3Models = null;
+  if (s3 || anyS3Models) {
+    if (rawModelsEndpoint) {
+      let parsedModelsEndpoint;
+      try { parsedModelsEndpoint = new URL(rawModelsEndpoint); } catch {
+        throw new CloudError(500, 'invalid_config', 'CLOUD_S3_MODELS_ENDPOINT must be a valid URL');
+      }
+      if (parsedModelsEndpoint.protocol !== 'http:' && parsedModelsEndpoint.protocol !== 'https:') {
+        throw new CloudError(500, 'invalid_config', 'CLOUD_S3_MODELS_ENDPOINT must use http or https scheme');
+      }
+    }
+    const modelsBucket = rawModelsBucket || 'models';
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(modelsBucket)) {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_S3_MODELS_BUCKET must be a valid S3 bucket name');
+    }
+    const modelsEndpoint = rawModelsEndpoint || (s3?.endpoint ?? null);
+    const modelsRegion = rawModelsRegion || (s3?.region ?? 'us-east-1');
+    const modelsAccessKeyId = rawModelsAccessKeyId || (s3?.accessKeyId ?? '');
+    const modelsSecretAccessKey = rawModelsSecretAccessKey || (s3?.secretAccessKey ?? '');
+    if (!modelsBucket || !modelsAccessKeyId || !modelsSecretAccessKey) {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_S3_MODELS_BUCKET, access key, and secret key are required when S3 models storage is configured');
+    }
+    const modelsForcePathStyle = rawModelsPathStyle === ''
+      ? (s3 ? s3.forcePathStyle : Boolean(modelsEndpoint))
+      : (rawModelsPathStyle === '1' || rawModelsPathStyle === 'true');
+    s3Models = Object.freeze({
+      endpoint: modelsEndpoint,
+      region: modelsRegion,
+      bucket: modelsBucket,
+      accessKeyId: modelsAccessKeyId,
+      secretAccessKey: modelsSecretAccessKey,
+      forcePathStyle: modelsForcePathStyle,
+    });
+  }
+
+  const asrModelsDir = typeof env.CLOUD_ASR_MODELS_DIR === 'string' ? env.CLOUD_ASR_MODELS_DIR.trim() : '';
+  const asrPreload = env.CLOUD_ASR_PRELOAD !== '0';
+
   const rawTrustProxy = typeof env.CLOUD_TRUST_PROXY === 'string' ? env.CLOUD_TRUST_PROXY.trim().toLowerCase() : '';
   let trustProxy = false;
   if (rawTrustProxy === 'true' || rawTrustProxy === '1') trustProxy = 1;
@@ -227,6 +279,9 @@ export function loadConfig(env = process.env) {
     databaseUrl,
     redisUrl,
     s3,
+    s3Models,
+    asrModelsDir,
+    asrPreload,
     trustProxy,
     mail,
   });

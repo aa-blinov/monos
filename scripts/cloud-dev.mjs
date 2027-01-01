@@ -21,11 +21,13 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { writeSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CloudError } from '../cloud/api/src/errors.js';
 import { loadConfig } from '../cloud/api/src/config.js';
 import { startServer } from '../cloud/api/src/server.js';
+import { createFsModelsStore } from '../cloud/api/src/adapters/fs-models-store.js';
 import { createMemoryAuthRepository } from '../cloud/api/support/memory-auth-repository.js';
 import { createMemoryVaultRepository } from '../cloud/api/support/memory-vault-repository.js';
 import { createMemoryNoteObjectStore } from '../cloud/api/support/memory-note-object-store.js';
@@ -267,6 +269,7 @@ export async function main(env = process.env) {
       rateLimitStore: createMemoryRateLimitStore(),
       vaultRepo: createMemoryVaultRepository(),
       noteObjects: createMemoryNoteObjectStore(),
+      modelsStore: createFsModelsStore({ dir: env.CLOUD_ASR_MODELS_DIR || path.join(os.tmpdir(), 'monos-cloud-dev-asr-models') }),
       config,
       port: cfg.apiPort,
     }).catch((err) => {

@@ -118,6 +118,10 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `note-url.js` | `noteRoute` builds a note's address with every path segment encoded (a name with `#`, `%`, `?` stays one address); `repairPercentEncoding` mends a broken `%` in a typed address |
 | `note-source.js` | Cuts a note's text into top-level blocks and writes the document back block by block: a block nobody touched keeps its original text and gap, so an edit elsewhere never respells it |
 | `note-markdown.js` | `createNoteMarkdown(editor)`: remembers the text a note was opened from and serializes the document through `note-source.js`; the editor's only way to produce Markdown |
+| `tinyasr-transcript.js` | Pure Telegram TinyASR helpers: word joining, streaming transcript accumulator, cursor-aware dictation insertion, linear 16 kHz resampler, speech-frame energy VAD, and language-ID thresholding |
+| `tinyasr-transcript.test.js` | Tests for TinyASR word joining, accumulator lifecycle, insertion spacing, downsampling, speech framing, and language picking |
+| `tinyasr.js` | Client-side Telegram TinyASR controller and `asrState` store: lazy CacheStorage download from `/api/cloud/asr/models`, relaxed-SIMD fallback, AudioWorklet capture, live auto-detect replay, and clean cancel/stop |
+| `tinyasr.test.js` | Tests for single download caching, streaming events, final callback, mic-denial error mapping, and relaxed-SIMD fallback |
 | `markdown-fidelity.js` | Serializer overrides that escape only what would read back as something else (`[^1]`, `a < b`, `~sub~`, `\|` in tables) and keep list start, `)` delimiter, bullet marker and tightness |
 | `document-title.js` | The browser tab's title per route ("Trash — Monos", "CV — Monos") |
 | `search-field.js` | `SEARCH_INPUT_CLASS`, `SEARCH_ICON_CLASS`, `SEARCH_BUTTON_CLASS`, `SEARCH_CLEAR_CLASS`, and `*_COMPACT_CLASS` a size down — the board search's look, shared by every search box (`SearchField.svelte`, the header, the palette, the terminal's find bar) |

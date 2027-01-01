@@ -858,6 +858,28 @@
     return editor.state.doc.textBetween(from, to, ' ').trim();
   }
 
+  export function insertText(text) {
+    const clean = String(text ?? '').trim();
+    if (!clean || !editor || editor.isDestroyed) return false;
+    const { from } = editor.state.selection;
+    const prevChar = from > 1 ? editor.state.doc.textBetween(Math.max(0, from - 1), from, '') : '';
+    const prefix = prevChar && !/\s/.test(prevChar) ? ' ' : '';
+    const paragraphs = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    if (paragraphs.length === 0) return false;
+    const chain = editor.chain().focus();
+    if (paragraphs.length === 1) {
+      chain.insertContent(`${prefix}${paragraphs[0]}`).run();
+    } else {
+      chain.insertContent(`${prefix}${paragraphs[0]}`);
+      for (let i = 1; i < paragraphs.length; i += 1) {
+        chain.insertContent({ type: 'paragraph', content: [{ type: 'text', text: paragraphs[i] }] });
+      }
+      chain.run();
+    }
+    flushMarkdown();
+    return true;
+  }
+
   let mountedCollabKey = null;
   $: if (editor) {
     const nextKey = collab?.roomKey || null;

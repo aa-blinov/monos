@@ -63,6 +63,8 @@ test('dedicated BullMQ worker renders S3 thumbnails, publishes OCR capabilities/
     CLOUD_S3_ENDPOINT: S3_ENDPOINT,
     CLOUD_S3_REGION: 'us-east-1',
     CLOUD_S3_BUCKET: bucket,
+    CLOUD_S3_MODELS_BUCKET: `models-${Date.now()}`,
+    CLOUD_ASR_PRELOAD: '0',
     CLOUD_S3_ACCESS_KEY_ID: S3_KEY,
     CLOUD_S3_SECRET_ACCESS_KEY: S3_SECRET,
     CLOUD_S3_FORCE_PATH_STYLE: 'true',

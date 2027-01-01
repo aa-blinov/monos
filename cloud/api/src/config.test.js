@@ -209,7 +209,77 @@ test('loadConfig parses and validates database, redis, and S3 config without lea
       assert.fail('expected invalid_config');
     } catch (err) {
       assert.equal(err.code, 'invalid_config');
-      assert.ok(!String(err.detail).includes('secret'));
+      assert.ok(!String(err.detail).includes('secret-val'));
+      assert.ok(!String(err.detail).includes('secret@host'));
+    }
+  }
+});
+
+test('loadConfig derives s3Models defaults, supports overrides, and validates bucket names', () => {
+  const baseCfg = loadConfig({});
+  assert.equal(baseCfg.s3Models, null);
+  assert.equal(baseCfg.asrPreload, true);
+  assert.equal(baseCfg.asrModelsDir, '');
+
+  const inherited = loadConfig({
+    CLOUD_S3_ENDPOINT: 'http://127.0.0.1:8333',
+    CLOUD_S3_BUCKET: 'monos-vault',
+    CLOUD_S3_ACCESS_KEY_ID: 'ak-main',
+    CLOUD_S3_SECRET_ACCESS_KEY: 'sk-main',
+    CLOUD_ASR_PRELOAD: '0',
+    CLOUD_ASR_MODELS_DIR: ' /tmp/asr-models ',
+  });
+  assert.deepEqual(inherited.s3Models, {
+    endpoint: 'http://127.0.0.1:8333',
+    region: 'us-east-1',
+    bucket: 'models',
+    accessKeyId: 'ak-main',
+    secretAccessKey: 'sk-main',
+    forcePathStyle: true,
+  });
+  assert.equal(inherited.asrPreload, false);
+  assert.equal(inherited.asrModelsDir, '/tmp/asr-models');
+
+  const overridden = loadConfig({
+    CLOUD_S3_MODELS_ENDPOINT: 'https://models.s3.example.test',
+    CLOUD_S3_MODELS_REGION: 'eu-central-1',
+    CLOUD_S3_MODELS_BUCKET: 'custom-models',
+    CLOUD_S3_MODELS_ACCESS_KEY_ID: 'ak-models',
+    CLOUD_S3_MODELS_SECRET_ACCESS_KEY: 'sk-models',
+    CLOUD_S3_MODELS_FORCE_PATH_STYLE: 'false',
+  });
+  assert.deepEqual(overridden.s3Models, {
+    endpoint: 'https://models.s3.example.test',
+    region: 'eu-central-1',
+    bucket: 'custom-models',
+    accessKeyId: 'ak-models',
+    secretAccessKey: 'sk-models',
+    forcePathStyle: false,
+  });
+
+  for (const badEnv of [
+    {
+      CLOUD_S3_MODELS_BUCKET: 'INVALID_BUCKET!',
+      CLOUD_S3_MODELS_ACCESS_KEY_ID: 'ak',
+      CLOUD_S3_MODELS_SECRET_ACCESS_KEY: 'secret-val',
+    },
+    {
+      CLOUD_S3_MODELS_ENDPOINT: 'ftp://secret@host',
+      CLOUD_S3_MODELS_BUCKET: 'models',
+      CLOUD_S3_MODELS_ACCESS_KEY_ID: 'ak',
+      CLOUD_S3_MODELS_SECRET_ACCESS_KEY: 'secret-val',
+    },
+    {
+      CLOUD_S3_MODELS_BUCKET: 'models',
+    },
+  ]) {
+    try {
+      loadConfig(badEnv);
+      assert.fail('expected invalid_config');
+    } catch (err) {
+      assert.equal(err.code, 'invalid_config');
+      assert.ok(!String(err.detail).includes('secret-val'));
+      assert.ok(!String(err.detail).includes('secret@host'));
     }
   }
 });

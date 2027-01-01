@@ -57,6 +57,8 @@ see [CLOUD-API.md](CLOUD-API.md).
 | POST | `/logout` | `auth/routes.js` |
 | ALL | `/mcp` | `app.js` |
 | GET | `/me` | `auth/routes.js` |
+| GET | `/models` | `asr/routes.js` |
+| GET | `/models/:name` | `asr/routes.js` |
 | GET | `/notes` | `vault/routes.js` |
 | POST | `/notes` | `vault/routes.js` |
 | DELETE | `/notes/:id` | `vault/routes-notes.js` |

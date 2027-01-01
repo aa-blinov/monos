@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
+  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, Mic, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -62,6 +62,9 @@
   export let formatToolbarOpen = false;
   export let onToggleFormatToolbar = () => {};
   export let showFormatToolbarToggle = false;
+  export let dictationAvailable = false;
+  export let dictationActive = false;
+  export let onToggleDictation = () => {};
   export let folderAvailable = false;
   export let folderLabel = '';
   export let tags = [];
@@ -365,6 +368,18 @@
         data-testid="format-toolbar-toggle"
       >
         <ALargeSmall class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+      </IconButton>
+    {/if}
+    {#if isCloud && !focusMode && dictationAvailable && !mobileBottomActions}
+      <IconButton
+        bare
+        on:click={onToggleDictation}
+        class="{navButtonClass} {dictationActive ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : ''}"
+        label={dictationActive ? $localizedText.dictation.stop : $localizedText.dictation.start}
+        aria-pressed={dictationActive}
+        data-testid="voice-dictation-button"
+      >
+        <Mic class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
     {/if}
     {#if isCloud && !focusMode && (collabPeers.length > 0 || collabStatus === 'reconnecting' || collabStatus === 'disconnected')}

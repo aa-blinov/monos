@@ -27,5 +27,8 @@ test('cloud.html ссылается на манифест и иконки, а SW
   const worker = buildCloudServiceWorker();
   assert.match(worker, /addEventListener\('fetch'/);
   assert.match(worker, /url\.pathname\.startsWith\('\/api\/'\)/);
+  assert.ok(fs.existsSync(new URL('asr-worklet.js', publicDir)), '/asr-worklet.js exists in public');
+  assert.match(CONTENT_SECURITY_POLICY, /script-src[^;]*'wasm-unsafe-eval'/);
+  assert.match(CONTENT_SECURITY_POLICY, /worker-src 'self'/);
   assert.match(CONTENT_SECURITY_POLICY, /connect-src[^;]*\bwss:/);
 });

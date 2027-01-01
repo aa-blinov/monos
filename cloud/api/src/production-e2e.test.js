@@ -119,6 +119,8 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
     CLOUD_S3_ENDPOINT: S3_ENDPOINT,
     CLOUD_S3_REGION: 'us-east-1',
     CLOUD_S3_BUCKET: bucket,
+    CLOUD_S3_MODELS_BUCKET: `models-${Date.now()}`,
+    CLOUD_ASR_PRELOAD: '0',
     CLOUD_S3_ACCESS_KEY_ID: S3_KEY,
     CLOUD_S3_SECRET_ACCESS_KEY: S3_SECRET,
     CLOUD_S3_FORCE_PATH_STYLE: 'true',
@@ -139,6 +141,8 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
     assert.equal(spaRes.headers.get('referrer-policy'), 'no-referrer');
     assert.match(spaRes.headers.get('strict-transport-security'), /max-age=31536000/);
     assert.match(spaRes.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.match(spaRes.headers.get('content-security-policy'), /script-src 'self' 'wasm-unsafe-eval'/);
+    assert.match(spaRes.headers.get('content-security-policy'), /worker-src 'self'/);
     assert.match(spaRes.headers.get('content-security-policy'), /font-src 'self' data:/);
     const manifestRes = await fetch(`${s1.base}/cloud.webmanifest`);
     assert.equal(manifestRes.status, 200);

@@ -1,8 +1,8 @@
 <script>
   import { createEventDispatcher, onDestroy } from 'svelte';
-  import { Mic, Square } from 'lucide-svelte';
+  import { AudioLines, Square } from 'lucide-svelte';
   import { IconButton } from '@monos/ui';
-  import { locale } from '../lib/strings.js';
+  import { localizedText } from '../lib/strings.js';
 
   const dispatch = createEventDispatcher();
   const supported = typeof window !== 'undefined'
@@ -103,8 +103,8 @@
       type="button"
       data-testid="voice-record-button"
       label={recording
-        ? ($locale === 'ru' ? 'Остановить запись голоса' : 'Stop voice recording')
-        : ($locale === 'ru' ? 'Записать голосовую заметку' : 'Record voice memo')}
+        ? $localizedText.dictation.stopAudioFile
+        : $localizedText.dictation.recordAudioFile}
       class="inline-flex h-7 items-center gap-1 rounded-ui px-1.5 text-xs transition {recording ? 'bg-[color-mix(in_srgb,var(--red)_18%,transparent)] text-[var(--red-text)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
       on:click={toggle}
     >
@@ -112,7 +112,7 @@
         <Square size="12" strokeWidth="1.7" fill="currentColor" aria-hidden="true" />
         <span class="tabular-nums">{formatTime(elapsed)}</span>
       {:else}
-        <Mic size="14" strokeWidth="1.7" aria-hidden="true" />
+        <AudioLines size="14" strokeWidth="1.7" aria-hidden="true" />
       {/if}
     </IconButton>
   </div>

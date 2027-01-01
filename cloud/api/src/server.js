@@ -83,6 +83,7 @@ export async function startServer({
   rateLimitStore,
   vaultRepo,
   noteObjects,
+  modelsStore = null,
   config,
   clock = () => Date.now(),
   port = 0,
@@ -104,6 +105,7 @@ export async function startServer({
     rateLimitStore,
     vaultRepo,
     noteObjects,
+    modelsStore,
     config,
     clock,
     staticDir,
@@ -235,6 +237,7 @@ export async function main(env = process.env) {
     const { createDrizzleAuthRepository } = await import('./db/repositories/auth-repository.js');
     const { createDrizzleVaultRepository } = await import('./db/repositories/vault-repository.js');
     const { createS3NoteObjectStore } = await import('./adapters/s3-note-object-store.js');
+    const { createS3ModelsStore } = await import('./adapters/s3-models-store.js');
     const { createRedisClients } = await import('./adapters/redis-client.js');
     const { createRedisRateLimitStore } = await import('./adapters/redis-rate-limit-store.js');
     const { createRedisLockSessionStore } = await import('./adapters/redis-lock-session-store.js');
@@ -244,6 +247,7 @@ export async function main(env = process.env) {
 
     const pgClient = createPostgresClient({ connectionString: config.databaseUrl });
     const s3Store = createS3NoteObjectStore(config.s3);
+    const s3ModelsStore = config.s3Models ? createS3ModelsStore(config.s3Models) : null;
     const redisClients = createRedisClients({ url: config.redisUrl });
     const pubsub = createRedisPubSub({ command: redisClients.command, subscriber: redisClients.subscriber });
     const lockSessionStore = createRedisLockSessionStore({ redis: redisClients.command });
@@ -257,12 +261,16 @@ export async function main(env = process.env) {
         redisClients.close(),
         pgClient.close(),
       ]);
+      s3ModelsStore?.close();
       s3Store.close();
     };
 
     try {
       await pgClient.migrate();
       await s3Store.ensureBucket();
+      if (s3ModelsStore) {
+        await s3ModelsStore.ensureBucket();
+      }
       await redisClients.ping();
       const staticDir = config.staticDir || resolveDefaultStaticDir();
       const instanceId = String(env.CLOUD_INSTANCE_ID || '').trim() || undefined;
@@ -275,6 +283,7 @@ export async function main(env = process.env) {
         rateLimitStore,
         vaultRepo: createDrizzleVaultRepository(pgClient, { lockSessionStore }),
         noteObjects: s3Store,
+        modelsStore: s3ModelsStore,
         config,
         port,
         host: config.host,
@@ -303,12 +312,21 @@ export async function main(env = process.env) {
   const { createMemoryRateLimitStore } = await import('../support/memory-rate-limit-store.js');
   const { createMemoryVaultRepository } = await import('../support/memory-vault-repository.js');
   const { createMemoryNoteObjectStore } = await import('../support/memory-note-object-store.js');
+  let modelsStore;
+  if (config.asrModelsDir) {
+    const { createFsModelsStore } = await import('./adapters/fs-models-store.js');
+    modelsStore = createFsModelsStore({ dir: config.asrModelsDir });
+  } else {
+    const { createMemoryModelsStore } = await import('../support/memory-models-store.js');
+    modelsStore = createMemoryModelsStore();
+  }
   return startServer({
     repo: createMemoryAuthRepository(),
     mailer: createOutboxMailer(),
     rateLimitStore: createMemoryRateLimitStore(),
     vaultRepo: createMemoryVaultRepository(),
     noteObjects: createMemoryNoteObjectStore(),
+    modelsStore,
     config,
     port,
   });

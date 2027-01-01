@@ -50,7 +50,7 @@ function kitCacheFresh() {
 // from third parties and runs no inline script, so the policy only blocks what it
 // should. In development it would also block design-review overlays and other dev
 // tools that load scripts from localhost, so the dev server serves no policy.
-export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws://127.0.0.1:* ws://localhost:*; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'";
+export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws://127.0.0.1:* ws://localhost:*; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'";
 
 function contentSecurityPolicy() {
   return {
@@ -89,6 +89,7 @@ const BASE_CLOUD_SHELL_URLS = [
   "/cloud.html",
   "/cloud.webmanifest",
   "/theme-init.js",
+  "/asr-worklet.js",
   "/favicon.ico",
   "/apple-touch-icon.png",
   "/brand-mark.png?v=4",

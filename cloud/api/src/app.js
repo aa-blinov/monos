@@ -9,6 +9,8 @@ import { createAuthService } from './auth/service.js';
 import { createVaultRouter } from './vault/routes.js';
 import { createVaultService } from './vault/service.js';
 import { createVaultEventBus, runWithEventClientId } from './vault/events.js';
+import { createAsrRouter } from './asr/routes.js';
+import { createAsrModelsService } from './asr/service.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
 import { createCloudClipRouter } from './vault/clip.js';
@@ -26,7 +28,7 @@ function buildSpaCsp(config) {
     .map((o) => String(o || '').trim().replace(/^http/i, 'ws'))
     .filter((o) => /^wss?:\/\//i.test(o))
     .join(' ');
-  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'${wsOrigins ? ` ${wsOrigins}` : ''}; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`;
+  return `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'${wsOrigins ? ` ${wsOrigins}` : ''}; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`;
 }
 
 // Auth request bodies are small (emails, passwords, one-time codes); note
@@ -43,7 +45,7 @@ const BINARY_UPLOAD_LIMIT = '50mb';
 // environment; production additionally refuses memory adapters. The guard keys
 // on the declared marker only, so it never imports the support modules
 // themselves. Task 8 extends this same guard.
-function assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteObjects }, config) {
+function assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, modelsStore }, config) {
   for (const [name, adapter] of Object.entries({ repo, mailer, rateLimitStore, vaultRepo, noteObjects })) {
     if (typeof adapter?.isMemoryAdapter !== 'boolean') {
       throw new CloudError(
@@ -60,6 +62,22 @@ function assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteOb
       );
     }
   }
+  if (modelsStore !== null && modelsStore !== undefined) {
+    if (typeof modelsStore?.isMemoryAdapter !== 'boolean') {
+      throw new CloudError(
+        500,
+        'invalid_adapter_contract',
+        'modelsStore must declare a boolean isMemoryAdapter marker',
+      );
+    }
+    if (config.isProduction && modelsStore.isMemoryAdapter) {
+      throw new CloudError(
+        500,
+        'development_adapters_forbidden',
+        'NODE_ENV=production refuses the development modelsStore adapter',
+      );
+    }
+  }
 }
 
 export function createApp(args) {
@@ -69,6 +87,7 @@ export function createApp(args) {
     rateLimitStore,
     vaultRepo,
     noteObjects,
+    modelsStore = null,
     config,
     clock = () => Date.now(),
     staticDir = config?.staticDir || '',
@@ -84,7 +103,7 @@ export function createApp(args) {
   if (!isLoadedConfig(config)) {
     throw new CloudError(500, 'invalid_config', 'createApp requires a config produced by loadConfig()');
   }
-  assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteObjects }, config);
+  assertAdapterContract({ repo, mailer, rateLimitStore, vaultRepo, noteObjects, modelsStore }, config);
 
   const app = express();
   app.disable('x-powered-by');
@@ -199,6 +218,9 @@ export function createApp(args) {
   app.use('/api/cloud/inbound-email', inboundEmailRouter);
   const vaultRouter = createVaultRouter({ service: vaultService, repo, config, clock, eventBus });
   app.use('/api/cloud', vaultRouter);
+  const asrService = modelsStore ? createAsrModelsService({ modelsStore }) : null;
+  const asrRouter = createAsrRouter({ asrService, repo, clock });
+  app.use('/api/cloud/asr', asrRouter);
   const publicShareRouter = createPublicShareRouter({ vaultRepo, objects: noteObjects, config, clock, rateLimitStore });
   app.use('/s', publicShareRouter);
   app.locals.attachCollab = (server) => collabHub.attachToServer(server);

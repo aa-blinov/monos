@@ -65,6 +65,7 @@ function shouldSkipDynamicCompression(req) {
   const p = req.path || '';
   if (p.startsWith('/api/cloud/events')) return true;
   if (p.startsWith('/api/cloud/attachments/')) return true;
+  if (p.startsWith('/api/cloud/asr/models/')) return true;
   if (p.startsWith('/api/cloud/backup/export')) return true;
   return false;
 }

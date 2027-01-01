@@ -16,6 +16,7 @@
     wrapSelection,
   } from '../lib/markdown-edit.js';
   import { locale, localizedText } from '../lib/strings.js';
+  import { mergeInsertedDictation } from '../lib/tinyasr-transcript.js';
 
   export let body = '';
   export let readonly = false;
@@ -183,6 +184,22 @@
 
   export function focus() {
     textareaEl?.focus?.();
+  }
+
+  export async function insertText(text) {
+    const current = textareaEl?.value ?? body;
+    const start = textareaEl?.selectionStart ?? current.length;
+    const end = textareaEl?.selectionEnd ?? start;
+    const next = mergeInsertedDictation(current, start, end, text);
+    if (next.value === current) return false;
+    body = next.value;
+    dispatch('change', next.value);
+    await tick();
+    if (textareaEl) {
+      textareaEl.focus();
+      textareaEl.setSelectionRange(next.cursor, next.cursor);
+    }
+    return true;
   }
 
   export function scrollToHeadingText(text, occurrence = 0) {
