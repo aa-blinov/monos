@@ -360,11 +360,17 @@ function swIdbAll(db, store) {
   });
 }
 
-function swIdbClearAll(db) {
+// An expired session drops what can be read, never the unsent queue or the conflict drafts.
+function swDropReadable(db) {
   return new Promise((resolve) => {
-    const tx = db.transaction(['kv', 'queue'], 'readwrite');
-    tx.objectStore('kv').clear();
-    tx.objectStore('queue').clear();
+    const tx = db.transaction('kv', 'readwrite');
+    const store = tx.objectStore('kv');
+    const keysReq = store.getAllKeys();
+    keysReq.onsuccess = () => {
+      for (const key of keysReq.result || []) {
+        if (!/^(conflict|created):/.test(String(key))) store.delete(key);
+      }
+    };
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();
   });
@@ -442,7 +448,7 @@ async function swFlushOfflineQueue() {
               body: JSON.stringify({ path: candidates[i], content: item.content }),
             });
             if (res.status === 401) {
-              await swIdbClearAll(db);
+              await swDropReadable(db);
               await caches.delete(ATTACH_CACHE);
               return;
             }
@@ -464,9 +470,32 @@ async function swFlushOfflineQueue() {
           const serverVersion = resData.note.version || '';
           const localId = item.localId || item.noteId;
           const current = await swIdbGet(db, 'queue', key);
+          await swIdbPut(db, 'kv', 'created:' + userId + ':' + localId, serverId);
           await swIdbDel(db, 'queue', key);
           await swIdbDel(db, 'kv', 'note:' + userId + ':' + localId);
-          if (current && (current.updatedAt !== item.updatedAt || current.content !== item.content) && serverVersion) {
+          const followUp = async (op, fields) => {
+            const followKey = userId + ':' + op + ':' + serverId;
+            const followItem = Object.assign({ op, userId, noteId: serverId, updatedAt: Date.now() }, fields);
+            await swIdbPut(db, 'queue', followKey, followItem);
+            entries.push([followKey, followItem]);
+          };
+          // The draft was deleted while its POST was in flight: the note must not come back from the server.
+          if (!current) {
+            await followUp('delete', { permanent: false });
+            continue;
+          }
+          const serverPath = resData.note.path || item.portablePath;
+          const curPath = String(current.portablePath || '');
+          const sentPath = String(item.portablePath || '');
+          const baseOf = (raw) => raw.slice(raw.lastIndexOf('/') + 1);
+          const dirOf = (raw) => raw.slice(0, Math.max(0, raw.lastIndexOf('/')));
+          if (baseOf(curPath) !== baseOf(sentPath)) {
+            await followUp('rename', { newName: baseOf(curPath).replace(/\\.md$/i, ''), oldPath: serverPath });
+          }
+          if (dirOf(curPath) !== dirOf(sentPath)) {
+            await followUp('move', { target: dirOf(curPath), oldPath: serverPath });
+          }
+          if (current.content !== item.content && serverVersion) {
             await swIdbPut(db, 'queue', userId + ':' + serverId, {
               op: 'update',
               userId,
@@ -489,6 +518,9 @@ async function swFlushOfflineQueue() {
             }
           }
         } else if (item.op === 'upload_attachment') {
+          const noteEntry = await swIdbGet(db, 'queue', userId + ':' + item.noteId);
+          if (noteEntry && noteEntry.op === 'create') { shouldRetry = true; continue; }
+          item.noteId = (await swIdbGet(db, 'kv', 'created:' + userId + ':' + item.noteId)) || item.noteId;
           const form = new FormData();
           form.append('name', item.name);
           form.append('file', item.blob, item.name);
@@ -498,7 +530,7 @@ async function swFlushOfflineQueue() {
             body: form,
           });
           if (res.status === 401) {
-            await swIdbClearAll(db);
+            await swDropReadable(db);
             await caches.delete(ATTACH_CACHE);
             return;
           }
@@ -508,18 +540,29 @@ async function swFlushOfflineQueue() {
             continue;
           }
           const body = await res.json().catch(() => ({}));
-          await swIdbDel(db, 'queue', key);
           if (body && body.relativePath && item.relativePath && body.relativePath !== item.relativePath) {
             const noteKey = userId + ':' + item.noteId;
-            const queuedNote = await swIdbGet(db, 'queue', noteKey);
-            if (queuedNote && typeof queuedNote.content === 'string' && queuedNote.content.includes(item.relativePath)) {
-              const nextNote = Object.assign({}, queuedNote, { content: queuedNote.content.split(item.relativePath).join(body.relativePath) });
-              await swIdbPut(db, 'queue', noteKey, nextNote);
-              for (let j = idx + 1; j < entries.length; j += 1) {
-                if (entries[j][0] === noteKey) entries[j] = [noteKey, nextNote];
+            let source = await swIdbGet(db, 'queue', noteKey);
+            if (!source) {
+              // The note already went out with the old link: read it back and save it once more.
+              const noteRes = await fetch('/api/cloud/notes/' + encodeURIComponent(item.noteId), { credentials: 'same-origin' });
+              const note = noteRes.ok ? (await noteRes.json().catch(() => ({}))).note : null;
+              if (note && !note.locked && !note.e2ee) {
+                source = {
+                  op: 'update', userId, noteId: item.noteId, content: note.content, baseVersion: note.version,
+                  path: note.path || '', title: note.name || '', updatedAt: Date.now(),
+                };
               }
             }
+            if (source && typeof source.content === 'string' && source.content.includes(item.relativePath)) {
+              const nextNote = Object.assign({}, source, { content: source.content.split(item.relativePath).join(body.relativePath) });
+              await swIdbPut(db, 'queue', noteKey, nextNote);
+              const at = entries.findIndex((pair, j) => j > idx && pair[0] === noteKey);
+              if (at === -1) entries.push([noteKey, nextNote]);
+              else entries[at] = [noteKey, nextNote];
+            }
           }
+          await swIdbDel(db, 'queue', key);
         } else if (item.op === 'update') {
           const res = await fetch('/api/cloud/notes/' + encodeURIComponent(item.noteId), {
             method: 'PUT',
@@ -528,7 +571,7 @@ async function swFlushOfflineQueue() {
             body: JSON.stringify({ content: item.content, baseVersion: item.baseVersion }),
           });
           if (res.status === 401) {
-            await swIdbClearAll(db);
+            await swDropReadable(db);
             await caches.delete(ATTACH_CACHE);
             return;
           }
@@ -543,19 +586,20 @@ async function swFlushOfflineQueue() {
             }
           } else if (body && body.code === 'idempotency_in_progress') {
             shouldRetry = true;
-          } else if ((body && body.code === 'note_changed') || (res.status === 409 && !(body && String(body.code || '').startsWith('idempotency_')))) {
-            await swIdbPut(db, 'kv', 'conflict:' + userId + ':' + item.noteId, Object.assign({}, item, {
+          } else if ((body && body.code === 'note_changed') || ([404, 409, 410].includes(res.status) && !(body && String(body.code || '').startsWith('idempotency_')))) {
+            const latest = await swIdbGet(db, 'queue', key);
+            if (!latest) continue;
+            const detectedAt = Date.now();
+            await swIdbPut(db, 'kv', 'conflict:' + userId + ':' + item.noteId + ':' + detectedAt, Object.assign({}, latest, {
               path: item.path || (item.noteId + '.md'),
               title: item.title || item.noteId,
               excerpt: '',
-              detectedAt: Date.now(),
+              detectedAt,
             }));
             const current = await swIdbGet(db, 'queue', key);
-            if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
+            if (current && current.updatedAt === latest.updatedAt && current.content === latest.content) {
               await swIdbDel(db, 'queue', key);
             }
-          } else if (res.status === 404 || res.status === 410) {
-            await swIdbDel(db, 'queue', key);
           } else {
             shouldRetry = true;
           }
@@ -567,7 +611,7 @@ async function swFlushOfflineQueue() {
             body: JSON.stringify({ newName: item.newName }),
           });
           if (res.status === 401) {
-            await swIdbClearAll(db);
+            await swDropReadable(db);
             await caches.delete(ATTACH_CACHE);
             return;
           }
@@ -581,7 +625,7 @@ async function swFlushOfflineQueue() {
             body: JSON.stringify({ target: item.target }),
           });
           if (res.status === 401) {
-            await swIdbClearAll(db);
+            await swDropReadable(db);
             await caches.delete(ATTACH_CACHE);
             return;
           }
@@ -593,7 +637,7 @@ async function swFlushOfflineQueue() {
             credentials: 'same-origin',
           });
           if (res.status === 401) {
-            await swIdbClearAll(db);
+            await swDropReadable(db);
             await caches.delete(ATTACH_CACHE);
             return;
           }

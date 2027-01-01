@@ -48,7 +48,9 @@ import { pickAndImport } from './lib/backup.js';
   import { runSearch, loadMoreSearch, clearSearchResults } from './lib/search-results.js';
   import { createNoteRequest, renameItemRequest } from './lib/sidebar-api.js';
   import { saveFileContent, uploadAttachment } from './lib/editor-api.js';
-  import { isoDate } from './lib/date-format.js';
+  import { isoDate, isoStamp } from './lib/date-format.js';
+  import { createUnderFreeTitle, saveSharedNote } from './lib/shared-note.js';
+  import { encryptE2eeAttachment, getActiveE2eePassphrase } from './lib/cloud/e2ee.js';
   import { buildStarterNotes } from './lib/starter-notes.js';
   import { getVaultRuntime } from './lib/vault/runtime.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
@@ -848,34 +850,18 @@ import { pickAndImport } from './lib/backup.js';
         const nextSearch = params.toString();
         window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash || ''}`);
         if (shareTitle || shareText) {
-          if (caps.create) {
-            const title = (shareTitle || shareText.split(/\r?\n/)[0] || 'Shared note').slice(0, 80).trim();
-            void createNoteRequest({ title, category: '', tags: [], content: shareText ? `${shareText}\n` : '' })
-              .then((data) => {
-                const created = data?.note || data;
-                if (created?.id) {
-                  promoteRecentNote(created);
-                  handleNavigate({ detail: { id: created.id, path: created.path || `${title}.md`, name: created.name || title, isDir: false } });
-                  if (sidebarComponent) void sidebarComponent.loadTree();
-                }
-              })
-              .catch(() => {});
-          }
+          if (caps.create) void saveShare({ title: shareTitle, text: shareText, files: [] });
         } else if ((action === 'new-note' || action === 'new') && caps.create) {
           openNewNoteFlow();
         } else if (action === 'voice' && caps.create) {
-          const title = $locale === 'ru' ? `Голос ${isoDate()}` : `Voice ${isoDate()}`;
-          void createNoteRequest({ title, category: '', tags: [], content: '' })
-            .then((data) => {
-              const created = data?.note || data;
-              if (created?.id) {
-                promoteRecentNote(created);
-                handleNavigate({ detail: { id: created.id, path: created.path || `${title}.md`, name: created.name || title, isDir: false } });
-                if (sidebarComponent) void sidebarComponent.loadTree();
-                setTimeout(() => editorViewCommand.set({ kind: 'voice', id: Date.now() }), 300);
-              }
+          // The time keeps a second recording of the day from meeting the name of the first.
+          const title = `${$locale === 'ru' ? 'Голос' : 'Voice'} ${isoStamp().slice(0, 16)}`;
+          void createUnderFreeTitle((name) => createNoteRequest({ title: name, category: '', tags: [], content: '' }), title)
+            .then((created) => {
+              openSharedNote(created, title);
+              editorViewCommand.set({ kind: 'voice', id: Date.now(), noteId: created.id });
             })
-            .catch(() => {});
+            .catch((err) => showNotice(err?.body?.detail || $localizedText.cloud.errors.network));
         } else if (action === 'search' && caps.search) {
           openCommandPalette('search');
         }
@@ -1147,46 +1133,53 @@ import { pickAndImport } from './lib/backup.js';
   let lastWidgetPayload = '';
   let consumingSharedFiles = false;
 
+  function openSharedNote(created, title) {
+    promoteRecentNote(created);
+    handleNavigate({ detail: { id: created.id, path: created.path || `${title}.md`, name: created.name || title, isDir: false } });
+    if (sidebarComponent) void sidebarComponent.loadTree();
+  }
+
+  // Android hands the shared content over once. Until it is a note, it lives only in `share`, so a failure
+  // keeps it and offers to go on instead of dropping it.
+  async function saveShare(share) {
+    try {
+      const created = await saveSharedNote(share, {
+        fallbackTitle: $locale === 'ru' ? 'Из другого приложения' : 'Shared note',
+        create: (note) => createNoteRequest({ category: '', tags: [], ...note }),
+        upload: async (note, file, name) => {
+          const key = note.e2ee ? getActiveE2eePassphrase() : null;
+          if (!key) return uploadAttachment(note, file, name);
+          const sealed = await encryptE2eeAttachment(new Uint8Array(await file.arrayBuffer()), key, { mime: file.type, name });
+          return uploadAttachment(note, new File([sealed], `${name}.e2ee`, { type: 'application/octet-stream' }), `${name}.e2ee`);
+        },
+        save: (note, content) => saveFileContent(note, content, note.version || ''),
+      });
+      openSharedNote(created, created.name);
+    } catch (err) {
+      const reason = err?.body?.detail || $localizedText.cloud.errors.network;
+      showNotice($locale === 'ru' ? `Полученное из другого приложения не сохранено: ${reason}` : `What you shared was not saved: ${reason}`, {
+        ms: 60000,
+        action: { label: $localizedText.editor.retry, onClick: () => void saveShare(share) },
+      });
+    }
+  }
+
   async function consumeAndroidSharedFiles() {
     if (consumingSharedFiles || !caps.create || typeof window === 'undefined') return;
-    const raw = window.MonosAndroid?.consumePendingSharedFiles?.();
-    if (!raw) return;
     consumingSharedFiles = true;
     try {
-      const payload = JSON.parse(raw);
-      const files = Array.isArray(payload?.files) ? payload.files : [];
-      const sharedTitle = String(payload?.title || '').trim();
-      const sharedText = String(payload?.text || '').trim();
-      if (!files.length && !sharedText && !sharedTitle) return;
-      const firstName = String(files[0]?.name || '').trim();
-      const fallbackTitle = firstName ? firstName.replace(/\.[^.]+$/, '') : 'Shared note';
-      const title = (sharedTitle || (sharedText ? sharedText.split(/\r?\n/)[0] : '') || fallbackTitle).slice(0, 80).trim();
-      const data = await createNoteRequest({ title, category: '', tags: [], content: '' });
-      const created = data?.note || data;
-      if (!created?.id) return;
-      const lines = [];
-      if (sharedText) lines.push(sharedText);
-      for (const entry of files) {
-        const name = String(entry?.name || `file-${Date.now()}`).trim();
-        const mime = String(entry?.mime || 'application/octet-stream').trim();
-        const b64 = String(entry?.base64 || '');
-        if (!b64) continue;
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-        const file = new File([bytes], name, { type: mime });
-        const att = await uploadAttachment(created, file, name);
-        const rel = att?.relativePath || `_attachments/${name}`;
-        lines.push(mime.startsWith('image/') ? `![${name}](${rel})` : `[${name}](${rel})`);
+      // A second share can arrive while the first is still uploading.
+      for (let raw; (raw = window.MonosAndroid?.consumePendingSharedFiles?.());) {
+        const payload = JSON.parse(raw);
+        const share = {
+          title: String(payload?.title || '').trim(),
+          text: String(payload?.text || '').trim(),
+          files: (Array.isArray(payload?.files) ? payload.files : []).filter((file) => file?.base64),
+        };
+        if (share.files.length || share.text || share.title) await saveShare(share);
       }
-      if (lines.length) {
-        await saveFileContent(created, `${lines.join('\n\n')}\n`, created.version || '');
-      }
-      promoteRecentNote(created);
-      handleNavigate({ detail: { id: created.id, path: created.path || `${title}.md`, name: created.name || title, isDir: false } });
-      if (sidebarComponent) void sidebarComponent.loadTree();
     } catch {
-      showNotice($locale === 'ru' ? 'Не удалось сохранить полученные файлы' : 'Could not save shared files');
+      showNotice($locale === 'ru' ? 'Не удалось прочитать полученные файлы' : 'Could not read the shared files');
     } finally {
       consumingSharedFiles = false;
     }

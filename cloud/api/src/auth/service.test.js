@@ -8,6 +8,7 @@ import { createOutboxMailer } from '../../support/outbox-mailer.js';
 import { hashCode } from './codes.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { createAuthService } from './service.js';
+import { computeTotp } from './totp.js';
 // Namespace access keeps the module link valid before DUMMY_PASSWORD_HASH
 // exists, so the new tests fail on assertions rather than on import errors.
 import * as serviceExports from './service.js';
@@ -1561,4 +1562,45 @@ test('known and unknown verification/recovery requests have identical status and
     assert.equal(malformed, undefined);
     assert.equal(known, unknown, `${method}: known and unknown resolve identically`);
   }
+});
+
+test('a sign-in code works once, survives a typo, and five wrong ones close the challenge', async () => {
+  const context = createContext();
+  const { service } = context;
+  const owner = await bootstrapOwner(context);
+  const setup = await service.setupTotp({ userId: owner.id, password: VALID_PASSWORD });
+  const { recoveryCodes } = await service.enableTotp({ userId: owner.id, setupToken: setup.setupToken, code: computeTotp(setup.secret, NOW) });
+  const signIn = () => service.login({ email: owner.email, password: VALID_PASSWORD });
+  const code = computeTotp(setup.secret, NOW);
+
+  const first = await signIn();
+  await assert.rejects(service.verifyMfaLogin({ ...first, code: 'nope' }), isCloudError(401, 'invalid_mfa_code'));
+  assert.ok((await service.verifyMfaLogin({ ...first, code })).sessionToken);
+  await assert.rejects(service.verifyMfaLogin({ ...first, code: recoveryCodes[0] }), isCloudError(401, 'invalid_mfa_challenge'));
+
+  const second = await signIn();
+  await assert.rejects(service.verifyMfaLogin({ ...second, code }), isCloudError(401, 'mfa_code_used'));
+  for (let i = 0; i < 4; i += 1) {
+    await assert.rejects(service.verifyMfaLogin({ ...second, code: 'nope' }), isCloudError(401, 'invalid_mfa_code'));
+  }
+  await assert.rejects(service.verifyMfaLogin({ ...second, code: recoveryCodes[0] }), isCloudError(401, 'invalid_mfa_challenge'));
+
+  // Two sign-ins with one recovery code at the same moment: one of them gets in
+  const [a, b] = [await signIn(), await signIn()];
+  const raced = await Promise.allSettled([a, b].map((c) => service.verifyMfaLogin({ ...c, code: recoveryCodes[1] })));
+  assert.equal(raced.filter((r) => r.status === 'fulfilled').length, 1);
+});
+
+test('adding and removing a passkey asks for the password and, with two factors on, the code', async () => {
+  const context = createContext();
+  const { service } = context;
+  const owner = await bootstrapOwner(context);
+  await assert.rejects(service.beginPasskeyRegistration({ userId: owner.id, password: 'wrong' }), isCloudError(401, 'invalid_credentials'));
+  const { options } = await service.beginPasskeyRegistration({ userId: owner.id, password: VALID_PASSWORD });
+  assert.equal(options.authenticatorSelection.userVerification, 'required');
+  assert.equal(options.authenticatorSelection.residentKey, 'required');
+
+  const setup = await service.setupTotp({ userId: owner.id, password: VALID_PASSWORD });
+  await service.enableTotp({ userId: owner.id, setupToken: setup.setupToken, code: computeTotp(setup.secret, NOW) });
+  await assert.rejects(service.deletePasskey({ userId: owner.id, id: 'x', password: VALID_PASSWORD }), isCloudError(401, 'mfa_code_required'));
 });

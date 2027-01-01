@@ -2,18 +2,20 @@
 // punctuation, deduplicates immediate stutters, capitalizes sentences, and
 // splits long monologues into readable paragraphs.
 
+// Only words that are a command and nothing else. «Вопрос», «точка», "period" and "colon" are ordinary
+// nouns in a sentence, and the recogniser already ends sentences itself.
 const SPOKEN_PUNCTUATION = [
   [/(?<![\p{L}\p{N}])(?:новая строка|перенос строки|new line)(?![\p{L}\p{N}])/giu, '\n'],
   [/(?<![\p{L}\p{N}])(?:новый абзац|new paragraph)(?![\p{L}\p{N}])/giu, '\n\n'],
-  [/(?<![\p{L}\p{N}])(?:вопросительный знак|вопрос|question mark)(?![\p{L}\p{N}])/giu, '?'],
+  [/(?<![\p{L}\p{N}])(?:вопросительный знак|question mark)(?![\p{L}\p{N}])/giu, '?'],
   [/(?<![\p{L}\p{N}])(?:восклицательный знак|exclamation mark|exclamation point)(?![\p{L}\p{N}])/giu, '!'],
-  [/(?<![\p{L}\p{N}])(?:двоеточие|colon)(?![\p{L}\p{N}])/giu, ':'],
+  [/(?<![\p{L}\p{N}])(?:двоеточие)(?![\p{L}\p{N}])/giu, ':'],
   [/(?<![\p{L}\p{N}])(?:точка с запятой|semicolon)(?![\p{L}\p{N}])/giu, ';'],
   [/(?<![\p{L}\p{N}])(?:запятая|comma)(?![\p{L}\p{N}])/giu, ','],
-  [/(?<![\p{L}\p{N}])(?:точка|period|full stop)(?![\p{L}\p{N}])/giu, '.'],
+  [/(?<![\p{L}\p{N}])(?:full stop)(?![\p{L}\p{N}])/giu, '.'],
 ];
 
-const FILLER_RE = /(?:^|(?<=[\s,]))(?:э+|ээ+|мм+|ну\s+типа|как\s+бы|в\s+общем-то|типа|короче|um+|uh+|er+|ah+|you\s+know)(?=$|[\s,.!?])/giu;
+const FILLER_RE = /(?:^|(?<=[\s,]))(?:э+|ээ+|мм+|ну\s+типа|как\s+бы(?!\s+(?:то|ни|не)(?![\p{L}]))|в\s+общем-то|(?:типа|короче)(?=,)|um+|uh+|er+|ah+|you\s+know)(?=$|[\s,.!?])/giu;
 
 function capitalizeSegment(text) {
   return String(text).replace(/(^|[.!?]\s+|\n+)([\p{L}])/gu, (_m, prefix, ch) => `${prefix}${ch.toUpperCase()}`);
@@ -43,7 +45,8 @@ export function cleanupDictationText(rawText) {
   }
   text = text.replace(FILLER_RE, ' ');
   text = text.replace(/[ \t]+([,.!?;:])/g, '$1');
-  text = text.replace(/([,.!?;:])([^\s\n,.!?;:])/g, '$1 $2');
+  // A space only where a word follows: 10:30, 3.5 and an address keep their punctuation as it is.
+  text = text.split(/(\S+:\/\/\S+)/).map((part, i) => (i % 2 ? part : part.replace(/([,!;])(?=\p{L})/gu, '$1 '))).join('');
   text = text.replace(/[ \t]{2,}/g, ' ');
   text = text.replace(/[ \t]*\n[ \t]*/g, '\n');
   text = text.replace(/\n{3,}/g, '\n\n');

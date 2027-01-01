@@ -6,7 +6,11 @@ const DEFAULTS = {
   tags: '',
   captureImages: true,
   includeScreenshot: false,
+  imageHostsDeclined: false,
 };
+
+// Chrome's answer is remembered: a person who said no is not asked again on every clip.
+let imageHostsDeclined = false;
 
 function setStatus(message, tone = '', linkUrl = '', linkLabel = 'Open note') {
   const el = $('status');
@@ -25,6 +29,14 @@ function setStatus(message, tone = '', linkUrl = '', linkLabel = 'Open note') {
   else delete el.dataset.tone;
 }
 
+async function requestOrigins(origins) {
+  try {
+    return Boolean(await chrome.permissions.request({ origins }));
+  } catch {
+    return false;
+  }
+}
+
 async function ensureHostPermission(endpoint) {
   if (!chrome.permissions?.request) return true;
   let u;
@@ -34,13 +46,9 @@ async function ensureHostPermission(endpoint) {
     return false;
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
-  try {
-    const originPattern = `${u.protocol}//${u.hostname}/*`;
-    const granted = await chrome.permissions.request({ origins: [originPattern] });
-    return Boolean(granted);
-  } catch {
-    return false;
-  }
+  const origins = [`${u.protocol}//${u.hostname}/*`];
+  if (await chrome.permissions.contains({ origins })) return true;
+  return requestOrigins(origins);
 }
 
 async function loadSettings() {
@@ -51,6 +59,7 @@ async function loadSettings() {
   $('tags').value = stored.tags || '';
   $('captureImages').checked = stored.captureImages !== false;
   $('includeScreenshot').checked = Boolean(stored.includeScreenshot);
+  imageHostsDeclined = Boolean(stored.imageHostsDeclined);
   void loadCloudFolders();
 }
 
@@ -62,6 +71,7 @@ async function saveSettings() {
     tags: $('tags').value.trim(),
     captureImages: $('captureImages').checked,
     includeScreenshot: $('includeScreenshot').checked,
+    imageHostsDeclined,
   });
 }
 
@@ -192,7 +202,12 @@ async function clip(mode) {
       setStatus('Enter server URL and token first.', 'error');
       return;
     }
-    const allowed = await ensureHostPermission(endpoint);
+    // Pictures live on other hosts than the page. Chrome asks only from a click, before any other wait, so
+    // both questions are one.
+    const wantsImages = mode === 'article' && $('captureImages').checked;
+    const imagesAllowed = wantsImages && !imageHostsDeclined && await requestOrigins(['https://*/*', 'http://*/*']);
+    if (wantsImages && !imagesAllowed) imageHostsDeclined = true;
+    const allowed = imagesAllowed || await ensureHostPermission(endpoint);
     if (!allowed) {
       setStatus('Host permission denied for server URL.', 'error');
       return;
@@ -231,8 +246,10 @@ async function clip(mode) {
       if (result?.result) extracted = result.result;
     }
 
-    if (mode === 'article' && $('captureImages').checked && Array.isArray(extracted.failedImageUrls) && extracted.failedImageUrls.length) {
+    let imagesLeft = 0;
+    if (wantsImages && Array.isArray(extracted.failedImageUrls) && extracted.failedImageUrls.length) {
       const candidates = extracted.failedImageUrls.slice(0, 8);
+      const savedBefore = extracted.images.length;
       for (let i = 0; i < candidates.length; i += 1) {
         const imgUrl = candidates[i];
         try {
@@ -242,9 +259,10 @@ async function clip(mode) {
             extracted.images.push({ url: imgUrl, name: `clip-ext-${i + 1}.${ext}`, dataUrl: fetched.dataUrl });
           }
         } catch {
-          // Best effort fallback only.
+          // Counted below and said in the status line.
         }
       }
+      imagesLeft = extracted.failedImageUrls.length - (extracted.images.length - savedBefore);
     }
 
     const title = $('title').value.trim() || extracted.title || tab.title || 'Clip';
@@ -278,8 +296,9 @@ async function clip(mode) {
       return;
     }
     const extra = data.attachmentsSaved ? ` (+${data.attachmentsSaved} files)` : '';
-    const noteUrl = data.id ? `${endpoint}/note/${encodeURIComponent(data.id)}` : `${endpoint}/`;
-    setStatus(`Saved: ${data.path || title}${extra}${screenshotWarning}`, 'ok', noteUrl, 'Open note');
+    const noteUrl = data.id ? `${endpoint}/notes/${encodeURIComponent(data.id)}` : `${endpoint}/`;
+    const left = imagesLeft > 0 ? ` (${imagesLeft} images stay as links)` : '';
+    setStatus(`Saved: ${data.path || title}${extra}${left}${screenshotWarning}`, 'ok', noteUrl, 'Open note');
     void loadCloudFolders();
   } catch (err) {
     setStatus(err?.message || 'Clip failed.', 'error');
@@ -292,6 +311,8 @@ $('clipArticle').addEventListener('click', () => void clip('article'));
 $('clipSelection').addEventListener('click', () => void clip('selection'));
 $('clipBookmark').addEventListener('click', () => void clip('bookmark'));
 $('clipScreenshot').addEventListener('click', () => void clip('screenshot'));
+// Turning pictures on again is asking again.
+$('captureImages').addEventListener('change', () => { imageHostsDeclined = false; });
 $('endpoint').addEventListener('blur', () => void loadCloudFolders());
 $('token').addEventListener('blur', () => void loadCloudFolders());
 void loadSettings();

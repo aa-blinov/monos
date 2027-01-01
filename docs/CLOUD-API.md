@@ -83,7 +83,7 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET | `/api/cloud/notes/resolve-link` | session + verified; query `name` | `200 { found, ... }` |
 | GET | `/api/cloud/notes/broken-links` | session + verified | `200 [ ... ]` |
 | GET | `/api/cloud/notes/table` | session + verified; query `query`, `sort`, `dir`, `limit` | `200 { keys, rows, total }` |
-| POST | `/api/cloud/notes/bulk-tag` | `{ ids, paths, tag, remove }` + session + verified + Origin | `200 { updated, ... }` |
+| POST | `/api/cloud/notes/bulk-tag` | `{ ids, paths, tag, remove }` + session + verified + Origin | `200 { updated, failed }` (`failed`: notes that could not be changed, with the reason) |
 | PUT | `/api/cloud/notes/:id/metadata` | `{ title, category, tags, date, pinned, favorite, content, baseVersion }` + Origin | `200 { note, version, modified, ... }` |
 | PUT | `/api/cloud/notes/:id/property` | `{ key, value, remove }` + Origin | `200 { note, properties, version }` |
 | POST | `/api/cloud/notes/:id/color` | `{ color }` + Origin | `200 { ... }` |
@@ -521,14 +521,16 @@ an `undefined` `verifiedAt` or serialize `NaN` as `null`).
 
 - **Two-factor auth (TOTP):**
   - `GET /api/cloud/auth/mfa/status` — returns whether TOTP is enabled and remaining recovery code count.
-  - `POST /api/cloud/auth/mfa/totp/setup`, `POST /api/cloud/auth/mfa/totp/enable`, `POST /api/cloud/auth/mfa/totp/disable`, `POST /api/cloud/auth/mfa/recovery/regenerate`.
-  - `POST /api/cloud/auth/mfa/verify` — completes login after `mfa_required` challenge using a TOTP code or one-time recovery code.
+  - `POST /api/cloud/auth/mfa/totp/setup` (`{ password }`), `POST /api/cloud/auth/mfa/totp/enable` (`{ setupToken, code }`), `POST /api/cloud/auth/mfa/totp/disable` and `POST /api/cloud/auth/mfa/recovery-codes/regenerate` (`{ password, code }`).
+  - `POST /api/cloud/auth/mfa/verify` — completes login after `mfa_required` challenge using a TOTP code or one-time recovery code. A challenge takes five tries, then `401 invalid_mfa_challenge`; a wrong code is `401 invalid_mfa_code`, a code that already worked once is `401 mfa_code_used`.
+  - `/oauth/authorize` asks for the same code after the password when the account has two factors on.
 - **Passkeys (WebAuthn):**
-  - `GET /api/cloud/auth/passkeys`, `DELETE /api/cloud/auth/passkeys/:id`.
-  - `POST /api/cloud/auth/passkeys/register/options`, `POST /api/cloud/auth/passkeys/register/verify`.
-  - `POST /api/cloud/auth/passkeys/login/options`, `POST /api/cloud/auth/passkeys/login/verify`.
+  - `GET /api/cloud/auth/passkeys`, `DELETE /api/cloud/auth/passkeys/:id` (`{ password, code? }`).
+  - `POST /api/cloud/auth/passkeys/register/options` (`{ password, code? }`; `code` is required with TOTP on, otherwise `401 mfa_code_required`), `POST /api/cloud/auth/passkeys/register/verify`.
+  - `POST /api/cloud/auth/passkeys/login/options`, `POST /api/cloud/auth/passkeys/login/verify`. Keys are discoverable: the options never list credentials, so they do not tell whether an address has an account.
+  - The authenticator must verify the person (finger, face or PIN); otherwise `400 passkey_not_verified`.
 - **E2EE keyring:**
   - `GET /api/cloud/e2ee/keyring`, `PUT /api/cloud/e2ee/keyring` — stores wrapped master secret envelopes for passphrase rotation and recovery key restoration (server never sees plaintext keys).
 - **Bulk note actions & search modes:**
   - `POST /api/cloud/notes/bulk-action` (`{ ids, action: 'move' | 'tag' | 'color' | 'delete', ... }`) — applies batch operations on selected notes.
-  - `POST /api/cloud/search` accepts optional `mode: 'exact' | 'hybrid' | 'semantic'` (omitted defaults to `hybrid`).
+  - `POST /api/cloud/search` accepts optional `mode: 'exact' | 'hybrid' | 'semantic'` (omitted defaults to `hybrid`). `limit`/`offset` page through exact and related matches as one list, `total` counts both.

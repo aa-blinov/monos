@@ -25,7 +25,7 @@ const cborBytes = (buf) => Buffer.concat([cborUint(2, buf.length), buf]);
 const cborText = (str) => { const b = Buffer.from(str, 'utf8'); return Buffer.concat([cborUint(3, b.length), b]); };
 const cborMap = (entries) => Buffer.concat([cborUint(5, entries.length), ...entries.flat()]);
 
-async function makeFixture(t) {
+async function makeFixture(t, noteObjects = createMemoryNoteObjectStore()) {
   const origin = 'http://127.0.0.1:5174';
   const nowMs = 1_798_813_600_000;
   const config = loadConfig({
@@ -38,7 +38,7 @@ async function makeFixture(t) {
     mailer: createOutboxMailer(),
     rateLimitStore: asyncProxy(createMemoryRateLimitStore()),
     vaultRepo: asyncProxy(createMemoryVaultRepository({ supportsIndex: true })),
-    noteObjects: asyncProxy(createMemoryNoteObjectStore()),
+    noteObjects: asyncProxy(noteObjects),
     config,
     clock: () => nowMs,
   });
@@ -74,7 +74,10 @@ async function makeFixture(t) {
 test('2FA TOTP setup, MFA login, recovery code login, regenerate, and disable work end-to-end', async (t) => {
   const f = await makeFixture(t);
 
-  const setup = await f.req('POST', '/api/cloud/auth/mfa/totp/setup', { headers: f.auth });
+  const password = 'StrongPassword!123';
+  const noPassword = await f.req('POST', '/api/cloud/auth/mfa/totp/setup', { headers: f.auth, body: { password: 'wrong' } });
+  assert.equal(noPassword.status, 401);
+  const setup = await f.req('POST', '/api/cloud/auth/mfa/totp/setup', { headers: f.auth, body: { password } });
   assert.equal(setup.status, 200);
   assert.ok(setup.json.secret && setup.json.setupToken && setup.json.otpauthUri.startsWith('otpauth://totp/'));
 
@@ -110,6 +113,11 @@ test('2FA TOTP setup, MFA login, recovery code login, regenerate, and disable wo
   const afterRec = await f.req('GET', '/api/cloud/auth/mfa/status', { headers: f.auth });
   assert.equal(afterRec.json.recoveryCodesRemaining, 7);
 
+  // A recovery code opens the account once
+  const second = await f.req('POST', '/api/cloud/auth/login', { body: { email: 'owner@stage1.test', password } });
+  const again = await f.req('POST', '/api/cloud/auth/mfa/verify', { body: { challengeToken: second.json.challengeToken, code: enabled.json.recoveryCodes[0] } });
+  assert.equal(again.json.code, 'invalid_mfa_code');
+
   // Regenerate recovery codes
   const regen = await f.req('POST', '/api/cloud/auth/mfa/recovery-codes/regenerate', {
     headers: f.auth,
@@ -118,10 +126,15 @@ test('2FA TOTP setup, MFA login, recovery code login, regenerate, and disable wo
   assert.equal(regen.status, 200);
   assert.equal(regen.json.recoveryCodes.length, 8);
 
+  // The code of this half minute is spent, so it opens nothing more; the next one does
+  const reused = await f.req('POST', '/api/cloud/auth/mfa/totp/disable', { headers: f.auth, body: { password, code: validCode } });
+  assert.equal(reused.status, 401);
+  assert.equal(reused.json.code, 'mfa_code_used');
+
   // Disable TOTP
   const disabled = await f.req('POST', '/api/cloud/auth/mfa/totp/disable', {
     headers: f.auth,
-    body: { password: 'StrongPassword!123', code: validCode },
+    body: { password: 'StrongPassword!123', code: computeTotp(setup.json.secret, f.nowMs + 30_000) },
   });
   assert.equal(disabled.status, 200);
   assert.equal(disabled.json.disabled, true);
@@ -135,7 +148,8 @@ test('Passkey registration, login, list, and delete work end-to-end', async (t) 
   const rpId = '127.0.0.1';
   const rpIdHash = createHash('sha256').update(rpId).digest();
 
-  const regOpts = await f.req('POST', '/api/cloud/auth/passkeys/register/options', { headers: f.auth });
+  assert.equal((await f.req('POST', '/api/cloud/auth/passkeys/register/options', { headers: f.auth, body: { password: 'wrong' } })).status, 401);
+  const regOpts = await f.req('POST', '/api/cloud/auth/passkeys/register/options', { headers: f.auth, body: { password: 'StrongPassword!123' } });
   assert.equal(regOpts.status, 200);
 
   const coseKey = cborMap([
@@ -147,7 +161,7 @@ test('Passkey registration, login, list, and delete work end-to-end', async (t) 
   ]);
   const credIdLen = Buffer.alloc(2);
   credIdLen.writeUInt16BE(credId.length, 0);
-  const authData = Buffer.concat([rpIdHash, Buffer.from([0x41]), Buffer.alloc(4), Buffer.alloc(16), credIdLen, credId, coseKey]);
+  const authData = Buffer.concat([rpIdHash, Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), credIdLen, credId, coseKey]);
   const attObj = cborMap([[cborText('fmt'), cborText('none')], [cborText('attStmt'), cborMap([])], [cborText('authData'), cborBytes(authData)]]);
   const regClient = Buffer.from(JSON.stringify({
     type: 'webauthn.create',
@@ -171,6 +185,8 @@ test('Passkey registration, login, list, and delete work end-to-end', async (t) 
 
   const loginOpts = await f.req('POST', '/api/cloud/auth/passkeys/login/options', { body: { email: 'owner@stage1.test' } });
   assert.equal(loginOpts.status, 200);
+  // The answer must not tell who has an account
+  assert.deepEqual(loginOpts.json.options.allowCredentials, []);
   const loginClient = Buffer.from(JSON.stringify({
     type: 'webauthn.get',
     challenge: loginOpts.json.options.challenge,
@@ -178,7 +194,7 @@ test('Passkey registration, login, list, and delete work end-to-end', async (t) 
   }));
   const countBuf = Buffer.alloc(4);
   countBuf.writeUInt32BE(1, 0);
-  const assertionAuthData = Buffer.concat([rpIdHash, Buffer.from([0x01]), countBuf]);
+  const assertionAuthData = Buffer.concat([rpIdHash, Buffer.from([0x05]), countBuf]);
   const signature = sign('sha256', Buffer.concat([assertionAuthData, createHash('sha256').update(loginClient).digest()]), privateKey);
 
   const loginVerify = await f.req('POST', '/api/cloud/auth/passkeys/login/verify', {
@@ -195,13 +211,18 @@ test('Passkey registration, login, list, and delete work end-to-end', async (t) 
   assert.equal(loginVerify.status, 200);
   assert.ok(loginVerify.headers.get('set-cookie'));
 
-  const del = await f.req('DELETE', `/api/cloud/auth/passkeys/${regVerify.json.passkey.id}`, { headers: f.auth });
+  const del = await f.req('DELETE', `/api/cloud/auth/passkeys/${regVerify.json.passkey.id}`, { headers: f.auth, body: { password: 'StrongPassword!123' } });
   assert.equal(del.status, 200);
   assert.equal(del.json.deleted, true);
 });
 
 test('bulk-action, e2ee/keyring, recurring tasks, and semantic hybrid search work', async (t) => {
-  const f = await makeFixture(t);
+  const objects = createMemoryNoteObjectStore();
+  const erased = [];
+  const f = await makeFixture(t, {
+    ...objects,
+    deleteAllNoteVersions: (ref) => { erased.push(ref.noteId); return objects.deleteAllNoteVersions(ref); },
+  });
   const n1 = await f.req('POST', '/api/cloud/notes', {
     headers: f.auth,
     body: { path: 'Auto.md', content: '---\ntitle: "ТО машины"\n---\n\nЗаехать на авто в сервис на ремонт двигателя\n' },
@@ -233,6 +254,33 @@ test('bulk-action, e2ee/keyring, recurring tasks, and semantic hybrid search wor
   assert.equal(toggle.status, 200);
   assert.equal(toggle.json.repeated, true);
   assert.equal(toggle.json.nextDue, '2027-01-02');
+
+  // January 31 goes to February 28 and comes back to March 31
+  const rent = await f.req('POST', '/api/cloud/notes', {
+    headers: f.auth,
+    body: { path: 'Rent.md', content: '---\ntitle: "Rent"\ndue: 2027-01-31\nrepeat: monthly\ntodo: true\n---\n\nPay\n' },
+  });
+  const pay = () => f.req('POST', `/api/cloud/notes/${rent.json.note.id}/toggle-task`, { headers: f.auth, body: { todoCompleted: true } });
+  assert.equal((await pay()).json.nextDue, '2027-02-28');
+  assert.equal((await pay()).json.nextDue, '2027-03-31');
+  const rentNote = await f.req('GET', `/api/cloud/notes/${rent.json.note.id}`, { headers: f.auth });
+  assert.doesNotMatch(JSON.stringify(rentNote.json), /repeat_day/);
+
+  // Pages of a hybrid search never repeat a note and never lose one
+  for (let i = 0; i < 5; i += 1) {
+    await f.req('POST', '/api/cloud/notes', { headers: f.auth, body: { path: `Repair ${i}.md`, content: i < 3 ? 'car repair\n' : 'машина ремонт\n' } });
+  }
+  const seen = [];
+  let more = true;
+  while (more) {
+    const page = await f.req('POST', '/api/cloud/search', { headers: f.auth, body: { query: 'car repair', mode: 'hybrid', limit: 2, offset: seen.length } });
+    seen.push(...page.json.results.map((r) => r.id));
+    more = page.json.hasMore;
+    assert.ok(seen.length <= page.json.total);
+    if (!more) assert.equal(seen.length, page.json.total);
+  }
+  assert.equal(new Set(seen).size, seen.length);
+  assert.ok(seen.length >= 5);
 
   // E2EE keyring save/fetch
   const putKeyring = await f.req('PUT', '/api/cloud/e2ee/keyring', {
@@ -266,4 +314,13 @@ test('bulk-action, e2ee/keyring, recurring tasks, and semantic hybrid search wor
     body: { ids: [n1.json.note.id], action: 'delete' },
   });
   assert.equal(bulkDel.json.changed.length, 1);
+  assert.deepEqual(erased, []);
+
+  // Deleting for good takes the stored text with it, in bulk as well as one by one
+  const forever = await f.req('POST', '/api/cloud/notes/bulk-action', {
+    headers: f.auth,
+    body: { ids: [n1.json.note.id, n2.json.note.id], action: 'delete', permanent: true },
+  });
+  assert.equal(forever.json.changed.length, 2);
+  assert.deepEqual(erased.sort(), [n1.json.note.id, n2.json.note.id].sort());
 });

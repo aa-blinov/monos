@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createE2eeAttachmentResolver,
   createE2eeKeyring,
   decryptE2eeAttachment,
   decryptE2eeNote,
@@ -12,14 +13,17 @@ import {
   isE2eeAttachmentPath,
   lockE2eeSession,
   recoverE2eeWithRecoveryKey,
-  reencryptAllE2eeNotes,
+  plainAttachmentName,
   registerDecryptedBlobUrl,
+  renewE2eeRecoveryKey,
+  resolveE2eeSecret,
   rotateE2eePassphrase,
   unlockE2eeSession,
   unlockE2eeWithKeyring,
+  startE2eeKeyring,
 } from './e2ee.js';
 
-test('E2EE keyring create, unlock, recover, rotate, and batch reencrypt work', async () => {
+test('E2EE keyring create, unlock, recover, rotate, and renew work without touching the notes', async () => {
   const rk = generateRecoveryKey();
   assert.match(rk, /^[A-Z2-9]{4}(?:-[A-Z2-9]{4}){5,}$/);
 
@@ -28,27 +32,69 @@ test('E2EE keyring create, unlock, recover, rotate, and batch reencrypt work', a
   assert.equal(secret1, 'pass-one');
   await assert.rejects(() => unlockE2eeWithKeyring(keyring, 'bad-pass'), (e) => e.code === 'wrong_passphrase');
 
-  const rotated = await rotateE2eePassphrase(keyring, 'pass-one', 'pass-two');
-  assert.equal(rotated.secret, 'pass-one');
+  const sealed = await encryptE2eeNote('Top secret body', secret1);
+  const rotated = await rotateE2eePassphrase(keyring, secret1, 'pass-two');
+  assert.equal(rotated.recoveryKey, '', 'the old recovery key stays valid');
   assert.equal(await unlockE2eeWithKeyring(rotated.keyring, 'pass-two'), 'pass-one');
+  await assert.rejects(() => unlockE2eeWithKeyring(rotated.keyring, 'pass-one'), (e) => e.code === 'wrong_passphrase');
 
   const recovered = await recoverE2eeWithRecoveryKey(rotated.keyring, recoveryKey, 'pass-three');
   assert.equal(recovered.secret, 'pass-one');
-  assert.equal(await unlockE2eeWithKeyring(recovered.keyring, 'pass-three'), 'pass-one');
+  assert.equal(await decryptE2eeNote(sealed, await unlockE2eeWithKeyring(recovered.keyring, 'pass-three')), 'Top secret body');
 
-  const origSealed = await encryptE2eeNote('Top secret body', 'pass-one');
-  let saved = '';
-  const summary = await reencryptAllE2eeNotes({
-    adapter: {
-      listNotes: async () => ({ notes: [{ id: 'e1', path: 'notes/E1.md', locked: true }] }),
-      readNote: async () => ({ version: 'v1', ciphertext: origSealed }),
-      cloudPut: async (_url, body) => { saved = body.content; },
-    },
-    oldPassphrase: 'pass-one',
-    newPassphrase: 'pass-two',
+  const renewed = await renewE2eeRecoveryKey(recovered.keyring, 'pass-three');
+  assert.equal(await unlockE2eeWithKeyring(renewed.keyring, 'pass-three'), 'pass-one', 'the phrase does not change with the recovery key');
+  await assert.rejects(() => renewE2eeRecoveryKey(recovered.keyring, 'pass-one'), (e) => e.code === 'wrong_passphrase');
+  await assert.rejects(() => recoverE2eeWithRecoveryKey(renewed.keyring, recoveryKey, 'x'));
+  assert.equal((await recoverE2eeWithRecoveryKey(renewed.keyring, renewed.recoveryKey, 'x')).secret, 'pass-one');
+
+  const first = await rotateE2eePassphrase(null, 'pass-one', 'pass-two');
+  assert.ok(first.recoveryKey);
+  assert.equal(await unlockE2eeWithKeyring(first.keyring, 'pass-two'), 'pass-one');
+});
+
+test('resolveE2eeSecret turns the phrase into the secret and never guesses when the keyring did not load', async () => {
+  const { keyring } = await createE2eeKeyring('master', '', 'phrase');
+  const ok = { cloudGet: async () => ({ keyring }) };
+  const none = { cloudGet: async () => ({ keyring: null }) };
+  const down = { cloudGet: async () => { throw Object.assign(new Error('down'), { status: 503 }); } };
+  const ciphertext = await encryptE2eeNote('text', 'master');
+  assert.equal(await resolveE2eeSecret({ adapter: ok, passphrase: 'phrase' }), 'master');
+  assert.equal(await resolveE2eeSecret({ adapter: none, passphrase: 'first time' }), 'first time');
+  await assert.rejects(() => resolveE2eeSecret({ adapter: down, passphrase: 'phrase' }), (e) => e.status === 503);
+  await assert.rejects(() => resolveE2eeSecret({ adapter: ok, passphrase: 'bad' }), (e) => e.code === 'wrong_passphrase');
+  assert.equal(await resolveE2eeSecret({ adapter: ok, passphrase: 'phrase', ciphertext }), 'master');
+  assert.equal(await resolveE2eeSecret({ adapter: down, passphrase: 'master', ciphertext }), 'master');
+  await assert.rejects(() => resolveE2eeSecret({ adapter: ok, passphrase: 'bad', ciphertext }), (e) => e.code === 'wrong_passphrase');
+});
+
+test('encrypted attachments open as blobs, drop with the key and never run markup', async () => {
+  const sealed = await encryptE2eeAttachment(new Uint8Array([7]), 'k1', { mime: 'image/png', name: 'p.png' });
+  const html = await encryptE2eeAttachment(new Uint8Array([7]), 'k1', { mime: 'text/html', name: 'p.html' });
+  const origCreate = globalThis.URL.createObjectURL;
+  const types = [];
+  globalThis.URL.createObjectURL = (blob) => { types.push(blob.type); return `blob:${types.length}`; };
+  let ready = 0;
+  const resolver = createE2eeAttachmentResolver({
+    onReady: () => { ready += 1; },
+    fetchImpl: async (url) => new Response(url.includes('html') ? html : sealed),
   });
-  assert.equal(summary.reencrypted, 1);
-  assert.equal(await decryptE2eeNote(saved, 'pass-two'), 'Top secret body');
+  try {
+    assert.equal(resolver.resolve('/a.png.e2ee'), '');
+    await unlockE2eeSession('k1');
+    const before = ready;
+    resolver.resolve('/a.png.e2ee');
+    resolver.resolve('/a.html.e2ee');
+    while (ready < before + 2) await new Promise((r) => setTimeout(r, 5));
+    assert.match(resolver.resolve('/a.png.e2ee'), /^blob:/);
+    assert.deepEqual(types.sort(), ['application/octet-stream', 'image/png']);
+    lockE2eeSession();
+    assert.equal(resolver.resolve('/a.png.e2ee'), '');
+  } finally {
+    resolver.destroy();
+    globalThis.URL.createObjectURL = origCreate;
+  }
+  assert.equal(plainAttachmentName('p.png.e2ee'), 'p.png');
 });
 
 test('E2EE attachments encrypt/decrypt binary payloads and revoke blob URLs on lock', async () => {
@@ -106,4 +152,13 @@ test('isClientE2eeNote matches BOM frontmatter and rejects body false positives'
   const badB64 = btoa(JSON.stringify({ v: 1, salt: '***', iv: btoa('123456789012'), ct: btoa('abc'), iter: 310000 }));
   const badB64Envelope = `---\nmonos-locked: true\nmonos-e2ee: v1\n---\n\n-----BEGIN MONOS E2EE NOTE-----\n${badB64}\n-----END MONOS E2EE NOTE-----\n`;
   await assert.rejects(() => decryptE2eeNote(badB64Envelope, 'pass'), (err) => err.code === 'lock_damaged');
+});
+
+test('after the passphrase of a fresh keyring is changed, the old one opens neither the keyring nor a note', async () => {
+  const { keyring, secret } = await startE2eeKeyring('old phrase');
+  const note = await encryptE2eeNote('text', secret);
+  const { keyring: next } = await rotateE2eePassphrase(keyring, secret, 'new phrase');
+  const adapter = { cloudGet: async () => ({ keyring: next }) };
+  assert.equal(await resolveE2eeSecret({ adapter, passphrase: 'new phrase', ciphertext: note }), secret);
+  await assert.rejects(resolveE2eeSecret({ adapter, passphrase: 'old phrase', ciphertext: note }), { code: 'wrong_passphrase' });
 });

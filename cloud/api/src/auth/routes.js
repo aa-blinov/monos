@@ -64,6 +64,8 @@ const adminCreateUserBody = z
 const mfaVerifyBody = z.object({ challengeToken: z.string(), code: z.string() }).strict();
 const mfaEnableBody = z.object({ setupToken: z.string(), code: z.string() }).strict();
 const mfaConfirmBody = z.object({ password: z.string(), code: z.string() }).strict();
+// The code is asked for only when two-factor sign-in is on; the service says so itself.
+const identityBody = z.object({ password: z.string(), code: z.string().optional() }).strict();
 const passkeyRegVerifyBody = z.object({
   challengeToken: z.string(),
   name: z.string().max(80).optional(),
@@ -165,12 +167,13 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
   const session = requireSession(repo, { clock });
   const verified = requireVerified();
   const owner = requireOwner();
-  const limiter = () =>
+  const limiter = (route) =>
     rateLimit({
       windowMs: RATE_LIMIT_WINDOW_MS,
       max: RATE_LIMIT_MAX,
       clock,
       store: rateLimitStore,
+      route,
     });
 
   router.post(
@@ -292,8 +295,10 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     session,
     verified,
     origin,
+    limiter(),
+    validateBody(identityBody),
     asyncRoute(async (req, res) => {
-      res.json(await service.setupTotp({ userId: req.auth.user.id }));
+      res.json(await service.setupTotp({ userId: req.auth.user.id, ...req.body }));
     }),
   );
 
@@ -302,6 +307,7 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     session,
     verified,
     origin,
+    limiter(),
     validateBody(mfaEnableBody),
     asyncRoute(async (req, res) => {
       res.json(await service.enableTotp({
@@ -317,6 +323,7 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     session,
     verified,
     origin,
+    limiter(),
     validateBody(mfaConfirmBody),
     asyncRoute(async (req, res) => {
       res.json(await service.disableTotp({
@@ -332,6 +339,7 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     session,
     verified,
     origin,
+    limiter(),
     validateBody(mfaConfirmBody),
     asyncRoute(async (req, res) => {
       res.json(await service.regenerateRecoveryCodes({
@@ -356,9 +364,12 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     session,
     verified,
     origin,
+    limiter(),
+    validateBody(identityBody),
     asyncRoute(async (req, res) => {
       res.json(await service.beginPasskeyRegistration({
         userId: req.auth.user.id,
+        ...req.body,
         requestOrigin: req.get('origin') || '',
       }));
     }),
@@ -386,8 +397,10 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     session,
     verified,
     origin,
+    limiter('/passkeys/:id'),
+    validateBody(identityBody),
     asyncRoute(async (req, res) => {
-      const deleted = await service.deletePasskey({ userId: req.auth.user.id, id: req.params.id });
+      const deleted = await service.deletePasskey({ userId: req.auth.user.id, id: req.params.id, ...req.body });
       if (!deleted) throw new CloudError(404, 'not_found', 'Passkey not found');
       res.json({ deleted: true });
     }),
@@ -400,7 +413,6 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     validateBody(passkeyLoginOptionsBody),
     asyncRoute(async (req, res) => {
       res.json(await service.beginPasskeyLogin({
-        email: req.body.email || '',
         requestOrigin: req.get('origin') || '',
       }));
     }),

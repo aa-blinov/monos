@@ -16,6 +16,7 @@ import { search } from 'prosemirror-search';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { MarkdownFidelity, serializeImage } from './markdown-fidelity.js';
+import { plainAttachmentName } from './cloud/e2ee.js';
 import { BlockDragHandle } from './block-drag.js';
 import { ExtendedMarkdown } from './extended-markdown-nodes.js';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -32,13 +33,13 @@ lowlight.registerAlias({ ini: 'env' });
 
 function imageCaption(attributes, attachmentPath) {
   const alt = String(attributes.alt || '').trim();
-  if (alt) return alt.replace(/\.[^.]+$/, '');
+  if (alt) return plainAttachmentName(alt).replace(/\.[^.]+$/, '');
 
   const rawPath = attachmentPath || attributes.src || '';
   const segment = String(rawPath).split('/').pop() || '';
   let fileName = segment;
   try { fileName = decodeURIComponent(segment).trim(); } catch { fileName = segment.trim(); }
-  return fileName.replace(/\.[^.]+$/, '') || 'image';
+  return plainAttachmentName(fileName).replace(/\.[^.]+$/, '') || 'image';
 }
 
 function parseImageAltWidth(rawAlt) {

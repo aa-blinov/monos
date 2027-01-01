@@ -65,11 +65,13 @@ async function unwrapDataKey(wrapped, secret) {
   }
 }
 
-export async function createE2eeKeyring(masterSecret, recoveryHint = '') {
-  if (!masterSecret) throw new Error('passphrase_required');
+// The master secret never changes once notes are sealed with it: a new passphrase or a new
+// recovery key only re-wraps it, so no note or attachment has to be rewritten.
+export async function createE2eeKeyring(masterSecret, recoveryHint = '', passphrase = masterSecret) {
+  if (!masterSecret || !passphrase) throw new Error('passphrase_required');
   const recoveryKey = generateRecoveryKey();
   const dataKeyBytes = new TextEncoder().encode(String(masterSecret));
-  const wrappedByPassphrase = await wrapDataKey(dataKeyBytes, masterSecret);
+  const wrappedByPassphrase = await wrapDataKey(dataKeyBytes, passphrase);
   const wrappedByRecovery = await wrapDataKey(dataKeyBytes, normalizeSecret(recoveryKey));
   return {
     recoveryKey,
@@ -80,6 +82,13 @@ export async function createE2eeKeyring(masterSecret, recoveryHint = '') {
       recoveryHint: String(recoveryHint || '').slice(0, 120),
     },
   };
+}
+
+// The first use of encryption. The secret is random and never typed, so once the passphrase is changed
+// the old one opens nothing. Notes sealed before keyrings existed have the passphrase itself as the secret.
+export async function startE2eeKeyring(passphrase) {
+  const secret = generateRecoveryKey();
+  return { ...await createE2eeKeyring(secret, '', passphrase), secret };
 }
 
 export async function unlockE2eeWithKeyring(keyring, passphrase) {
@@ -100,44 +109,44 @@ export async function recoverE2eeWithRecoveryKey(keyring, recoveryKey, newPassph
   };
 }
 
-export async function rotateE2eePassphrase(keyring, currentPassphrase, newPassphrase) {
-  if (!newPassphrase) throw new Error('passphrase_required');
-  const dataKeyBytes = await unwrapDataKey(keyring.wrappedByPassphrase, currentPassphrase);
-  const wrappedByPassphrase = await wrapDataKey(dataKeyBytes, newPassphrase);
-  return {
-    secret: new TextDecoder().decode(dataKeyBytes),
-    keyring: {
-      ...keyring,
-      wrappedByPassphrase,
-    },
-  };
+// A new recovery key for a keyring whose passphrase stays as it is. The passphrase is proven
+// against the keyring first: the session holds only the master secret, which may be a different text.
+export async function renewE2eeRecoveryKey(keyring, passphrase) {
+  const secret = await unlockE2eeWithKeyring(keyring, passphrase);
+  const created = await createE2eeKeyring(secret, keyring.recoveryHint || '', passphrase);
+  return { ...created, secret };
 }
 
-export async function reencryptAllE2eeNotes({ adapter, oldPassphrase, newPassphrase, onProgress } = {}) {
-  if (!adapter || !oldPassphrase || !newPassphrase) throw new Error('invalid_args');
-  const listed = await adapter.listNotes({ limit: 100 });
-  const targets = (listed?.notes || []).filter((n) => n?.locked || n?.e2ee);
-  let reencrypted = 0;
-  let skipped = 0;
-  for (let i = 0; i < targets.length; i += 1) {
-    const item = targets[i];
-    if (typeof onProgress === 'function') onProgress({ done: i, total: targets.length });
-    const detail = await adapter.readNote({ id: item.id, path: item.path });
-    const raw = detail?.ciphertext || detail?.content || '';
-    if (!isClientE2eeNote(raw)) {
-      skipped += 1;
-      continue;
+// Changes the passphrase around the active master secret. The recovery key keeps working,
+// because it wraps the same secret; without a keyring yet, one is created with a fresh recovery key.
+export async function rotateE2eePassphrase(keyring, masterSecret, newPassphrase) {
+  if (!masterSecret || !newPassphrase) throw new Error('passphrase_required');
+  if (!keyring) return createE2eeKeyring(masterSecret, '', newPassphrase);
+  const wrappedByPassphrase = await wrapDataKey(new TextEncoder().encode(String(masterSecret)), newPassphrase);
+  return { recoveryKey: '', keyring: { ...keyring, wrappedByPassphrase } };
+}
+
+// What the person typed → the master secret. A failed keyring request is an error, never
+// "there is no keyring": guessing there would seal new notes with the wrong key.
+// With a ciphertext at hand the typed text may also be the secret itself; decryption proves it.
+export async function resolveE2eeSecret({ adapter, passphrase, ciphertext = '' }) {
+  let keyring = null;
+  let failure = null;
+  try {
+    keyring = (await adapter.cloudGet('/api/cloud/e2ee/keyring'))?.keyring || null;
+    if (!keyring && !ciphertext) return passphrase;
+    if (keyring) {
+      const secret = await unlockE2eeWithKeyring(keyring, passphrase);
+      if (!ciphertext) return secret;
+      await decryptE2eeNote(ciphertext, secret);
+      return secret;
     }
-    const plain = await decryptE2eeNote(raw, oldPassphrase);
-    const resealed = await encryptE2eeNote(plain, newPassphrase);
-    await adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(item.id)}/e2ee-content`, {
-      content: resealed,
-      baseVersion: detail.version,
-    });
-    reencrypted += 1;
+  } catch (err) {
+    failure = err;
   }
-  if (typeof onProgress === 'function') onProgress({ done: targets.length, total: targets.length });
-  return { reencrypted, skipped, total: targets.length };
+  if (!ciphertext) throw failure;
+  await decryptE2eeNote(ciphertext, passphrase).catch((err) => { throw failure || err; });
+  return passphrase;
 }
 
 export function isE2eeAttachmentPath(filePath) {
@@ -187,6 +196,59 @@ export async function decryptE2eeAttachment(buffer, passphrase) {
     bytes: plain,
     mime: header.mime || 'application/octet-stream',
     name: header.name || 'file',
+  };
+}
+
+const INLINE_MIME_RE = /^(?:image\/(?!svg)|audio\/|video\/|application\/pdf$)/i;
+
+// The name without the encryption suffix: what the file is, and what it is saved as.
+export function plainAttachmentName(name) {
+  return String(name || '').replace(/\.e2ee$/i, '');
+}
+
+/**
+ * Addresses for encrypted attachments. `resolve(url)` answers the decrypted blob address, or '' while
+ * there is none yet, and calls `onReady` once it is. The answers live as long as the key that made them:
+ * locking revokes the blobs, so the map goes with them.
+ */
+export function createE2eeAttachmentResolver({ onReady = () => {}, fetchImpl = (...args) => globalThis.fetch(...args) } = {}) {
+  const urls = new Map();
+  const pending = new Set();
+  let fingerprint = '';
+  const stop = e2eeSession.subscribe((state) => {
+    if (state.fingerprint === fingerprint) return;
+    fingerprint = state.fingerprint;
+    urls.clear();
+    pending.clear();
+    onReady();
+  });
+  async function load(url, pass, startedWith) {
+    try {
+      const res = await fetchImpl(url, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('att_fetch_failed');
+      const { bytes, mime } = await decryptE2eeAttachment(new Uint8Array(await res.arrayBuffer()), pass);
+      if (startedWith !== fingerprint) return;
+      // A blob address runs in the app's own origin, so a page or a script inside a note stays a download.
+      const type = INLINE_MIME_RE.test(mime) ? mime : 'application/octet-stream';
+      urls.set(url, registerDecryptedBlobUrl(globalThis.URL.createObjectURL(new Blob([bytes], { type }))));
+      onReady();
+    } catch {
+      // Not this key, or no network: the next paint may try again.
+    } finally {
+      if (startedWith === fingerprint) pending.delete(url);
+    }
+  }
+  return {
+    resolve(url) {
+      if (urls.has(url)) return urls.get(url);
+      const pass = getActiveE2eePassphrase();
+      if (pass && !pending.has(url)) {
+        pending.add(url);
+        void load(url, pass, fingerprint);
+      }
+      return '';
+    },
+    destroy: stop,
   };
 }
 

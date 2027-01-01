@@ -56,10 +56,12 @@
     isClientE2eeNote,
     lockE2eeSession,
     recoverE2eeWithRecoveryKey,
-    reencryptAllE2eeNotes,
+    renewE2eeRecoveryKey,
+    resolveE2eeSecret,
+    startE2eeKeyring,
+    rotateE2eePassphrase,
     setE2eeAutoEncrypt,
     unlockE2eeSession,
-    unlockE2eeWithKeyring,
   } from '../lib/cloud/e2ee.js';
   import { generateQrSvg } from '../lib/qr-svg.js';
   import { deletePasskey, isWebAuthnSupported, listPasskeys, registerPasskey } from '../lib/cloud/webauthn.js';
@@ -304,6 +306,8 @@
   let e2eeRecoveryHint = '';
   let e2eeRecoveryInput = '';
   let e2eeNewPassphrase = '';
+  let e2eeRenewOpen = false;
+  let e2eeRenewPassphrase = '';
   let e2eeRotateOpen = false;
   let e2eeRecoverOpen = false;
 
@@ -321,9 +325,12 @@
   let passkeysOpen = false;
   let passkeys = [];
   let passkeyName = '';
+  let passkeyPassword = '';
+  let passkeyCode = '';
   let passkeyBusy = false;
   let passkeyError = '';
   let passkeyStatus = '';
+  $: passkeyProofReady = Boolean(passkeyPassword) && (!mfaStatus.totpEnabled || Boolean(passkeyCode.trim()));
   const passkeysSupported = isWebAuthnSupported();
 
   const androidBridge = typeof window !== 'undefined' ? window.MonosAndroid : null;
@@ -370,12 +377,13 @@
   }
 
   async function handleStartTotpSetup() {
-    if (mfaBusy) return;
+    if (mfaBusy || !mfaPassword) return;
     mfaBusy = true;
     mfaError = '';
     mfaStatusMsg = '';
     try {
-      const data = await setupTotp();
+      const data = await setupTotp({ password: mfaPassword });
+      mfaPassword = '';
       mfaSetup = { ...data, qrSvg: generateQrSvg(data.otpauthUri, { size: 176 }) };
       mfaVerifyCode = '';
     } catch (err) {
@@ -440,37 +448,45 @@
   }
 
   async function handleAddPasskey() {
-    if (passkeyBusy) return;
+    if (passkeyBusy || !passkeyProofReady) return;
     passkeyBusy = true;
     passkeyError = '';
     passkeyStatus = '';
     try {
-      const created = await registerPasskey(passkeyName.trim() || 'Passkey');
+      const created = await registerPasskey(passkeyName.trim() || 'Passkey', { password: passkeyPassword, code: passkeyCode.trim() });
       if (created) passkeys = [created, ...passkeys];
       passkeyName = '';
+      passkeyPassword = '';
       passkeyStatus = $locale === 'ru' ? 'Passkey добавлен' : 'Passkey added';
     } catch (err) {
       passkeyError = cloudErrorText(err, $localizedText) || err?.message || ($locale === 'ru' ? 'Не удалось добавить Passkey' : 'Failed to register passkey');
     } finally {
+      // A code works once, so the one in the field is of no use after any answer.
+      passkeyCode = '';
       passkeyBusy = false;
     }
   }
 
   async function handleDeletePasskey(id) {
-    if (passkeyBusy) return;
+    if (passkeyBusy || !passkeyProofReady) return;
     passkeyBusy = true;
     passkeyError = '';
     try {
-      await deletePasskey(id);
+      await deletePasskey(id, { password: passkeyPassword, code: passkeyCode.trim() });
       passkeys = passkeys.filter((p) => p.id !== id);
+      passkeyPassword = '';
     } catch (err) {
       passkeyError = cloudErrorText(err, $localizedText) || err?.message || 'Failed';
     } finally {
+      passkeyCode = '';
       passkeyBusy = false;
     }
   }
 
+  let e2eeKeyringFailed = false;
+
   async function loadE2eeKeyring() {
+    e2eeKeyringFailed = false;
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
@@ -478,24 +494,45 @@
       e2eeKeyring = res?.keyring || null;
     } catch {
       e2eeKeyring = null;
+      e2eeKeyringFailed = true;
     }
   }
 
+  // A keyring that could not be read is not a missing one: writing over it would drop the real key.
+  async function requireE2eeKeyring() {
+    await loadE2eeKeyring();
+    if (e2eeKeyringFailed) {
+      throw new Error($locale === 'ru' ? 'Не удалось загрузить ключ, попробуйте ещё раз' : 'Could not load the key, try again');
+    }
+    return e2eeKeyring;
+  }
+
   async function handleCreateE2eeRecovery() {
-    const pass = getActiveE2eePassphrase();
-    if (!pass || e2eeBusy) return;
+    const secret = getActiveE2eePassphrase();
+    if (!secret || e2eeBusy) return;
     e2eeBusy = true;
     e2eeBusyAction = 'keyring';
     e2eeError = '';
     try {
-      const { recoveryKey, keyring } = await createE2eeKeyring(pass, e2eeRecoveryHint);
-      const runtime = getVaultRuntime();
-      await runtime.adapter.cloudPut('/api/cloud/e2ee/keyring', keyring);
+      const existing = await requireE2eeKeyring();
+      if (existing && !e2eeRenewOpen) {
+        e2eeRotateOpen = false;
+        e2eeRenewOpen = true;
+        return;
+      }
+      const { recoveryKey, keyring } = existing
+        ? await renewE2eeRecoveryKey(existing, e2eeRenewPassphrase)
+        : await createE2eeKeyring(secret, e2eeRecoveryHint);
+      await getVaultRuntime().adapter.cloudPut('/api/cloud/e2ee/keyring', keyring);
       e2eeKeyring = keyring;
       e2eeRecoveryKeyShown = recoveryKey;
+      e2eeRenewOpen = false;
+      e2eeRenewPassphrase = '';
       e2eeStatus = $locale === 'ru' ? 'Сохраните ключ восстановления в надёжном месте' : 'Save this recovery key in a safe place';
     } catch (err) {
-      e2eeError = err?.message || 'Failed';
+      e2eeError = err?.code === 'wrong_passphrase'
+        ? ($locale === 'ru' ? 'Неверный мастер-пароль E2EE' : 'Incorrect E2EE passphrase')
+        : (err?.message || 'Failed');
     } finally {
       e2eeBusy = false;
       e2eeBusyAction = '';
@@ -503,36 +540,22 @@
   }
 
   async function handleRotateE2eePassphrase() {
-    const oldPass = getActiveE2eePassphrase();
-    if (!oldPass || !e2eeNewPassphrase || e2eeBusy) return;
+    const secret = getActiveE2eePassphrase();
+    if (!secret || !e2eeNewPassphrase || e2eeBusy) return;
     e2eeBusy = true;
     e2eeBusyAction = 'rotate';
     e2eeError = '';
-    e2eeProgress = '';
     try {
-      const runtime = getVaultRuntime();
-      const summary = await reencryptAllE2eeNotes({
-        adapter: runtime.adapter,
-        oldPassphrase: oldPass,
-        newPassphrase: e2eeNewPassphrase,
-        onProgress: ({ done, total }) => { e2eeProgress = `${done}/${total}`; },
-      });
-      if (e2eeKeyring) {
-        const { recoveryKey, keyring } = await createE2eeKeyring(e2eeNewPassphrase, e2eeKeyring.recoveryHint || '');
-        await runtime.adapter.cloudPut('/api/cloud/e2ee/keyring', keyring);
-        e2eeKeyring = keyring;
-        e2eeRecoveryKeyShown = recoveryKey;
-      }
-      await unlockE2eeSession(e2eeNewPassphrase, { autoEncrypt: $e2eeSession.autoEncrypt });
+      const { recoveryKey, keyring } = await rotateE2eePassphrase(await requireE2eeKeyring(), secret, e2eeNewPassphrase);
+      await getVaultRuntime().adapter.cloudPut('/api/cloud/e2ee/keyring', keyring);
+      e2eeKeyring = keyring;
+      if (recoveryKey) e2eeRecoveryKeyShown = recoveryKey;
       e2eeNewPassphrase = '';
       e2eeRotateOpen = false;
-      e2eeStatus = $locale === 'ru'
-        ? `Мастер-фраза обновлена (перешифровано: ${summary.reencrypted})`
-        : `Passphrase updated (re-encrypted: ${summary.reencrypted})`;
+      e2eeStatus = $locale === 'ru' ? 'Мастер-фраза обновлена' : 'Passphrase updated';
     } catch (err) {
       e2eeError = err?.message || 'Rotate failed';
     } finally {
-      e2eeProgress = '';
       e2eeBusy = false;
       e2eeBusyAction = '';
     }
@@ -884,19 +907,24 @@
     e2eeError = '';
     e2eeStatus = '';
     try {
-      await loadE2eeKeyring();
-      let activeSecret = e2eePassphrase;
-      if (e2eeKeyring?.wrappedByPassphrase) {
-        try {
-          activeSecret = await unlockE2eeWithKeyring(e2eeKeyring, e2eePassphrase);
-        } catch {
-          // If the user enters the raw master secret instead of the wrapper passphrase, fall through only when it mismatches keyring? No — fail closed.
-          throw new Error($locale === 'ru' ? 'Неверный мастер-пароль E2EE' : 'Incorrect E2EE passphrase');
-        }
+      const runtime = getVaultRuntime();
+      let activeSecret = await resolveE2eeSecret({ adapter: runtime.adapter, passphrase: e2eePassphrase })
+        .catch((err) => {
+          if (err?.code === 'wrong_passphrase') throw new Error($locale === 'ru' ? 'Неверный мастер-пароль E2EE' : 'Incorrect E2EE passphrase');
+          throw new Error($locale === 'ru' ? 'Не удалось загрузить ключ, попробуйте ещё раз' : 'Could not load the key, try again');
+        });
+      const firstUse = !(await requireE2eeKeyring()) && !(await collectAllNotesForE2ee(runtime)).some((note) => note.locked);
+      if (firstUse) {
+        const started = await startE2eeKeyring(e2eePassphrase);
+        await runtime.adapter.cloudPut('/api/cloud/e2ee/keyring', started.keyring);
+        activeSecret = started.secret;
+        e2eeKeyring = started.keyring;
+        e2eeRecoveryKeyShown = started.recoveryKey;
       }
       await unlockE2eeSession(activeSecret, { autoEncrypt: false });
       e2eePassphrase = '';
-      e2eeStatus = $locale === 'ru' ? 'Ключ разблокирован в памяти браузера' : 'Master key unlocked in memory';
+      if (firstUse) e2eeStatus = $locale === 'ru' ? 'Сохраните ключ восстановления в надёжном месте' : 'Save this recovery key in a safe place';
+      else e2eeStatus = $locale === 'ru' ? 'Ключ разблокирован в памяти браузера' : 'Master key unlocked in memory';
     } catch (err) {
       e2eeError = err?.message || ($locale === 'ru' ? 'Не удалось разблокировать ключ' : 'Unlock failed');
     } finally {
@@ -909,7 +937,7 @@
     const collected = [];
     const seen = new Set();
     let offset = 0;
-    while (offset < 2000) {
+    for (;;) {
       const list = await runtime.adapter.listNotes({ limit: 100, offset });
       const batch = list.notes || [];
       if (batch.length === 0) break;
@@ -2607,11 +2635,14 @@
                       ? 'Защитите вход одноразовым 6-значным кодом (Google Authenticator, 1Password, Authy)'
                       : 'Protect sign-in with a 6-digit authenticator code (1Password, Authy, Google Authenticator)'}
                   </p>
-                  <div class="flex justify-end">
-                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={mfaBusy} on:click={() => { void loadMfaAndPasskeys(); void handleStartTotpSetup(); }}>
+                  <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={handleStartTotpSetup}>
+                    <div class="min-w-44 flex-1">
+                      <PasswordField id="cloud-mfa-setup-pw" variant="boxed" size="sm" label={$locale === 'ru' ? 'Текущий пароль' : 'Current password'} showLabel={$localizedText.cloud.showPassword} autocomplete="current-password" bind:value={mfaPassword} />
+                    </div>
+                    <Button variant="secondary" size="sm" type="submit" class="normal-case tracking-normal font-medium" disabled={mfaBusy || !mfaPassword} loading={mfaBusy}>
                       {$locale === 'ru' ? 'Настроить 2FA' : 'Set up 2FA'}
                     </Button>
-                  </div>
+                  </form>
                 {:else if mfaSetup}
                   <div class="flex flex-wrap items-start gap-4">
                     <div class="shrink-0 overflow-hidden rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2">
@@ -2684,6 +2715,19 @@
               count={passkeys.length}
             >
               <div class="space-y-3 pb-2 pt-2">
+                {#if passkeysSupported || passkeys.length > 0}
+                  <p class="text-xs text-ink-soft">
+                    {$locale === 'ru'
+                      ? 'Чтобы добавить или удалить ключ, подтвердите, что это вы'
+                      : 'To add or remove a key, confirm it is you'}
+                  </p>
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <PasswordField id="cloud-passkey-pw" variant="boxed" size="sm" label={$locale === 'ru' ? 'Текущий пароль' : 'Current password'} showLabel={$localizedText.cloud.showPassword} autocomplete="current-password" bind:value={passkeyPassword} />
+                    {#if mfaStatus.totpEnabled}
+                      <TextField id="cloud-passkey-code" variant="boxed" size="sm" label={$locale === 'ru' ? 'Код 2FA или резервный' : '2FA or recovery code'} autocomplete="one-time-code" bind:value={passkeyCode} />
+                    {/if}
+                  </div>
+                {/if}
                 {#if !passkeysSupported}
                   <Notice tone="info">{$locale === 'ru' ? 'Этот браузер не поддерживает Passkeys' : 'This browser does not support Passkeys'}</Notice>
                 {:else}
@@ -2691,7 +2735,7 @@
                     <div class="min-w-44 flex-1">
                       <TextField id="cloud-passkey-name" variant="boxed" size="sm" label={$locale === 'ru' ? 'Название ключа' : 'Passkey label'} placeholder={$locale === 'ru' ? 'Например, MacBook или телефон' : 'e.g. MacBook or phone'} bind:value={passkeyName} />
                     </div>
-                    <Button variant="secondary" size="sm" type="submit" disabled={passkeyBusy} loading={passkeyBusy}>
+                    <Button variant="secondary" size="sm" type="submit" disabled={passkeyBusy || !passkeyProofReady} loading={passkeyBusy}>
                       {$locale === 'ru' ? 'Добавить Passkey' : 'Add Passkey'}
                     </Button>
                   </form>
@@ -2704,7 +2748,7 @@
                           <div class="truncate font-semibold text-ink">{pk.name || 'Passkey'}</div>
                           <div class="text-ink-faint">{formatMoment(pk.lastUsedAt || pk.createdAt)}</div>
                         </div>
-                        <Button variant="quiet" size="sm" disabled={passkeyBusy} on:click={() => handleDeletePasskey(pk.id)}>
+                        <Button variant="text" size="sm" class="!text-[var(--red-text)]" disabled={passkeyBusy || !passkeyProofReady} on:click={() => handleDeletePasskey(pk.id)}>
                           {$locale === 'ru' ? 'Удалить' : 'Remove'}
                         </Button>
                       </li>
@@ -2745,7 +2789,7 @@
                         <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={() => { lockE2eeSession(); e2eeStatus = ''; }}>
                           {$locale === 'ru' ? 'Заблокировать' : 'Lock key'}
                         </Button>
-                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={() => { e2eeRotateOpen = !e2eeRotateOpen; }}>
+                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={() => { e2eeRotateOpen = !e2eeRotateOpen; e2eeRenewOpen = false; }}>
                           {$locale === 'ru' ? 'Сменить фразу' : 'Rotate passphrase'}
                         </Button>
                         <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} loading={e2eeBusyAction === 'keyring'} on:click={handleCreateE2eeRecovery}>
@@ -2777,7 +2821,17 @@
                           <PasswordField id="cloud-e2ee-new-pass" variant="boxed" size="sm" label={$locale === 'ru' ? 'Новая мастер-фраза' : 'New master passphrase'} showLabel={$localizedText.cloud.showPassword} bind:value={e2eeNewPassphrase} autocomplete="new-password" />
                         </div>
                         <Button variant="primary" size="sm" type="submit" disabled={e2eeBusy || !e2eeNewPassphrase} loading={e2eeBusyAction === 'rotate'}>
-                          {$locale === 'ru' ? 'Перешифровать' : 'Re-encrypt'}
+                          {$locale === 'ru' ? 'Сменить фразу' : 'Change passphrase'}
+                        </Button>
+                      </form>
+                    {/if}
+                    {#if e2eeRenewOpen}
+                      <form class="flex flex-wrap items-end gap-2 border-t border-[var(--monos-hairline)] pt-2" on:submit|preventDefault={handleCreateE2eeRecovery}>
+                        <div class="min-w-48 flex-1">
+                          <PasswordField id="cloud-e2ee-renew-pass" variant="boxed" size="sm" label={$locale === 'ru' ? 'Текущая мастер-фраза' : 'Current master passphrase'} showLabel={$localizedText.cloud.showPassword} bind:value={e2eeRenewPassphrase} autocomplete="off" />
+                        </div>
+                        <Button variant="primary" size="sm" type="submit" disabled={e2eeBusy || !e2eeRenewPassphrase} loading={e2eeBusyAction === 'keyring'}>
+                          {$locale === 'ru' ? 'Выпустить новый ключ' : 'Create new key'}
                         </Button>
                       </form>
                     {/if}

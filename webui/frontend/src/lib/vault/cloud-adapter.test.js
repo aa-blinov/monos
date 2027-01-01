@@ -521,7 +521,7 @@ test('offline deleteNote, renameNote, moveNote, uploadNoteAttachment, and zero-k
     const file = new File(['hello-img'], 'photo.png', { type: 'image/png' });
     const att = await adapter.uploadNoteAttachment({ id: UUID, path: 'notes/Archive/Renamed.md' }, file, 'photo.png');
     assert.equal(att.offlineQueued, true);
-    assert.equal(att.relativePath, '_attachments/photo.png');
+    assert.match(att.relativePath, /^_attachments\/photo-[0-9a-f]{8}\.png$/);
 
     const deleted = await adapter.deleteNote({ id: UUID, path: 'notes/Archive/Renamed.md' });
     assert.equal(deleted.offlineQueued, true);
@@ -755,6 +755,37 @@ test('cloudPatch, online E2EE decrypt/wrong-passphrase, offline 503 rename/move/
     assert.equal((await adapter.uploadNoteAttachment({ id: UUID, path: 'notes/Vault/Sec2.md' }, new File(['b'], 'b.txt'))).offlineQueued, true);
   } finally {
     lockE2eeSession();
+    globalThis.fetch = originalFetch;
+    await clearCloudOfflineCache();
+  }
+});
+
+test('a save with a connection withdraws the edit this tab queued, and a server-locked note never goes to the queue', async () => {
+  const { clearCloudOfflineCache, getPendingOfflineWrite } = await import('../cloud/offline.js');
+  await clearCloudOfflineCache();
+  const originalFetch = globalThis.fetch;
+  let offline = false;
+  let note = DETAIL;
+  globalThis.fetch = async () => {
+    if (offline) throw new TypeError('offline');
+    return jsonResponse(200, { note });
+  };
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES, userId: 'u-q' });
+    const { ref } = await adapter.readNote({ id: UUID });
+    offline = true;
+    await adapter.updateNote(ref, { content: 'one', baseVersion: 'v1' });
+    assert.equal((await getPendingOfflineWrite('u-q', UUID)).content, 'one');
+    offline = false;
+    await adapter.updateNote(ref, { content: 'one two', baseVersion: 'v1' });
+    assert.equal(await getPendingOfflineWrite('u-q', UUID), null);
+
+    note = { ...DETAIL, locked: true, unlocked: true, content: 'secret' };
+    await adapter.readNote({ id: UUID });
+    offline = true;
+    await assert.rejects(adapter.updateNote(ref, { content: 'secret 2', baseVersion: 'v1' }), (e) => e.body.code === 'locked_offline');
+    assert.equal(await getPendingOfflineWrite('u-q', UUID), null);
+  } finally {
     globalThis.fetch = originalFetch;
     await clearCloudOfflineCache();
   }

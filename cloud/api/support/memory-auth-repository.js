@@ -893,9 +893,9 @@ export function createMemoryAuthRepository() {
       return totpByUserId.delete(userId);
     },
 
-    updateUserRecoveryCodes({ userId, recoveryCodesJson }) {
+    updateUserRecoveryCodes({ userId, recoveryCodesJson, expectedJson }) {
       const entry = totpByUserId.get(userId);
-      if (!entry) return false;
+      if (!entry || (expectedJson !== undefined && entry.recoveryCodesJson !== expectedJson)) return false;
       entry.recoveryCodesJson = String(recoveryCodesJson || '[]');
       return true;
     },
@@ -903,9 +903,21 @@ export function createMemoryAuthRepository() {
     createAuthChallenge({ tokenHash, kind, userId = null, payloadJson = '{}', expiresAt, now }) {
       assertEpoch(now, 'now');
       assertEpoch(expiresAt, 'expiresAt');
+      if (authChallengesByHash.has(tokenHash)) return null;
       const record = { tokenHash, kind, userId: userId ?? null, payloadJson: String(payloadJson || '{}'), expiresAt, createdAt: now };
       authChallengesByHash.set(tokenHash, record);
       return { ...record };
+    },
+
+    attemptAuthChallenge({ tokenHash, kind, now, maxAttempts }) {
+      assertEpoch(now, 'now');
+      const rec = authChallengesByHash.get(tokenHash);
+      if (!rec || rec.kind !== kind || rec.expiresAt <= now) return null;
+      const payload = JSON.parse(rec.payloadJson);
+      const attempts = payload.attempts || 0;
+      if (attempts >= maxAttempts) return null;
+      rec.payloadJson = JSON.stringify({ ...payload, attempts: attempts + 1 });
+      return { userId: rec.userId, payloadJson: rec.payloadJson };
     },
 
     consumeAuthChallenge({ tokenHash, kind, now }) {

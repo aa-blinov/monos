@@ -64,9 +64,10 @@ test('registerPasskey and requestPasskeyLoginAssertion invoke navigator.credenti
     };
 
     assert.equal(isWebAuthnSupported(), true);
-    const pk = await registerPasskey('Laptop');
+    const pk = await registerPasskey('Laptop', { password: 'pw', code: '123456' });
+    assert.deepEqual(calls[0].body, { password: 'pw', code: '123456' });
     assert.equal(pk.id, 'pk-1');
-    const auth = await requestPasskeyLoginAssertion('a@b.c');
+    const auth = await requestPasskeyLoginAssertion();
     assert.equal(auth.user.id, 'u1');
     assert.equal(calls.length, 4);
 

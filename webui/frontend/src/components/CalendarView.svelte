@@ -4,10 +4,9 @@
   import { CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat } from 'lucide-svelte';
   import PageLoader from './PageLoader.svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { locale } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
   import {
     dailyDateFromPath,
-    dailyNotePathFor,
     isoDay,
     mapNotesAndTasksByDay,
     monthGrid,
@@ -22,6 +21,7 @@
   let selectedDay = today;
   let loading = true;
   let error = '';
+  let loadFailed = false;
   let notes = [];
   let tasks = [];
   let openingDaily = false;
@@ -52,9 +52,19 @@
     }
   }
 
+  async function listDailyNotes(adapter) {
+    const found = [];
+    for (;;) {
+      const page = await adapter.listNotes({ folder: 'Daily', limit: 100, offset: found.length });
+      found.push(...(page?.notes || []));
+      if (!page?.hasMore || !page.notes?.length) return found;
+    }
+  }
+
   async function loadData() {
     loading = true;
     error = '';
+    loadFailed = false;
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') {
@@ -63,13 +73,14 @@
         return;
       }
       const [noteRes, taskRes] = await Promise.all([
-        runtime.adapter.listNotes({ folder: 'Daily', limit: 100 }).catch(() => ({ notes: [] })),
-        runtime.adapter.cloudGet('/api/cloud/tasks').catch(() => ({ items: [] })),
+        listDailyNotes(runtime.adapter),
+        runtime.adapter.cloudGet('/api/cloud/tasks'),
       ]);
-      notes = Array.isArray(noteRes?.notes) ? noteRes.notes : [];
+      notes = noteRes;
       tasks = Array.isArray(taskRes?.items) ? taskRes.items : [];
     } catch (err) {
-      error = err?.message || (isRu ? 'Не удалось загрузить календарь' : 'Failed to load calendar');
+      error = err?.body?.detail || (isRu ? 'Не удалось загрузить календарь' : 'Failed to load calendar');
+      loadFailed = true;
     } finally {
       loading = false;
       dispatch('ready');
@@ -87,22 +98,14 @@
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
-      const created = await runtime.adapter.cloudPost('/api/cloud/notes', {
+      const ref = await runtime.adapter.createNote({
         title: iso,
         category: 'Daily',
         tags: [],
         content: `---\ntitle: "${iso}"\ncategory: "Daily"\ntags: []\n---\n\n# ${iso}\n\n`,
         openIfExists: true,
       });
-      const note = created?.note;
-      if (note) {
-        const ref = {
-          id: note.id,
-          path: `notes/${note.path || dailyNotePathFor(iso)}`,
-          portablePath: note.path || dailyNotePathFor(iso),
-          name: iso,
-          version: note.version,
-        };
+      if (ref?.id) {
         notes = [...notes, ref];
         dispatch('openFull', ref);
       }
@@ -142,9 +145,15 @@
 
     {#if loading}
       <PageLoader label={isRu ? 'Загрузка календаря…' : 'Loading calendar…'} />
-    {:else if error}
-      <div class="rounded-ui border border-[var(--border-subtle)] p-4 text-sm text-[var(--red-text)]" role="alert">{error}</div>
+    {:else if loadFailed}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-[var(--border-subtle)] p-4 text-sm text-[var(--red-text)]" role="alert">
+        <span>{error}</span>
+        <Button variant="secondary" size="sm" class="normal-case tracking-normal" on:click={() => void loadData()}>{$localizedText.cloud.retry}</Button>
+      </div>
     {:else}
+      {#if error}
+        <p class="text-sm text-[var(--red-text)]" role="alert">{error}</p>
+      {/if}
       <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 sm:p-4">
           <div class="mb-3 flex items-center justify-between">

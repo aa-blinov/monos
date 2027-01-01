@@ -65,6 +65,7 @@ test('createQuickCaptureController posts to /api/cloud/notes and invokes onNoteC
   assert.equal(res.ok, true);
   assert.equal(calledUrl, 'https://monos.blinov.monster/api/cloud/notes');
   assert.equal(calledInit.method, 'POST');
+  assert.equal(calledInit.headers.Origin, 'https://monos.blinov.monster');
   assert.deepEqual(JSON.parse(calledInit.body), {
     title: 'Idea',
     category: '',

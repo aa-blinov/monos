@@ -869,3 +869,23 @@ test('cloud-sw.js precaches Manrope, Golos Text, brand marks, and guards non-nav
   assert.match(swText, /\/brand-mark-dark\.png\?v=4/);
   assert.match(swText, /text\/html/);
 });
+
+test('logout empties the Android home screen widget', async () => {
+  installFetch({ '/api/cloud/auth/logout': () => emptyResponse(204) });
+  configureCloudSessionReload(() => {});
+  const sent = [];
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const win = before ? globalThis.window : {};
+  const bridge = win.MonosAndroid;
+  win.MonosAndroid = { updateWidgetData: (json) => sent.push(json) };
+  if (!before) globalThis.window = win;
+  try {
+    cloudSession.set({ status: 'verified', user: verifiedUser });
+    await logout();
+  } finally {
+    if (before) win.MonosAndroid = bridge;
+    else delete globalThis.window;
+  }
+  assert.ok(sent.length > 0);
+  assert.deepEqual(JSON.parse(sent.at(-1)), { items: [] });
+});

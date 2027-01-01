@@ -444,7 +444,7 @@ const IMAGE_MARKDOWN_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g;
 // PDF a frame of its pages, and everything else a card the system opens. A name this list does not know
 // stays a note embed, because guessing wrong turns a note into a file that is not there.
 const EMBED_EXTENSIONS = 'png|jpe?g|gif|webp|svg|avif|bmp|heic|tiff|pdf|mp4|m4v|mov|webm|mkv|avi|mpe?g|mp3|m4a|wav|ogg|flac|aac|opus|aiff|zip|7z|rar|gz|tgz|tar|docx?|xlsx?|pptx?|odt|ods|odp|pages|numbers|key|rtf|csv|json|xml|epub|djvu|psd|ai|sketch|fig|dmg|iso|ttf|otf|woff2?';
-const EMBED_ANYWHERE_RE = new RegExp(`!\\[\\[([^\\]|#\\n]+?)(?:\\.(${EMBED_EXTENSIONS}))?\\]\\]`, 'gi');
+const EMBED_ANYWHERE_RE = new RegExp(`!\\[\\[([^\\]|#\\n]+?)(?:\\.((?:${EMBED_EXTENSIONS})(?:\\.e2ee)?))?\\]\\]`, 'gi');
 
 function embedImageNode(target) {
   const name = String(target).split('/').pop() || target;
@@ -490,9 +490,10 @@ export function normalizeObsidianEmbeds(text) {
     if (!extension) content.push(noteEmbedNode(name));
     else {
       const target = `${name}.${extension}`;
-      const kind = attachmentKindFromName(target);
+      const encrypted = extension.endsWith('.e2ee');
+      const kind = attachmentKindFromName(encrypted ? target.slice(0, -5) : target);
       if (kind === 'image') content.push(embedImageNode(target));
-      else if (kind === 'pdf') content.push(pdfEmbedNode(target));
+      else if (kind === 'pdf' && !encrypted) content.push(pdfEmbedNode(target));
       else content.push(fileAttachmentNode(target));
     }
     lastIndex = match.index + match[0].length;

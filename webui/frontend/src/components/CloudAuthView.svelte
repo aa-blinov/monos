@@ -237,7 +237,7 @@
 
   function submitPasskeyLogin() {
     run(async () => {
-      const answer = await requestPasskeyLoginAssertion(email);
+      const answer = await requestPasskeyLoginAssertion();
       return completePasskeyLogin(answer);
     }, { actionKey: 'passkey', createsSession: true });
   }

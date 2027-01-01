@@ -42,6 +42,7 @@
   import { newNoteForWikiLink } from '../lib/wiki-links.js';
   import { resolveWikiLink, suggestNotesRequest } from '../lib/editor-api.js';
   import { attachmentRawUrl, resolveMarkdownImagePath } from '../lib/attachments.js';
+  import { isE2eeAttachmentPath, plainAttachmentName } from '../lib/cloud/e2ee.js';
   import { extractDictationContext } from '../lib/tinyasr-transcript.js';
 
   // Focus mode leaves the text and nothing else: the rows above it go, and Escape brings them back.
@@ -349,7 +350,21 @@
     contentSync.markApplied(md || '');
   }
 
-  function collectNoteImages(clickedSrc) {
+  // An attachment got its address after it was drawn (it had to be decrypted first). The document did not
+  // change, so nothing would redraw it: the addresses are put in place on the elements themselves.
+  function repaintAttachments() {
+    if (!editorEl) return;
+    for (const img of editorEl.querySelectorAll('img[data-raw-src]')) {
+      const next = resolveImageSrc(img.dataset.rawSrc);
+      if (next !== img.getAttribute('src')) img.setAttribute('src', next);
+    }
+    for (const card of editorEl.querySelectorAll('[data-type="file-attachment"]')) {
+      card.dispatchEvent(new Event('monos:repaint'));
+    }
+  }
+  $: if (resolveImageSrc) repaintAttachments();
+
+  function collectNoteImages(clicked) {
     if (!editorEl) return { images: [], index: 0 };
     const els = [...editorEl.querySelectorAll('img')];
     const images = els.map((el) => ({
@@ -357,8 +372,19 @@
       alt: el.getAttribute('alt') || '',
       caption: el.closest('.editor-image-frame')?.querySelector('.editor-image-caption')?.textContent || '',
     }));
-    const idx = Math.max(0, els.findIndex((el) => (el.getAttribute('src') || '') === clickedSrc));
+    const idx = Math.max(0, els.indexOf(clicked));
     return { images, index: idx };
+  }
+
+  function imagePosAt(el) {
+    const isImage = (pos) => pos >= 0 && editor.state.doc.nodeAt(pos)?.type.name === 'image';
+    const frame = el.closest('.editor-image-frame') || el;
+    try {
+      const pos = editor.view.posAtDOM(frame, 0);
+      if (isImage(pos)) return pos;
+      if (isImage(pos - 1)) return pos - 1;
+    } catch { /* the element left the document */ }
+    return null;
   }
 
   function applyImageWidth(width) {
@@ -448,7 +474,7 @@
       content,
       editable,
       bodyLabel: $localizedText.richEditor.bodyLabel,
-      resolveImageSrc,
+      resolveImageSrc: (src) => resolveImageSrc(src),
       resolveImagePath,
       onWikiLinkActivate: ({ target }) => activateWikiLink(target),
       resolveLocalPath,
@@ -581,6 +607,15 @@
 
   async function openLocalFile(appPath) {
     if (!appPath || !String(appPath).replace(/\\/g, '/').startsWith('notes/')) return;
+    if (isE2eeAttachmentPath(appPath)) {
+      const blobUrl = resolveImageSrc(appPath);
+      if (!blobUrl) return;
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = plainAttachmentName(appPath.split('/').pop());
+      link.click();
+      return;
+    }
     const url = attachmentRawUrl(appPath);
     if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
   }
@@ -713,23 +748,14 @@
     }
     const src = anyImage.getAttribute('src') || '';
     if (!editable) {
-      const { images, index } = collectNoteImages(src);
+      const { images, index } = collectNoteImages(anyImage);
       if (images.length > 0) dispatch('openImage', { images, index });
       return;
     }
     if (editor && surfaceEl) {
-      const rawSrc = anyImage.dataset?.rawSrc || anyImage.getAttribute('data-raw-src') || src;
-      let foundPos = null;
-      let foundWidth = null;
-      editor.state.doc.descendants((node, pos) => {
-        if (foundPos !== null) return false;
-        if (node.type.name === 'image' && (node.attrs.src === rawSrc || node.attrs.src === src)) {
-          foundPos = pos;
-          foundWidth = node.attrs.width || null;
-          return false;
-        }
-        return true;
-      });
+      // The position of the clicked element, not of the first picture with the same address.
+      const foundPos = imagePosAt(anyImage);
+      const foundWidth = foundPos === null ? null : editor.state.doc.nodeAt(foundPos).attrs.width || null;
       if (foundPos !== null) {
         const sRect = surfaceEl.getBoundingClientRect();
         const iRect = anyImage.getBoundingClientRect();

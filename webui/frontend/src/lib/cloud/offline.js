@@ -6,8 +6,10 @@ import { cardExcerpt } from '../card-excerpt.js';
 // User-scoped IndexedDB mirror and offline write queue for Monos Cloud.
 // Security invariants:
 //   - Locked / E2EE notes are NEVER cached in plaintext.
-//   - Logout, 401, or account change wipes the entire offline store and
-//     removes private attachment caches.
+//   - Explicit logout wipes the entire offline store. A 401 or an account
+//     change drops everything readable from the cache, but keeps the unsent
+//     queue and conflict drafts under their own user id: an expired session
+//     must not cost a person the edits that never reached the server.
 //   - Queued updates preserve their original baseVersion so real conflicts
 //     surface as 409 note_changed instead of silently overwriting.
 //   - Queued creates use a client-generated local UUID and migrate cleanly
@@ -181,6 +183,22 @@ async function kvGet(key) {
   } catch {
     return null;
   }
+}
+
+// Conflict drafts are the only copy of the text, so unlike cache writes this one reports failure.
+async function kvPutDurable(key, value) {
+  if (!hasIndexedDb()) {
+    memoryKv.set(key, value);
+    return;
+  }
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_KV, 'readwrite');
+    tx.objectStore(STORE_KV).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('indexeddb_write_aborted'));
+  });
 }
 
 async function kvPut(key, value, stamp = cacheEpoch) {
@@ -465,19 +483,22 @@ export async function listOfflineConflicts(userId) {
   if (!userId) return [];
   const entries = await kvEntriesByPrefix(`conflict:${userId}:`);
   return entries
-    .map(([, val]) => val)
-    .filter(Boolean)
+    .filter(([, val]) => Boolean(val))
+    .map(([key, val]) => ({ ...val, conflictKey: key }))
     .sort((a, b) => Number(b.detectedAt || 0) - Number(a.detectedAt || 0));
 }
 
 export async function getOfflineConflict(userId, noteId) {
   if (!userId || !noteId) return null;
-  return kvGet(`conflict:${userId}:${noteId}`);
+  return (await listOfflineConflicts(userId)).find((item) => item.noteId === noteId) ?? null;
 }
 
-export async function resolveOfflineConflict(userId, noteId) {
-  if (!userId || !noteId) return 0;
-  await kvDelete(`conflict:${userId}:${noteId}`);
+// One note can hold several drafts: a draft is resolved by its key, a whole note by its id.
+export async function resolveOfflineConflict(userId, noteIdOrKey) {
+  if (!userId || !noteIdOrKey) return 0;
+  for (const item of await listOfflineConflicts(userId)) {
+    if (item.conflictKey === noteIdOrKey || item.noteId === noteIdOrKey) await kvDelete(item.conflictKey);
+  }
   return refreshConflictCount(userId);
 }
 
@@ -789,6 +810,14 @@ export async function enqueueOfflineWrite(userId, { noteId, content, baseVersion
   return entry;
 }
 
+export async function withdrawOfflineWrite(userId, noteId, updatedAt) {
+  const key = `${userId}:${noteId}`;
+  const queued = await queueGet(key);
+  if (queued?.op !== 'update' || queued.updatedAt !== updatedAt) return;
+  await queueDelete(key);
+  await refreshPendingCount(userId);
+}
+
 export async function getPendingOfflineWrite(userId, noteId) {
   if (!userId || !noteId) return null;
   return queueGet(`${userId}:${noteId}`);
@@ -1015,6 +1044,12 @@ export async function searchCachedNotes(userId, query, { limit = 50, offset = 0 
   };
 }
 
+const serverIdKey = (userId, localId) => `created:${userId}:${localId}`;
+
+function sameQueued(current, item) {
+  return current.updatedAt === item.updatedAt && current.content === item.content;
+}
+
 let flushInFlight = null;
 
 export async function flushOfflineWrites(userId, writeFn, {
@@ -1069,13 +1104,25 @@ export async function flushOfflineWrites(userId, writeFn, {
           const serverVersion = serverRef?.version || res?.version || '';
           const localId = item.localId || item.noteId;
           const current = await queueGet(key);
-          const editedDuringPost = Boolean(
-            current && (current.updatedAt !== item.updatedAt || current.content !== item.content),
-          );
+          const editedDuringPost = Boolean(current && current.content !== item.content);
+          if (serverId) await kvPutDurable(serverIdKey(userId, localId), serverId);
           await queueDelete(key);
           await removeCachedNote(userId, localId);
+          const queueFollowUp = async (queued) => {
+            const followKey = `${userId}:${queued.op}:${serverId}`;
+            const followItem = await queueGet(followKey);
+            if (followItem) entries.push([followKey, followItem]);
+          };
+          // The draft was deleted while its POST was in flight: the note must not come back from the server.
+          if (serverId && !current) {
+            await queueFollowUp(await enqueueOfflineDelete(userId, { noteId: serverId }));
+            created += 1;
+            synced += 1;
+            continue;
+          }
           if (serverId) {
-            const isE2eeCreate = Boolean(item.e2ee || isClientE2eeNote(item.content));
+            // The adapter may have sealed the text on the way out, so its answer counts as much as the queue entry.
+            const isE2eeCreate = Boolean(item.e2ee || isClientE2eeNote(item.content) || serverRef.e2ee || serverRef.locked);
             const snap = res?.snapshot || {
               ref: serverRef,
               content: isE2eeCreate ? '' : item.content,
@@ -1110,6 +1157,24 @@ export async function flushOfflineWrites(userId, writeFn, {
                 }
               }
             }
+            if (current.portablePath !== item.portablePath) {
+              const nameOf = (raw) => normalizeFolderPath(raw).split('/').pop();
+              const serverPath = serverRef.path || item.portablePath;
+              if (nameOf(current.portablePath) !== nameOf(item.portablePath)) {
+                await queueFollowUp(await enqueueOfflineRename(userId, {
+                  noteId: serverId,
+                  newName: nameOf(current.portablePath).replace(/\.md$/i, ''),
+                  oldPath: serverPath,
+                }));
+              }
+              if (dirOfPortablePath(current.portablePath) !== dirOfPortablePath(item.portablePath)) {
+                await queueFollowUp(await enqueueOfflineMove(userId, {
+                  noteId: serverId,
+                  target: dirOfPortablePath(current.portablePath),
+                  oldPath: serverPath,
+                }));
+              }
+            }
             onCreated?.({ localId, ref: serverRef, snapshot: snap });
           }
           created += 1;
@@ -1122,27 +1187,51 @@ export async function flushOfflineWrites(userId, writeFn, {
             failed += 1;
             continue;
           }
+          // The server cannot know this note yet; the file waits for its note instead of meeting a 404.
+          if (await hasPendingOfflineCreate(userId, item.noteId)) {
+            failed += 1;
+            continue;
+          }
+          const serverNoteId = await kvGet(serverIdKey(userId, item.noteId));
+          if (serverNoteId) item.noteId = serverNoteId;
           const res = await uploadAttachmentFn(item);
           if (res?.offlineQueued) {
             failed += 1;
             continue;
           }
-          await queueDelete(key);
           if (res?.relativePath && item.relativePath && res.relativePath !== item.relativePath) {
             const noteKey = `${userId}:${item.noteId}`;
             const queuedNote = await queueGet(noteKey);
-            if (queuedNote?.content && typeof queuedNote.content === 'string' && queuedNote.content.includes(item.relativePath)) {
-              const replaced = { ...queuedNote, content: queuedNote.content.split(item.relativePath).join(res.relativePath) };
-              await queuePut(noteKey, replaced);
-              for (let j = idx + 1; j < entries.length; j += 1) {
-                if (entries[j][0] === noteKey) entries[j] = [noteKey, replaced];
-              }
+            const sent = queuedNote ? null : await getCachedNote(userId, item.noteId);
+            let relinked = null;
+            if (queuedNote && String(queuedNote.content || '').includes(item.relativePath)) {
+              relinked = { ...queuedNote, content: queuedNote.content.split(item.relativePath).join(res.relativePath) };
+            } else if (sent?.ref?.version && String(sent.content || '').includes(item.relativePath)) {
+              // The note already went out with the old link: it needs one more save, or the picture stays broken.
+              relinked = {
+                op: 'update',
+                userId,
+                noteId: item.noteId,
+                content: sent.content.split(item.relativePath).join(res.relativePath),
+                baseVersion: sent.ref.version,
+                path: sent.ref.portablePath || sent.ref.path || '',
+                title: sent.ref.name || '',
+                updatedAt: Date.now(),
+              };
+            }
+            if (relinked) {
+              await queuePut(noteKey, relinked);
+              const at = entries.findIndex(([k], j) => j > idx && k === noteKey);
+              if (at === -1) entries.push([noteKey, relinked]);
+              else entries[at] = [noteKey, relinked];
             }
             await updateCachedNoteMeta(userId, item.noteId, (snap) => {
               if (!snap?.content || !snap.content.includes(item.relativePath)) return null;
               return { ...snap, content: snap.content.split(item.relativePath).join(res.relativePath) };
             });
           }
+          // Last: until the link in the text is right, the entry stays and the next pass repeats the step.
+          await queueDelete(key);
           synced += 1;
           continue;
         }
@@ -1247,7 +1336,7 @@ export async function flushOfflineWrites(userId, writeFn, {
         // Only delete if no newer offline edit replaced this queue entry while writeFn ran;
         // otherwise advance baseVersion so the follow-up edit does not trigger a false 409.
         const current = await queueGet(key);
-        if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
+        if (!current || sameQueued(current, item)) {
           await queueDelete(key);
         } else if (newVersion) {
           await queuePut(key, { ...current, baseVersion: newVersion });
@@ -1272,8 +1361,10 @@ export async function flushOfflineWrites(userId, writeFn, {
           lastError = err?.body?.detail || err?.message || errCode;
           continue;
         }
-        if (errCode === 'note_changed' || (err?.status === 409 && item?.op === 'update' && !errCode.startsWith('idempotency_'))) {
-          conflicts += 1;
+        if (errCode === 'note_changed' || (item?.op === 'update' && [404, 409, 410].includes(err?.status) && !errCode.startsWith('idempotency_'))) {
+          // A later save of the same text already reached the server and withdrew this entry.
+          const latest = await queueGet(key);
+          if (!latest) continue;
           let path = item.path || '';
           let title = item.title || '';
           if (!path || !title) {
@@ -1284,19 +1375,25 @@ export async function flushOfflineWrites(userId, writeFn, {
               title = title || ref.name;
             }
           }
-          const sealed = Boolean(isClientE2eeNote(item.content));
-          const fm = sealed ? { title: '' } : parseFrontmatter(String(item.content || ''));
-          await kvPut(`conflict:${userId}:${item.noteId}`, {
-            ...item,
-            path: path || `${item.noteId}.md`,
-            title: fm.title || title || nameFromDisplayPath(path || item.noteId),
-            excerpt: sealed ? '' : cardExcerpt(String(item.content || ''), 200, fm.title || title || ''),
-            detectedAt: Date.now(),
-          }, cacheEpoch);
-          const current = await queueGet(key);
-          if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
-            await queueDelete(key);
+          const sealed = Boolean(isClientE2eeNote(latest.content));
+          const fm = sealed ? { title: '' } : parseFrontmatter(String(latest.content || ''));
+          const detectedAt = Date.now();
+          try {
+            await kvPutDurable(`conflict:${userId}:${item.noteId}:${detectedAt}`, {
+              ...latest,
+              path: path || `${item.noteId}.md`,
+              title: fm.title || title || nameFromDisplayPath(path || item.noteId),
+              excerpt: sealed ? '' : cardExcerpt(String(latest.content || ''), 200, fm.title || title || ''),
+              detectedAt,
+            });
+          } catch (saveErr) {
+            failed += 1;
+            lastError = saveErr?.message || 'conflict_not_saved';
+            continue;
           }
+          conflicts += 1;
+          const current = await queueGet(key);
+          if (current && sameQueued(current, latest)) await queueDelete(key);
         } else if (err?.status === 404 || err?.status === 410) {
           await queueDelete(key);
           if (item?.op === 'delete') {
@@ -1565,6 +1662,21 @@ export async function clearCloudCachedDataOnly() {
   await notifySwClearPrivateCache();
   await refreshPendingCount();
   return { pendingPreserved: (await queueAll()).length };
+}
+
+// An expired session or another account: nothing readable stays, unsent work does.
+export async function clearCloudSessionCache() {
+  await kvDelete('session');
+  const kept = await clearCloudCachedDataOnly();
+  cloudOfflineState.set({
+    offline: false,
+    pendingCount: 0,
+    syncing: false,
+    conflictCount: 0,
+    lastSyncedAt: 0,
+    lastSyncError: '',
+  });
+  return kept;
 }
 
 export async function clearCloudOfflineCache() {

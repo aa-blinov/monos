@@ -417,6 +417,13 @@ const enText = {
       unauthorized: 'The session expired. Log in again',
       origin: 'The request was refused',
       network: 'Cannot reach the server. Check the connection and try again',
+      invalid_mfa_code: 'The code is wrong. Check the time on your phone and enter the current one',
+      mfa_code_used: 'This code was already used. Wait for the next one',
+      mfa_code_required: 'Enter the two-factor code',
+      invalid_mfa_challenge: 'The time to enter the code ran out. Sign in again',
+      invalid_webauthn: 'The passkey was not accepted. Try again',
+      passkey_not_verified: 'The device has to confirm it is you: a fingerprint, a face or a PIN',
+      unsupported_passkey_algorithm: 'This kind of passkey is not supported',
       unknown: 'Something went wrong. Try again',
     },
   },
@@ -1499,6 +1506,7 @@ const enText = {
     // 403 comes in three kinds, and the code in the answer says which: a path, a foreign address or a
     // foreign source. Without it the path was blamed for a request that never came from the app.
     saveFailedReason(status, code) {
+      if (code === 'locked_offline') return 'a locked note is saved only with a connection, copy the text or stay on this screen';
       if (status === 403) {
         return {
           origin: 'the request did not come from the app',
@@ -1820,6 +1828,7 @@ const enText = {
       shortcut: 'Ctrl+Enter',
     },
     pdfOpen: 'Open PDF',
+    reorderBlock: 'Move block',
     // A file the note holds that the app does not draw: a film, a recording, an archive.
     fileOpen: 'Open',
     fileHint: 'Opens in the app it belongs to',
@@ -2207,6 +2216,13 @@ const ruText = {
       unauthorized: 'Сеанс истёк. Войдите снова',
       origin: 'Запрос отклонён',
       network: 'Сервер недоступен. Проверьте соединение и повторите',
+      invalid_mfa_code: 'Код не подошёл. Проверьте время на телефоне и введите текущий',
+      mfa_code_used: 'Этот код уже использован. Дождитесь следующего',
+      mfa_code_required: 'Введите код двухфакторной защиты',
+      invalid_mfa_challenge: 'Время на ввод кода вышло. Войдите ещё раз',
+      invalid_webauthn: 'Passkey не принят. Попробуйте ещё раз',
+      passkey_not_verified: 'Устройство должно подтвердить, что это вы: отпечатком, лицом или PIN-кодом',
+      unsupported_passkey_algorithm: 'Такой вид Passkey не поддерживается',
       unknown: 'Что-то пошло не так. Попробуйте ещё раз',
     },
   },
@@ -3330,6 +3346,7 @@ const ruText = {
     // 403 бывает трёх видов, и код в ответе говорит какой: путь, чужой адрес или чужой источник.
     // Без кода за путь винили запрос, который пришёл вообще не от приложения.
     saveFailedReason(status, code) {
+      if (code === 'locked_offline') return 'запертая заметка сохраняется только со связью, скопируйте текст или не закрывайте заметку';
       if (status === 403) {
         return {
           origin: 'запрос пришёл не от приложения',
@@ -3685,6 +3702,7 @@ const ruText = {
       shortcut: 'Ctrl+Enter',
     },
     pdfOpen: 'Открыть PDF',
+    reorderBlock: 'Переместить блок',
     // Файл, который приложение не рисует: фильм, запись, архив.
     fileOpen: 'Открыть',
     fileHint: 'Откроет приложение системы',

@@ -236,13 +236,13 @@ function buildMatrix(version, text) {
   const fBits = formatBits(0);
   for (let i = 0; i < 15; i += 1) {
     const dark = ((fBits >>> i) & 1) === 1;
-    if (i < 6) setModule(8, i, dark, true);
-    else if (i < 8) setModule(8, i + 1, dark, true);
-    else setModule(8, n - 15 + i, dark, true);
+    if (i < 6) setModule(i, 8, dark, true);
+    else if (i < 8) setModule(i + 1, 8, dark, true);
+    else setModule(n - 15 + i, 8, dark, true);
 
-    if (i < 8) setModule(n - 1 - i, 8, dark, true);
-    else if (i < 9) setModule(15 - i, 8, dark, true);
-    else setModule(14 - i, 8, dark, true);
+    if (i < 8) setModule(8, n - 1 - i, dark, true);
+    else if (i < 9) setModule(8, 15 - i, dark, true);
+    else setModule(8, 14 - i, dark, true);
   }
 
   return grid;

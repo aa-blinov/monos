@@ -2,7 +2,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CloudError } from '../../errors.js';
 import { dueStatus, parseFrontmatter, parseNoteExtras, upsertFrontmatter } from '../../../../../webui/frontend/src/lib/frontmatter.js';
-import { nextRecurringDue, normalizeRepeat } from '../../../../../shared/recurrence.js';
+import { nextRecurringDue, normalizeRepeat, repeatDayFor } from '../../../../../shared/recurrence.js';
 import { displayPathOf, stripNotesPrefix, validateAttachmentPath, validatePortableFolderPath, validatePortableNotePath } from '../path.js';
 import { presentNoteDetail, presentNoteSummary } from '../presenter.js';
 import { extractAttachmentRefs } from '../links.js';
@@ -18,6 +18,15 @@ import {
   noteNotFound,
   noteStemOf,
 } from './vault-context.js';
+
+function localDate(nowMs, timeZone) {
+  try {
+    const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC' }).format(nowMs).split('-').map(Number);
+    return new Date(y, m - 1, d);
+  } catch {
+    return localDate(nowMs, 'UTC');
+  }
+}
 
 function zonedToUtcMs(dueStr, timeZone) {
   if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(dueStr)) return new Date(dueStr).getTime();
@@ -184,7 +193,12 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
         const extras = parseNoteExtras(nextPlain);
         const repeatRule = normalizeRepeat(extras.repeat || '');
         if (todoCompleted && repeatRule && parsed.due) {
-          const nextDue = nextRecurringDue(parsed.due, repeatRule, new Date(now));
+          // The day is over when it is over where the person lives, not on the server.
+          const prefs = await repo.getPreferences?.({ vaultId });
+          const today = localDate(now, prefs?.timeZone);
+          const nextDue = nextRecurringDue(parsed.due, repeatRule, today, extras.repeatDay);
+          const chosenDay = repeatDayFor(parsed.due, repeatRule, extras.repeatDay)
+            || Number(/^\d{4}-\d{1,2}-(\d{1,2})/.exec(parsed.due)?.[1]);
           if (nextDue) {
             nextDueOut = nextDue;
             repeated = true;
@@ -195,6 +209,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
               pinned: parsed.pinned,
               due: nextDue,
               repeat: repeatRule,
+              repeat_day: repeatDayFor(nextDue, repeatRule, chosenDay) || '',
               todo: true,
               todo_completed: false,
             });

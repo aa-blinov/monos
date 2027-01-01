@@ -81,7 +81,11 @@ class MainActivity : AppCompatActivity() {
     private var updateCheckedThisSession = false
 
     private val pendingSharedFilesLock = Any()
-    private var pendingSharedFilesJson: String? = null
+    private val pendingSharedFiles = ArrayDeque<String>()
+
+    // True from the moment a share arrives until the page takes it: a restart in between reads it again.
+    @Volatile
+    private var shareUnclaimed = false
 
     private var biometricUnlocked = false
     private var biometricPromptShowing = false
@@ -176,13 +180,19 @@ class MainActivity : AppCompatActivity() {
         registerBackNavigation()
         registerNetworkMonitor()
 
-        handleIncomingMediaIntent(intent)
-        val initialUrl = resolveIntentUrl(intent) ?: (BuildConfig.MONOS_BASE_URL + "/")
-        if (savedInstanceState != null && intent?.action == Intent.ACTION_MAIN) {
-            webView.restoreState(savedInstanceState)
+        // Android hands the same intent back when it rebuilds the activity or opens it from recents. A share
+        // that was already saved must not become a second note.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val freshIntent = if (savedInstanceState == null && !fromHistory) intent else null
+        if (freshIntent != null) {
+            handleIncomingMediaIntent(freshIntent)
+        } else if (savedInstanceState?.getBoolean(KEY_SHARE_UNCLAIMED) == true) {
+            handleIncomingMediaIntent(intent)
+        }
+        if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
             pageReady = true
         } else {
-            loadMonosUrl(initialUrl)
+            loadMonosUrl(resolveIntentUrl(freshIntent) ?: (BuildConfig.MONOS_BASE_URL + "/"))
         }
 
         if (isBiometricLockEnabled() && isBiometricAvailable()) {
@@ -204,6 +214,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_SHARE_UNCLAIMED, shareUnclaimed)
         if (!showingOffline) {
             webView.saveState(outState)
         }
@@ -292,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                 pageReady = true
                 currentHostTrusted = isTrustedUrl(url)
                 if (currentHostTrusted) {
-                    val hasPendingFiles = synchronized(pendingSharedFilesLock) { !pendingSharedFilesJson.isNullOrEmpty() }
+                    val hasPendingFiles = synchronized(pendingSharedFilesLock) { pendingSharedFiles.isNotEmpty() }
                     if (hasPendingFiles) {
                         webView.evaluateJavascript("window.__monosOnSharedFiles && window.__monosOnSharedFiles();", null)
                     }
@@ -525,20 +536,39 @@ class MainActivity : AppCompatActivity() {
         val title = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
         val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
         val limited = uris.take(MAX_SHARED_FILES)
+        shareUnclaimed = true
         ioExecutor.execute {
             val filesArray = JSONArray()
+            // The files cross into the page as one string, so the limit is on all of them together.
+            var budget = MAX_SHARED_TOTAL_BYTES
             for ((index, uri) in limited.withIndex()) {
-                val entry = readSharedFile(uri, index) ?: continue
+                val (entry, size) = readSharedFile(uri, index, minOf(budget, MAX_SHARED_FILE_BYTES)) ?: continue
+                budget -= size
                 filesArray.put(entry)
             }
-            if (filesArray.length() == 0 && title.isEmpty() && text.isEmpty()) return@execute
-            val payload = JSONObject()
-                .put("title", title)
-                .put("text", text)
-                .put("files", filesArray)
-                .toString()
+            val payload = runCatching {
+                JSONObject()
+                    .put("title", title)
+                    .put("text", text)
+                    .put("files", filesArray)
+                    .toString()
+            }.getOrNull()
+            val skipped = if (payload == null) uris.size else uris.size - filesArray.length()
+            if (skipped > 0) {
+                mainHandler.post {
+                    Toast.makeText(
+                        applicationContext,
+                        getString(R.string.share_files_skipped, skipped, uris.size),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            if (payload == null || (filesArray.length() == 0 && title.isEmpty() && text.isEmpty())) {
+                shareUnclaimed = false
+                return@execute
+            }
             synchronized(pendingSharedFilesLock) {
-                pendingSharedFilesJson = payload
+                pendingSharedFiles.addLast(payload)
             }
             mainHandler.post {
                 if (!isDestroyed && pageReady && currentHostTrusted) {
@@ -549,7 +579,7 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun readSharedFile(uri: Uri, index: Int): JSONObject? {
+    private fun readSharedFile(uri: Uri, index: Int, maxBytes: Int): Pair<JSONObject, Int>? {
         return runCatching {
             val mime = contentResolver.getType(uri)?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
             var displayName = ""
@@ -572,7 +602,7 @@ class MainActivity : AppCompatActivity() {
                     val read = input.read(buf)
                     if (read <= 0) break
                     total += read
-                    if (total > MAX_SHARED_FILE_BYTES) return@runCatching null
+                    if (total > maxBytes) return@runCatching null
                     out.write(buf, 0, read)
                 }
             }
@@ -580,7 +610,7 @@ class MainActivity : AppCompatActivity() {
             JSONObject()
                 .put("name", displayName)
                 .put("mime", mime)
-                .put("base64", b64)
+                .put("base64", b64) to out.size()
         }.getOrNull()
     }
 
@@ -778,8 +808,8 @@ class MainActivity : AppCompatActivity() {
         fun consumePendingSharedFiles(): String {
             if (!currentHostTrusted) return ""
             return synchronized(pendingSharedFilesLock) {
-                val out = pendingSharedFilesJson ?: ""
-                pendingSharedFilesJson = null
+                val out = pendingSharedFiles.removeFirstOrNull() ?: ""
+                if (pendingSharedFiles.isEmpty()) shareUnclaimed = false
                 out
             }
         }
@@ -803,14 +833,19 @@ class MainActivity : AppCompatActivity() {
                 .edit()
                 .putBoolean(KEY_BIOMETRIC_LOCK, enabled)
                 .apply()
-            if (enabled) biometricUnlocked = true
+            if (enabled) {
+                biometricUnlocked = true
+                MonosQuickWidgetProvider.saveAndRefresh(applicationContext, EMPTY_WIDGET_JSON)
+            }
         }
 
         @JavascriptInterface
         fun updateWidgetData(json: String?) {
             if (!currentHostTrusted) return
             if (json.isNullOrBlank() || json.length > MAX_WIDGET_JSON_LEN) return
-            MonosQuickWidgetProvider.saveAndRefresh(applicationContext, json)
+            // The home screen stays outside the lock, so with the lock on it must not name the notes.
+            val visible = if (this@MainActivity.isBiometricLockEnabled()) EMPTY_WIDGET_JSON else json
+            MonosQuickWidgetProvider.saveAndRefresh(applicationContext, visible)
         }
 
         @JavascriptInterface
@@ -877,6 +912,9 @@ class MainActivity : AppCompatActivity() {
         private const val BIOMETRIC_RELOCK_MS = 30_000L
         private const val MAX_SHARED_FILES = 5
         private const val MAX_SHARED_FILE_BYTES = 15 * 1024 * 1024
+        private const val MAX_SHARED_TOTAL_BYTES = 24 * 1024 * 1024
+        private const val KEY_SHARE_UNCLAIMED = "share_unclaimed"
         private const val MAX_WIDGET_JSON_LEN = 65_536
+        private const val EMPTY_WIDGET_JSON = "{\"items\":[]}"
     }
 }

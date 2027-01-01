@@ -38,7 +38,9 @@ export function applyFindQueryTo(view, { term = '', replace = '', caseSensitive 
   if (!view) return null;
   view.dispatch(setSearchState(view.state.tr, new SearchQuery({
     search: term,
-    replace,
+    // What is typed is what is meant: no `\n` in the term, no `$1` in the replacement.
+    literal: true,
+    replace: String(replace).replace(/\$/g, '$$$$'),
     caseSensitive: Boolean(caseSensitive),
   })));
   return findStateOf(view);

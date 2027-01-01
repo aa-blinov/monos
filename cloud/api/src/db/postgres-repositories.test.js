@@ -292,6 +292,16 @@ test('drizzle postgres repositories enforce constraints, CAS, Cyrillic pg_trgm s
   await authRepo.createAuthChallenge({ tokenHash: 'ch-1', kind: 'mfa_login', userId: owner.id, payloadJson: '{}', expiresAt: now + 60_000, now });
   assert.equal((await authRepo.consumeAuthChallenge({ tokenHash: 'ch-1', kind: 'mfa_login', now })).userId, owner.id);
   assert.equal(await authRepo.consumeAuthChallenge({ tokenHash: 'ch-1', kind: 'mfa_login', now }), null);
+  const ledger = { tokenHash: 'ch-2', kind: 'totp_used', userId: owner.id, payloadJson: '{"a":1}', expiresAt: now + 60_000, now };
+  assert.ok(await authRepo.createAuthChallenge(ledger));
+  assert.equal(await authRepo.createAuthChallenge(ledger), null);
+  const attempt = () => authRepo.attemptAuthChallenge({ tokenHash: 'ch-2', kind: 'totp_used', now, maxAttempts: 2 });
+  assert.equal((await attempt()).userId, owner.id);
+  assert.deepEqual(JSON.parse((await attempt()).payloadJson), { a: 1, attempts: 2 });
+  assert.equal(await attempt(), null);
+  const spend = () => authRepo.updateUserRecoveryCodes({ userId: owner.id, recoveryCodesJson: '[]', expectedJson: JSON.stringify(['hash1']) });
+  assert.equal(await spend(), true);
+  assert.equal(await spend(), false);
   const pk = await authRepo.createPasskey({
     userId: owner.id,
     credentialId: 'cred-pg-1',

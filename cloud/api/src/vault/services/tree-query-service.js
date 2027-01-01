@@ -384,17 +384,22 @@ export function createTreeQueryService(ctx) {
         if (rec) targets.set(rec.id, rec);
       }
       let updated = 0;
+      const failed = [];
       for (const rec of targets.values()) {
-        const r = await readReadableContent(vaultId, rec, sessionKey);
-        if (r.locked && !r.unlocked) continue;
-        const nextPlain = applyBulkTagInContent(r.content, tag, remove);
-        if (nextPlain === null) continue;
-        const stored = r.locked ? sealWithSession(nextPlain, r.lockSession) : nextPlain;
-        await writeVersionedNote({ vaultId, noteId: rec.id, baseVersion: rec.currentVersion, storedContent: stored, now, summary: 'bulk_tag' });
-        updated += 1;
+        try {
+          const r = await readReadableContent(vaultId, rec, sessionKey);
+          if (r.locked && !r.unlocked) throw lockedError();
+          const nextPlain = applyBulkTagInContent(r.content, tag, remove);
+          if (nextPlain === null) continue;
+          const stored = r.locked ? sealWithSession(nextPlain, r.lockSession) : nextPlain;
+          await writeVersionedNote({ vaultId, noteId: rec.id, baseVersion: rec.currentVersion, storedContent: stored, now, summary: 'bulk_tag' });
+          updated += 1;
+        } catch (err) {
+          failed.push({ id: rec.id, code: err?.code || 'failed' });
+        }
       }
       if (updated > 0) publishChange(userId, { kind: 'tags_changed' });
-      return { updated };
+      return { updated, failed };
     },
 
     async listCategories({ userId, sessionKey = '' }) {
@@ -416,20 +421,27 @@ export function createTreeQueryService(ctx) {
       const hasOnlyTerms = parsedTokens.length > 0 && parsedTokens.every((t) => t.kind === 'term' && !t.negated);
       const safeMode = mode === 'exact' || mode === 'semantic' ? mode : 'hybrid';
 
+      const safeLimit = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
+      const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
+      const exactOnly = safeMode === 'exact' || !hasOnlyTerms || positiveTerms.length === 0;
+      // Exact and related matches are one list to the person, so a page is cut from both put together:
+      // a page of exact matches alone cannot know which notes the earlier pages already showed.
+      const pageOptions = exactOnly ? { limit, offset } : { limit: Infinity, offset: 0 };
+
       let exactResult;
       let all;
       if (hasIndex) {
         all = await loadIndexedNotesForSession(vaultId, sessionKey);
         const ftsHitIds = positiveTerms.length > 0 ? await repo.searchFtsNoteIds({ vaultId, terms: positiveTerms }) : null;
         const attachmentHitMap = await buildAttachmentHitMap(vaultId, all, positiveTerms);
-        exactResult = searchIndexedVaultNotes(all, { query, ftsHitIds, attachmentHitMap, limit, offset });
+        exactResult = searchIndexedVaultNotes(all, { query, ftsHitIds, attachmentHitMap, ...pageOptions });
       } else {
         all = await loadAllReadableNotes(vaultId, sessionKey);
         const attachmentHitMap = await buildAttachmentHitMap(vaultId, all, positiveTerms);
-        exactResult = searchVaultNotes(all, { query, attachmentHitMap, limit, offset });
+        exactResult = searchVaultNotes(all, { query, attachmentHitMap, ...pageOptions });
       }
 
-      if (safeMode === 'exact' || !hasOnlyTerms || positiveTerms.length === 0) {
+      if (exactOnly) {
         return exactResult;
       }
 
@@ -475,31 +487,16 @@ export function createTreeQueryService(ctx) {
       }
 
       semanticHits.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt);
-      const safeLimit = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
-      const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
-
-      if (safeMode === 'semantic') {
-        const page = semanticHits.slice(safeOffset, safeOffset + safeLimit).map((m) => m.item);
-        return {
-          results: page,
-          total: semanticHits.length,
-          limit: safeLimit,
-          offset: safeOffset,
-          hasMore: safeOffset + page.length < semanticHits.length,
-          mode: 'semantic',
-        };
-      }
-
-      const appended = semanticHits.map((m) => m.item).slice(0, Math.max(0, safeLimit - exactResult.results.length));
-      const combinedResults = [...exactResult.results, ...appended];
-      const total = exactResult.total + semanticHits.length;
+      const related = semanticHits.map((m) => m.item);
+      const merged = safeMode === 'semantic' ? related : [...exactResult.results, ...related];
+      const page = merged.slice(safeOffset, safeOffset + safeLimit);
       return {
-        results: combinedResults,
-        total,
+        results: page,
+        total: merged.length,
         limit: safeLimit,
         offset: safeOffset,
-        hasMore: safeOffset + combinedResults.length < total,
-        mode: 'hybrid',
+        hasMore: safeOffset + page.length < merged.length,
+        mode: safeMode,
       };
     },
 

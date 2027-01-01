@@ -34,15 +34,14 @@
   import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import {
-    decryptE2eeAttachment,
+    createE2eeAttachmentResolver,
     encryptE2eeAttachment,
     getActiveE2eePassphrase,
     isE2eeAttachmentPath,
-    registerDecryptedBlobUrl,
   } from '../lib/cloud/e2ee.js';
   import PromptModal from './PromptModal.svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
-  import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
+  import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode, editorViewCommand } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
   import { announceNoteContentChanged, announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTE_LINKS_UPDATED_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
@@ -162,6 +161,7 @@
     return snapshot;
   }
   let lastEditorCommandId = null;
+  let pendingVoiceNoteId = '';
 
   let content = '';
   let editedContent = '';
@@ -427,7 +427,13 @@
     lastEditorCommandId = editorCommand.id;
     if (editorCommand.kind === 'focus') setFocusMode(true);
     else if (editorCommand.kind === 'outline') toggleOutline();
-    else if (editorCommand.kind === 'voice') setTimeout(() => startDictation(), 200);
+    else if (editorCommand.kind === 'voice') pendingVoiceNoteId = editorCommand.noteId || '';
+  }
+  // The command arrives together with the navigation: recording starts when that very note is on screen and loaded.
+  $: if (pendingVoiceNoteId && !isLoading && loadedFilePath && currentFile?.id === pendingVoiceNoteId) {
+    pendingVoiceNoteId = '';
+    editorViewCommand.set(null);
+    void tick().then(() => startDictation());
   }
   // Дедлайн заметки живёт в YAML-шапке и потому переживает перезагрузку,
   // экспорт в PDF и попадает в git как обычная строка. В поле его можно печатать
@@ -978,17 +984,9 @@
         content: `---\ntitle: "${iso}"\ncategory: "Daily"\ntags: []\n---\n\n# ${iso}\n\n`,
         openIfExists: true,
       });
-      if (created?.note) {
-        dispatch('navigate', {
-          id: created.note.id,
-          path: `notes/${created.note.path || dailyNotePathFor(iso)}`,
-          portablePath: created.note.path || dailyNotePathFor(iso),
-          name: iso,
-          isDir: false,
-        });
-      }
-    } catch {
-      // ignore navigation error
+      if (created?.id) dispatch('navigate', { ...created, name: iso, isDir: false });
+    } catch (error) {
+      showToast(error?.body?.detail || $localizedText.cloud.errors.network);
     }
   }
 
@@ -1489,29 +1487,15 @@
     };
   });
 
-  const e2eeAttUrls = new Map();
-  const e2eeAttLoading = new Set();
+  let e2eeAttachmentsEpoch = 0;
+  const e2eeAttachments = createE2eeAttachmentResolver({ onReady: () => { e2eeAttachmentsEpoch += 1; } });
 
-  function resolveEditorImageSrc(src) {
+  function editorImageSrc(src) {
     const raw = displayImageSrc(visibleFile?.path, src);
-    if (!isE2eeAttachmentPath(raw)) return raw;
-    if (e2eeAttUrls.has(raw)) return e2eeAttUrls.get(raw);
-    const pass = getActiveE2eePassphrase();
-    if (pass && !e2eeAttLoading.has(raw) && typeof fetch === 'function') {
-      e2eeAttLoading.add(raw);
-      void fetch(raw, { credentials: 'same-origin' })
-        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('att_fetch_failed'))))
-        .then((buf) => decryptE2eeAttachment(new Uint8Array(buf), pass))
-        .then(({ bytes, mime }) => {
-          const blobUrl = registerDecryptedBlobUrl(URL.createObjectURL(new Blob([bytes], { type: mime })));
-          e2eeAttUrls.set(raw, blobUrl);
-          if (editedContent && richEditor?.refreshDecorations) richEditor.refreshDecorations();
-        })
-        .catch(() => { /* leave original url */ })
-        .finally(() => { e2eeAttLoading.delete(raw); });
-    }
-    return raw;
+    return raw.startsWith('/api/') && isE2eeAttachmentPath(raw) ? e2eeAttachments.resolve(raw) : raw;
   }
+  // A new function per decrypted file: the surfaces that draw attachments repaint when it changes.
+  $: resolveEditorImageSrc = ((_epoch) => (src) => editorImageSrc(src))(e2eeAttachmentsEpoch);
 
   function resolveEditorImagePath(src) {
     return resolveMarkdownImagePath(visibleFile?.path, src);
@@ -2410,6 +2394,7 @@
     const collabHandled = Boolean(collabSession);
     teardownCollab();
     flushEditorMarkdown();
+    e2eeAttachments.destroy();
     if (formatToastTimer) {
       clearTimeout(formatToastTimer);
       formatToastTimer = null;

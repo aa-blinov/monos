@@ -1,7 +1,7 @@
 import { writable } from 'svelte/store';
 import { ApiError, del, get, post } from '../api/client.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
-import { clearCloudOfflineCache, hasIndexedDb, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
+import { clearCloudOfflineCache, clearCloudSessionCache, hasIndexedDb, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
 import { lockE2eeSession } from './e2ee.js';
 import { clearE2eeSearchIndex } from './e2ee-search.js';
 import { clearTabs } from '../open-tabs.js';
@@ -68,12 +68,15 @@ function clearMemorySessionState() {
   clearViewCache();
   clearCloudBootstrap();
   clearPendingPreferences();
+  // The Android home screen shows note titles: they leave with the session.
+  try { globalThis.window?.MonosAndroid?.updateWidgetData?.('{"items":[]}'); } catch { /* ignore */ }
 }
 
-async function clearSessionState() {
+// Only an explicit logout may drop unsent work; an expired session keeps the queue for its owner.
+async function clearSessionState(clearStorage = clearCloudSessionCache) {
   clearMemorySessionState();
   await Promise.race([
-    clearCloudOfflineCache(),
+    clearStorage(),
     new Promise((resolve) => setTimeout(resolve, 1500)),
   ]);
 }
@@ -90,12 +93,12 @@ export function cloudSessionGate() {
   epoch += 1;
   clearMemorySessionState();
   if (typeof globalThis.indexedDB === 'undefined' && typeof globalThis.caches === 'undefined') {
-    void clearCloudOfflineCache();
+    void clearCloudSessionCache();
     reloadPage();
     return;
   }
   void Promise.race([
-    clearCloudOfflineCache(),
+    clearCloudSessionCache(),
     new Promise((resolve) => setTimeout(resolve, 1500)),
   ]).finally(() => reloadPage());
 }
@@ -293,8 +296,8 @@ export async function getMfaStatus() {
   return get(`${AUTH}/mfa/status`, undefined, SAME_ORIGIN);
 }
 
-export async function setupTotp() {
-  return post(`${AUTH}/mfa/totp/setup`, {}, SAME_ORIGIN);
+export async function setupTotp({ password } = {}) {
+  return post(`${AUTH}/mfa/totp/setup`, { password }, SAME_ORIGIN);
 }
 
 export async function enableTotp({ setupToken, code }) {
@@ -396,7 +399,7 @@ export async function logout() {
     const alreadyGone = err instanceof ApiError && (err.status === 401 || err.status === 403);
     if (!alreadyGone) throw err;
   }
-  await clearSessionState();
+  await clearSessionState(clearCloudOfflineCache);
   reloadPage();
 }
 

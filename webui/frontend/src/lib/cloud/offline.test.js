@@ -8,6 +8,7 @@ import {
   cacheTree,
   clearCloudCachedDataOnly,
   clearCloudOfflineCache,
+  clearCloudSessionCache,
   deriveRefFromSnapshot,
   enqueueOfflineAttachment,
   enqueueOfflineCreate,
@@ -41,6 +42,7 @@ import {
   setCloudOffline,
   shouldRegisterCloudServiceWorker,
   syncVaultForOffline,
+  withdrawOfflineWrite,
 } from './offline.js';
 
 test('offline cache refuses Cloud info.locked / e2ee snapshots and clearCloudCachedDataOnly preserves queue', async () => {
@@ -417,14 +419,16 @@ test('flushOfflineWrites runs in strict priority order, migrates attachments, ad
     'rename',
     'move',
     'delete',
-  ]);
+    `update:${serverId}`,
+  ], 'the note sent with the old picture link is saved once more');
   assert.equal(res.conflicts, 0, 'idempotency_in_progress must NOT become a conflict');
   assert.equal(res.failed, 1);
   assert.equal((await listOfflineConflicts('u1')).length, 0);
   assert.equal((await getPendingOfflineWrite('u1', idemId))?.op, 'update');
   assert.equal((await getPendingOfflineWrite('u1', existingId))?.baseVersion, 'v2', 'mid-PUT edit advances baseVersion');
-  assert.equal(updatedEvents.length, 1);
+  assert.equal(updatedEvents.length, 2);
   assert.equal(updatedEvents[0].version, 'v2');
+  assert.equal(updatedEvents[1].syncedContent, 'see _attachments/a-2.png');
 
   const syncedBg = [];
   const origWin = globalThis.window;
@@ -908,4 +912,106 @@ test('IndexedDB code paths work with a minimal in-memory IndexedDB stub', async 
   } finally {
     globalThis.indexedDB = origIdb;
   }
+});
+
+const LOCAL = 'aaaa0000-0000-4000-8000-000000000001';
+const SERVER = 'bbbb0000-0000-4000-8000-000000000002';
+const created = (extra = {}) => ({ ref: { id: SERVER, path: 'notes/Draft.md', name: 'Draft', version: 's1', ...extra } });
+const changed = () => { throw Object.assign(new Error('changed'), { status: 409, body: { code: 'note_changed' } }); };
+
+test('an expired session drops the readable cache and keeps unsent work', async () => {
+  await clearCloudOfflineCache();
+  await cacheNote('u1', 'n1', { ref: { id: 'n1' }, content: 'readable', info: {} });
+  await enqueueOfflineWrite('u1', { noteId: 'n2', content: 'lost?', baseVersion: 'v1' });
+  await flushOfflineWrites('u1', changed);
+  await enqueueOfflineWrite('u1', { noteId: 'n1', content: 'unsent', baseVersion: 'v1' });
+  await clearCloudSessionCache();
+  assert.equal(await getCachedNote('u1', 'n1'), null);
+  assert.equal((await getPendingOfflineWrite('u1', 'n1')).content, 'unsent');
+  assert.equal((await listOfflineConflicts('u1')).length, 1);
+  await clearCloudOfflineCache();
+  assert.equal(await getPendingOfflineWrite('u1', 'n1'), null, 'an explicit logout wipes everything');
+});
+
+test('a file waits for its note, and follows it to the server id', async () => {
+  await clearCloudOfflineCache();
+  await enqueueOfflineCreate('u1', { localId: LOCAL, portablePath: 'Draft.md', content: 'x' });
+  const att = { noteId: LOCAL, name: 'a.png', blob: new Blob(['i']), relativePath: '_attachments/a.png' };
+  await enqueueOfflineAttachment('u1', { ...att, attLocalId: 'a1' });
+  const uploads = [];
+  const handlers = {
+    createFn: async () => { throw Object.assign(new Error('down'), { status: 503 }); },
+    uploadAttachmentFn: async (item) => { uploads.push(item.noteId); return { relativePath: item.relativePath }; },
+  };
+  const first = await flushOfflineWrites('u1', async () => ({}), handlers);
+  assert.deepEqual(uploads, []);
+  assert.equal(first.remaining, 2);
+  await flushOfflineWrites('u1', async () => ({}), { ...handlers, createFn: async () => created() });
+  // Attached by an editor that still holds the local id after the note was created.
+  await enqueueOfflineAttachment('u1', { ...att, attLocalId: 'a2' });
+  await flushOfflineWrites('u1', async () => ({}), handlers);
+  assert.deepEqual(uploads, [SERVER, SERVER]);
+  await clearCloudOfflineCache();
+});
+
+test('a draft deleted, renamed or moved while it was being created stays so', async () => {
+  await clearCloudOfflineCache();
+  const calls = [];
+  const handlers = {
+    renameFn: async (item) => { calls.push(['rename', item.noteId, item.newName]); return {}; },
+    moveFn: async (item) => { calls.push(['move', item.noteId, item.target]); return {}; },
+    deleteFn: async (item) => { calls.push(['delete', item.noteId]); return {}; },
+  };
+  await enqueueOfflineCreate('u1', { localId: LOCAL, portablePath: 'Draft.md', content: 'x' });
+  await flushOfflineWrites('u1', async () => ({}), {
+    ...handlers,
+    createFn: async () => { await enqueueOfflineDelete('u1', { noteId: LOCAL }); return created(); },
+  });
+  await enqueueOfflineCreate('u1', { localId: LOCAL, portablePath: 'Draft.md', content: 'x' });
+  await flushOfflineWrites('u1', async () => ({}), {
+    ...handlers,
+    createFn: async () => {
+      await enqueueOfflineRename('u1', { noteId: LOCAL, newName: 'Plan' });
+      await enqueueOfflineMove('u1', { noteId: LOCAL, target: 'Work' });
+      return created();
+    },
+  });
+  assert.deepEqual(calls, [['delete', SERVER], ['rename', SERVER, 'Plan'], ['move', SERVER, 'Work']]);
+  await clearCloudOfflineCache();
+});
+
+test('every conflict keeps its own draft, and a note gone from the server becomes one', async () => {
+  await clearCloudOfflineCache();
+  for (const content of ['first', 'second']) {
+    await enqueueOfflineWrite('u1', { noteId: 'n1', content, baseVersion: 'v1' });
+    await flushOfflineWrites('u1', changed);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  await enqueueOfflineWrite('u1', { noteId: 'n2', content: 'orphan', baseVersion: 'v1' });
+  await flushOfflineWrites('u1', async () => { throw Object.assign(new Error('gone'), { status: 404 }); });
+  const drafts = await listOfflineConflicts('u1');
+  assert.deepEqual(drafts.map((d) => d.content).sort(), ['first', 'orphan', 'second']);
+  await resolveOfflineConflict('u1', drafts.find((d) => d.content === 'first').conflictKey);
+  assert.deepEqual((await listOfflineConflicts('u1')).map((d) => d.content).sort(), ['orphan', 'second']);
+  await clearCloudOfflineCache();
+});
+
+test('an entry withdrawn by a newer save is not a conflict', async () => {
+  await clearCloudOfflineCache();
+  const queued = await enqueueOfflineWrite('u1', { noteId: 'n1', content: 'old', baseVersion: 'v1', updatedAt: 5 });
+  const res = await flushOfflineWrites('u1', async () => {
+    await withdrawOfflineWrite('u1', 'n1', queued.updatedAt);
+    changed();
+  });
+  assert.equal(res.conflicts, 0);
+  assert.equal((await listOfflineConflicts('u1')).length, 0);
+  await clearCloudOfflineCache();
+});
+
+test('text the adapter sealed on the way out never lands in the readable cache', async () => {
+  await clearCloudOfflineCache();
+  await enqueueOfflineCreate('u1', { localId: LOCAL, portablePath: 'Draft.md', content: 'plain' });
+  await flushOfflineWrites('u1', async () => ({}), { createFn: async () => created({ e2ee: true }) });
+  assert.equal(await getCachedNote('u1', SERVER), null);
+  await clearCloudOfflineCache();
 });

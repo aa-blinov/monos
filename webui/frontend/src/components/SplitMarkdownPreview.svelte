@@ -2,6 +2,7 @@
   import { createEventDispatcher } from 'svelte';
   import { Marked } from 'marked';
   import { getKatexSync, loadKatex } from '../lib/katex-loader.js';
+  import { isE2eeAttachmentPath, plainAttachmentName } from '../lib/cloud/e2ee.js';
   import { splitFrontmatter } from '../lib/frontmatter.js';
 
   export let content = '';
@@ -144,7 +145,7 @@
           const alt = wm ? wm[1].trim() : rawText;
           const width = wm ? (/^\d+$/.test(wm[2]) ? `${wm[2]}px` : wm[2]) : '';
           const resolved = resolveImageSrc(href);
-          if (/\.(?:webm|m4a|ogg|mp3|wav|opus|aac|flac)(?:[?#]|$)/i.test(String(href || ''))) {
+          if (/\.(?:webm|m4a|ogg|mp3|wav|opus|aac|flac)(?:\.e2ee)?(?:[?#]|$)/i.test(String(href || ''))) {
             return `<audio controls preload="metadata" src="${escapeHtml(resolved)}" class="my-2 w-full max-w-md"></audio>`;
           }
           const style = width ? ` style="width:${escapeHtml(width)};max-width:100%"` : '';
@@ -157,6 +158,10 @@
             : (token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text || href));
           if (/^(?:\.\.\/)*_attachments\//i.test(href)) {
             const resolved = resolveImageSrc(href);
+            if (isE2eeAttachmentPath(href)) {
+              const fileName = plainAttachmentName(href.split('/').pop());
+              return resolved ? `<a href="${escapeHtml(resolved)}" download="${escapeHtml(fileName)}">${label}</a>` : `<span>${label}</span>`;
+            }
             return `<a href="${escapeHtml(resolved)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
           }
           const safe = /^(https?:|mailto:|#)/i.test(href) ? href : '#';
@@ -179,7 +184,7 @@
 
   $: body = splitFrontmatter(String(content ?? '')).body;
   $: ensureKatexForBody(body);
-  $: renderedHtml = body.trim() ? (katexReady, createPreviewMarked().parse(body)) : '';
+  $: renderedHtml = body.trim() ? (katexReady, resolveImageSrc, createPreviewMarked().parse(body)) : '';
 
   export function scrollToHeadingText(text, occurrence = 0) {
     const target = String(text || '').trim();

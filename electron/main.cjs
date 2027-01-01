@@ -366,6 +366,8 @@ function createWindow(targetUrl) {
       mainWindow = null;
       menuState = emptyMenuState();
       applyApplicationMenu();
+      // Hidden, but a window: with it left open the app would never see its last window close.
+      if (process.platform !== 'darwin') quickCapture.destroy();
     }
   });
   mainWindow.once('ready-to-show', () => mainWindow?.show());
@@ -484,7 +486,8 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
+  // The hidden capture window is a window too, so counting them would leave the Dock icon dead.
+  if (!mainWindow || mainWindow.isDestroyed()) {
     applyApplicationMenu();
     createWindow(cloudUrl);
   }

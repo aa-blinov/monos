@@ -46,6 +46,11 @@ export function createPullToRefreshController({ threshold = 64, maxPull = 96, on
       distance = Math.min(maxPull, Math.round(dy * 0.55));
       return { pulling, distance, ready: distance >= threshold };
     },
+    cancel() {
+      startY = null;
+      pulling = false;
+      if (!refreshing) distance = 0;
+    },
     async onTouchEnd() {
       const shouldRefresh = pulling && distance >= threshold && !refreshing;
       startY = null;

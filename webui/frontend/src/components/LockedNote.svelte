@@ -4,8 +4,9 @@
   import { Lock } from 'lucide-svelte';
   import { localizedText } from '../lib/strings.js';
   import { FieldControl } from '@monos/ui';
+  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { unlockNoteRequest } from '../lib/editor-api.js';
-  import { decryptE2eeNote, isClientE2eeNote, unlockE2eeSession } from '../lib/cloud/e2ee.js';
+  import { decryptE2eeNote, isClientE2eeNote, resolveE2eeSecret, unlockE2eeSession } from '../lib/cloud/e2ee.js';
 
   // The screen a locked note shows instead of its text. Nothing of the note is loaded until it is unlocked.
   export let filePath = '';
@@ -33,8 +34,9 @@
     error = '';
     try {
       if (e2ee && ciphertext && isClientE2eeNote(ciphertext)) {
-        const plaintext = await decryptE2eeNote(ciphertext, passphrase);
-        await unlockE2eeSession(passphrase);
+        const secret = await resolveE2eeSecret({ adapter: getVaultRuntime().adapter, passphrase, ciphertext });
+        const plaintext = await decryptE2eeNote(ciphertext, secret);
+        await unlockE2eeSession(secret);
         passphrase = '';
         dispatch('unlocked', { e2ee: true, content: plaintext });
         return;

@@ -12,4 +12,5 @@
     <string name="widget_voice">Голос</string>
     <string name="biometric_title">Разблокировать Monos</string>
     <string name="biometric_subtitle">Подтвердите личность для доступа к заметкам</string>
+    <string name="share_files_skipped">Не сохранено файлов: %1$d из %2$d. Один файл до 15 МБ, все вместе до 24 МБ, не больше 5 за раз</string>
 </resources>

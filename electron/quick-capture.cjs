@@ -121,12 +121,13 @@ function createQuickCaptureController({
     const locale = localeGetter ? localeGetter() : 'en';
     const built = buildQuickCapturePayload(raw, locale);
     if (!built.ok) return built;
-    const origin = String(appOriginGetter?.() || '').replace(/\/$/, '');
+    const origin = URL.canParse(appOriginGetter?.()) ? new URL(appOriginGetter()).origin : '';
     if (!origin) return { ok: false, error: locale === 'ru' ? 'Нет адреса сервера' : 'Missing server URL' };
     try {
       const response = await session.defaultSession.fetch(`${origin}/api/cloud/notes`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // A request from the main process carries no Origin, and the server refuses such a write.
+        headers: { 'Content-Type': 'application/json', Origin: origin },
         body: JSON.stringify(built.body),
       });
       const data = await response.json().catch(() => ({}));

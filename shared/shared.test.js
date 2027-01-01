@@ -20,7 +20,7 @@ import {
 import { classifyYamlValue, extractCustomProperties, splitFlowList, unquoteYaml } from './properties.js';
 import { decodeTarget, isExternalTarget, relinkNoteReferences } from './import-relink.js';
 import { decodeBase64Strict } from './mcp-catalog.js';
-import { RECURRENCE_RULES, nextRecurringDue, normalizeRepeat } from './recurrence.js';
+import { RECURRENCE_RULES, nextRecurringDue, normalizeRepeat, repeatDayFor } from './recurrence.js';
 
 test('recurrence normalizes rules and advances due dates safely', () => {
   assert.ok(RECURRENCE_RULES.includes('weekdays'));
@@ -34,6 +34,12 @@ test('recurrence normalizes rules and advances due dates safely', () => {
   assert.equal(nextRecurringDue('2026-12-20T14:00', 'weekly', now), '2027-01-03T14:00');
   assert.equal(nextRecurringDue('2027-01-31', 'monthly', new Date(2027, 0, 31)), '2027-02-28');
   assert.equal(nextRecurringDue('2024-02-29', 'yearly', new Date(2024, 1, 29)), '2025-02-28');
+  // 31 -> 28 -> 31: the short month does not become the new date.
+  assert.equal(repeatDayFor('2027-02-28', 'monthly', 31), 31);
+  assert.equal(nextRecurringDue('2027-02-28', 'monthly', new Date(2027, 1, 28), 31), '2027-03-31');
+  assert.equal(nextRecurringDue('2027-02-10', 'monthly', new Date(2027, 1, 10), 31), '2027-03-10');
+  assert.equal(nextRecurringDue('2027-02-28', 'yearly', new Date(2027, 1, 28), 29), '2028-02-29');
+  assert.equal(repeatDayFor('2027-02-28', 'weekly', 31), 0);
   assert.equal(nextRecurringDue('bad-date', 'daily', now), '');
 });
 

@@ -157,6 +157,20 @@ export function createNotesService(ctx) {
     return null;
   }
 
+  // The row, every stored version, the unlock session and the embedding go together, whoever asks.
+  async function removeNoteForever({ vaultId, noteId, sessionKey }) {
+    const removed = await repo.deleteNotePermanently({ vaultId, noteId })
+      || await repo.deleteTrashedNotePermanently({ vaultId, noteId });
+    if (!removed) throw noteNotFound();
+    if (typeof objects.deleteAllNoteVersions === 'function') {
+      try { await objects.deleteAllNoteVersions({ vaultId, noteId }); } catch { diagnostic('note_orphan_cleanup_failed'); }
+    } else {
+      for (const v of removed.versions) await cleanupNewObject({ vaultId, noteId, version: v });
+    }
+    if (sessionKey) await repo.deleteLockSession?.({ sessionKey, vaultId, noteId });
+    await repo.deleteNoteEmbedding?.({ vaultId, noteId });
+  }
+
   return {
     createNote,
     createNoteWithStatus,
@@ -450,16 +464,7 @@ export function createNotesService(ctx) {
       const now = readNow();
       const vaultId = await ensureVaultId(userId);
       if (permanent) {
-        const removed = await repo.deleteNotePermanently({ vaultId, noteId })
-          || await repo.deleteTrashedNotePermanently({ vaultId, noteId });
-        if (!removed) throw noteNotFound();
-        if (typeof objects.deleteAllNoteVersions === 'function') {
-          try { await objects.deleteAllNoteVersions({ vaultId, noteId }); } catch { diagnostic('note_orphan_cleanup_failed'); }
-        } else {
-          for (const v of removed.versions) await cleanupNewObject({ vaultId, noteId, version: v });
-        }
-        if (sessionKey) await repo.deleteLockSession?.({ sessionKey, vaultId, noteId });
-        await repo.deleteNoteEmbedding?.({ vaultId, noteId });
+        await removeNoteForever({ vaultId, noteId, sessionKey });
         publishChange(userId, { kind: 'note_deleted', noteId, permanent: true });
         return { deleted: true, permanent: true, id: noteId };
       }
@@ -483,10 +488,7 @@ export function createNotesService(ctx) {
             changed.push(noteId);
           } else if (action === 'delete') {
             if (permanent) {
-              const removed = await repo.deleteNotePermanently({ vaultId, noteId })
-                || await repo.deleteTrashedNotePermanently({ vaultId, noteId });
-              if (!removed) throw noteNotFound();
-              await repo.deleteNoteEmbedding?.({ vaultId, noteId });
+              await removeNoteForever({ vaultId, noteId, sessionKey });
             } else {
               const trashed = await repo.trashNote({ vaultId, noteId, now: readNow() });
               if (!trashed) throw noteNotFound();

@@ -492,6 +492,11 @@ function oauthCopy(locale) {
       unverifiedEmail: 'Подтвердите эл. почту в Monos Cloud перед подключением MCP',
       csrfError: 'Сессия формы истекла, попробуйте снова',
       genericError: 'Не удалось выполнить вход, попробуйте снова',
+      mfaTitle: 'Код подтверждения',
+      mfaHint: 'Введите код из приложения или резервный код',
+      mfaCode: 'Код',
+      mfaInvalid: 'Код не подошёл или уже использован, введите следующий',
+      mfaExpired: 'Время на ввод кода вышло, войдите ещё раз',
     };
   }
   return {
@@ -520,6 +525,11 @@ function oauthCopy(locale) {
     unverifiedEmail: 'Verify your email in Monos Cloud before connecting MCP',
     csrfError: 'Form session expired, please try again',
     genericError: 'Could not sign in, please try again',
+    mfaTitle: 'Verification code',
+    mfaHint: 'Enter the code from your authenticator app or a recovery code',
+    mfaCode: 'Code',
+    mfaInvalid: 'The code is wrong or was already used, enter the next one',
+    mfaExpired: 'The time to enter the code ran out, sign in again',
   };
 }
 
@@ -558,6 +568,30 @@ function renderLoginScreen(res, { locale, client, params, csrfToken, error = '' 
         <div class="actions">
           <button class="btn" type="submit" name="action" value="deny" formnovalidate>${escapeHtml(t.cancel)}</button>
           <button class="btn btn-primary" type="submit" name="action" value="login">${escapeHtml(t.signIn)}</button>
+        </div>
+      </form>
+    `,
+  }));
+}
+
+function renderMfaScreen(res, { locale, params, csrfToken, challengeToken, error = '' }) {
+  const t = oauthCopy(locale);
+  setHtmlSecurityHeaders(res);
+  res.status(error ? 401 : 200).send(renderOAuthPage({
+    locale,
+    title: t.mfaTitle,
+    bodyHtml: `
+      <h1>${escapeHtml(t.mfaTitle)}</h1>
+      <p class="sub">${escapeHtml(t.mfaHint)}</p>
+      ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ''}
+      <form method="post" action="/oauth/authorize">
+        ${hiddenFieldsHtml({ ...params, _csrf: csrfToken, challenge_token: challengeToken })}
+        <label class="field">${escapeHtml(t.mfaCode)}
+          <input type="text" name="mfa_code" autocomplete="one-time-code" autofocus required>
+        </label>
+        <div class="actions">
+          <button class="btn" type="submit" name="action" value="deny" formnovalidate>${escapeHtml(t.cancel)}</button>
+          <button class="btn btn-primary" type="submit" name="action" value="mfa">${escapeHtml(t.signIn)}</button>
         </div>
       </form>
     `,
@@ -912,7 +946,7 @@ export function createMcpOAuthRouter({
 
   router.post(
     '/authorize',
-    (req, res, next) => (req.body?.action === 'login' ? loginLimiter(req, res, next) : next()),
+    (req, res, next) => (['login', 'mfa'].includes(req.body?.action) ? loginLimiter(req, res, next) : next()),
     asyncRoute(async (req, res) => {
       const locale = pickLocale(req);
       const t = oauthCopy(locale);
@@ -975,17 +1009,21 @@ export function createMcpOAuthRouter({
         return renderLoginScreen(res, { locale, client: check.client, params, csrfToken: nextCsrf });
       }
 
-      if (action === 'login') {
+      if (action === 'login' || action === 'mfa') {
+        const challengeToken = typeof req.body?.challenge_token === 'string' ? req.body.challenge_token : '';
         const email = typeof req.body?.email === 'string' ? req.body.email : '';
         const password = typeof req.body?.password === 'string' ? req.body.password : '';
         const nextCsrf = randomBytes(24).toString('base64url');
         setCsrfCookie(res, nextCsrf, config.isProduction);
         try {
-          const { user, sessionToken, expiresAt } = await authService.login({
-            email,
-            password,
-            userAgent: req.get('user-agent') || '',
-          });
+          const userAgent = req.get('user-agent') || '';
+          const answer = action === 'mfa'
+            ? await authService.verifyMfaLogin({ challengeToken, code: String(req.body?.mfa_code ?? ''), userAgent })
+            : await authService.login({ email, password, userAgent });
+          if (answer.mfaRequired) {
+            return renderMfaScreen(res, { locale, params, csrfToken: nextCsrf, challengeToken: answer.challengeToken });
+          }
+          const { user, sessionToken, expiresAt } = answer;
           res.append(
             'Set-Cookie',
             sessionCookie({
@@ -1013,9 +1051,11 @@ export function createMcpOAuthRouter({
             csrfToken: nextCsrf,
           });
         } catch (err) {
-          const msg = err instanceof CloudError && err.code === 'invalid_credentials'
-            ? t.invalidCredentials
-            : t.genericError;
+          const code = err instanceof CloudError ? err.code : '';
+          if (action === 'mfa' && (code === 'invalid_mfa_code' || code === 'mfa_code_used' || code === 'invalid_credentials')) {
+            return renderMfaScreen(res, { locale, params, csrfToken: nextCsrf, challengeToken, error: t.mfaInvalid });
+          }
+          const msg = { invalid_credentials: t.invalidCredentials, invalid_mfa_challenge: t.mfaExpired }[code] || t.genericError;
           return renderLoginScreen(res, {
             locale,
             client: check.client,

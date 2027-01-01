@@ -30,13 +30,19 @@ export async function listPasskeys() {
   return Array.isArray(res?.passkeys) ? res.passkeys : [];
 }
 
-export async function deletePasskey(id) {
-  return del(`${AUTH}/passkeys/${encodeURIComponent(id)}`, undefined, SAME_ORIGIN);
+// Adding or removing a key changes how the account is entered, so the server asks for the password again,
+// and for the code when two-factor sign-in is on.
+function identity({ password = '', code = '' } = {}) {
+  return { password, ...(code ? { code } : {}) };
 }
 
-export async function registerPasskey(name = 'Passkey') {
+export async function deletePasskey(id, proof) {
+  return del(`${AUTH}/passkeys/${encodeURIComponent(id)}`, { ...SAME_ORIGIN, body: identity(proof) });
+}
+
+export async function registerPasskey(name = 'Passkey', proof = {}) {
   if (!isWebAuthnSupported()) throw new Error('webauthn_unsupported');
-  const { challengeToken, options } = await post(`${AUTH}/passkeys/register/options`, {}, SAME_ORIGIN);
+  const { challengeToken, options } = await post(`${AUTH}/passkeys/register/options`, identity(proof), SAME_ORIGIN);
   const publicKey = {
     ...options,
     challenge: base64UrlToBytes(options.challenge),
@@ -66,9 +72,9 @@ export async function registerPasskey(name = 'Passkey') {
   return verified?.passkey;
 }
 
-export async function requestPasskeyLoginAssertion(email = '') {
+export async function requestPasskeyLoginAssertion() {
   if (!isWebAuthnSupported()) throw new Error('webauthn_unsupported');
-  const { challengeToken, options } = await post(`${AUTH}/passkeys/login/options`, { email: String(email || '').trim() }, SAME_ORIGIN);
+  const { challengeToken, options } = await post(`${AUTH}/passkeys/login/options`, {}, SAME_ORIGIN);
   const publicKey = {
     ...options,
     challenge: base64UrlToBytes(options.challenge),

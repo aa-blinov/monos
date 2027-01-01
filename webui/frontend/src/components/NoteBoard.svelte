@@ -59,6 +59,7 @@
   let selectMode = false;
   let selectedKeys = new Set();
   let bulkBusy = false;
+  let bulkError = '';
   let bulkMoveFolder = '';
   let bulkTagInput = '';
   let bulkMode = ''; // '' | 'move' | 'tag' | 'color' | 'delete'
@@ -80,6 +81,16 @@
     },
   });
 
+  function endPull(event) {
+    // A cancelled touch (the system took the gesture) is not a release: it never refreshes.
+    if (event.type === 'touchcancel') ptr.cancel();
+    else void ptr.onTouchEnd();
+    if (!ptr.state.refreshing) {
+      ptrDistance = 0;
+      ptrReady = false;
+    }
+  }
+
   function toggleCardSelect(note) {
     const key = noteKey(note);
     if (!key) return;
@@ -94,6 +105,7 @@
     selectMode = false;
     selectedKeys = new Set();
     bulkMode = '';
+    bulkError = '';
     bulkMoveFolder = '';
     bulkTagInput = '';
   }
@@ -110,19 +122,36 @@
     const ids = selectedIds();
     if (bulkBusy || ids.length === 0) return;
     bulkBusy = true;
+    bulkError = '';
+    const failed = [];
+    let reason = '';
     try {
-      if (action === 'tag') {
-        const tag = String(extra.tag || '').trim();
-        if (tag) await bulkTagRequest(visibleNotes.filter((n) => selectedKeys.has(noteKey(n))), tag);
-      } else {
-        await bulkNoteActionRequest(ids, { action, ...extra });
+      // The server takes at most 200 notes in one request.
+      for (let i = 0; i < ids.length; i += 200) {
+        const batch = ids.slice(i, i + 200);
+        try {
+          const res = action === 'tag'
+            ? await bulkTagRequest(visibleNotes.filter((n) => batch.includes(n.id)), String(extra.tag || '').trim())
+            : await bulkNoteActionRequest(batch, { action, ...extra });
+          for (const item of res?.failed || []) failed.push(item.id ?? item);
+        } catch (err) {
+          failed.push(...batch);
+          reason = err?.body?.detail || $localizedText.cloud.errors.network;
+        }
       }
-      clearSelection();
-      invalidateBoardFolderCache();
-      await loadHomeRecentNotes({ queueIfBusy: true });
-      dispatch('treeChanged');
-    } catch {
-      // keep selection open so user can retry
+      if (failed.length < ids.length) {
+        invalidateBoardFolderCache();
+        await loadHomeRecentNotes({ queueIfBusy: true });
+        dispatch('treeChanged');
+      }
+      if (failed.length) {
+        selectedKeys = new Set(visibleNotes.filter((n) => failed.includes(n.id)).map((n) => noteKey(n)));
+        bulkError = $locale === 'ru'
+          ? `Не получилось: ${failed.length} из ${ids.length}${reason ? ` (${reason})` : ''}`
+          : `Failed: ${failed.length} of ${ids.length}${reason ? ` (${reason})` : ''}`;
+      } else {
+        clearSelection();
+      }
     } finally {
       bulkBusy = false;
     }
@@ -1022,7 +1051,8 @@
     ptrDistance = st.distance;
     ptrReady = st.ready;
   }}
-  on:touchend={() => void ptr.onTouchEnd()}
+  on:touchend={endPull}
+  on:touchcancel={endPull}
 >
   {#if ptrDistance > 8 || ptrRefreshing}
     <div
@@ -1144,12 +1174,15 @@
     <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'color' ? '' : 'color'; }}>
       {$locale === 'ru' ? 'Цвет' : 'Color'}
     </Button>
-    <Button variant="danger" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'delete' ? '' : 'delete'; }}>
+    <Button variant="text" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal !text-[var(--red-text)]" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'delete' ? '' : 'delete'; }}>
       {$locale === 'ru' ? 'В корзину' : 'Trash'}
     </Button>
     <Button variant="text" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" on:click={clearSelection}>
       {$locale === 'ru' ? 'Отмена' : 'Cancel'}
     </Button>
+    {#if bulkError}
+      <p class="w-full text-xs text-[var(--red-text)]" role="alert" data-testid="board-bulk-error">{bulkError}</p>
+    {/if}
     {#if bulkMode === 'delete'}
       <div class="flex w-full items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5 text-xs">
         <span class="text-[var(--text-secondary)]">{$locale === 'ru' ? `Переместить в корзину: ${selectedKeys.size}?` : `Move ${selectedKeys.size} note(s) to trash?`}</span>

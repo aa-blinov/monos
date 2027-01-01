@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
-  import { Button, Modal, Notice } from '@monos/ui';
+  import { Button, Modal, Notice, Portal } from '@monos/ui';
   import { listOfflineConflicts, resolveOfflineConflict } from '../lib/cloud/offline.js';
   import { copyPathCandidates, isNoteExistsError } from '../lib/vault/conflict.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -47,7 +47,7 @@
 
   async function saveAsCopy(conflict) {
     if (!conflict || busyId) return;
-    busyId = conflict.noteId;
+    busyId = conflict.conflictKey;
     error = '';
     status = '';
     try {
@@ -69,8 +69,8 @@
         }
       }
       if (!created) throw new Error($localizedText.cloud.offline.copyFailed);
-      await resolveOfflineConflict(userId, conflict.noteId);
-      conflicts = conflicts.filter((item) => item.noteId !== conflict.noteId);
+      await resolveOfflineConflict(userId, conflict.conflictKey);
+      conflicts = conflicts.filter((item) => item.conflictKey !== conflict.conflictKey);
       status = $localizedText.cloud.offline.copyCreated;
       announceNotesPulled();
       dispatch('resolved', { action: 'copy', conflict, created });
@@ -89,11 +89,11 @@
 
   async function discard(conflict) {
     if (!conflict || busyId) return;
-    busyId = conflict.noteId;
+    busyId = conflict.conflictKey;
     error = '';
     try {
-      await resolveOfflineConflict(userId, conflict.noteId);
-      conflicts = conflicts.filter((item) => item.noteId !== conflict.noteId);
+      await resolveOfflineConflict(userId, conflict.conflictKey);
+      conflicts = conflicts.filter((item) => item.conflictKey !== conflict.conflictKey);
       dispatch('resolved', { action: 'discard', conflict });
     } finally {
       busyId = '';
@@ -101,6 +101,7 @@
   }
 </script>
 
+<Portal>
 <Modal
   {open}
   size="md"
@@ -124,7 +125,7 @@
       <p class="py-4 text-center text-xs text-[var(--text-tertiary)]">{$localizedText.cloud.offline.noConflicts}</p>
     {:else}
       <ul class="space-y-3">
-        {#each conflicts as conflict (conflict.noteId)}
+        {#each conflicts as conflict (conflict.conflictKey)}
           <li class="space-y-2 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3" data-testid="offline-conflict-item">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <span class="min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -141,17 +142,17 @@
             {/if}
             <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
               <Button
-                variant="quiet"
+                variant="text"
                 size="sm"
                 type="button"
-                class="normal-case tracking-normal font-medium"
+                class="normal-case tracking-normal font-medium !text-[var(--red-text)]"
                 disabled={Boolean(busyId)}
                 on:click={() => void discard(conflict)}
               >
                 {$localizedText.cloud.offline.discardDraft}
               </Button>
               <Button
-                variant="secondary"
+                variant="text"
                 size="sm"
                 type="button"
                 class="normal-case tracking-normal font-medium"
@@ -161,12 +162,12 @@
                 {$localizedText.cloud.offline.openOriginal}
               </Button>
               <Button
-                variant="primary"
+                variant="text"
                 size="sm"
                 type="button"
-                class="monos-cta normal-case tracking-normal font-semibold"
+                class="normal-case tracking-normal font-semibold"
                 disabled={Boolean(busyId)}
-                loading={busyId === conflict.noteId}
+                loading={busyId === conflict.conflictKey}
                 on:click={() => void saveAsCopy(conflict)}
               >
                 {$localizedText.cloud.offline.saveAsCopy}
@@ -178,3 +179,4 @@
     {/if}
   </div>
 </Modal>
+</Portal>

@@ -57,7 +57,9 @@ test('buildCloudServiceWorker races navigate against 4s timeout and walks static
     assert.match(worker, /addEventListener\('sync'/);
     assert.match(worker, /monos-offline-sync/);
     assert.match(worker, /monos-offline-flush/);
-    assert.match(worker, /swIdbClearAll/);
+    // A lost session drops what can be read, never the unsent queue.
+    assert.match(worker, /swDropReadable/);
+    assert.doesNotMatch(worker, /swIdbClearAll/);
     assert.match(worker, /caches\.delete\(ATTACH_CACHE\)/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

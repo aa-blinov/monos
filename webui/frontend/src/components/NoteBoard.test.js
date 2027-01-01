@@ -594,3 +594,39 @@ test('NoteBoard поддерживает множественный выбор �
     }),
   ));
 });
+
+test('NoteBoard: неудавшееся массовое действие называет причину и не снимает выбор', async () => {
+  const fetchMock = vi.fn(async () => new Response(
+    JSON.stringify({ detail: 'Folder is gone', code: 'not_found' }),
+    { status: 404, headers: { 'content-type': 'application/json' } },
+  ));
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+  render(NoteBoard, { props: { notes } });
+
+  await fireEvent.click(screen.getByTestId('board-select-toggle'));
+  const bar = screen.getByTestId('board-bulk-bar');
+  await fireEvent.click(within(bar).getByRole('button', { name: 'All' }));
+  await fireEvent.click(within(bar).getByRole('button', { name: 'Trash' }));
+  await fireEvent.click(within(bar).getByRole('button', { name: 'Confirm' }));
+
+  const alert = await screen.findByTestId('board-bulk-error');
+  expect(alert.getAttribute('role')).toBe('alert');
+  expect(alert.textContent).toBe('Failed: 2 of 2 (Folder is gone)');
+  expect(within(bar).getByText('Selected: 2')).toBeTruthy();
+});
+
+test('NoteBoard: отпущенный и отменённый жест не оставляют полосу обновления', async () => {
+  for (const end of ['touchEnd', 'touchCancel']) {
+    const view = render(NoteBoard, { props: { notes } });
+    // App.svelte owns the scroll container the gesture measures.
+    view.container.setAttribute('data-board-scroll', '');
+    const card = screen.getByRole('button', { name: /Alpha/ });
+    await fireEvent.touchStart(card, { touches: [{ clientY: 100 }] });
+    await fireEvent.touchMove(card, { touches: [{ clientY: 150 }] });
+    expect(screen.getByTestId('board-ptr-indicator')).toBeTruthy();
+    await fireEvent[end](card, { touches: [] });
+    expect(screen.queryByTestId('board-ptr-indicator')).toBeNull();
+    view.unmount();
+  }
+});

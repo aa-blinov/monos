@@ -10,6 +10,7 @@ import {
   generateRecoveryCodes,
   generateTotpSecret,
   normalizeRecoveryCode,
+  matchTotpStep,
   verifyTotp,
 } from './totp.js';
 import {
@@ -21,6 +22,8 @@ import {
 // Deliberately minimal address check: one local part, one @, and a dotted
 // domain. The repository remains the authority on normalized uniqueness.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const MAX_CODE_ATTEMPTS = 5;
 
 // Fixed, valid Argon2id hash precomputed once with the same cost parameters as
 // password.js (m=65536, t=3, p=4). The raw dummy password was generated in
@@ -175,6 +178,50 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
   // Resolves the presented token to its unexpired session or fails with the
   // same generic unauthorized error for missing, malformed, unknown, expired,
   // and revoked tokens.
+  // One check of the second factor for every place that asks for it. A code works once: the step it belongs
+  // to is claimed, and a recovery code leaves the list only if nobody changed the list meanwhile.
+  async function checkSecondFactor({ userId, totp, code, now }) {
+    const step = matchTotpStep(totp.secret, code, now);
+    if (step !== null) {
+      const claimed = await repo.createAuthChallenge({
+        tokenHash: hashCode(`totp-used:${userId}:${step}`),
+        kind: 'totp_used',
+        userId,
+        expiresAt: now + 5 * 60 * 1000,
+        now,
+      });
+      if (!claimed) throw new CloudError(401, 'mfa_code_used', 'This code was already used');
+      return { usedRecovery: false };
+    }
+    let hashes = [];
+    try { hashes = JSON.parse(totp.recoveryCodesJson || '[]'); } catch { hashes = []; }
+    const presented = hashCode(normalizeRecoveryCode(code));
+    const spent = hashes.includes(presented) && await repo.updateUserRecoveryCodes({
+      userId,
+      recoveryCodesJson: JSON.stringify(hashes.filter((hash) => hash !== presented)),
+      expectedJson: totp.recoveryCodesJson,
+    });
+    if (!spent) throw new CloudError(401, 'invalid_mfa_code', 'Invalid authenticator or recovery code');
+    return { usedRecovery: true };
+  }
+
+  // A session alone must not change how the account is entered: a browser left open, or a stolen cookie,
+  // would otherwise bind its own key and stay after the password is changed.
+  async function confirmIdentity({ userId, password, code }) {
+    const user = await repo.findUserById(userId);
+    if (!user) throw unauthorizedError();
+    const ok = typeof password === 'string' && password.length > 0
+      && await verifyPassword(user.passwordHash, password).catch(() => false);
+    if (!ok) throw invalidCredentialsError();
+    const totp = await repo.getUserTotp(userId);
+    if (!totp?.enabledAt) return { user, totp: null };
+    if (typeof code !== 'string' || !code.trim()) {
+      throw new CloudError(401, 'mfa_code_required', 'Authenticator code is required');
+    }
+    await checkSecondFactor({ userId, totp, code, now: readNow() });
+    return { user, totp };
+  }
+
   async function requireSession(sessionToken) {
     const tokenHash = sessionTokenHash(sessionToken);
     const session = await repo.findSession({ tokenHash, now: readNow() });
@@ -396,11 +443,9 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
         throw invalidCredentialsError();
       }
       const now = readNow();
-      const challenge = await repo.consumeAuthChallenge({
-        tokenHash: hashCode(challengeToken),
-        kind: 'mfa_login',
-        now,
-      });
+      const challengeRef = { tokenHash: hashCode(challengeToken), kind: 'mfa_login', now };
+      // A typo must not send the person back to the password, and a guesser must not get a thousand tries.
+      const challenge = await repo.attemptAuthChallenge({ ...challengeRef, maxAttempts: MAX_CODE_ATTEMPTS });
       if (!challenge || !challenge.userId) {
         throw new CloudError(401, 'invalid_mfa_challenge', 'MFA challenge is invalid or expired');
       }
@@ -411,21 +456,9 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       }
       const totp = await repo.getUserTotp(user.id);
       if (!totp?.enabledAt) throw invalidCredentialsError();
-
-      const validTotp = verifyTotp(totp.secret, code, now);
-      let usedRecovery = false;
-      if (!validTotp) {
-        let hashes = [];
-        try { hashes = JSON.parse(totp.recoveryCodesJson || '[]'); } catch { hashes = []; }
-        const normalized = normalizeRecoveryCode(code);
-        const presentedHash = hashCode(normalized);
-        const idx = hashes.indexOf(presentedHash);
-        if (idx === -1) {
-          throw new CloudError(401, 'invalid_mfa_code', 'Invalid authenticator or recovery code');
-        }
-        hashes.splice(idx, 1);
-        await repo.updateUserRecoveryCodes({ userId: user.id, recoveryCodesJson: JSON.stringify(hashes) });
-        usedRecovery = true;
+      const { usedRecovery } = await checkSecondFactor({ userId: user.id, totp, code, now });
+      if (!await repo.consumeAuthChallenge(challengeRef)) {
+        throw new CloudError(401, 'invalid_mfa_challenge', 'MFA challenge is invalid or expired');
       }
       let storedUa = '';
       try { storedUa = JSON.parse(challenge.payloadJson || '{}').userAgent || ''; } catch { storedUa = ''; }
@@ -449,9 +482,8 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       };
     },
 
-    async setupTotp({ userId }) {
-      const user = await repo.findUserById(userId);
-      if (!user) throw unauthorizedError();
+    async setupTotp({ userId, password, code }) {
+      const { user } = await confirmIdentity({ userId, password, code });
       const now = readNow();
       const secret = generateTotpSecret();
       const setupToken = randomBytes(32).toString('base64url');
@@ -475,11 +507,8 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
         throw new CloudError(400, 'invalid_code', 'Invalid setup token or verification code');
       }
       const now = readNow();
-      const challenge = await repo.consumeAuthChallenge({
-        tokenHash: hashCode(setupToken),
-        kind: 'totp_setup',
-        now,
-      });
+      const challengeRef = { tokenHash: hashCode(setupToken), kind: 'totp_setup', now };
+      const challenge = await repo.attemptAuthChallenge({ ...challengeRef, maxAttempts: MAX_CODE_ATTEMPTS });
       if (!challenge || challenge.userId !== userId) {
         throw new CloudError(400, 'invalid_code', 'Setup token is invalid or expired');
       }
@@ -487,6 +516,9 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       try { secret = JSON.parse(challenge.payloadJson || '{}').secret || ''; } catch { secret = ''; }
       if (!secret || !verifyTotp(secret, code, now)) {
         throw new CloudError(400, 'invalid_mfa_code', 'Verification code does not match');
+      }
+      if (!await repo.consumeAuthChallenge(challengeRef)) {
+        throw new CloudError(400, 'invalid_code', 'Setup token is invalid or expired');
       }
       const recoveryCodes = generateRecoveryCodes(8);
       const hashes = recoveryCodes.map((c) => hashCode(normalizeRecoveryCode(c)));
@@ -500,36 +532,14 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
     },
 
     async disableTotp({ userId, password, code }) {
-      const user = await repo.findUserById(userId);
-      if (!user) throw unauthorizedError();
-      const ok = typeof password === 'string' && password.length > 0 && await verifyPassword(user.passwordHash, password).catch(() => false);
-      if (!ok) throw invalidCredentialsError();
-      const totp = await repo.getUserTotp(userId);
-      if (!totp?.enabledAt) return { disabled: true };
-      const now = readNow();
-      const validTotp = verifyTotp(totp.secret, code, now);
-      if (!validTotp) {
-        let hashes = [];
-        try { hashes = JSON.parse(totp.recoveryCodesJson || '[]'); } catch { hashes = []; }
-        if (!hashes.includes(hashCode(normalizeRecoveryCode(code)))) {
-          throw new CloudError(401, 'invalid_mfa_code', 'Invalid authenticator or recovery code');
-        }
-      }
-      await repo.clearUserTotp(userId);
+      const { totp } = await confirmIdentity({ userId, password, code });
+      if (totp) await repo.clearUserTotp(userId);
       return { disabled: true };
     },
 
     async regenerateRecoveryCodes({ userId, password, code }) {
-      const user = await repo.findUserById(userId);
-      if (!user) throw unauthorizedError();
-      const ok = typeof password === 'string' && password.length > 0 && await verifyPassword(user.passwordHash, password).catch(() => false);
-      if (!ok) throw invalidCredentialsError();
-      const totp = await repo.getUserTotp(userId);
-      if (!totp?.enabledAt) throw new CloudError(400, 'totp_not_enabled', 'TOTP is not enabled');
-      const now = readNow();
-      if (!verifyTotp(totp.secret, code, now)) {
-        throw new CloudError(401, 'invalid_mfa_code', 'Invalid authenticator code');
-      }
+      const { totp } = await confirmIdentity({ userId, password, code });
+      if (!totp) throw new CloudError(400, 'totp_not_enabled', 'TOTP is not enabled');
       const recoveryCodes = generateRecoveryCodes(8);
       const hashes = recoveryCodes.map((c) => hashCode(normalizeRecoveryCode(c)));
       await repo.updateUserRecoveryCodes({ userId, recoveryCodesJson: JSON.stringify(hashes) });
@@ -540,9 +550,8 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       return typeof repo.listPasskeysForUser === 'function' ? repo.listPasskeysForUser(userId) : [];
     },
 
-    async beginPasskeyRegistration({ userId, requestOrigin = '' }) {
-      const user = await repo.findUserById(userId);
-      if (!user) throw unauthorizedError();
+    async beginPasskeyRegistration({ userId, password, code, requestOrigin = '' }) {
+      const { user } = await confirmIdentity({ userId, password, code });
       const now = readNow();
       const rpId = deriveRpIdFromOrigins(config.allowedOrigins, requestOrigin);
       const challenge = randomBytes(32).toString('base64url');
@@ -577,8 +586,10 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
             ...(p.transports?.length ? { transports: p.transports } : {}),
           })),
           authenticatorSelection: {
-            residentKey: 'preferred',
-            userVerification: 'preferred',
+            // Sign-in asks for no address, so the key has to know whose it is.
+            residentKey: 'required',
+            requireResidentKey: true,
+            userVerification: 'required',
           },
           timeout: 60000,
           attestation: 'none',
@@ -620,28 +631,16 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       return pub;
     },
 
-    async deletePasskey({ userId, id }) {
+    async deletePasskey({ userId, id, password, code }) {
+      await confirmIdentity({ userId, password, code });
       return repo.deletePasskeyForUser({ userId, id });
     },
 
-    async beginPasskeyLogin({ email = '', requestOrigin = '' } = {}) {
+    async beginPasskeyLogin({ requestOrigin = '' } = {}) {
       const now = readNow();
       const rpId = deriveRpIdFromOrigins(config.allowedOrigins, requestOrigin);
       const challenge = randomBytes(32).toString('base64url');
       const challengeToken = randomBytes(32).toString('base64url');
-      let allowCredentials = [];
-      const cleanEmail = typeof email === 'string' ? normalizeEmail(email) : '';
-      if (cleanEmail && EMAIL_PATTERN.test(cleanEmail)) {
-        const user = await repo.findUserByEmail(cleanEmail);
-        if (user) {
-          const list = await repo.listPasskeysForUser(user.id);
-          allowCredentials = list.map((p) => ({
-            type: 'public-key',
-            id: p.credentialId,
-            ...(p.transports?.length ? { transports: p.transports } : {}),
-          }));
-        }
-      }
       await repo.createAuthChallenge({
         tokenHash: hashCode(challengeToken),
         kind: 'passkey_login',
@@ -655,8 +654,9 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
         options: {
           challenge,
           rpId,
-          allowCredentials,
-          userVerification: 'preferred',
+          // Always empty: a list that depends on the address would tell a stranger who has an account here.
+          allowCredentials: [],
+          userVerification: 'required',
           timeout: 60000,
         },
       };

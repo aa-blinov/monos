@@ -2,6 +2,9 @@ import { createHash, createPublicKey, timingSafeEqual, verify as cryptoVerify } 
 import { CloudError } from '../errors.js';
 
 const EXPECTED_FLAGS_UP = 0x01;
+// A passkey signs in without the password and without the authenticator app, so the device itself has to
+// have checked the person: a finger, a face or a PIN. Touching a found key is not enough.
+const EXPECTED_FLAGS_UV = 0x04;
 const EXPECTED_FLAGS_AT = 0x40;
 
 const EC2_P256_SPKI_PREFIX = Buffer.from('3059301306072a8648ce3d020106082a8648ce3d03010703420004', 'hex');
@@ -232,6 +235,9 @@ function parseAuthenticatorData(authData, expectedRpId, requireAttestedData = fa
   const flags = authData.readUInt8(32);
   if ((flags & EXPECTED_FLAGS_UP) === 0) {
     throw new CloudError(400, 'invalid_webauthn', 'User presence flag missing');
+  }
+  if ((flags & EXPECTED_FLAGS_UV) === 0) {
+    throw new CloudError(400, 'passkey_not_verified', 'The device did not verify the user');
   }
   const signCount = authData.readUInt32BE(33);
   if (!requireAttestedData) {

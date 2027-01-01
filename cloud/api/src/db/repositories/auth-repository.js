@@ -1069,11 +1069,13 @@ export function createDrizzleAuthRepository(pgClient) {
       return Boolean(updated);
     },
 
-    async updateUserRecoveryCodes({ userId, recoveryCodesJson }) {
+    async updateUserRecoveryCodes({ userId, recoveryCodesJson, expectedJson }) {
       const [updated] = await db
         .update(users)
         .set({ totpRecoveryCodesJson: String(recoveryCodesJson || '[]') })
-        .where(eq(users.id, userId))
+        .where(expectedJson === undefined
+          ? eq(users.id, userId)
+          : and(eq(users.id, userId), eq(users.totpRecoveryCodesJson, expectedJson)))
         .returning({ id: users.id });
       return Boolean(updated);
     },
@@ -1081,15 +1083,34 @@ export function createDrizzleAuthRepository(pgClient) {
     async createAuthChallenge({ tokenHash, kind, userId = null, payloadJson = '{}', expiresAt, now }) {
       assertEpoch(now, 'now');
       assertEpoch(expiresAt, 'expiresAt');
-      await db.insert(authChallenges).values({
+      const inserted = await db.insert(authChallenges).values({
         tokenHash,
         kind,
         userId: userId ?? null,
         payloadJson: String(payloadJson || '{}'),
         expiresAt,
         createdAt: now,
-      });
+      }).onConflictDoNothing().returning({ tokenHash: authChallenges.tokenHash });
+      if (inserted.length === 0) return null;
       return { tokenHash, kind, userId: userId ?? null, payloadJson: String(payloadJson || '{}'), expiresAt, createdAt: now };
+    },
+
+    // Counts the try and answers the challenge, or null once it expired or ran out of tries.
+    async attemptAuthChallenge({ tokenHash, kind, now, maxAttempts }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return null;
+      const attempts = sql`coalesce((${authChallenges.payloadJson}::jsonb->>'attempts')::int, 0)`;
+      const [row] = await db
+        .update(authChallenges)
+        .set({ payloadJson: sql`jsonb_set(${authChallenges.payloadJson}::jsonb, '{attempts}', to_jsonb(${attempts} + 1))::text` })
+        .where(and(
+          eq(authChallenges.tokenHash, tokenHash),
+          eq(authChallenges.kind, kind),
+          gt(authChallenges.expiresAt, now),
+          sql`${attempts} < ${maxAttempts}`,
+        ))
+        .returning();
+      return row ? { userId: row.userId ?? null, payloadJson: row.payloadJson } : null;
     },
 
     async consumeAuthChallenge({ tokenHash, kind, now }) {

@@ -11,6 +11,9 @@ export const searchMode = writable('hybrid'); // 'hybrid' | 'semantic' | 'exact'
 
 export const SEARCH_PAGE_SIZE = 50;
 let searchRequestId = 0;
+// The server pages its own results; rows found on this device must not shift its offset.
+let serverOffset = 0;
+let localHits = 0;
 let searchAbortController = null;
 
 function cancelInFlightSearch() {
@@ -53,6 +56,7 @@ export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset 
       ...(mode && mode !== 'hybrid' ? { mode } : {}),
     }, signal ? { signal } : {});
     const page = normalizePage(payload, offset);
+    page.nextOffset = offset + page.results.length;
     if (offset === 0 && getActiveE2eePassphrase()) {
       const e2eeHits = await searchUnlockedE2eeNotes(query, runtime.adapter).catch(() => []);
       if (e2eeHits.length > 0) {
@@ -61,6 +65,7 @@ export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset 
         if (extra.length > 0) {
           page.results = [...extra, ...page.results];
           page.total += extra.length;
+          page.localHits = extra.length;
         }
       }
     }
@@ -114,6 +119,8 @@ export async function runSearch(query) {
       searchResults.set(page.results);
       searchHasMore.set(page.hasMore);
       searchTotal.set(page.total);
+      serverOffset = page.nextOffset ?? page.results.length;
+      localHits = page.localHits || 0;
       searchError.set('');
     }
   } catch (err) {
@@ -138,7 +145,7 @@ export async function loadMoreSearch() {
   if (!query) return;
 
   const requestId = ++searchRequestId;
-  const offset = get(searchResults).length;
+  const offset = serverOffset;
   searchLoadingMore.set(true);
   try {
     const page = await fetchSearchPage(query, { offset });
@@ -146,7 +153,8 @@ export async function loadMoreSearch() {
     const seen = new Set(get(searchResults).map(noteKey));
     searchResults.set([...get(searchResults), ...page.results.filter((note) => !seen.has(noteKey(note)))]);
     searchHasMore.set(page.hasMore);
-    searchTotal.set(page.total);
+    searchTotal.set(page.total + localHits);
+    serverOffset = page.nextOffset ?? offset + page.results.length;
   } catch {
     // Keep the loaded page visible; the next press can retry the same offset.
   } finally {

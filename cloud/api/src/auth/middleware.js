@@ -282,10 +282,13 @@ function requestTargetPathname(rawTarget) {
 // canonical paths and methods stay separate. Forwarded headers are never read
 // directly: req.ip already reflects the socket unless the app configured trust
 // proxy.
-function rateLimitKey(req) {
+//
+// `route` replaces the pathname where the path carries an id the caller picks:
+// otherwise every made-up id would open a fresh bucket.
+function rateLimitKey(req, route) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   const rawUrl = req.originalUrl ?? req.url ?? '';
-  const pathname = requestTargetPathname(rawUrl).toLowerCase().replace(/\/+$/, '') || '/';
+  const pathname = route || requestTargetPathname(rawUrl).toLowerCase().replace(/\/+$/, '') || '/';
   return JSON.stringify([ip, req.method, pathname]);
 }
 
@@ -301,7 +304,7 @@ function rateLimitKey(req) {
 // seconds, minimum 1). Malformed clock/store results and store errors fail
 // closed via next(err); a request is never allowed by default.
 export function rateLimit(args = {}) {
-  const { windowMs, max, clock = () => Date.now(), store } = args ?? {};
+  const { windowMs, max, clock = () => Date.now(), store, route } = args ?? {};
   if (!Number.isInteger(windowMs) || windowMs <= 0) {
     throw invalidRateLimitConfig('rateLimit requires a positive integer windowMs');
   }
@@ -323,7 +326,7 @@ export function rateLimit(args = {}) {
       // contract before recording a hit; a malformed clock fails closed with
       // the preserved invalid_rate_limit_clock server error.
       const now = readValidClock(clock, 'invalid_rate_limit_clock', 'Rate-limit clock must return a nonnegative safe-integer epoch');
-      const result = await store.hit(rateLimitKey(req), now, windowMs);
+      const result = await store.hit(rateLimitKey(req, route), now, windowMs);
       if (
         !result ||
         typeof result !== 'object' ||

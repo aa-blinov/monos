@@ -72,10 +72,24 @@ function advanceOnce(parts, rule) {
 }
 
 /**
+ * The day a monthly or yearly date belongs to when a short month pushed it back: 31 while the due date
+ * says February 28. Empty when the date itself already says it, or when the person moved the date since.
+ */
+export function repeatDayFor(dueValue, repeat, chosenDay) {
+  const rule = normalizeRepeat(repeat);
+  const match = DUE_RE.exec(String(dueValue ?? '').trim());
+  const chosen = Number(chosenDay);
+  if (!match || (rule !== 'monthly' && rule !== 'yearly') || !Number.isInteger(chosen) || chosen > 31) return 0;
+  const day = Number(match[3]);
+  return chosen > day && day === daysInMonth(Number(match[1]), Number(match[2]) - 1) ? chosen : 0;
+}
+
+/**
  * Compute the next recurring due date strictly after today's calendar day
  * when the current due date is today or overdue, preserving any HH:MM suffix.
+ * `repeatDay` is the day of the month the person chose (see `repeatDayFor`).
  */
-export function nextRecurringDue(dueValue, repeat, now = new Date()) {
+export function nextRecurringDue(dueValue, repeat, now = new Date(), repeatDay = 0) {
   const rule = normalizeRepeat(repeat);
   const raw = String(dueValue ?? '').trim();
   if (!rule || !raw) return '';
@@ -100,7 +114,7 @@ export function nextRecurringDue(dueValue, repeat, now = new Date()) {
     : '';
 
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  let parts = { year, monthIndex, day, anchorDay: day };
+  let parts = { year, monthIndex, day, anchorDay: repeatDayFor(dueValue, rule, repeatDay) || day };
   let guard = 0;
   do {
     parts = advanceOnce(parts, rule);

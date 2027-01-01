@@ -27,3 +27,16 @@ test('pull-to-refresh fires only past threshold when scrollTop is 0', async () =
   assert.equal(await ctl.onTouchEnd(), false);
   assert.equal(called, 1);
 });
+
+test('a touch the system cancels never refreshes and leaves no distance behind', async () => {
+  let called = 0;
+  const ctl = createPullToRefreshController({ threshold: 50, onRefresh: async () => { called += 1; } });
+  const scrollEl = { scrollTop: 0 };
+  ctl.onTouchStart({ touches: [{ clientY: 100 }] }, scrollEl);
+  ctl.onTouchMove({ touches: [{ clientY: 260 }] }, scrollEl);
+  assert.equal(ctl.state.ready, true);
+  ctl.cancel();
+  assert.deepEqual(ctl.state, { pulling: false, distance: 0, refreshing: false, ready: false });
+  assert.equal(await ctl.onTouchEnd(), false);
+  assert.equal(called, 0);
+});

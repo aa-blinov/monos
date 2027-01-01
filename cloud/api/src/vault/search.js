@@ -226,7 +226,7 @@ function rankAndFilterNotes(notes, { query = '', ftsHitIds = null, attachmentHit
   }
 
   matches.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt || a.item.id.localeCompare(b.item.id));
-  const safeLimit = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
+  const safeLimit = limit === Infinity ? Infinity : Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
   const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
   const page = matches.slice(safeOffset, safeOffset + safeLimit).map((m) => m.item);
   return {

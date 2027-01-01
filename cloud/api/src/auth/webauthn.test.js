@@ -50,7 +50,7 @@ function makeEs256Fixture(rpId = 'monos.blinov.monster', origin = 'https://monos
   ]);
   const credId = Buffer.from('0123456789abcdef', 'hex');
   const rpIdHash = createHash('sha256').update(rpId).digest();
-  const flags = Buffer.from([0x41]); // UP + AT
+  const flags = Buffer.from([0x45]); // UP + UV + AT
   const signCount = Buffer.alloc(4);
   signCount.writeUInt32BE(1, 0);
   const aaguid = Buffer.alloc(16, 0);
@@ -99,7 +99,7 @@ test('verifies ES256 WebAuthn registration and authentication responses strictly
   }));
   const authCount = Buffer.alloc(4);
   authCount.writeUInt32BE(2, 0);
-  const authenticatorData = Buffer.concat([fx.rpIdHash, Buffer.from([0x01]), authCount]);
+  const authenticatorData = Buffer.concat([fx.rpIdHash, Buffer.from([0x05]), authCount]);
   const sig = sign('sha256', Buffer.concat([authenticatorData, createHash('sha256').update(authClientBuf).digest()]), fx.privateKey);
 
   const auth = verifyAuthenticationResponse({
@@ -114,6 +114,20 @@ test('verifies ES256 WebAuthn registration and authentication responses strictly
     expectedRpId: fx.rpId,
   });
   assert.equal(auth.newSignCount, 2);
+
+  // A key that was only touched, with no finger, face or PIN, does not open the account
+  const touched = Buffer.concat([fx.rpIdHash, Buffer.from([0x01]), authCount]);
+  assert.throws(() => verifyAuthenticationResponse({
+    response: {
+      clientDataJSON: authClientBuf.toString('base64url'),
+      authenticatorData: touched.toString('base64url'),
+      signature: sign('sha256', Buffer.concat([touched, createHash('sha256').update(authClientBuf).digest()]), fx.privateKey).toString('base64url'),
+    },
+    credential: reg,
+    expectedChallenge: authChallenge,
+    expectedOrigins: [fx.origin],
+    expectedRpId: fx.rpId,
+  }), { code: 'passkey_not_verified' });
 
   // Reject replayed signCount
   assert.throws(() => verifyAuthenticationResponse({

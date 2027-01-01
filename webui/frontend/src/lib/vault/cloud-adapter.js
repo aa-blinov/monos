@@ -26,6 +26,7 @@ import {
   listPendingOfflineDeletes,
   removeCachedNote,
   setCloudOffline,
+  withdrawOfflineWrite,
 } from '../cloud/offline.js';
 import {
   baseVersionRequired,
@@ -245,6 +246,11 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
   }
 
   const e2eeNoteIds = new Set();
+  // Notes sealed with a server password and open only for this session: their text never goes to disk here.
+  const serverLockedIds = new Set();
+  // Queue entries whose text this tab wrote or showed. A later successful save contains them, so it may withdraw them;
+  // an entry from another tab stays and surfaces as a conflict.
+  const ownQueuedWrites = new Map();
 
   function snapshotOf(note, decryptedOverride = null) {
     const ref = cloudNoteRef(note);
@@ -252,6 +258,8 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     const isE2ee = Boolean(note?.e2ee || isClientE2eeNote(note?.ciphertext || note?.content));
     if (isE2ee) e2eeNoteIds.add(ref.id);
     else e2eeNoteIds.delete(ref.id);
+    if (note?.locked && !isE2ee) serverLockedIds.add(ref.id);
+    else serverLockedIds.delete(ref.id);
     const locked = decryptedOverride !== null ? false : Boolean(note?.locked);
     const unlocked = decryptedOverride !== null ? true : Boolean(note?.unlocked);
     const readable = decryptedOverride !== null || !locked || unlocked;
@@ -370,7 +378,10 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         },
       };
     }
-    if (cached) return overlayPendingWrite(cached, pending);
+    if (cached) {
+      if (pending?.op === 'update') ownQueuedWrites.set(id, pending.updatedAt);
+      return overlayPendingWrite(cached, pending);
+    }
     if (pending?.op === 'create') {
       const ref = deriveRefFromSnapshot(id, { content: pending.content }, {
         portablePath: pending.portablePath,
@@ -435,6 +446,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       if (userId) {
         const pending = await getPendingOfflineWrite(userId, id);
         if (pending && pending.op === 'update' && pending.baseVersion === snapshot.ref.version) {
+          ownQueuedWrites.set(id, pending.updatedAt);
           return overlayPendingWrite(snapshot, pending);
         }
       }
@@ -673,7 +685,10 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         const data = await post('/api/cloud/notes', { path: portablePath, content: wireContent }, withClientHeader(reqOptions));
         setCloudOffline(false);
         const ref = cloudNoteRef(data?.note);
-        if (isE2ee) e2eeNoteIds.add(ref.id);
+        if (isE2ee) {
+          e2eeNoteIds.add(ref.id);
+          ref.e2ee = true;
+        }
         registerNoteRef(ref);
         if (userId && data?.note && !isE2ee && !data.note.e2ee && !data.note.locked) {
           void cacheNote(userId, ref.id, snapshotOf(data.note));
@@ -738,15 +753,23 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       const cacheStamp = getCacheEpoch();
       const queueLocally = async () => {
         setCloudOffline(true);
+        if (serverLockedIds.has(id) && !isClientE2eeNote(wireContent)) {
+          const err = new Error('A locked note cannot be saved offline');
+          err.code = 'locked_offline';
+          err.body = { code: 'locked_offline' };
+          err.status = 0;
+          throw err;
+        }
         const nowIso = new Date().toISOString();
         const cached = await getCachedNote(userId, id);
-        await enqueueOfflineWrite(userId, {
+        const queued = await enqueueOfflineWrite(userId, {
           noteId: id,
           content: wireContent,
           baseVersion,
           path: (typeof ref === 'object' && (ref.portablePath || ref.path)) || cached?.ref?.portablePath || '',
           title: (typeof ref === 'object' && ref.name) || cached?.ref?.name || '',
         });
+        if (queued) ownQueuedWrites.set(id, queued.updatedAt);
         if (!shouldEncrypt && !e2eeNoteIds.has(id) && cached && !cached.info?.locked && !cached.info?.e2ee) {
           await cacheNote(userId, id, overlayPendingWrite(cached, { op: 'update', content, baseVersion, updatedAt: Date.now() }));
         }
@@ -769,6 +792,10 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         const note = data?.note;
         const nextRef = cloudNoteRef(note);
         registerNoteRef(nextRef);
+        if (userId && allowOfflineQueue && ownQueuedWrites.has(id)) {
+          await withdrawOfflineWrite(userId, id, ownQueuedWrites.get(id));
+          ownQueuedWrites.delete(id);
+        }
         if (userId && note && !note.e2ee && !note.locked && !shouldEncrypt) {
           void cacheNote(userId, id, snapshotOf(note), cacheStamp);
         } else if (userId && note && (note.e2ee || note.locked || shouldEncrypt)) {
@@ -922,12 +949,14 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       const dirIdx = cleanNote.lastIndexOf('/');
       const dir = dirIdx === -1 ? '' : cleanNote.slice(0, dirIdx);
       const attLocalId = makeLocalDraftId();
-      const relativePath = `_attachments/${attName}`;
+      // The server renames a taken name, and the text already points at this one: a unique name needs no renaming.
+      const queuedName = attName.replace(/(\.[^.]+(?:\.e2ee)?)?$/i, (ext) => `-${attLocalId.slice(0, 8)}${ext}`);
+      const relativePath = `_attachments/${queuedName}`;
       const displayPath = dir ? `notes/${dir}/${relativePath}` : `notes/${relativePath}`;
       await enqueueOfflineAttachment(userId, {
         attLocalId,
         noteId: id,
-        name: attName,
+        name: queuedName,
         mime: file?.type || 'application/octet-stream',
         blob: file,
         displayPath,
@@ -938,7 +967,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         id: attLocalId,
         path: displayPath,
         relativePath,
-        name: attName,
+        name: queuedName,
         size: Number(file?.size || 0),
         mime: file?.type || 'application/octet-stream',
         url: `/api/cloud/attachments/raw?path=${encodeURIComponent(displayPath)}`,
@@ -966,7 +995,7 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         return queueAtt();
       }
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+      if (!response.ok) throw new ApiError(response.status, data, data.detail || `HTTP ${response.status}`);
       setCloudOffline(false);
       return data;
     });

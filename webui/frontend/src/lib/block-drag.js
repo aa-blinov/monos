@@ -1,4 +1,6 @@
 import { Extension } from '@tiptap/core';
+import { get } from 'svelte/store';
+import { localizedText } from './strings.js';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 
 export const blockDragKey = new PluginKey('monosBlockDrag');
@@ -104,7 +106,7 @@ export const BlockDragHandle = Extension.create({
           gripEl.type = 'button';
           gripEl.draggable = true;
           gripEl.textContent = '⋮⋮';
-          gripEl.setAttribute('aria-label', 'Reorder block');
+          gripEl.setAttribute('aria-label', get(localizedText).richEditor.reorderBlock);
           gripEl.setAttribute('data-testid', 'block-drag-grip');
           gripEl.className = 'monos-block-grip';
           gripEl.style.cssText = 'position:absolute;z-index:20;opacity:0;cursor:grab;padding:2px 4px;border-radius:4px;font-size:12px;line-height:1;color:var(--text-tertiary);background:transparent;border:none;transition:opacity 120ms ease;';

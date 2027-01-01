@@ -12,6 +12,7 @@
  * stay out of the initial bundle — hence the dynamic import.
  */
 
+import { isE2eeAttachmentPath, plainAttachmentName } from './cloud/e2ee.js';
 import { Extension, Node, mergeAttributes } from '@tiptap/core';
 import { Marked } from 'marked';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
@@ -885,16 +886,21 @@ export const FileAttachment = Node.create({
       let current = node.attrs;
       const paint = (attrs) => {
         current = attrs;
-        const kind = attachmentKindFromName(attrs.name);
-        const extension = attachmentExtension(attrs.name);
+        const encrypted = isE2eeAttachmentPath(attrs.name);
+        const shownName = plainAttachmentName(attrs.name);
+        const kind = attachmentKindFromName(shownName);
+        const extension = attachmentExtension(shownName);
         badge.textContent = extension || (kind === 'audio' ? 'AUDIO' : 'FILE');
-        name.textContent = attrs.name;
+        name.textContent = shownName;
         hint.textContent = words().fileHint;
         open.textContent = words().fileOpen;
-        dom.setAttribute('aria-label', `${attrs.name}. ${words().fileHint}`);
-        badge.title = attrs.name;
+        dom.setAttribute('aria-label', `${shownName}. ${words().fileHint}`);
+        badge.title = shownName;
         const resolvedUrl = typeof options.resolveSrc === 'function' ? options.resolveSrc(attrs.src) : '';
-        if (!shell && resolvedUrl) open.href = resolvedUrl;
+        if (!shell && resolvedUrl) {
+          open.href = resolvedUrl;
+          if (encrypted && kind !== 'pdf') open.download = shownName;
+        } else if (!shell) open.removeAttribute('href');
         if (kind === 'audio' && resolvedUrl) {
           if (!audioEl) {
             audioEl = document.createElement('audio');
@@ -915,6 +921,7 @@ export const FileAttachment = Node.create({
         }
       };
       paint(node.attrs);
+      dom.addEventListener('monos:repaint', () => paint(current));
 
       const activate = (event) => {
         if (audioEl?.contains(event.target)) return;

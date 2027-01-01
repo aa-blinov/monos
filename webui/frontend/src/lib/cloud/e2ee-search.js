@@ -1,12 +1,22 @@
-import { decryptE2eeNote, getActiveE2eePassphrase, isClientE2eeNote } from './e2ee.js';
+import { e2eeSession, getActiveE2eePassphrase, isClientE2eeNote } from './e2ee.js';
 import { parseFrontmatter } from '../frontmatter.js';
 
 // Strictly volatile in-memory index of unlocked E2EE notes. Wiped on lock/logout.
 const decryptedIndex = new Map(); // noteId -> { id, path, title, tags, body, modified, version }
+const seenVersions = new Map(); // noteId -> version already looked at, opened or not
 
 export function clearE2eeSearchIndex() {
   decryptedIndex.clear();
+  seenVersions.clear();
 }
+
+// Locking the key, or unlocking with another one, leaves nothing decrypted behind.
+let indexedFingerprint = '';
+e2eeSession.subscribe(({ fingerprint }) => {
+  if (fingerprint === indexedFingerprint) return;
+  indexedFingerprint = fingerprint;
+  clearE2eeSearchIndex();
+});
 
 export function indexDecryptedE2eeNote(note, plaintext) {
   if (!note?.id || !getActiveE2eePassphrase()) return;
@@ -40,20 +50,29 @@ export async function searchUnlockedE2eeNotes(rawQuery, adapter = null) {
   // Hydrate any unlocked E2EE notes we haven't seen yet when adapter is available
   if (adapter && typeof adapter.listNotes === 'function' && typeof adapter.readNote === 'function') {
     try {
-      const listed = await adapter.listNotes({ limit: 100 });
-      for (const summary of listed?.notes || []) {
-        if (!summary?.locked && !summary?.e2ee) continue;
-        const cached = decryptedIndex.get(summary.id);
-        if (cached && cached.version === summary.version) continue;
-        const detail = await adapter.readNote({ id: summary.id, path: summary.path });
-        const raw = detail?.ciphertext || detail?.content || '';
-        if (!isClientE2eeNote(raw)) continue;
-        try {
-          const plain = await decryptE2eeNote(raw, pass);
-          indexDecryptedE2eeNote({ ...summary, version: detail?.version || summary.version }, plain);
-        } catch {
-          // Different passphrase — skip silently
+      for (let offset = 0; ;) {
+        const listed = await adapter.listNotes({ limit: 100, offset });
+        const batch = listed?.notes || [];
+        for (const summary of batch) {
+          if (!summary?.locked && !summary?.e2ee) continue;
+          const key = summary.version || summary.modified || '';
+          if (key && seenVersions.get(summary.id) === key) continue;
+          let snapshot;
+          try {
+            snapshot = await adapter.readNote(summary);
+          } catch {
+            continue;
+          }
+          // The session may have been locked while the note was on its way.
+          if (getActiveE2eePassphrase() !== pass) return [];
+          // The adapter decrypts with the active secret; a note it could not open stays locked.
+          if (snapshot?.info?.e2ee && !snapshot.info.locked && !isClientE2eeNote(snapshot.content)) {
+            indexDecryptedE2eeNote({ ...summary, ...snapshot.ref }, snapshot.content);
+          }
+          if (key) seenVersions.set(summary.id, key);
         }
+        offset += batch.length;
+        if (!batch.length || !listed?.hasMore) break;
       }
     } catch {
       // Offline or transient error: fall back to already-indexed volatile entries

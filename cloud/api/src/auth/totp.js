@@ -63,18 +63,24 @@ export function computeTotp(secret, epochMs = Date.now(), stepSeconds = TOTP_STE
   return String(binary % (10 ** digits)).padStart(digits, '0');
 }
 
-export function verifyTotp(secret, code, epochMs = Date.now(), window = 1) {
+// The time step the code belongs to, or null. The step is what makes a code one-time: a caller that
+// remembers it can refuse the same code a second time inside its window.
+export function matchTotpStep(secret, code, epochMs = Date.now(), window = 1) {
   const clean = String(code ?? '').replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(clean) || typeof secret !== 'string' || !secret.trim()) return false;
+  if (!/^\d{6}$/.test(clean) || typeof secret !== 'string' || !secret.trim()) return null;
   const supplied = Buffer.from(clean, 'utf8');
-  let matched = false;
+  let matched = null;
   for (let delta = -window; delta <= window; delta += 1) {
     const candidate = Buffer.from(computeTotp(secret, epochMs + delta * TOTP_STEP_SECONDS * 1000), 'utf8');
     if (candidate.length === supplied.length && timingSafeEqual(candidate, supplied)) {
-      matched = true;
+      matched = Math.floor(epochMs / 1000 / TOTP_STEP_SECONDS) + delta;
     }
   }
   return matched;
+}
+
+export function verifyTotp(secret, code, epochMs = Date.now(), window = 1) {
+  return matchTotpStep(secret, code, epochMs, window) !== null;
 }
 
 export function buildOtpAuthUri({ secret, email, issuer = 'Monos' }) {

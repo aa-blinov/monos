@@ -12,4 +12,5 @@
     <string name="widget_voice">Voice</string>
     <string name="biometric_title">Unlock Monos</string>
     <string name="biometric_subtitle">Verify your identity to open your notes</string>
+    <string name="share_files_skipped">Not saved: %1$d of %2$d files. A file can be up to 15 MB, all together up to 24 MB, no more than 5 at once</string>
 </resources>

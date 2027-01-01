@@ -10,6 +10,7 @@ import { createMemoryRateLimitStore } from '../../support/memory-rate-limit-stor
 import { createOutboxMailer } from '../../support/outbox-mailer.js';
 import { hashCode } from '../auth/codes.js';
 import { hashPassword } from '../auth/password.js';
+import { computeTotp } from '../auth/totp.js';
 import { isValidRedirectUri, redirectUriMatches } from './oauth.js';
 
 const ORIGIN = 'https://cloud.example.test';
@@ -592,4 +593,44 @@ test('OAuth refresh supports downscoping, refuses expansion without revoking gra
   }
   assert.equal(rlRes.status, 429);
   assert.ok(Number(rlRes.headers.get('retry-after')) >= 1);
+});
+
+test('OAuth sign-in asks an account with two factors for the code', async (t) => {
+  const fixture = await startOAuthCloud(t);
+  const secret = 'GEZDGNBVGY3TQOJQ';
+  await fixture.repo.setUserTotp({ userId: fixture.owner.id, secret, enabledAt: NOW, recoveryCodesJson: '[]' });
+  const redirectUri = 'http://127.0.0.1:9999/cb';
+  const { body: client } = await fixture.registerClient({ client_name: 'Agent', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' });
+  const params = {
+    response_type: 'code', client_id: client.client_id, redirect_uri: redirectUri, code_challenge: pkcePair().challenge,
+    code_challenge_method: 'S256', scope: 'mcp:read', resource: `${ORIGIN}/mcp`, state: 's',
+  };
+  let res = await fetch(`${fixture.server.base}/oauth/authorize?${new URLSearchParams(params)}`);
+  let html = await res.text();
+  const step = async (fields) => {
+    const cookie = extractCookie(res.headers.getSetCookie(), 'monos_oauth_csrf');
+    res = await fetch(`${fixture.server.base}/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie },
+      body: new URLSearchParams({ ...params, _csrf: extractCsrf(html), ...fields }),
+      redirect: 'manual',
+    });
+    html = await res.text();
+  };
+  const session = () => extractCookie(res.headers.getSetCookie(), 'monos_cloud_session');
+
+  await step({ action: 'login', email: fixture.owner.email, password: fixture.password });
+  assert.equal(res.status, 200);
+  assert.match(html, /name="mfa_code"/);
+  assert.equal(session(), '');
+  const challengeToken = /name="challenge_token"\s+value="([^"]+)"/.exec(html)[1];
+
+  await step({ action: 'mfa', challenge_token: challengeToken, mfa_code: '000000' });
+  assert.equal(res.status, 401);
+  assert.match(html, /name="mfa_code"/);
+
+  await step({ action: 'mfa', challenge_token: challengeToken, mfa_code: computeTotp(secret, NOW) });
+  assert.equal(res.status, 200);
+  assert.ok(session());
+  assert.match(html, /value="approve"/);
 });
