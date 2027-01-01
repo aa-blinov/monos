@@ -324,18 +324,18 @@ test('unified auth header groups language and theme controls and keeps login act
   expect(brandMark.getAttribute('src')).toBe('/brand-mark-dark.png?v=4');
 
   const form = screen.getByTestId('cloud-login-form');
+  const emailInput = form.querySelector('#cloud-login-email');
   const passwordInput = form.querySelector('#cloud-login-password');
   const actions = screen.getByTestId('cloud-login-actions');
   const submitBtn = actions.querySelector('button[type="submit"]');
   const recoveryLink = form.querySelector('a[href="/recovery"]');
   const inviteLink = actions.querySelector('a[href="/invite"]');
-  const verifyLink = actions.querySelector('a[href="/verify"]');
+  expect(emailInput.getAttribute('placeholder')).toBe('name@example.com');
   expect(submitBtn).toBeTruthy();
   expect(recoveryLink).toBeTruthy();
   expect(inviteLink).toBeTruthy();
-  expect(verifyLink).toBeTruthy();
+  expect(actions.querySelector('a[href="/verify"]')).toBeNull();
   expect(passwordInput.compareDocumentPosition(recoveryLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(recoveryLink.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(inviteLink.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(verifyLink.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(submitBtn.compareDocumentPosition(inviteLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

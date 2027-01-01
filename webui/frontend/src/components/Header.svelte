@@ -6,7 +6,7 @@
   import { pop } from '@monos/ui';
   import { loadTagsRequest } from '../lib/sidebar-api.js';
   import { localizedText } from '../lib/strings.js';
-  import { isMacPlatform } from '../lib/shortcut-label.js';
+  import { shortcutLabel } from '../lib/shortcut-label.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
@@ -135,7 +135,7 @@
   function newNote() { dispatch('newNote'); }
   $: sidebarToggleLabel = sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
   $: isCenteredSearch = showSearch && caps.search;
-  const searchShortcut = isMacPlatform() ? '⌘K' : 'Ctrl K';
+  const searchShortcut = shortcutLabel('Ctrl+K');
   export function openSearch() {
     if (!showSearch || !caps.search) return;
     searchInputEl?.focus();

@@ -349,7 +349,7 @@
 
 {#if !query.trim()}
 <!-- Single calm sticky bar: sort, view popover (grouping + columns), and inline tags on the left; creation on the right. -->
-<div class="sticky top-0 z-30 mb-4 flex items-center gap-2 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
+<div class="sticky top-0 z-30 mb-3 flex items-center gap-2 bg-[var(--bg-primary)] pb-3 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
   <div data-testid="board-toolbar" class="relative z-30 flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
     {#if caps.sort}
     <Menu

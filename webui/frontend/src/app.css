@@ -63,6 +63,16 @@
 
 .monos-auth-fields input {
   background-color: var(--bg-primary);
+  border-color: var(--border-subtle);
+}
+
+.monos-auth-fields input:hover:not(:focus):not(:disabled) {
+  border-color: var(--text-tertiary);
+}
+
+.monos-auth-fields input:focus {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--text-primary);
 }
 
 @media (forced-colors: active) {

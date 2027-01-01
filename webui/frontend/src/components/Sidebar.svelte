@@ -1282,7 +1282,7 @@
         </div>
       {:else}
         <div class="window-sidebar-top window-drag-bar min-h-8 shrink-0 items-center px-3" aria-hidden="true"></div>
-        <div class="window-drag-bar flex min-h-14 shrink-0 items-center justify-between gap-1 px-3 pt-2">
+        <div class="window-drag-bar flex h-14 shrink-0 items-center justify-between gap-1 px-3 lg:mt-2">
           {#if showAccountMenu && $cloudSession.user}
             <CloudSessionBar
               variant="workspace"

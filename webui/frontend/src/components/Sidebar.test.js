@@ -1248,9 +1248,9 @@ test('Sidebar показывает подсказку и кнопку созда
   render(Sidebar, { events: { openCreateNote: onCreateNote } });
 
   await waitFor(() => expect(screen.getByTestId('sidebar-empty-hint')).toBeTruthy());
-  expect(screen.getByText(uiText.sidebar.emptyTitle)).toBeTruthy();
-  expect(screen.getByText(uiText.sidebar.emptyHint)).toBeTruthy();
+  expect(screen.getByTestId('sidebar-empty-hint').textContent).toContain(uiText.sidebar.emptyTitle);
+  expect(screen.queryByTestId('sidebar-empty-create')).toBeNull();
 
-  await fireEvent.click(screen.getByTestId('sidebar-empty-create'));
+  await fireEvent.click(screen.getByTestId('tree-new-note'));
   expect(onCreateNote).toHaveBeenCalledTimes(1);
 });

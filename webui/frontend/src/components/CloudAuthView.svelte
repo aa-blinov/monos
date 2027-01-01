@@ -1,5 +1,5 @@
 <script>
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { createEventDispatcher, onMount, tick } from 'svelte';
   import {
     Button,
     Card,
@@ -96,6 +96,14 @@
   let serverBusy = false;
   let serverError = '';
 
+  async function focusLoginEmail() {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    if (!window.matchMedia('(min-width: 640px)').matches) return;
+    await tick();
+    const input = document.getElementById('cloud-login-email');
+    if (input && document.activeElement === document.body) input.focus();
+  }
+
   onMount(() => {
     const mq = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : null;
     const onScheme = (e) => { systemDark = Boolean(e?.matches); };
@@ -108,6 +116,7 @@
         .then((cfg) => { if (cfg?.cloudUrl) serverUrl = cfg.cloudUrl; })
         .catch(() => { /* keep window.location.origin fallback */ });
     }
+    if (view === 'login') void focusLoginEmail();
     return () => { mq?.removeEventListener?.('change', onScheme); };
   });
 
@@ -159,6 +168,7 @@
     recoveryRequestNotice = '';
     recoveryConfirmError = '';
     recoveryConfirmNotice = '';
+    if (view === 'login') void focusLoginEmail();
   }
 
   async function run(action, {
@@ -263,7 +273,7 @@
   <div class="{unverifiedUser ? 'py-4 sm:py-8' : 'safe-auth-shell'} monos-calm mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 sm:px-4" data-testid="cloud-auth-column">
     <div class="mb-6 flex items-center justify-between gap-3 sm:mb-4" data-testid="cloud-auth-header">
       <div class="flex items-center gap-3">
-        <img src={isDark ? '/brand-mark-dark.png?v=4' : '/brand-mark.png?v=4'} width="64" height="64" decoding="async" alt="" data-testid="cloud-auth-brand-mark" class="h-11 w-11 shrink-0 object-contain sm:h-16 sm:w-16" aria-hidden="true" />
+        <img src={isDark ? '/brand-mark-dark.png?v=4' : '/brand-mark.png?v=4'} width="40" height="40" decoding="async" alt="" data-testid="cloud-auth-brand-mark" class="h-9 w-9 shrink-0 object-contain sm:h-10 sm:w-10" aria-hidden="true" />
         <span class="font-serif text-2xl font-semibold tracking-tight text-ink">Monos</span>
       </div>
       <div class="inline-flex items-center rounded-ui border border-line bg-surface p-0.5" data-testid="cloud-auth-controls">
@@ -320,6 +330,7 @@
               variant="boxed"
               size="md"
               label={$localizedText.cloud.login.email}
+              placeholder={$localizedText.cloud.login.emailPlaceholder}
               bind:value={email}
               disabled={busy}
               autocomplete="username"
@@ -344,15 +355,14 @@
             {/if}
           </div>
           <div class="flex flex-col gap-3" data-testid="cloud-login-actions">
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
+            <Separator />
             <nav class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
               <Link href="/invite" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
-              <Link href="/verify" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.login.verify}</Link>
               {#if !import.meta.env.PROD}
                 <Link href="/bootstrap" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/bootstrap'); }}>{$localizedText.cloud.login.bootstrapOwner}</Link>
               {/if}
             </nav>
-            <Separator />
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
           </div>
         </form>
       {/if}

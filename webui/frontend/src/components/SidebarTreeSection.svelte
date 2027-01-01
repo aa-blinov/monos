@@ -52,20 +52,24 @@
         </div>
       {/if}
       {#if (tree.children || []).length === 0 && !tree.children_has_more && !isDragOverRoot}
-        <div class="flex flex-col items-start gap-2 px-3 {cloudScale ? 'py-4' : 'py-6'}" data-testid="sidebar-empty-hint">
-          <p class="text-sm font-medium text-[var(--text-primary)]">{$localizedText.sidebar.emptyTitle}</p>
-          <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.emptyHint}</p>
-          <Button
-            variant="text"
-            size="sm"
-            type="button"
-            data-testid="sidebar-empty-create"
-            class="mt-1 self-end !px-0 {cloudScale ? 'font-medium normal-case tracking-normal' : ''}"
-            on:click={() => dispatch('openCreateNote')}
-          >
-            {$localizedText.sidebar.emptyAction}
-          </Button>
-        </div>
+        {#if cloudScale}
+          <p class="px-2 py-2 text-xs text-[var(--text-tertiary)]" data-testid="sidebar-empty-hint">{$localizedText.sidebar.emptyTitle}</p>
+        {:else}
+          <div class="flex flex-col items-start gap-2 px-3 py-6" data-testid="sidebar-empty-hint">
+            <p class="text-sm font-medium text-[var(--text-primary)]">{$localizedText.sidebar.emptyTitle}</p>
+            <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{$localizedText.sidebar.emptyHint}</p>
+            <Button
+              variant="text"
+              size="sm"
+              type="button"
+              data-testid="sidebar-empty-create"
+              class="mt-1 self-end !px-0"
+              on:click={() => dispatch('openCreateNote')}
+            >
+              {$localizedText.sidebar.emptyAction}
+            </Button>
+          </div>
+        {/if}
       {:else}
         {#each tree.children || [] as node (node.path)}
           <FileTree
