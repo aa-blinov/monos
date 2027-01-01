@@ -3108,16 +3108,16 @@
           size="sm"
           type="button"
           data-testid="mobile-edit-toggle"
+          aria-label={mobileReadMode ? $localizedText.editor.mobileEdit : $localizedText.editor.mobileDone}
+          title={mobileReadMode ? $localizedText.editor.mobileEdit : $localizedText.editor.mobileDone}
           aria-pressed={!mobileReadMode}
-          class="monos-cta ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-ui px-4 text-xs font-semibold normal-case tracking-normal"
+          class="monos-cta ml-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-ui p-0 max-sm:h-11 max-sm:w-11 touch:h-11 touch:w-11"
           on:click={() => { if (mobileReadMode) void enterMobileEditMode(); else exitMobileEditMode(); }}
         >
           {#if mobileReadMode}
             <Pencil size="16" strokeWidth="1.7" aria-hidden="true" />
-            <span>{$localizedText.editor.mobileEdit}</span>
           {:else}
             <Check size="16" strokeWidth="1.7" aria-hidden="true" />
-            <span>{$localizedText.editor.mobileDone}</span>
           {/if}
         </Button>
       {/if}

@@ -1280,18 +1280,21 @@ test('на телефоне существующая заметка открыв
     expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true);
     expect(screen.getByDisplayValue('Alpha').readOnly).toBe(true);
     const toggleBtn = screen.getByTestId('mobile-edit-toggle');
-    expect(toggleBtn.textContent).toContain('Edit');
+    expect(toggleBtn.getAttribute('aria-label')).toBe('Edit');
+    expect(toggleBtn.textContent.trim()).toBe('');
     expect(screen.queryByTestId('format-toolbar-toggle')).toBeNull();
 
     await fireEvent.click(toggleBtn);
     await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false));
     expect(screen.getByDisplayValue('Alpha').readOnly).toBe(false);
-    expect(toggleBtn.textContent).toContain('Done');
+    expect(toggleBtn.getAttribute('aria-label')).toBe('Done');
+    expect(toggleBtn.textContent.trim()).toBe('');
     expect(screen.getByTestId('format-toolbar-toggle')).toBeTruthy();
 
     await fireEvent.click(toggleBtn);
     await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true));
-    expect(toggleBtn.textContent).toContain('Edit');
+    expect(toggleBtn.getAttribute('aria-label')).toBe('Edit');
+    expect(toggleBtn.textContent.trim()).toBe('');
 
     await fireEvent.click(toggleBtn);
     await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false));
@@ -1299,7 +1302,8 @@ test('на телефоне существующая заметка открыв
     await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Work/Beta.md', name: 'Beta.md' }) });
     await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Beta body'));
     expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true);
-    expect(screen.getByTestId('mobile-edit-toggle').textContent).toContain('Edit');
+    expect(screen.getByTestId('mobile-edit-toggle').getAttribute('aria-label')).toBe('Edit');
+    expect(screen.getByTestId('mobile-edit-toggle').textContent.trim()).toBe('');
   } finally {
     restoreMedia();
   }
@@ -1318,7 +1322,8 @@ test('на телефоне только что созданная заметк�
 
     await waitFor(() => expect(screen.getByDisplayValue('New')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false));
-    expect(screen.getByTestId('mobile-edit-toggle').textContent).toContain('Done');
+    expect(screen.getByTestId('mobile-edit-toggle').getAttribute('aria-label')).toBe('Done');
+    expect(screen.getByTestId('mobile-edit-toggle').textContent.trim()).toBe('');
   } finally {
     focusNoteBody.set(null);
     restoreMedia();
