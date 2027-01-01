@@ -734,13 +734,13 @@
       {#if activeShare}
         <button
           type="button"
-          class="hidden h-8 min-w-0 items-center gap-1.5 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:inline-flex {sharedListOpen ? 'text-[var(--text-primary)]' : ''}"
+          class="ml-1 hidden h-8 min-w-0 items-center gap-1.5 rounded-ui px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:inline-flex {sharedListOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
           aria-pressed={sharedListOpen}
           title={labels.notesList}
           data-testid="shared-sidebar-toggle"
           on:click={() => { sharedListOpen = !sharedListOpen; }}
         >
-          <PanelLeft size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+          <Folder size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
           <span class="max-w-[14rem] truncate">{activeShare.folderPath}</span>
         </button>
         <span class="ml-1 min-w-0 truncate text-xs text-[var(--text-tertiary)] lg:hidden">{activeShare.folderPath}</span>
