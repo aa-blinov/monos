@@ -168,72 +168,66 @@
   </span>
 
   {#if compact}
-    <span class="relative mt-auto flex min-w-0 shrink-0 flex-col gap-1.5 pt-1.5">
-      {#if visibleTags.length > 0}
-        <span class="flex min-w-0 gap-1.5 overflow-hidden">
-          {#each visibleTags as tag}
-            <span class="min-w-0 truncate rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
-              #{tag}
-            </span>
-          {/each}
-          <!-- The rest are counted here too: a card that showed two of five tags said the note had two. -->
-          {#if hiddenTagCount > 0}
-            <span class="shrink-0 rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
-              +{hiddenTagCount}
-            </span>
-          {/if}
-        </span>
-      {/if}
-      {#if openedDate}
-        <time
-          class="min-h-4 truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]"
-          datetime={openedDateTime}
-          title={openedDateTitle}
-        >
-          {openedDate}
-        </time>
-      {/if}
-    </span>
-  {:else if !compact}
-    <span class="relative mt-auto flex min-w-0 shrink-0 flex-col gap-2 pt-2">
-      {#if visibleTags.length > 0}
-        <span class="flex h-6 min-w-0 flex-wrap gap-1.5 overflow-hidden">
-          {#each visibleTags as tag}
-            <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
-              #{tag}
-            </span>
-          {/each}
-          {#if hiddenTagCount > 0}
-            <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
-              +{hiddenTagCount}
-            </span>
-          {/if}
-        </span>
-      {/if}
-      {#if openedDate || inConflict}
-        <!-- The day and the marks sit on one line: a mark above the day would take a row of its own and push
-             the text around whenever the agent touched a note. -->
-        <span class="flex min-h-4 min-w-0 items-center justify-between gap-2">
-          {#if openedDate}
-            <time
-              class="min-w-0 truncate text-[length:var(--text-whisper)] text-[var(--text-tertiary)]"
-              datetime={openedDateTime}
-              title={openedDateTitle}
-            >
-              {openedDate}
-            </time>
-          {:else}
-            <span class="min-w-0"></span>
-          {/if}
-          <span class="flex shrink-0 items-center gap-2">
-            {#if inConflict}
-              <!-- A note that changed on two devices says so on the board, not only once it is opened. -->
-              <span class="text-[length:var(--text-whisper)] uppercase text-[var(--red-text)] tracking-[0.12em]" data-testid="card-conflict" title={$localizedText.app.board.conflictHint}>{$localizedText.app.board.conflict}</span>
+    {#if visibleTags.length > 0 || openedDate}
+      <span class="relative mt-auto flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 pt-1.5">
+        {#if visibleTags.length > 0}
+          <span class="flex max-w-full shrink-0 items-center gap-1.5 overflow-hidden">
+            {#each visibleTags as tag}
+              <span class="min-w-0 truncate rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
+                #{tag}
+              </span>
+            {/each}
+            <!-- The rest are counted here too: a card that showed two of five tags said the note had two. -->
+            {#if hiddenTagCount > 0}
+              <span class="shrink-0 rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
+                +{hiddenTagCount}
+              </span>
             {/if}
           </span>
-        </span>
-      {/if}
-    </span>
+        {/if}
+        {#if openedDate}
+          <time
+            class="ml-auto min-h-4 max-w-full shrink-0 truncate text-right text-[length:var(--text-whisper)] text-[var(--text-tertiary)]"
+            datetime={openedDateTime}
+            title={openedDateTitle}
+          >
+            {openedDate}
+          </time>
+        {/if}
+      </span>
+    {/if}
+  {:else if !compact}
+    {#if visibleTags.length > 0 || openedDate || inConflict}
+      <span class="relative mt-auto flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-2 pt-2">
+        {#if visibleTags.length > 0}
+          <span class="flex max-h-6 max-w-full shrink-0 flex-wrap items-center gap-1.5 overflow-hidden">
+            {#each visibleTags as tag}
+              <span class="max-w-full truncate rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
+                #{tag}
+              </span>
+            {/each}
+            {#if hiddenTagCount > 0}
+              <span class="shrink-0 rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
+                +{hiddenTagCount}
+              </span>
+            {/if}
+          </span>
+        {/if}
+        {#if inConflict}
+          <!-- A note that changed on two devices says so on the board, not only once it is opened. -->
+          <span class="shrink-0 text-[length:var(--text-whisper)] uppercase text-[var(--red-text)] tracking-[0.12em]" data-testid="card-conflict" title={$localizedText.app.board.conflictHint}>{$localizedText.app.board.conflict}</span>
+        {/if}
+        {#if openedDate}
+          <time
+            class="ml-auto min-h-4 max-w-full shrink-0 truncate text-right text-[length:var(--text-whisper)] text-[var(--text-tertiary)]"
+            datetime={openedDateTime}
+            title={openedDateTitle}
+          >
+            {openedDate}
+          </time>
+        {/if}
+      </span>
+    {/if}
   {/if}
 </KitCard>
 </div>

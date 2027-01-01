@@ -101,3 +101,18 @@ test('компактная карточка: долгое нажатие отк�
   expect(openHandler).not.toHaveBeenCalled();
   vi.useRealTimers();
 });
+
+test('дата на карточке выровнена по правому нижнему краю на десктопе и в компактном режиме', () => {
+  const desktop = render(NoteCard, { note: { ...note, tags: ['start', 'overview'] } });
+  const desktopTime = desktop.container.querySelector('time');
+  expect(desktopTime).not.toBeNull();
+  expect(desktopTime.classList.contains('ml-auto')).toBe(true);
+  expect(desktopTime.classList.contains('text-right')).toBe(true);
+  desktop.unmount();
+
+  const mobile = render(NoteCard, { note: { ...note, tags: ['start', 'overview'] }, compact: true });
+  const mobileTime = mobile.container.querySelector('time');
+  expect(mobileTime).not.toBeNull();
+  expect(mobileTime.classList.contains('ml-auto')).toBe(true);
+  expect(mobileTime.classList.contains('text-right')).toBe(true);
+});
