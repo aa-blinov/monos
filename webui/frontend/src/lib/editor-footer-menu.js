@@ -187,9 +187,9 @@ export function runFooterMenuPick(value, actions) {
   return pick;
 }
 
-/** Whether the save line reports a failure: anything said that is neither «saving» nor «saved». */
-export function saveLineIsError(message, { saving, saved }) {
-  return Boolean(message) && message !== saving && message !== saved;
+/** Whether the save line reports a failure: anything said that is neither «saving» nor «saved» nor «saved offline». */
+export function saveLineIsError(message, { saving, saved, savedOffline }) {
+  return Boolean(message) && message !== saving && message !== saved && !(savedOffline && message === savedOffline);
 }
 
 /**

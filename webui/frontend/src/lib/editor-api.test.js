@@ -254,3 +254,23 @@ test('Cloud full parity: все editor-обёртки обращаются к /a
   assert.equal(lastCall.url, '/api/cloud/notes/bulk-tag');
   assert.deepEqual(JSON.parse(lastCall.body), { ids: [ref.id], paths: [], tag: 'work', remove: false });
 });
+
+test('Cloud saveFileContent: offlineDraft ref skips client requireBaseVersion and delegates to adapter', async () => {
+  let received = null;
+  configureVaultRuntime({
+    mode: 'cloud',
+    user: { id: 'u1' },
+    vaultId: 'v1',
+    capabilities: CLOUD_PARITY_CAPABILITIES,
+    adapter: {
+      requireCapability() {},
+      updateNote: async (ref, opts) => {
+        received = { ref, opts };
+        return { ref, version: '', offlineQueued: true };
+      },
+    },
+  });
+  const res = await saveFileContent({ ...cloudRef(), offlineDraft: true }, 'draft text', '');
+  assert.equal(res.offlineQueued, true);
+  assert.equal(received.opts.baseVersion, '');
+});

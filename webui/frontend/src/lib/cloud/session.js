@@ -1,7 +1,7 @@
 import { writable } from 'svelte/store';
 import { ApiError, del, get, post } from '../api/client.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
-import { clearCloudOfflineCache, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
+import { clearCloudOfflineCache, hasIndexedDb, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
 import { lockE2eeSession } from './e2ee.js';
 import { clearTabs } from '../open-tabs.js';
 import { clearViewCache } from './view-cache.js';
@@ -164,7 +164,27 @@ function installedCloudUserId() {
 // answer and only then installs the Cloud runtime. When called with an epoch
 // stamp (boot), an answer that has gone stale meanwhile is discarded before
 // anything mounts or swaps.
-async function establishSession(user, myEpoch = null) {
+async function tryOfflineSessionFallback(myEpoch, allowCachedFallback) {
+  const canUseFallback = Boolean(
+    allowCachedFallback
+    || (typeof navigator !== 'undefined' && navigator.onLine === false)
+    || hasIndexedDb(),
+  );
+  if (!canUseFallback) return null;
+  const cached = await loadOfflineSession();
+  if (!cached?.user || myEpoch !== epoch) return null;
+  configureVaultRuntime(createCloudRuntime({
+    user: cached.user,
+    vaultId: cached.vaultId,
+    capabilities: cached.capabilities,
+    onUnauthorized: cloudSessionGate,
+  }));
+  setCloudOffline(true);
+  setSession('verified', cached.user);
+  return { status: 'verified', user: cached.user, vaultId: cached.vaultId, capabilities: cached.capabilities, offline: true };
+}
+
+async function establishSession(user, myEpoch = null, { allowCachedFallback = false, timeoutMs = undefined } = {}) {
   if (myEpoch !== null && myEpoch !== epoch) return { status: 'stale' };
   if (!user || typeof user.id !== 'string') {
     clearSessionState();
@@ -183,7 +203,7 @@ async function establishSession(user, myEpoch = null) {
   }
   let vault;
   try {
-    vault = await get(VAULT, undefined, SAME_ORIGIN);
+    vault = await get(VAULT, undefined, timeoutMs ? { ...SAME_ORIGIN, timeoutMs } : SAME_ORIGIN);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       // The session died between the user answer and the vault answer.
@@ -193,6 +213,10 @@ async function establishSession(user, myEpoch = null) {
     if (err instanceof ApiError && err.status === 403 && err.body?.code === 'email_not_verified') {
       setSession('unverified', user);
       return { status: 'unverified', user };
+    }
+    if (err instanceof ApiError && err.status === 0) {
+      const offline = await tryOfflineSessionFallback(myEpoch, allowCachedFallback);
+      if (offline) return offline;
     }
     throw err;
   }
@@ -212,36 +236,30 @@ async function establishSession(user, myEpoch = null) {
 // server failure rethrows with the state left unresolved. The epoch stamp makes
 // a boot answer that has been superseded by a newer boot or revalidation
 // discard itself instead of mounting or swapping an account.
-export async function bootstrapCloudSession() {
+export async function bootstrapCloudSession({ allowCachedFallback = false } = {}) {
   const myEpoch = nextEpoch();
   setSession('loading', null);
+  const savedBeforeBoot = (hasIndexedDb() || allowCachedFallback || (typeof navigator !== 'undefined' && navigator.onLine === false))
+    ? await loadOfflineSession()
+    : null;
+  const bootTimeoutMs = savedBeforeBoot ? 6000 : undefined;
   let answer;
   try {
-    answer = await get(`${AUTH}/me`, undefined, SAME_ORIGIN);
+    answer = await get(`${AUTH}/me`, undefined, bootTimeoutMs ? { ...SAME_ORIGIN, timeoutMs: bootTimeoutMs } : SAME_ORIGIN);
   } catch (err) {
     if (myEpoch !== epoch) return { status: 'stale' };
     if (err instanceof ApiError && err.status === 401) {
       clearSessionState();
       return { status: 'anonymous' };
     }
-    if (err instanceof ApiError && err.status === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
-      const cached = await loadOfflineSession();
-      if (cached?.user && myEpoch === epoch) {
-        configureVaultRuntime(createCloudRuntime({
-          user: cached.user,
-          vaultId: cached.vaultId,
-          capabilities: cached.capabilities,
-          onUnauthorized: cloudSessionGate,
-        }));
-        setCloudOffline(true);
-        setSession('verified', cached.user);
-        return { status: 'verified', user: cached.user, vaultId: cached.vaultId, capabilities: cached.capabilities, offline: true };
-      }
+    if (err instanceof ApiError && err.status === 0) {
+      const offline = await tryOfflineSessionFallback(myEpoch, allowCachedFallback);
+      if (offline) return offline;
     }
     throw err;
   }
   if (myEpoch !== epoch) return { status: 'stale' };
-  return establishSession(answer?.user, myEpoch);
+  return establishSession(answer?.user, myEpoch, { allowCachedFallback, timeoutMs: bootTimeoutMs });
 }
 
 export async function login({ email, password } = {}) {

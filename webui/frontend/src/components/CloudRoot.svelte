@@ -21,8 +21,11 @@
     listOfflineConflicts,
     refreshPendingCount,
     registerCloudServiceWorker,
+    requestPersistentStorage,
+    scheduleAutoOfflineMirror,
     setCloudOffline,
   } from '../lib/cloud/offline.js';
+  import { copyPathCandidates, isNoteExistsError } from '../lib/vault/conflict.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { announceNotesPulled } from '../lib/note-refresh.js';
 
@@ -39,7 +42,13 @@
 
   let path = typeof window !== 'undefined' ? window.location.pathname : '/';
   let conflictBannerDismissed = false;
-  $: if ($cloudOfflineState.conflictCount === 0) conflictBannerDismissed = false;
+  let conflictsModalOpen = false;
+  let syncRetryTimer = null;
+  let syncRetryAttempt = 0;
+  $: if ($cloudOfflineState.conflictCount === 0) {
+    conflictBannerDismissed = false;
+    conflictsModalOpen = false;
+  }
   let bootError = null;
   let bootFailed = false;
   let appReady = false;
@@ -123,17 +132,75 @@
 
   let lastRevalidateAt = 0;
 
+  function clearSyncRetry() {
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
+  }
+
+  function scheduleSyncRetry(userId) {
+    clearSyncRetry();
+    if (!userId || typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const delays = [15_000, 30_000, 60_000];
+    const delay = delays[Math.min(syncRetryAttempt, delays.length - 1)];
+    syncRetryAttempt += 1;
+    syncRetryTimer = setTimeout(() => {
+      syncRetryTimer = null;
+      if (get(cloudOfflineState).pendingCount > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        void syncOfflineQueueFor(userId);
+      }
+    }, delay);
+  }
+
   async function syncOfflineQueueFor(userId) {
     if (!userId) return;
+    clearSyncRetry();
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
-      const result = await flushOfflineWrites(userId, (item) =>
-        runtime.adapter.updateNote(item.noteId, { content: item.content, baseVersion: item.baseVersion, allowOfflineQueue: false }),
+      const result = await flushOfflineWrites(
+        userId,
+        (item) => runtime.adapter.updateNote(item.noteId, {
+          content: item.content,
+          baseVersion: item.baseVersion,
+          allowOfflineQueue: false,
+        }),
+        {
+          createFn: async (item) => {
+            const basePath = String(item.portablePath || `${item.localId}.md`).replace(/^notes\/?/, '');
+            const candidates = [basePath, ...copyPathCandidates(basePath, 100)];
+            for (let i = 0; i < candidates.length; i += 1) {
+              try {
+                const ref = await runtime.adapter.createNoteAt({
+                  portablePath: candidates[i],
+                  content: item.content,
+                  allowOfflineQueue: false,
+                  idempotencyKey: i === 0 ? `offline-create-${item.localId}` : '',
+                });
+                return { ref };
+              } catch (err) {
+                if (isNoteExistsError(err)) continue;
+                throw err;
+              }
+            }
+            throw new Error('note_exists');
+          },
+          onCreated: ({ localId, ref }) => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('monos:offline-note-synced', { detail: { localId, ref } }));
+            }
+          },
+        },
       );
-      if (result.synced > 0 || result.conflicts > 0) announceNotesPulled();
+      if (result.synced > 0 || result.conflicts > 0 || result.created > 0) announceNotesPulled();
+      if (result.failed > 0 || result.remaining > 0) {
+        scheduleSyncRetry(userId);
+      } else {
+        syncRetryAttempt = 0;
+      }
     } catch {
-      // retry on next online event
+      scheduleSyncRetry(userId);
     }
   }
 
@@ -147,6 +214,7 @@
     appReady = true;
     const userId = result.user?.id;
     if (userId) {
+      void requestPersistentStorage();
       void refreshPendingCount(userId);
       void listOfflineConflicts(userId).then((conflicts) => {
         if (conflicts?.length) {
@@ -155,6 +223,12 @@
       }).catch(() => {});
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
         void syncOfflineQueueFor(userId);
+        try {
+          const runtime = getVaultRuntime();
+          if (runtime.mode === 'cloud') scheduleAutoOfflineMirror(userId, runtime.adapter);
+        } catch {
+          // ignore if runtime unavailable
+        }
       }
     }
   }
@@ -196,6 +270,10 @@
     const revalidate = () => {
       if (get(cloudSession).status !== 'verified') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const current = get(cloudSession);
+      if (current.user?.id && get(cloudOfflineState).pendingCount > 0) {
+        void syncOfflineQueueFor(current.user.id);
+      }
       const now = Date.now();
       if (lastRevalidateAt > 0 && now - lastRevalidateAt < 1000) return;
       lastRevalidateAt = now;
@@ -212,13 +290,28 @@
       await syncOfflineQueueFor(current.user.id);
     };
     const onOnline = () => {
+      syncRetryAttempt = 0;
       setCloudOffline(false);
       void syncOfflineQueue();
       revalidate();
+      const current = get(cloudSession);
+      if (current.status === 'verified' && current.user?.id) {
+        try {
+          const runtime = getVaultRuntime();
+          if (runtime.mode === 'cloud') scheduleAutoOfflineMirror(current.user.id, runtime.adapter);
+        } catch { /* ignore */ }
+      }
     };
     const onOffline = () => {
+      clearSyncRetry();
       setCloudOffline(true);
     };
+    window.__monosOnOnline = onOnline;
+    window.__monosOnOffline = onOffline;
+    const onOpenConflicts = () => { conflictsModalOpen = true; };
+    const onManualSync = () => { void syncOfflineQueue(); };
+    window.addEventListener('monos:open-offline-conflicts', onOpenConflicts);
+    window.addEventListener('monos:sync-offline-queue', onManualSync);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setCloudOffline(true);
     }
@@ -229,6 +322,11 @@
     window.addEventListener('offline', onOffline);
 
     return () => {
+      clearSyncRetry();
+      if (window.__monosOnOnline === onOnline) delete window.__monosOnOnline;
+      if (window.__monosOnOffline === onOffline) delete window.__monosOnOffline;
+      window.removeEventListener('monos:open-offline-conflicts', onOpenConflicts);
+      window.removeEventListener('monos:sync-offline-queue', onManualSync);
       window.removeEventListener('popstate', onPopState);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', revalidate);
@@ -258,12 +356,36 @@
             {$localizedText.cloud.offline.conflictNotice($cloudOfflineState.conflictCount)}
           {/if}
         </span>
+        {#if !$cloudOfflineState.syncing && !$cloudOfflineState.offline && $cloudOfflineState.pendingCount > 0 && $cloudSession.user?.id}
+          <Button variant="secondary" size="sm" type="button" class="h-6 px-2 text-xs normal-case tracking-normal font-medium" on:click={() => void syncOfflineQueueFor($cloudSession.user.id)}>
+            {$localizedText.cloud.offline.syncNow}
+          </Button>
+        {/if}
         {#if !$cloudOfflineState.syncing && !$cloudOfflineState.offline && $cloudOfflineState.pendingCount === 0 && $cloudOfflineState.conflictCount > 0}
+          <Button variant="secondary" size="sm" type="button" class="h-6 px-2 text-xs normal-case tracking-normal font-medium" on:click={() => { conflictsModalOpen = true; }}>
+            {$localizedText.cloud.offline.reviewConflicts}
+          </Button>
           <Button variant="quiet" size="sm" type="button" class="h-6 px-2 text-xs normal-case tracking-normal" on:click={() => { conflictBannerDismissed = true; }}>
             {$localizedText.modal.close}
           </Button>
         {/if}
       </div>
+    {/if}
+    {#if conflictsModalOpen && $cloudSession.user?.id}
+      {#await import('./OfflineConflictsModal.svelte') then conflictsMod}
+        <svelte:component
+          this={conflictsMod.default}
+          open={conflictsModalOpen}
+          userId={$cloudSession.user.id}
+          on:close={() => { conflictsModalOpen = false; }}
+          on:openNote={(e) => {
+            if (e.detail?.noteId) {
+              window.history.pushState({}, '', `/notes/${encodeURIComponent(e.detail.noteId)}`);
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }
+          }}
+        />
+      {/await}
     {/if}
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
       {#if appLoading}

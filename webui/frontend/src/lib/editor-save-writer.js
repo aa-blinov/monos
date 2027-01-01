@@ -93,7 +93,7 @@ export function createSaveWriter(deps) {
         adoptSaved(filePath, savedContent, savedTitle);
         deps.markFileSaved(filePath, saved);
         deps.recordSaveSuccess?.();
-        deps.showSaved();
+        deps.showSaved(saved);
         deps.stampSaved(now());
         deps.noteSaved();
         return true;

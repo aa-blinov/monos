@@ -253,6 +253,11 @@ class MainActivity : AppCompatActivity() {
             ) {
                 super.onReceivedError(view, request, error)
                 if (request.isForMainFrame && request.url.host == BuildConfig.MONOS_HOST) {
+                    if (!isOnline() && view.settings.cacheMode != WebSettings.LOAD_CACHE_ELSE_NETWORK) {
+                        view.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                        view.loadUrl(request.url.toString())
+                        return
+                    }
                     showOfflinePage()
                 }
             }
@@ -369,8 +374,22 @@ class MainActivity : AppCompatActivity() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 mainHandler.post {
-                    if (showingOffline && !isDestroyed) {
+                    if (isDestroyed) return@post
+                    webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    if (showingOffline) {
                         loadMonosUrl(lastRequestedUrl)
+                    } else {
+                        webView.evaluateJavascript("window.__monosOnOnline && window.__monosOnOnline();", null)
+                    }
+                }
+            }
+
+            override fun onLost(network: Network) {
+                mainHandler.post {
+                    if (isDestroyed || isOnline()) return@post
+                    webView.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                    if (!showingOffline) {
+                        webView.evaluateJavascript("window.__monosOnOffline && window.__monosOnOffline();", null)
                     }
                 }
             }
@@ -394,11 +413,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadMonosUrl(url: String) {
         lastRequestedUrl = url
-        if (!isOnline()) {
-            showOfflinePage()
-            return
-        }
         showingOffline = false
+        // In airplane mode, prefer cached shell/SW + IndexedDB so cold launch still opens notes.
+        // onReceivedError falls back to offline.html only when no cached shell exists yet.
+        webView.settings.cacheMode = if (isOnline()) {
+            WebSettings.LOAD_DEFAULT
+        } else {
+            WebSettings.LOAD_CACHE_ELSE_NETWORK
+        }
         webView.loadUrl(url)
     }
 

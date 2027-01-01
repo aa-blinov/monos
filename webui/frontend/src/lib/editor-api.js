@@ -16,7 +16,8 @@ function registerCloudItems(adapter, items) {
   }
 }
 
-function requireBaseVersion(baseVersion) {
+function requireBaseVersion(baseVersion, ref = null) {
+  if (ref && typeof ref === 'object' && ref.offlineDraft === true) return;
   if (baseVersion === null || baseVersion === undefined || baseVersion === '') {
     throw baseVersionRequired();
   }
@@ -183,7 +184,7 @@ export const LEAVING_SAVE_LIMIT = 60 * 1024;
 export const saveFileContent = async (ref, rawContent, baseVersion = '', options = {}) => {
   const content = replaceTabs(rawContent, readStore(tabsToSpaces));
   const runtime = getVaultRuntime();
-  requireBaseVersion(baseVersion);
+  requireBaseVersion(baseVersion, ref);
   const useKeepalive = Boolean(options?.keepalive);
   let keepalive = false;
   if (useKeepalive) {
@@ -196,7 +197,7 @@ export const saveFileContent = async (ref, rawContent, baseVersion = '', options
 export function saveFileContentOnLeave(ref, rawContent, baseVersion = '') {
   const content = replaceTabs(rawContent, readStore(tabsToSpaces));
   const runtime = getVaultRuntime();
-  requireBaseVersion(baseVersion);
+  requireBaseVersion(baseVersion, ref);
   const body = JSON.stringify({ content, baseVersion });
   const byteLength = new TextEncoder().encode(body).length;
   if (byteLength > LEAVING_SAVE_LIMIT || typeof fetch !== 'function') return false;
@@ -208,7 +209,7 @@ export const saveFileMetadata = async (ref, payload) => {
   const runtime = getVaultRuntime();
   if (payload?.content !== undefined) {
     const baseVersion = payload?.base_version;
-    requireBaseVersion(baseVersion);
+    requireBaseVersion(baseVersion, ref);
     return runtime.adapter.updateNote(ref, { content: payload?.content, baseVersion }).then((saved) => ({
       title: payload?.title,
       tags: payload?.tags,

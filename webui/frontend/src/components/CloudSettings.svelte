@@ -46,7 +46,7 @@
   import { noteMode } from '../lib/note-mode.js';
   import { exportNotesArchive, importNotesArchive, previewNotesImport } from '../lib/backup.js';
   import { userCss } from '../lib/user-css.js';
-  import { clearCloudCachedDataOnly, removeCachedNote, syncVaultForOffline } from '../lib/cloud/offline.js';
+  import { clearCloudCachedDataOnly, cloudOfflineState, getOfflineStats, removeCachedNote, syncVaultForOffline } from '../lib/cloud/offline.js';
   import {
     decryptE2eeNote,
     e2eeSession,
@@ -353,6 +353,24 @@
     }
   }
 
+  let offlineStats = null;
+
+  async function refreshOfflineStats() {
+    if (!user?.id) return;
+    try {
+      offlineStats = await getOfflineStats(user.id);
+    } catch {
+      // ignore stats errors
+    }
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes || 0);
+    if (!n) return '0 KB';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   async function runOfflineSync() {
     if (offlineBusy || !user?.id) return;
     offlineBusy = true;
@@ -367,6 +385,7 @@
       const stats = await syncVaultForOffline(user.id, runtime.adapter, (p) => {
         offlineStatus = `${phaseLabel(p.phase)}: ${p.done}/${p.total}`;
       });
+      await refreshOfflineStats();
       offlineStatus = $locale === 'ru'
         ? `Сохранено: ${stats.notesCached} заметок, ${stats.attachmentsCached} вложений`
         : `Cached ${stats.notesCached} notes, ${stats.attachmentsCached} attachments`;
@@ -380,6 +399,7 @@
   async function clearOfflineData() {
     offlineError = '';
     const res = await clearCloudCachedDataOnly();
+    await refreshOfflineStats();
     offlineStatus = res?.pendingPreserved > 0
       ? ($locale === 'ru'
           ? `Офлайн-кэш очищен (неотправленные правки сохранены: ${res.pendingPreserved})`
@@ -1175,6 +1195,7 @@
     void loadMcpTokensAndAudit();
     void loadSessions();
     void loadExtendedCloudState();
+    void refreshOfflineStats();
     if (isOwner) void loadAdmin();
     if (desktopBridge) {
       try {
@@ -1411,8 +1432,27 @@
                 <div class="space-y-3 pb-2 pt-2">
                   <div class="space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                      <span class="text-xs font-medium text-ink-soft">{$locale === 'ru' ? 'Офлайн-кэш заметок и вложений' : 'Offline notes and attachments cache'}</span>
+                      <div class="min-w-0 space-y-0.5">
+                        <span class="block text-xs font-medium text-ink-soft">{$locale === 'ru' ? 'Офлайн-кэш заметок и вложений' : 'Offline notes and attachments cache'}</span>
+                        {#if offlineStats}
+                          <span class="block text-[length:var(--text-whisper)] text-ink-faint">
+                            {$locale === 'ru'
+                              ? `В кэше: ${offlineStats.notesCount} заметок (${formatBytes(offlineStats.storageUsedBytes)}), в очереди: ${$cloudOfflineState.pendingCount}`
+                              : `Cached: ${offlineStats.notesCount} notes (${formatBytes(offlineStats.storageUsedBytes)}), pending: ${$cloudOfflineState.pendingCount}`}
+                          </span>
+                        {/if}
+                      </div>
                       <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                        {#if $cloudOfflineState.conflictCount > 0}
+                          <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => window.dispatchEvent(new CustomEvent('monos:open-offline-conflicts'))}>
+                            {$localizedText.cloud.offline.reviewConflicts} ({$cloudOfflineState.conflictCount})
+                          </Button>
+                        {/if}
+                        {#if $cloudOfflineState.pendingCount > 0}
+                          <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => window.dispatchEvent(new CustomEvent('monos:sync-offline-queue'))}>
+                            {$localizedText.cloud.offline.syncNow}
+                          </Button>
+                        {/if}
                         <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={offlineBusy} on:click={clearOfflineData}>
                           {$locale === 'ru' ? 'Очистить кэш' : 'Clear offline cache'}
                         </Button>

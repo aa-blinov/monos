@@ -105,7 +105,7 @@ const BASE_CLOUD_SHELL_URLS = [
   "/fonts/golos-text-cyrillic.woff2",
 ];
 
-const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|RichEditor|CloudAuthView|EmptyState|Checkbox|motion|note-mode|sidebar-utils|search|properties|chevron-left|minus|collab-identity)-.+\.(js|css)$/;
+const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|RichEditor|CloudAuthView|EmptyState|Checkbox|CreateNoteModal|SearchResults|CommandPalette|QuickNoteSavedModal|OfflineConflictsModal|SplitMarkdownEditor|motion|note-mode|sidebar-utils|search|properties|chevron-left|minus|collab-identity)-.+\.(js|css)$/;
 
 export function buildCloudServiceWorker(outDir = null) {
   const urls = new Set(BASE_CLOUD_SHELL_URLS);
@@ -122,6 +122,27 @@ export function buildCloudServiceWorker(outDir = null) {
     if (existsSync(assetsDir)) {
       for (const name of readdirSync(assetsDir)) {
         if (CORE_CLOUD_ASSET_RE.test(name)) urls.add(`/assets/${name}`);
+      }
+      // Walk static relative ES imports transitively so core views (board, note,
+      // editor) work cold-offline without precaching heavy dynamic chunks
+      // (mermaid, elk, cytoscape, katex, CloudSettings).
+      const visited = new Set();
+      const queue = [...urls].filter((u) => u.startsWith("/assets/") && u.endsWith(".js"));
+      const staticImportRe = /(?:from|(?<![\w$])import)\s*["']\.\/([^"']+\.js)["']/g;
+      while (queue.length > 0) {
+        const rel = queue.pop();
+        if (visited.has(rel)) continue;
+        visited.add(rel);
+        const full = path.join(assetsDir, rel.slice("/assets/".length));
+        if (!existsSync(full)) continue;
+        const src = readFileSync(full, "utf8");
+        for (const match of src.matchAll(staticImportRe)) {
+          const dep = `/assets/${match[1]}`;
+          if (!urls.has(dep) && existsSync(path.join(assetsDir, match[1]))) {
+            urls.add(dep);
+            queue.push(dep);
+          }
+        }
       }
     }
   }
@@ -238,18 +259,29 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname === '/mcp' || url.pathname.startsWith('/oauth/') || url.pathname === '/oauth' || url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/s/') || url.pathname.startsWith('/f/')) return;
 
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
+    event.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      const cached = await cache.match('/cloud.html');
+      const net = fetch(req)
         .then((res) => {
           const ct = String(res.headers.get('content-type') || '').toLowerCase();
           if (res.ok && ct.includes('text/html')) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put('/cloud.html', copy)).catch(() => {});
+            cache.put('/cloud.html', res.clone()).catch(() => {});
           }
           return res;
-        })
-        .catch(() => caches.open(SHELL_CACHE).then((c) => c.match('/cloud.html')).then((cached) => cached || Response.error())),
-    );
+        });
+      if (!cached) {
+        return net.catch(() => Response.error());
+      }
+      // Race the network against a 4s deadline so lie-fi opens the cached shell instead of hanging.
+      let timer = null;
+      const timeout = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(cached), 4000);
+      });
+      return Promise.race([net.catch(() => cached), timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+    })());
     return;
   }
 

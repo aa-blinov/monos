@@ -424,3 +424,70 @@ test('every Cloud adapter request stays inside /api/cloud', async () => {
     restore();
   }
 });
+
+test('offline createNote, openIfExists, in-place draft edit, read overlay, updateNote (keepalive + lie-fi), and listNotes fallback', async () => {
+  const { clearCloudOfflineCache, getPendingOfflineWrite } = await import('../cloud/offline.js');
+  await clearCloudOfflineCache();
+  const originalFetch = globalThis.fetch;
+  let online = true;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!online) throw new TypeError('NetworkError: offline');
+    if (u === `/api/cloud/notes/${UUID}` && (!init.method || init.method === 'GET')) {
+      return jsonResponse(200, { note: DETAIL });
+    }
+    if (u.startsWith('/api/cloud/notes?') && (!init.method || init.method === 'GET')) {
+      return jsonResponse(200, { notes: [SUMMARY], total: 1, limit: 36, offset: 0, hasMore: false });
+    }
+    throw new Error(`unexpected ${init.method || 'GET'} ${u}`);
+  };
+
+  try {
+    const adapter = createCloudAdapter({ capabilities: ALL_CLOUD_CAPABILITIES, userId: 'u-offline' });
+    // Warm cache online.
+    await adapter.listNotes({ limit: 36, offset: 0 });
+    await adapter.readNote({ id: UUID, path: 'notes/Folder/A.md' });
+
+    // Simulate lie-fi (status 0 while navigator.onLine may still be true).
+    online = false;
+    const saved = await adapter.updateNote(
+      { id: UUID, path: 'notes/Folder/A.md', portablePath: 'Folder/A.md', version: 'v1' },
+      { content: '---\ntitle: "A"\n---\n\nEdited on lie-fi', baseVersion: 'v1', keepalive: true },
+    );
+    assert.equal(saved.offlineQueued, true);
+    const queued = await getPendingOfflineWrite('u-offline', UUID);
+    assert.equal(queued.op, 'update');
+    assert.equal(queued.baseVersion, 'v1');
+
+    // Reading cached note overlays pending edit.
+    const overlaid = await adapter.readNote({ id: UUID, path: 'notes/Folder/A.md' });
+    assert.match(overlaid.content, /Edited on lie-fi/);
+
+    // Offline createNoteAt + createNote(openIfExists: true).
+    const draft = await adapter.createNoteAt({ portablePath: 'Work/NewOffline.md', content: '---\ntitle: "NewOffline"\n---\n\nFirst' });
+    assert.equal(draft.offlineDraft, true);
+    assert.equal(draft.offlineQueued, true);
+
+    const daily = await adapter.createNote({ title: '2026-12-20', category: 'Daily', content: 'Today', openIfExists: true });
+    assert.equal(daily.offlineDraft, true);
+    assert.equal(daily.offlineQueued, true);
+
+    // Updating a pending offline create updates it in place (no baseVersion error, no PUT).
+    const updatedDraft = await adapter.updateNote(draft, { content: '---\ntitle: "NewOffline"\n---\n\nSecond', baseVersion: '' });
+    assert.equal(updatedDraft.ref.offlineDraft, true);
+    assert.equal(updatedDraft.offlineQueued, true);
+    const draftQueued = await getPendingOfflineWrite('u-offline', draft.id);
+    assert.equal(draftQueued.op, 'create');
+    assert.match(draftQueued.content, /Second/);
+
+    // Offline listNotes falls back to cached notes + drafts.
+    const list = await adapter.listNotes({ limit: 36, offset: 0 });
+    assert.equal(list.offline, true);
+    assert.ok(list.notes.some((n) => n.id === UUID));
+    assert.ok(list.notes.some((n) => n.id === draft.id));
+    assert.ok(list.notes.some((n) => n.id === daily.id));
+  } finally {
+    globalThis.fetch = originalFetch;
+    await clearCloudOfflineCache();
+  }
+});

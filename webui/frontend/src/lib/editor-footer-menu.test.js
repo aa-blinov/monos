@@ -231,10 +231,11 @@ test('runFooterMenuPick: неизвестное значение только з
 });
 
 test('saveLineIsError: ошибка — всё, кроме «сохраняется»/«сохранено» и пустой', () => {
-  const labels = { saving: 'Saving…', saved: 'Saved' };
+  const labels = { saving: 'Saving…', saved: 'Saved', savedOffline: 'Saved offline' };
   assert.equal(saveLineIsError('', labels), false);
   assert.equal(saveLineIsError('Saving…', labels), false);
   assert.equal(saveLineIsError('Saved', labels), false);
+  assert.equal(saveLineIsError('Saved offline', labels), false);
   assert.equal(saveLineIsError('Failed: 403', labels), true);
 });
 

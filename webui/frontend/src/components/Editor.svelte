@@ -612,7 +612,7 @@
   let saveMessage = '';
   let saveFailed = false;
   // Saving, saved, or a failure; a failure is drawn red so it is not mistaken for progress.
-  $: saveMessageIsError = saveLineIsError(saveMessage, $localizedText.editor);
+  $: saveMessageIsError = saveLineIsError(saveMessage, { ...$localizedText.editor, savedOffline: $localizedText.cloud.offline.savedOffline });
   // A note saves itself, and «saved» used to flash for three seconds and go: a person writing could not tell a written
   // note from an unwritten one. The bar says when the text last reached the file, and says plainly when it has not.
   $: savedClock = (() => {
@@ -686,7 +686,11 @@
     recordSaveFailure: () => saveLifecycle.recordSaveFailure(),
     recordSaveSuccess: () => saveLifecycle.recordSaveSuccess(),
     beginSave: () => { saveFailed = false; saveMessage = $localizedText.editor.saving; },
-    showSaved: () => { saveMessage = $localizedText.editor.saved; },
+    showSaved: (saved) => {
+      saveMessage = saved?.offlineQueued
+        ? $localizedText.cloud.offline.savedOffline
+        : $localizedText.editor.saved;
+    },
     showFailure: (error) => { saveMessage = saveFailureMessage(error); saveFailed = true; },
     stampSaved: (stamp) => { lastSaved = stamp; },
     noteSaved: () => saveLifecycle.noteSaved(),
@@ -1357,6 +1361,25 @@
   $: relatedList = relatedRows(neighborhood, backlinks);
   // The due date has its own button in this bar; counted again under Properties it read as two settings.
   $: customProperties = (fileInfo?.properties || []).filter((property) => !['due', 'monos-favorite'].includes(String(property.key).toLowerCase()));
+
+  onMount(() => {
+    const onOfflineNoteSynced = (event) => {
+      const detail = event?.detail;
+      if (!detail?.localId || !detail?.ref?.id) return;
+      if (loadedRef?.id === detail.localId || currentFile?.id === detail.localId) {
+        loadedRef = detail.ref;
+        if (detail.ref.path) loadedFilePath = detail.ref.path;
+        if (detail.ref.version) diskVersion = detail.ref.version;
+        if (detail.ref.modified && fileInfo) fileInfo = { ...fileInfo, modified: detail.ref.modified };
+        if (typeof window !== 'undefined' && window.location?.pathname === `/notes/${detail.localId}`) {
+          window.history.replaceState({}, '', `/notes/${encodeURIComponent(detail.ref.id)}`);
+        }
+        saveMessage = $localizedText.editor.saved;
+      }
+    };
+    window.addEventListener('monos:offline-note-synced', onOfflineNoteSynced);
+    return () => window.removeEventListener('monos:offline-note-synced', onOfflineNoteSynced);
+  });
 
   function resolveEditorImageSrc(src) {
     return displayImageSrc(visibleFile?.path, src);

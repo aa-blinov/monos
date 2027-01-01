@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching } from '../stores.js';
 import { cloudRuntimeFor, hasCapability } from './vault/runtime.js';
 import { noteKey } from './dashboard.js';
+import { searchCachedNotes } from './cloud/offline.js';
 
 export const SEARCH_PAGE_SIZE = 50;
 let searchRequestId = 0;
@@ -29,16 +30,34 @@ function normalizePage(payload, offset = 0) {
 
 export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset = 0, signal } = {}) {
   const runtime = cloudRuntimeFor('search');
-  const payload = await runtime.adapter.cloudPost('/api/cloud/search', {
-    query,
-    limit,
-    offset,
-  }, signal ? { signal } : {});
-  const page = normalizePage(payload, offset);
-  for (const item of page.results) {
-    if (item?.id && item?.path) runtime.adapter.registerNoteRef({ id: item.id, path: item.path });
+  const searchOffline = async () => {
+    const local = await searchCachedNotes(runtime.user.id, query, { limit, offset });
+    for (const item of local.results) {
+      if (item?.id && item?.path) runtime.adapter.registerNoteRef({ id: item.id, path: item.path });
+    }
+    return local;
+  };
+  if (runtime.user?.id && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return searchOffline();
   }
-  return page;
+  try {
+    const payload = await runtime.adapter.cloudPost('/api/cloud/search', {
+      query,
+      limit,
+      offset,
+    }, signal ? { signal } : {});
+    const page = normalizePage(payload, offset);
+    for (const item of page.results) {
+      if (item?.id && item?.path) runtime.adapter.registerNoteRef({ id: item.id, path: item.path });
+    }
+    return page;
+  } catch (err) {
+    if (err?.aborted || err?.name === 'AbortError') throw err;
+    if (runtime.user?.id && (err?.status === 0 || err?.status === 502 || err?.status === 503 || err?.status === 504)) {
+      return searchOffline();
+    }
+    throw err;
+  }
 }
 
 export function clearSearchResults() {
