@@ -145,11 +145,13 @@ test('flushPending при упавшем сохранении отвечает f
   assert.equal(await lifecycle.flushPending(), false);
 });
 
-test('dispose снимает оба таймера', async () => {
-  const { lifecycle, state } = makeLifecycle();
+test('dispose снимает оба таймера и запрещает повторный запуск после размонтирования', async () => {
+  const { lifecycle, state } = makeLifecycle({ autosaveDelay: 10, savedMessageMs: 10 });
   lifecycle.scheduleAutosave();
   lifecycle.noteSaved();
   lifecycle.dispose();
+  lifecycle.scheduleAutosave(10);
+  lifecycle.noteSaved();
   await tick(60);
   assert.deepEqual(state.saves, []);
   assert.equal(state.cleared, 0);

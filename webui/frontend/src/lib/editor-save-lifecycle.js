@@ -47,6 +47,7 @@ export function createSaveLifecycleController({
   let autosaveTimer = null;
   let savedMessageTimer = null;
   let failureCount = 0;
+  let disposed = false;
 
   const cancelAutosave = () => {
     if (autosaveTimer) {
@@ -65,7 +66,7 @@ export function createSaveLifecycleController({
   return {
     /** Arms the autosave once (repeated calls while armed, saving, clean, or file-less are no-ops). */
     scheduleAutosave(delayOverride = null) {
-      if (!hasPath() || !hasUnsavedChanges() || isSaving()) return;
+      if (disposed || !hasPath() || !hasUnsavedChanges() || isSaving()) return;
       if (autosaveTimer) return;
       const delay = typeof delayOverride === 'number'
         ? delayOverride
@@ -86,6 +87,7 @@ export function createSaveLifecycleController({
     cancelAutosave,
     /** (Re)starts the «saved» message's fade: it clears itself only if it still says «saved». */
     noteSaved() {
+      if (disposed) return;
       failureCount = 0;
       cancelSavedMessageTimer();
       savedMessageTimer = setTimeout(() => {
@@ -96,6 +98,7 @@ export function createSaveLifecycleController({
     cancelSavedMessageTimer,
     /** Both timers, for teardown. */
     dispose() {
+      disposed = true;
       cancelAutosave();
       cancelSavedMessageTimer();
     },
