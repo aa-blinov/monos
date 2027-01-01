@@ -132,12 +132,63 @@ CREATE TABLE IF NOT EXISTS mcp_api_tokens (
   name TEXT NOT NULL,
   token_hash TEXT UNIQUE NOT NULL,
   token_prefix TEXT NOT NULL,
+  scopes TEXT NOT NULL DEFAULT 'mcp:read mcp:write mcp:admin',
   enabled INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
   last_used_at INTEGER,
   revoked_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_mcp_api_tokens_user ON mcp_api_tokens(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  client_id TEXT PRIMARY KEY,
+  client_secret_hash TEXT,
+  client_name TEXT NOT NULL,
+  redirect_uris_json TEXT NOT NULL,
+  grant_types_json TEXT NOT NULL,
+  response_types_json TEXT NOT NULL,
+  token_endpoint_auth_method TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  client_uri TEXT,
+  logo_uri TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  code_challenge_method TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_codes_user ON oauth_codes(user_id);
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  id TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  client_name TEXT NOT NULL,
+  access_token_hash TEXT UNIQUE NOT NULL,
+  refresh_token_hash TEXT UNIQUE,
+  scope TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  access_expires_at INTEGER NOT NULL,
+  refresh_expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  rotated_at INTEGER,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id);
 
 CREATE TABLE IF NOT EXISTS mcp_audit_log (
   id TEXT PRIMARY KEY,
@@ -356,6 +407,7 @@ function runMigrations(db) {
   ensureColumn(db, 'folder_public_shares', 'lang', "TEXT NOT NULL DEFAULT 'ru'");
   ensureColumn(db, 'folder_public_shares', 'custom_domain', 'TEXT');
   ensureColumn(db, 'note_shares', 'lang', "TEXT NOT NULL DEFAULT 'ru'");
+  ensureColumn(db, 'mcp_api_tokens', 'scopes', "TEXT NOT NULL DEFAULT 'mcp:read mcp:write mcp:admin'");
 
   db.exec(`
     UPDATE sessions SET id = lower(hex(randomblob(16))) WHERE id IS NULL OR id = '';

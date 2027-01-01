@@ -291,3 +291,55 @@ test('vault health disclosure lazily loads /api/cloud/notes/maintenance and navi
   await fireEvent.click(screen.getByText('Hub'));
   expect(navEvents).toEqual([{ id: 'n1', path: 'notes/Hub.md', name: 'Hub', isDir: false }]);
 });
+
+test('MCP settings lists/revokes connected OAuth apps and creates scoped named tokens', async () => {
+  let grants = [{
+    grantId: 'g-1',
+    clientId: 'mco_cli_1',
+    clientName: 'Claude Code',
+    scope: 'mcp:read mcp:write',
+    createdAt: 1700000000000,
+    lastUsedAt: null,
+    expiresAt: 1900000000000,
+  }];
+  let tokens = [];
+  const calls = [];
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const u = String(url);
+    const method = init.method || 'GET';
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ url: u, method, body });
+    if (u === '/api/cloud/mcp') return mcpJson({ enabled: true, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    if (u === '/api/cloud/mcp/oauth/grants' && method === 'GET') return mcpJson({ grants });
+    if (u === '/api/cloud/mcp/oauth/grants/g-1' && method === 'DELETE') {
+      grants = [];
+      return mcpJson({ revoked: true });
+    }
+    if (u === '/api/cloud/mcp/tokens' && method === 'GET') return mcpJson({ tokens });
+    if (u === '/api/cloud/mcp/tokens' && method === 'POST') {
+      const rec = { id: 't-1', name: body.name, tokenPrefix: 'mcp_ro123456', scopes: body.scopes.join(' '), createdAt: 1700000000000, lastUsedAt: null };
+      tokens = [rec];
+      return mcpJson({ token: 'mcp_ro123456_secret', record: rec, url: 'https://monos.example/mcp' }, 201);
+    }
+    if (u === '/api/cloud/mcp/audit') return mcpJson({ items: [] });
+    return new Response(null, { status: 204 });
+  });
+
+  render(CloudSettings);
+  await fireEvent.click(await screen.findByTestId('cloud-disclosure-mcp-oauth'));
+  await waitFor(() => expect(screen.getByTestId('cloud-mcp-oauth-grants').textContent).toContain('Claude Code'));
+  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.mcp.oauthRevoke }));
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/cloud/mcp/oauth/grants/g-1' && c.method === 'DELETE')).toBe(true));
+  await waitFor(() => expect(screen.getByTestId('cloud-mcp-oauth-grants').textContent).toContain(uiText.cloud.mcp.oauthEmpty));
+
+  await fireEvent.click(screen.getByTestId('cloud-disclosure-mcp-tokens'));
+  await fireEvent.input(screen.getByTestId('cloud-mcp-token-name'), { target: { value: 'CI Reader' } });
+  await fireEvent.change(document.getElementById('cloud-mcp-token-scope'), { target: { value: 'read' } });
+  await fireEvent.click(screen.getByTestId('cloud-mcp-token-create'));
+  await waitFor(() => {
+    const postCall = calls.find((c) => c.url === '/api/cloud/mcp/tokens' && c.method === 'POST');
+    expect(postCall?.body).toEqual({ name: 'CI Reader', scopes: ['mcp:read'] });
+  });
+  const secretBox = await screen.findByTestId('cloud-mcp-named-secret');
+  expect(secretBox.querySelector('input')?.value).toBe('mcp_ro123456_secret');
+});

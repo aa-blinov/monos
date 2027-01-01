@@ -32,6 +32,8 @@ see [CLOUD-API.md](CLOUD-API.md).
 | GET | `/attachments/thumb` | `vault/routes-attachments.js` |
 | GET | `/attachments/trash` | `vault/routes-attachments.js` |
 | GET | `/audit` | `mcp/routes.js` |
+| GET | `/authorize` | `mcp/oauth.js` |
+| POST | `/authorize` | `mcp/oauth.js` |
 | GET | `/backup/export` | `vault/routes-transfer.js` |
 | POST | `/backup/import` | `vault/routes-transfer.js` |
 | POST | `/backup/import/preview` | `vault/routes-transfer.js` |
@@ -98,6 +100,12 @@ see [CLOUD-API.md](CLOUD-API.md).
 | GET | `/notes/resolve-link` | `vault/routes-notes.js` |
 | GET | `/notes/suggest` | `vault/routes-notes.js` |
 | GET | `/notes/table` | `vault/routes-notes.js` |
+| GET | `/oauth-authorization-server` | `mcp/oauth.js` |
+| GET | `/oauth-protected-resource` | `mcp/oauth.js` |
+| GET | `/oauth-protected-resource/mcp` | `mcp/oauth.js` |
+| GET | `/oauth/grants` | `mcp/routes.js` |
+| DELETE | `/oauth/grants/:grantId` | `mcp/routes.js` |
+| GET | `/openid-configuration` | `mcp/oauth.js` |
 | GET | `/notifications` | `vault/routes-shares.js` |
 | POST | `/notifications/:id/read` | `vault/routes-shares.js` |
 | POST | `/notifications/read-all` | `vault/routes-shares.js` |
@@ -115,6 +123,8 @@ see [CLOUD-API.md](CLOUD-API.md).
 | POST | `/receive/:token` | `vault/inbound-email.js` |
 | POST | `/recovery/confirm` | `auth/routes.js` |
 | POST | `/recovery/request` | `auth/routes.js` |
+| POST | `/register` | `mcp/oauth.js` |
+| POST | `/revoke` | `mcp/oauth.js` |
 | POST | `/rotate` | `vault/inbound-email.js` |
 | GET | `/saved-searches` | `vault/routes-tree.js` |
 | PUT | `/saved-searches` | `vault/routes-tree.js` |
@@ -149,6 +159,7 @@ see [CLOUD-API.md](CLOUD-API.md).
 | GET | `/tasks` | `vault/routes-shares.js` |
 | GET | `/templates` | `vault/routes-tree.js` |
 | PUT | `/templates` | `vault/routes-tree.js` |
+| POST | `/token` | `mcp/oauth.js` |
 | POST | `/token` | `mcp/routes.js` |
 | GET | `/tokens` | `mcp/routes.js` |
 | POST | `/tokens` | `mcp/routes.js` |

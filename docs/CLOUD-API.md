@@ -133,11 +133,19 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET / PUT | `/api/cloud/saved-searches` | array body + Origin on PUT | `200 [ ... ]` |
 | GET / PUT | `/api/cloud/preferences` | object body + Origin on PUT | `200 { ... }` |
 | GET / PUT | `/api/cloud/mcp` | session + verified; `{ enabled }` + Origin on PUT | `200 { enabled, hasToken, tokenPrefix, url, updatedAt }` (one-time `token` on first enable) |
-| GET / POST | `/api/cloud/mcp/tokens` | session + verified; `{ name }` + Origin on POST | `200 { tokens }` / `201 { token, record, url }` |
+| GET / POST | `/api/cloud/mcp/tokens` | session + verified; `{ name, scopes? }` + Origin on POST | `200 { tokens }` / `201 { token, record, url }` |
 | DELETE | `/api/cloud/mcp/tokens/:id` | session + verified + Origin | `200 { revoked }` |
+| GET | `/api/cloud/mcp/oauth/grants` | session + verified | `200 { grants, issuer, resourceUrl, metadataUrl }` |
+| DELETE | `/api/cloud/mcp/oauth/grants/:grantId` | session + verified + Origin | `200 { revoked }` |
 | GET | `/api/cloud/mcp/audit` | session + verified; optional `limit` (1–100) | `200 { items }` |
 | POST | `/api/cloud/mcp/token` | session + verified + Origin | `200 { enabled, hasToken, tokenPrefix, url, updatedAt, token }` |
-| POST | `/mcp` | `Authorization: Bearer mcp_…`; rejects `Origin` (`403 origin`); no cookie | Streamable HTTP JSON / SSE (`200` / `202`) |
+| GET | `/.well-known/oauth-protected-resource` | public + CORS (also `/mcp` suffix) | `200` RFC 9728 metadata |
+| GET | `/.well-known/oauth-authorization-server` | public + CORS (also `/.well-known/openid-configuration`) | `200` RFC 8414 metadata |
+| POST | `/oauth/register` | public + CORS + rate limit (RFC 7591 DCR) | `201` client credentials |
+| GET / POST | `/oauth/authorize` | PKCE S256 + CSRF + session login/consent HTML | `302` code redirect or HTML |
+| POST | `/oauth/token` | public + CORS (`authorization_code` / `refresh_token`) | `200 { access_token, token_type, expires_in, refresh_token, scope }` |
+| POST | `/oauth/revoke` | public + CORS (RFC 7009) | `200 {}` |
+| POST | `/mcp` | `Authorization: Bearer mco_at_…` (OAuth 2.1) or `mcp_…` (PAT); rejects `Origin` (`403 origin`); no cookie | Streamable HTTP JSON / SSE (`200` / `202`) with `WWW-Authenticate` `resource_metadata` on `401` |
 | GET | `/api/cloud/print/note` | query `id` or `path` (HTML-escaped) | `200 text/html` |
 | GET | `/api/cloud/print/tree` | query `path` (HTML-escaped) | `200 text/html` |
 | POST | `/api/cloud/print/bundle` | `{ ids, path }` + Origin (HTML-escaped) | `200 text/html` |

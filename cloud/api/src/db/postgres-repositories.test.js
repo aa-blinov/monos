@@ -13,6 +13,7 @@ async function resetDb(client) {
   await client.pool.query(`
     TRUNCATE TABLE
       users, codes, sessions, mcp_tokens, mcp_api_tokens, mcp_audit_log,
+      oauth_clients, oauth_codes, oauth_tokens,
       vaults, notes, note_versions, trashed_notes, folders, folder_configs,
       attachments, attachment_trash, note_index, vault_kv, app_kv,
       push_subscriptions, sent_reminders, note_shares, folder_shares,
@@ -57,14 +58,26 @@ test('drizzle postgres repositories enforce constraints, CAS, Cyrillic pg_trgm s
   assert.equal((await authRepo.findSession({ tokenHash: 'sess-1', now })).userId, owner.id);
   assert.equal((await authRepo.listUserSessions(owner.id, now)).length, 1);
 
-  // Recovery revokes sessions and disables MCP tokens atomically.
-  const tok = await authRepo.createMcpToken({ userId: owner.id, name: 'CLI', tokenHash: 'mcp-h1', tokenPrefix: 'mcp_1', now });
-  assert.equal((await authRepo.findUserByMcpTokenHash('mcp-h1')).mcp.tokenId, tok.id);
+  // Recovery revokes sessions and disables MCP tokens and OAuth grants atomically.
+  await authRepo.createMcpToken({ userId: owner.id, name: 'CLI', tokenHash: 'mcp-h1', tokenPrefix: 'mcp_1', scopes: 'mcp:read', now });
+  assert.equal((await authRepo.findUserByMcpTokenHash('mcp-h1')).mcp.scopes, 'mcp:read');
+  await authRepo.createOAuthClient({
+    clientId: 'pg-cli', clientName: 'Claude', redirectUris: ['https://claude.ai/cb'],
+    grantTypes: ['authorization_code', 'refresh_token'], responseTypes: ['code'],
+    tokenEndpointAuthMethod: 'none', scope: 'mcp:read mcp:write', now,
+  });
+  await authRepo.createOAuthToken({
+    id: randomUUID(), grantId: 'pg-grant-1', userId: owner.id, clientId: 'pg-cli', clientName: 'Claude',
+    accessTokenHash: 'pg-at-1', refreshTokenHash: 'pg-rt-1', scope: 'mcp:read mcp:write', resource: 'https://monos.test/mcp',
+    accessExpiresAt: now + 3_600_000, refreshExpiresAt: now + 86_400_000, now,
+  });
+  assert.equal((await authRepo.findOAuthAccessToken({ tokenHash: 'pg-at-1', now })).token.grantId, 'pg-grant-1');
   await authRepo.createCode({ purpose: 'recovery', email: owner.email, userId: owner.id, codeHash: 'r1', expiresAt: now + 60_000 });
   const resetUser = await authRepo.resetPasswordAndRevokeAccess({ codeHash: 'r1', passwordHash: 'h-new', now: now + 1000 });
   assert.equal(resetUser.passwordHash, 'h-new');
   assert.equal(await authRepo.findSession({ tokenHash: 'sess-1', now: now + 1000 }), null);
   assert.equal((await authRepo.findUserByMcpTokenHash('mcp-h1')).mcp.enabled, false);
+  assert.equal(await authRepo.findOAuthAccessToken({ tokenHash: 'pg-at-1', now: now + 1000 }), null);
 
   // Vault ensure + note insert + CAS race.
   const [v1, v2] = await Promise.all([

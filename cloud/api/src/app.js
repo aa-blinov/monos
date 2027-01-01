@@ -12,6 +12,7 @@ import { createVaultEventBus, runWithEventClientId } from './vault/events.js';
 import { createAsrRouter } from './asr/routes.js';
 import { createAsrModelsService } from './asr/service.js';
 import { createMcpManagementRouter } from './mcp/routes.js';
+import { createMcpOAuthRouter, createMcpWellKnownRouter } from './mcp/oauth.js';
 import { createCloudMcpMiddleware } from './mcp/runtime.js';
 import { createCloudClipRouter } from './vault/clip.js';
 import { createCustomDomainMiddleware, createPublicShareRouter } from './vault/share.js';
@@ -133,6 +134,8 @@ export function createApp(args) {
   // - parity JSON surfaces accept up to 2mb
   // - auth and unknown API routes retain the strict 10kb limit
   app.use('/mcp', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
+  app.use('/oauth', express.urlencoded({ extended: false, limit: '32kb' }));
+  app.use('/oauth', express.json({ limit: '32kb' }));
   app.use('/api/cloud/clip', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
   app.use('/api/cloud/inbound-email', express.json({ limit: NOTE_JSON_BODY_LIMIT }));
   app.use('/api/cloud/attachments', express.json({ limit: PARITY_JSON_BODY_LIMIT }));
@@ -233,10 +236,22 @@ export function createApp(args) {
   app.locals.runGarbageCollection = () => vaultService.runGarbageCollection();
   app.locals.checkDueReminders = () => vaultService.checkDueReminders();
 
+  const mcpWellKnownRouter = createMcpWellKnownRouter({ config });
+  app.use('/.well-known', mcpWellKnownRouter);
+
+  const mcpOAuthRouter = createMcpOAuthRouter({
+    repo,
+    authService: service,
+    config,
+    rateLimitStore: app.locals.rateLimitStore,
+    clock,
+  });
+  app.use('/oauth', mcpOAuthRouter);
+
   const mcpManagementRouter = createMcpManagementRouter({ repo, config, clock });
   app.use('/api/cloud/mcp', mcpManagementRouter);
 
-  const mcpRuntime = createCloudMcpMiddleware({ repo, vaultService });
+  const mcpRuntime = createCloudMcpMiddleware({ repo, vaultService, config, clock });
   app.all('/mcp', mcpRuntime.middleware);
   app.locals.closeMcp = mcpRuntime.close;
 
@@ -293,7 +308,7 @@ export function createApp(args) {
           }
         },
       }));
-      app.get(/^\/(?!(?:api|mcp|s)(?:\/|$)).*/, (req, res) => {
+      app.get(/^\/(?!(?:api|mcp|s|oauth|\.well-known)(?:\/|$)).*/, (req, res) => {
         sendPrecompressedFile(req, res, cloudHtmlPath, {
           contentType: 'text/html; charset=utf-8',
           cacheControl: 'no-cache',

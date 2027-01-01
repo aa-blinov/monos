@@ -6,9 +6,13 @@ import { hashCode } from '../auth/codes.js';
 import { requireOrigin, requireSession, requireVerified } from '../auth/middleware.js';
 import { readValidClock } from '../auth/time.js';
 import { asyncRoute } from '../http/route-helpers.js';
+import { DEFAULT_MCP_SCOPE, canonicalOrigin, mcpResourceUrl, normalizeScopeString } from './oauth.js';
 
 const toggleBody = z.object({ enabled: z.boolean() }).strict();
-const createTokenBody = z.object({ name: z.string().trim().min(1).max(80) }).strict();
+const createTokenBody = z.object({
+  name: z.string().trim().min(1).max(80),
+  scopes: z.array(z.enum(['mcp:read', 'mcp:write', 'mcp:admin'])).min(1).optional(),
+}).strict();
 
 function generateMcpToken() {
   const token = `mcp_${randomBytes(32).toString('base64url')}`;
@@ -156,11 +160,13 @@ export function createMcpManagementRouter({ repo, config, clock = () => Date.now
         throw new CloudError(400, 'invalid_request', 'Invalid token name');
       }
       const fresh = generateMcpToken();
+      const scopes = parsed.data.scopes ? normalizeScopeString(parsed.data.scopes.join(' ')) : DEFAULT_MCP_SCOPE;
       const record = await repo.createMcpToken({
         userId: req.auth.user.id,
         name: parsed.data.name,
         tokenHash: fresh.tokenHash,
         tokenPrefix: fresh.tokenPrefix,
+        scopes,
         now: readNow(),
       });
       res.status(201).json({ token: fresh.token, record, url: mcpEndpointUrl(req, config) });
@@ -190,6 +196,40 @@ export function createMcpManagementRouter({ repo, config, clock = () => Date.now
       const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
       const items = typeof repo?.listMcpAudit === 'function' ? await repo.listMcpAudit({ userId: req.auth.user.id, limit }) : [];
       res.json({ items });
+    }),
+  );
+
+  router.get(
+    '/oauth/grants',
+    session,
+    verified,
+    asyncRoute(async (req, res) => {
+      const issuer = canonicalOrigin(req, config);
+      const resourceUrl = mcpResourceUrl(req, config);
+      const grants = typeof repo?.listOAuthGrants === 'function'
+        ? await repo.listOAuthGrants(req.auth.user.id, readNow())
+        : [];
+      res.json({
+        grants,
+        issuer,
+        resourceUrl,
+        metadataUrl: `${issuer}/.well-known/oauth-protected-resource/mcp`,
+      });
+    }),
+  );
+
+  router.delete(
+    '/oauth/grants/:grantId',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      if (typeof repo?.revokeOAuthGrant !== 'function') {
+        throw new CloudError(500, 'oauth_unavailable', 'OAuth grant storage is unavailable');
+      }
+      const ok = await repo.revokeOAuthGrant({ userId: req.auth.user.id, grantId: req.params.grantId, now: readNow() });
+      if (!ok) throw new CloudError(404, 'not_found', 'OAuth grant not found');
+      res.json({ revoked: true });
     }),
   );
 

@@ -35,6 +35,35 @@ export function createMemoryAuthRepository() {
   const mcpByUserId = new Map();
   const mcpApiTokensById = new Map();
   const mcpAuditByUserId = new Map();
+  const oauthClientsById = new Map();
+  const oauthCodesByHash = new Map();
+  const oauthTokensById = new Map();
+  const DEFAULT_MCP_SCOPES = 'mcp:read mcp:write mcp:admin';
+
+  function revokeUserOAuth(userId, now) {
+    for (const tok of oauthTokensById.values()) {
+      if (tok.userId === userId && tok.revokedAt === null) tok.revokedAt = now;
+    }
+    for (const code of oauthCodesByHash.values()) {
+      if (code.userId === userId && code.usedAt === null) code.usedAt = now;
+    }
+  }
+
+  function revokeGrantTokens(grantId, now) {
+    let count = 0;
+    for (const tok of oauthTokensById.values()) {
+      if (tok.grantId === grantId && tok.revokedAt === null) {
+        tok.revokedAt = now;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function publicOAuthToken(tok) {
+    const { accessTokenHash: _a, refreshTokenHash: _r, ...pub } = tok;
+    return { ...pub };
+  }
 
   function countOwners() {
     let count = 0;
@@ -250,6 +279,7 @@ export function createMemoryAuthRepository() {
         for (const tok of mcpApiTokensById.values()) {
           if (tok.userId === userId) tok.enabled = false;
         }
+        revokeUserOAuth(userId, now);
       }
       return { id: user.id, email: user.email, role: user.role, verifiedAt: user.verifiedAt, createdAt: meta.createdAt, disabledAt: meta.disabledAt };
     },
@@ -326,6 +356,7 @@ export function createMemoryAuthRepository() {
       for (const tok of mcpApiTokensById.values()) {
         if (tok.userId === user.id) tok.enabled = false;
       }
+      revokeUserOAuth(user.id, now);
       return { ...user };
     },
 
@@ -430,6 +461,7 @@ export function createMemoryAuthRepository() {
             tokenId: tok.id,
             tokenName: tok.name,
             tokenPrefix: tok.tokenPrefix,
+            scopes: tok.scopes || DEFAULT_MCP_SCOPES,
             createdAt: tok.createdAt,
             updatedAt: tok.lastUsedAt ?? tok.createdAt,
           },
@@ -447,6 +479,7 @@ export function createMemoryAuthRepository() {
             tokenId: null,
             tokenName: 'Default',
             tokenPrefix: mcp.tokenPrefix,
+            scopes: DEFAULT_MCP_SCOPES,
             createdAt: mcp.createdAt,
             updatedAt: mcp.updatedAt,
           },
@@ -459,13 +492,14 @@ export function createMemoryAuthRepository() {
       return [...mcpApiTokensById.values()]
         .filter((t) => t.userId === userId && t.revokedAt === null)
         .sort((a, b) => b.createdAt - a.createdAt)
-        .map(({ tokenHash: _hash, ...pub }) => ({ ...pub }));
+        .map(({ tokenHash: _hash, revokedAt: _r, ...pub }) => ({ ...pub, scopes: pub.scopes || DEFAULT_MCP_SCOPES }));
     },
 
-    createMcpToken({ userId, name, tokenHash, tokenPrefix, now }) {
+    createMcpToken({ userId, name, tokenHash, tokenPrefix, scopes = DEFAULT_MCP_SCOPES, now }) {
       assertEpoch(now, 'now');
       const id = randomUUID();
-      const rec = { id, userId, name: String(name || 'Token').slice(0, 80), tokenHash, tokenPrefix, enabled: true, createdAt: now, lastUsedAt: null, revokedAt: null };
+      const safeScopes = String(scopes || DEFAULT_MCP_SCOPES).trim() || DEFAULT_MCP_SCOPES;
+      const rec = { id, userId, name: String(name || 'Token').slice(0, 80), tokenHash, tokenPrefix, scopes: safeScopes, enabled: true, createdAt: now, lastUsedAt: null, revokedAt: null };
       mcpApiTokensById.set(id, rec);
       const { tokenHash: _hash, revokedAt: _r, ...pub } = rec;
       return { ...pub };
@@ -498,6 +532,245 @@ export function createMemoryAuthRepository() {
     listMcpAudit({ userId, limit = 50 }) {
       const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
       return (mcpAuditByUserId.get(userId) || []).slice(0, safeLimit).map((item) => ({ ...item }));
+    },
+
+    createOAuthClient({
+      clientId,
+      clientSecretHash = null,
+      clientName,
+      redirectUris,
+      grantTypes,
+      responseTypes,
+      tokenEndpointAuthMethod,
+      scope,
+      clientUri = null,
+      logoUri = null,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      const rec = {
+        clientId,
+        clientSecretHash: clientSecretHash ?? null,
+        clientName: String(clientName || 'MCP Client').slice(0, 120),
+        redirectUris: [...(redirectUris || [])],
+        grantTypes: [...(grantTypes || ['authorization_code', 'refresh_token'])],
+        responseTypes: [...(responseTypes || ['code'])],
+        tokenEndpointAuthMethod: String(tokenEndpointAuthMethod || 'none'),
+        scope: String(scope || DEFAULT_MCP_SCOPES),
+        clientUri: clientUri ?? null,
+        logoUri: logoUri ?? null,
+        createdAt: now,
+      };
+      oauthClientsById.set(clientId, rec);
+      return { ...rec, redirectUris: [...rec.redirectUris], grantTypes: [...rec.grantTypes], responseTypes: [...rec.responseTypes] };
+    },
+
+    findOAuthClient(clientId) {
+      if (typeof clientId !== 'string' || !clientId) return null;
+      const rec = oauthClientsById.get(clientId);
+      if (!rec) return null;
+      return { ...rec, redirectUris: [...rec.redirectUris], grantTypes: [...rec.grantTypes], responseTypes: [...rec.responseTypes] };
+    },
+
+    createOAuthCode({
+      codeHash,
+      grantId,
+      clientId,
+      userId,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod,
+      scope,
+      resource = '',
+      expiresAt,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(expiresAt, 'expiresAt');
+      const rec = {
+        codeHash,
+        grantId,
+        clientId,
+        userId,
+        redirectUri,
+        codeChallenge,
+        codeChallengeMethod,
+        scope,
+        resource: String(resource || ''),
+        expiresAt,
+        usedAt: null,
+        createdAt: now,
+      };
+      oauthCodesByHash.set(codeHash, rec);
+      return { ...rec };
+    },
+
+    consumeOAuthCode({ codeHash, now }) {
+      assertEpoch(now, 'now');
+      const rec = oauthCodesByHash.get(codeHash);
+      if (!rec) return { status: 'missing' };
+      if (rec.usedAt !== null) {
+        revokeGrantTokens(rec.grantId, now);
+        return { status: 'replayed', grantId: rec.grantId };
+      }
+      const expiresAt = validStoredExpiry(rec);
+      if (expiresAt === null || expiresAt <= now) {
+        rec.usedAt = now;
+        return { status: 'expired' };
+      }
+      rec.usedAt = now;
+      return { status: 'ok', code: { ...rec } };
+    },
+
+    createOAuthToken({
+      id,
+      grantId,
+      userId,
+      clientId,
+      clientName,
+      accessTokenHash,
+      refreshTokenHash = null,
+      scope,
+      resource = '',
+      accessExpiresAt,
+      refreshExpiresAt = null,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(accessExpiresAt, 'accessExpiresAt');
+      if (refreshExpiresAt !== null) assertEpoch(refreshExpiresAt, 'refreshExpiresAt');
+      const rec = {
+        id,
+        grantId,
+        userId,
+        clientId,
+        clientName: String(clientName || 'MCP Client').slice(0, 120),
+        accessTokenHash,
+        refreshTokenHash: refreshTokenHash ?? null,
+        scope,
+        resource: String(resource || ''),
+        accessExpiresAt,
+        refreshExpiresAt: refreshExpiresAt ?? null,
+        createdAt: now,
+        lastUsedAt: null,
+        rotatedAt: null,
+        revokedAt: null,
+      };
+      oauthTokensById.set(id, rec);
+      return publicOAuthToken(rec);
+    },
+
+    findOAuthAccessToken({ tokenHash, now }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return null;
+      for (const rec of oauthTokensById.values()) {
+        if (rec.accessTokenHash !== tokenHash) continue;
+        if (rec.revokedAt !== null || rec.rotatedAt !== null) return null;
+        const expiresAt = validStoredExpiry({ expiresAt: rec.accessExpiresAt });
+        if (expiresAt === null || expiresAt <= now) return null;
+        const user = usersById.get(rec.userId);
+        if (!user) return null;
+        return {
+          user: { ...user },
+          disabled: Boolean(userMetaById.get(user.id)?.disabledAt != null),
+          token: publicOAuthToken(rec),
+        };
+      }
+      return null;
+    },
+
+    touchOAuthToken({ tokenId, now }) {
+      if (!tokenId) return;
+      assertEpoch(now, 'now');
+      const rec = oauthTokensById.get(tokenId);
+      if (rec) rec.lastUsedAt = now;
+    },
+
+    rotateOAuthRefreshToken({
+      refreshTokenHash,
+      nextId,
+      nextAccessTokenHash,
+      nextRefreshTokenHash,
+      nextScope = null,
+      nextAccessExpiresAt,
+      nextRefreshExpiresAt,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(nextAccessExpiresAt, 'nextAccessExpiresAt');
+      if (nextRefreshExpiresAt !== null) assertEpoch(nextRefreshExpiresAt, 'nextRefreshExpiresAt');
+      let found = null;
+      for (const rec of oauthTokensById.values()) {
+        if (rec.refreshTokenHash === refreshTokenHash) { found = rec; break; }
+      }
+      if (!found) return { status: 'missing' };
+      if (found.revokedAt !== null) return { status: 'revoked' };
+      if (found.rotatedAt !== null) {
+        revokeGrantTokens(found.grantId, now);
+        return { status: 'reused', grantId: found.grantId };
+      }
+      if (found.refreshExpiresAt !== null && found.refreshExpiresAt <= now) return { status: 'expired' };
+      found.rotatedAt = now;
+      const nextRec = {
+        id: nextId,
+        grantId: found.grantId,
+        userId: found.userId,
+        clientId: found.clientId,
+        clientName: found.clientName,
+        accessTokenHash: nextAccessTokenHash,
+        refreshTokenHash: nextRefreshTokenHash,
+        scope: nextScope || found.scope,
+        resource: found.resource,
+        accessExpiresAt: nextAccessExpiresAt,
+        refreshExpiresAt: nextRefreshExpiresAt ?? null,
+        createdAt: now,
+        lastUsedAt: null,
+        rotatedAt: null,
+        revokedAt: null,
+      };
+      oauthTokensById.set(nextId, nextRec);
+      return { status: 'ok', token: publicOAuthToken(nextRec), previous: publicOAuthToken(found) };
+    },
+
+    revokeOAuthTokenByHash({ tokenHash, clientId = null, now }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return false;
+      for (const rec of oauthTokensById.values()) {
+        if (rec.accessTokenHash === tokenHash || rec.refreshTokenHash === tokenHash) {
+          if (clientId && rec.clientId !== clientId) return false;
+          return revokeGrantTokens(rec.grantId, now) > 0;
+        }
+      }
+      return false;
+    },
+
+    listOAuthGrants(userId, now) {
+      assertEpoch(now, 'now');
+      return [...oauthTokensById.values()]
+        .filter((r) => r.userId === userId && r.revokedAt === null && r.rotatedAt === null)
+        .filter((r) => (r.refreshExpiresAt !== null ? r.refreshExpiresAt > now : r.accessExpiresAt > now))
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((r) => ({
+          grantId: r.grantId,
+          clientId: r.clientId,
+          clientName: r.clientName,
+          scope: r.scope,
+          createdAt: r.createdAt,
+          lastUsedAt: r.lastUsedAt ?? null,
+          expiresAt: r.refreshExpiresAt ?? r.accessExpiresAt,
+        }));
+    },
+
+    revokeOAuthGrant({ userId, grantId, now }) {
+      assertEpoch(now, 'now');
+      let count = 0;
+      for (const tok of oauthTokensById.values()) {
+        if (tok.userId === userId && tok.grantId === grantId && tok.revokedAt === null) {
+          tok.revokedAt = now;
+          count += 1;
+        }
+      }
+      return count > 0;
     },
   };
 }

@@ -119,13 +119,18 @@
   let confirmingMcpRenew = false;
   let mcpTokens = Array.isArray(cachedSettings.mcpTokens) ? cachedSettings.mcpTokens : [];
   let mcpNewTokenName = '';
+  let mcpNewTokenScope = 'full';
   let mcpNewTokenSecret = '';
   let mcpTokenBusy = false;
+  let mcpOAuthGrants = Array.isArray(cachedSettings.mcpOAuthGrants) ? cachedSettings.mcpOAuthGrants : [];
+  let mcpOAuthError = '';
+  let mcpOAuthBusy = false;
   let mcpAudit = Array.isArray(cachedSettings.mcpAudit) ? cachedSettings.mcpAudit : [];
   let mcpAuditLoading = false;
   let mcpTokensError = '';
   let mcpAuditError = '';
   let mcpSnippetOpen = false;
+  let mcpOAuthOpen = false;
   let mcpTokensOpen = false;
   let mcpAuditOpen = false;
   let passwordOpen = false;
@@ -156,6 +161,7 @@
     setViewCache('cloud-settings', {
       mcp,
       mcpTokens,
+      mcpOAuthGrants,
       mcpAudit,
       sessions,
       adminUsers,
@@ -177,16 +183,23 @@
     { id: 'cloud-settings-account', label: $localizedText.cloud.settings.sections.account },
   ];
 
+  $: mcpUrlResolved = mcp.url || (typeof window !== 'undefined' ? `${window.location.origin}/mcp` : '');
+  $: mcpOAuthSnippet = `# Claude Code (OAuth 2.1)\nclaude mcp add --transport http monos ${mcpUrlResolved}\n\n# Codex CLI (OAuth 2.1)\ncodex mcp add monos --url ${mcpUrlResolved}`;
   $: mcpSnippet = JSON.stringify({
     mcpServers: {
       'monos-cloud': {
-        url: mcp.url || (typeof window !== 'undefined' ? `${window.location.origin}/mcp` : ''),
+        url: mcpUrlResolved,
         headers: {
           Authorization: `Bearer ${mcpIssuedToken || '<YOUR_MCP_TOKEN>'}`,
         },
       },
     },
   }, null, 2);
+  $: mcpScopeOptions = [
+    { value: 'full', label: $localizedText.cloud.mcp.scopeFull },
+    { value: 'write', label: $localizedText.cloud.mcp.scopeWrite },
+    { value: 'read', label: $localizedText.cloud.mcp.scopeRead },
+  ];
 
   $: themeModeChoices = [
     { value: 'system', label: $localizedText.settings.themeModeSystem },
@@ -952,24 +965,56 @@
     }
   }
 
+  function scopesForPreset(preset) {
+    if (preset === 'read') return ['mcp:read'];
+    if (preset === 'write') return ['mcp:read', 'mcp:write'];
+    return ['mcp:read', 'mcp:write', 'mcp:admin'];
+  }
+
+  function formatScopeLabel(scopeStr) {
+    const s = String(scopeStr || '');
+    if (s.includes('mcp:admin')) return $localizedText.cloud.mcp.scopeFull;
+    if (s.includes('mcp:write')) return $localizedText.cloud.mcp.scopeWrite;
+    return $localizedText.cloud.mcp.scopeRead;
+  }
+
   async function loadMcpTokensAndAudit() {
     mcpAuditLoading = true;
     mcpTokensError = '';
     mcpAuditError = '';
+    mcpOAuthError = '';
     try {
       const runtime = getVaultRuntime();
       if (runtime.mode !== 'cloud') return;
-      const [tokRes, audRes] = await Promise.allSettled([
+      const [tokRes, audRes, oauthRes] = await Promise.allSettled([
         runtime.adapter.cloudGet('/api/cloud/mcp/tokens'),
         runtime.adapter.cloudGet('/api/cloud/mcp/audit'),
+        runtime.adapter.cloudGet('/api/cloud/mcp/oauth/grants'),
       ]);
       if (tokRes.status === 'fulfilled' && tokRes.value?.tokens) mcpTokens = tokRes.value.tokens;
       else if (tokRes.status === 'rejected') mcpTokensError = cloudErrorText(tokRes.reason, $localizedText) || $localizedText.cloud.mcp.loadFailed;
       if (audRes.status === 'fulfilled' && audRes.value?.items) mcpAudit = audRes.value.items;
       else if (audRes.status === 'rejected') mcpAuditError = cloudErrorText(audRes.reason, $localizedText) || $localizedText.cloud.mcp.loadFailed;
+      if (oauthRes.status === 'fulfilled' && Array.isArray(oauthRes.value?.grants)) mcpOAuthGrants = oauthRes.value.grants;
+      else if (oauthRes.status === 'rejected') mcpOAuthError = cloudErrorText(oauthRes.reason, $localizedText) || $localizedText.cloud.mcp.oauthLoadFailed;
       persistSettingsCache();
     } finally {
       mcpAuditLoading = false;
+    }
+  }
+
+  async function handleRevokeOAuthGrant(grantId) {
+    if (mcpOAuthBusy) return;
+    mcpOAuthBusy = true;
+    mcpOAuthError = '';
+    try {
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudDel(`/api/cloud/mcp/oauth/grants/${encodeURIComponent(grantId)}`);
+      await loadMcpTokensAndAudit();
+    } catch (err) {
+      mcpOAuthError = cloudErrorText(err, $localizedText) || $localizedText.cloud.mcp.saveFailed;
+    } finally {
+      mcpOAuthBusy = false;
     }
   }
 
@@ -981,7 +1026,10 @@
     mcpNewTokenSecret = '';
     try {
       const runtime = getVaultRuntime();
-      const data = await runtime.adapter.cloudPost('/api/cloud/mcp/tokens', { name });
+      const data = await runtime.adapter.cloudPost('/api/cloud/mcp/tokens', {
+        name,
+        scopes: scopesForPreset(mcpNewTokenScope),
+      });
       mcpNewTokenName = '';
       mcpNewTokenSecret = data?.token || '';
       await loadMcpTokensAndAudit();
@@ -1515,6 +1563,7 @@
             <div class="space-y-1">
               <h2 class="text-sm font-semibold text-ink">{$localizedText.cloud.mcp.title}</h2>
               <p class="text-xs text-ink-soft">{$localizedText.cloud.mcp.hint}</p>
+              <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.oauthModeHint}</p>
             </div>
             <div role="note" class="flex items-start gap-2.5 text-xs leading-relaxed text-ink-soft">
               <ShieldAlert size="16" strokeWidth="1.7" class="mt-0.5 shrink-0 text-ink-faint" aria-hidden="true" />
@@ -1594,13 +1643,25 @@
                     title={$localizedText.cloud.mcp.snippetLabel}
                     titleClass="text-xs font-medium text-ink-soft"
                   >
-                      <div class="space-y-2 pb-1 pt-2">
-                        <div class="flex justify-end">
-                          <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
-                            {mcpCopied === 'snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                          </Button>
+                      <div class="space-y-3 pb-1 pt-2">
+                        <div class="space-y-1.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetOAuthLabel}</span>
+                            <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpOAuthSnippet, 'oauth-snippet')}>
+                              {mcpCopied === 'oauth-snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                            </Button>
+                          </div>
+                          <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpOAuthSnippet}</pre>
                         </div>
-                        <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
+                        <div class="space-y-1.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetTokenLabel}</span>
+                            <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
+                              {mcpCopied === 'snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                            </Button>
+                          </div>
+                          <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
+                        </div>
                       </div>
                   </SettingsDisclosure>
 
@@ -1617,6 +1678,51 @@
               {/if}
 
           <SettingsDisclosure
+            bind:open={mcpOAuthOpen}
+            bleed={true}
+            testid="cloud-disclosure-mcp-oauth"
+            title={$localizedText.cloud.mcp.oauthTitle}
+            hint={$localizedText.cloud.mcp.oauthHint}
+            count={mcpOAuthGrants.length}
+          >
+              <div class="space-y-3 pb-2 pt-3" data-testid="cloud-mcp-oauth-grants">
+                {#if mcpOAuthError}
+                  <div class="space-y-2">
+                    <Notice tone="danger">{mcpOAuthError}</Notice>
+                    <div class="flex justify-end">
+                      <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={() => void loadMcpTokensAndAudit()}>{$localizedText.cloud.retry}</Button>
+                    </div>
+                  </div>
+                {:else if mcpAuditLoading && mcpOAuthGrants.length === 0}
+                  <div class="flex justify-center py-2"><Spinner size="sm" /></div>
+                {:else if mcpOAuthGrants.length === 0}
+                  <p class="text-xs text-ink-faint">{$localizedText.cloud.mcp.oauthEmpty}</p>
+                {:else}
+                  <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)]">
+                    {#each mcpOAuthGrants as grant (grant.grantId)}
+                      <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                        <div class="min-w-0 space-y-0.5">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="truncate font-semibold text-ink">{grant.clientName}</span>
+                            <Badge tone="neutral">{formatScopeLabel(grant.scope)}</Badge>
+                          </div>
+                          <div class="text-ink-faint">
+                            <span>{grant.lastUsedAt ? $localizedText.cloud.mcp.tokenLastUsed(formatMoment(grant.lastUsedAt)) : $localizedText.cloud.mcp.oauthConnected(formatMoment(grant.createdAt))}</span>
+                          </div>
+                        </div>
+                        <div class="ml-auto shrink-0">
+                          <Button variant="quiet" size="sm" disabled={mcpOAuthBusy} on:click={() => handleRevokeOAuthGrant(grant.grantId)}>
+                            {$localizedText.cloud.mcp.oauthRevoke}
+                          </Button>
+                        </div>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
+          </SettingsDisclosure>
+
+          <SettingsDisclosure
             bind:open={mcpTokensOpen}
             bleed={true}
             testid="cloud-disclosure-mcp-tokens"
@@ -1626,7 +1732,7 @@
           >
               <div class="space-y-3 pb-2 pt-3" data-testid="cloud-mcp-named-tokens">
                 <form class="flex flex-wrap items-end justify-end gap-2" on:submit|preventDefault={handleCreateNamedToken}>
-                  <div class="min-w-48 flex-1">
+                  <div class="min-w-44 flex-1">
                     <TextField
                       id="cloud-mcp-token-name"
                       variant="boxed"
@@ -1636,6 +1742,18 @@
                       bind:value={mcpNewTokenName}
                       disabled={mcpTokenBusy}
                       data-testid="cloud-mcp-token-name"
+                    />
+                  </div>
+                  <div class="w-56">
+                    <SelectField
+                      id="cloud-mcp-token-scope"
+                      variant="boxed"
+                      size="sm"
+                      label={$localizedText.cloud.mcp.scopeLabel}
+                      options={mcpScopeOptions}
+                      value={mcpNewTokenScope}
+                      disabled={mcpTokenBusy}
+                      on:change={(e) => { mcpNewTokenScope = e.detail?.value ?? e.target?.value ?? 'full'; }}
                     />
                   </div>
                   <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" type="submit" disabled={mcpTokenBusy || !mcpNewTokenName.trim()} loading={mcpTokenBusy} data-testid="cloud-mcp-token-create">
@@ -1668,16 +1786,21 @@
                   <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)]">
                     {#each mcpTokens as tok (tok.id)}
                       <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                        <div class="min-w-0">
-                          <div class="truncate font-semibold text-ink">{tok.name}</div>
+                        <div class="min-w-0 space-y-0.5">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="truncate font-semibold text-ink">{tok.name}</span>
+                            <Badge tone="neutral">{formatScopeLabel(tok.scopes)}</Badge>
+                          </div>
                           <div class="text-ink-faint">
                             <span class="font-mono">{tok.tokenPrefix}••••</span>
                             <span class="ml-2">{tok.lastUsedAt ? $localizedText.cloud.mcp.tokenLastUsed(formatMoment(tok.lastUsedAt)) : $localizedText.cloud.mcp.tokenNeverUsed}</span>
                           </div>
                         </div>
-                        <Button variant="quiet" size="sm" disabled={mcpTokenBusy} on:click={() => handleRevokeNamedToken(tok.id)}>
-                          {$localizedText.cloud.mcp.revokeToken}
-                        </Button>
+                        <div class="ml-auto shrink-0">
+                          <Button variant="quiet" size="sm" disabled={mcpTokenBusy} on:click={() => handleRevokeNamedToken(tok.id)}>
+                            {$localizedText.cloud.mcp.revokeToken}
+                          </Button>
+                        </div>
                       </li>
                     {/each}
                   </ul>

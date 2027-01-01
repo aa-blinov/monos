@@ -84,12 +84,71 @@ export const mcpApiTokens = pgTable(
     name: text('name').notNull(),
     tokenHash: text('token_hash').notNull().unique(),
     tokenPrefix: text('token_prefix').notNull(),
+    scopes: text('scopes').notNull().default('mcp:read mcp:write mcp:admin'),
     enabled: boolean('enabled').notNull().default(true),
     createdAt: epochMs('created_at').notNull(),
     lastUsedAt: epochMs('last_used_at'),
     revokedAt: epochMs('revoked_at'),
   },
   (table) => [index('idx_mcp_api_tokens_user').on(table.userId, table.createdAt)],
+);
+
+export const oauthClients = pgTable('oauth_clients', {
+  clientId: text('client_id').primaryKey(),
+  clientSecretHash: text('client_secret_hash'),
+  clientName: text('client_name').notNull(),
+  redirectUrisJson: text('redirect_uris_json').notNull(),
+  grantTypesJson: text('grant_types_json').notNull(),
+  responseTypesJson: text('response_types_json').notNull(),
+  tokenEndpointAuthMethod: text('token_endpoint_auth_method').notNull(),
+  scope: text('scope').notNull(),
+  clientUri: text('client_uri'),
+  logoUri: text('logo_uri'),
+  createdAt: epochMs('created_at').notNull(),
+});
+
+export const oauthCodes = pgTable(
+  'oauth_codes',
+  {
+    codeHash: text('code_hash').primaryKey(),
+    grantId: text('grant_id').notNull(),
+    clientId: text('client_id').notNull(),
+    userId: text('user_id').notNull(),
+    redirectUri: text('redirect_uri').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    codeChallengeMethod: text('code_challenge_method').notNull(),
+    scope: text('scope').notNull(),
+    resource: text('resource').notNull(),
+    expiresAt: epochMs('expires_at').notNull(),
+    usedAt: epochMs('used_at'),
+    createdAt: epochMs('created_at').notNull(),
+  },
+  (table) => [index('idx_oauth_codes_user').on(table.userId)],
+);
+
+export const oauthTokens = pgTable(
+  'oauth_tokens',
+  {
+    id: text('id').primaryKey(),
+    grantId: text('grant_id').notNull(),
+    userId: text('user_id').notNull(),
+    clientId: text('client_id').notNull(),
+    clientName: text('client_name').notNull(),
+    accessTokenHash: text('access_token_hash').notNull().unique(),
+    refreshTokenHash: text('refresh_token_hash').unique(),
+    scope: text('scope').notNull(),
+    resource: text('resource').notNull(),
+    accessExpiresAt: epochMs('access_expires_at').notNull(),
+    refreshExpiresAt: epochMs('refresh_expires_at'),
+    createdAt: epochMs('created_at').notNull(),
+    lastUsedAt: epochMs('last_used_at'),
+    rotatedAt: epochMs('rotated_at'),
+    revokedAt: epochMs('revoked_at'),
+  },
+  (table) => [
+    index('idx_oauth_tokens_user').on(table.userId, table.createdAt),
+    index('idx_oauth_tokens_grant').on(table.grantId),
+  ],
 );
 
 export const mcpAuditLog = pgTable(

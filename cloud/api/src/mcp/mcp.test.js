@@ -314,3 +314,137 @@ test('Cloud MCP enforces two-user isolation, conflict recovery, locked-note refu
   assert.equal(lockedAttTrash.isError, true);
   assert.equal(lockedAttTrash.payload.code, 'attachment_usage_unknown');
 });
+
+test('Cloud MCP exposes full 48-tool / 7-resource / 4-prompt catalog with PAT scopes and full-vault operations', async (t) => {
+  const { server, createVerifiedCookie, mcpCall, callTool } = await startCloud(t);
+  const owner = await createVerifiedCookie('owner@example.test', 'owner');
+  const member = await createVerifiedCookie('member@example.test', 'member');
+
+  const fullTok = (await server.call('POST', '/api/cloud/mcp/tokens', {
+    headers: { origin: ORIGIN, cookie: owner.cookie },
+    body: { name: 'Full', scopes: ['mcp:read', 'mcp:write', 'mcp:admin'] },
+  })).body.token;
+  const writeTok = (await server.call('POST', '/api/cloud/mcp/tokens', {
+    headers: { origin: ORIGIN, cookie: owner.cookie },
+    body: { name: 'Write', scopes: ['mcp:read', 'mcp:write'] },
+  })).body.token;
+  const readTok = (await server.call('POST', '/api/cloud/mcp/tokens', {
+    headers: { origin: ORIGIN, cookie: owner.cookie },
+    body: { name: 'Read', scopes: ['mcp:read'] },
+  })).body.token;
+
+  const toolsList = (await mcpCall(fullTok, 'tools/list')).body.result.tools;
+  const resourcesList = (await mcpCall(fullTok, 'resources/list')).body.result.resources;
+  const promptsList = (await mcpCall(fullTok, 'prompts/list')).body.result.prompts;
+  assert.equal(toolsList.length, 48);
+  assert.equal(resourcesList.length, 6); // 5 static + 1 resource template monos://note/{+path}
+  assert.equal(promptsList.length, 4);
+
+  // Scopes enforced
+  assert.equal((await callTool(readTok, 'monos_create_note', { title: 'Nope' })).payload.code, 'insufficient_scope');
+  assert.equal((await callTool(writeTok, 'monos_delete_note_permanent', { path: 'x.md', confirm: true })).payload.code, 'insufficient_scope');
+
+  // Notes: create, list, patch (append, prepend, replace, ambiguous), metadata, property, color, duplicate, history
+  const created = await callTool(fullTok, 'monos_create_note', {
+    title: 'Spec',
+    category: 'Docs',
+    tags: ['alpha'],
+    content: '# Spec\n\n- [ ] Task one\n\nMention Target here',
+  });
+  assert.equal(created.isError, false);
+  const specPath = created.payload.result.path;
+  await callTool(fullTok, 'monos_create_note', { title: 'Target', category: 'Docs', content: 'Target body' });
+
+  assert.equal((await callTool(fullTok, 'monos_list_notes', { limit: 10 })).payload.result.total, 2);
+
+  const appended = await callTool(fullTok, 'monos_patch_note', { path: specPath, mode: 'append', new_text: 'Tail line' });
+  assert.equal(appended.isError, false);
+  assert.match(appended.payload.result.content, /Tail line$/);
+
+  const prepended = await callTool(fullTok, 'monos_patch_note', { path: specPath, mode: 'prepend', new_text: '> Summary' });
+  assert.equal(prepended.isError, false);
+  assert.match(prepended.payload.result.content, /^---[\s\S]*---\n\n> Summary\n/);
+
+  const replaced = await callTool(fullTok, 'monos_patch_note', { path: specPath, mode: 'replace', old_text: 'Tail line', new_text: 'Final line' });
+  assert.equal(replaced.isError, false);
+  assert.match(replaced.payload.result.content, /Final line/);
+
+  const meta = await callTool(fullTok, 'monos_update_note_metadata', { path: specPath, favorite: true, pinned: true, due: '2027-02-01' });
+  assert.equal(meta.isError, false);
+  assert.equal(meta.payload.result.favorite, true);
+  assert.equal(meta.payload.result.properties.find((p) => p.key === 'due')?.value, '2027-02-01');
+
+  const prop = await callTool(fullTok, 'monos_set_note_property', { path: specPath, key: 'status', type: 'text', value: 'active' });
+  assert.equal(prop.payload.result.properties.find((p) => p.key === 'status')?.value, 'active');
+  assert.equal((await callTool(fullTok, 'monos_set_note_color', { path: specPath, color: 'blue' })).payload.result.color, 'blue');
+
+  const dup = await callTool(fullTok, 'monos_duplicate_note', { path: specPath, suffix: 'copy' });
+  assert.equal(dup.isError, false);
+
+  const hist = await callTool(fullTok, 'monos_note_history', { path: specPath, action: 'list' });
+  assert.ok(hist.payload.result.revisions.length >= 4);
+
+  // Folders
+  assert.equal((await callTool(fullTok, 'monos_create_folder', { path: 'Space' })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_set_folder_icon', { path: 'Space', icon: 'rocket', color: 'blue' })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_rename_folder', { path: 'Space', new_name: 'Orbit' })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_move_folder', { source: 'Orbit', target: 'Docs' })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_delete_folder', { path: 'Docs/Orbit', confirm: true })).isError, false);
+
+  // Tags & tables
+  assert.ok((await callTool(fullTok, 'monos_list_tags')).payload.result.tags.some((tg) => tg.tag === 'alpha'));
+  assert.equal((await callTool(fullTok, 'monos_manage_tags', { action: 'rename', from: 'alpha', to: 'beta' })).payload.result.updated >= 1, true);
+  assert.ok((await callTool(fullTok, 'monos_query_table', { query: 'prop:status=active' })).payload.result.rows.length >= 1);
+
+  // Links & graph
+  assert.equal((await callTool(fullTok, 'monos_note_links', { action: 'resolve_link', name: 'Target' })).payload.result.found, true);
+  assert.ok((await callTool(fullTok, 'monos_note_links', { action: 'unlinked_mentions', path: 'notes/Docs/Target.md' })).payload.result.length >= 1);
+  assert.equal((await callTool(fullTok, 'monos_note_links', { action: 'link_mention', path: specPath, target_path: 'notes/Docs/Target.md' })).payload.result.linked, true);
+  assert.ok((await callTool(fullTok, 'monos_vault_graph', { view: 'graph' })).payload.result.noteCount >= 2);
+  assert.equal((await callTool(fullTok, 'monos_vault_graph', { view: 'maintenance' })).isError, false);
+
+  // Tasks & OCR
+  const tasks = await callTool(fullTok, 'monos_list_tasks');
+  assert.ok(tasks.payload.result.items.length >= 1);
+  const specTaskItem = tasks.payload.result.items.find((i) => i.path === specPath);
+  assert.equal((await callTool(fullTok, 'monos_toggle_task', { path: specPath, line_index: specTaskItem.tasks[0].lineIndex, checked: true })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_ocr', { action: 'status' })).isError, false);
+
+  // Comments, shares, sharedWithMe
+  const comment = await callTool(fullTok, 'monos_note_comments', { action: 'create', path: specPath, body: 'Looks sharp' });
+  assert.equal(comment.isError, false);
+  assert.equal((await callTool(fullTok, 'monos_note_comments', { action: 'list', path: specPath })).payload.result.comments.length, 1);
+
+  const pubShare = await callTool(fullTok, 'monos_share_note', { action: 'create', path: specPath, lang: 'ru' });
+  assert.equal(pubShare.payload.result.shared, true);
+  const collab = await callTool(fullTok, 'monos_share_note', { action: 'add_collaborator', path: specPath, email: member.user.email, permission: 'read' });
+  assert.equal(collab.isError, false);
+
+  const memberTok = (await server.call('POST', '/api/cloud/mcp/tokens', {
+    headers: { origin: ORIGIN, cookie: member.cookie },
+    body: { name: 'Member', scopes: ['mcp:read', 'mcp:write'] },
+  })).body.token;
+  const sharedList = await callTool(memberTok, 'monos_shared_with_me', { action: 'list_shares' });
+  assert.equal(sharedList.payload.result.notes.incoming.length, 1);
+  assert.equal((await callTool(memberTok, 'monos_shared_with_me', { action: 'read_note', share_id: sharedList.payload.result.notes.incoming[0].id })).isError, false);
+
+  assert.equal((await callTool(fullTok, 'monos_share_folder', { action: 'publish', folder_path: 'Docs', title: 'Docs' })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_share_folder', { action: 'list_public' })).payload.result.shares.length, 1);
+
+  // Workspace: templates, saved searches, preferences, notifications
+  assert.equal((await callTool(fullTok, 'monos_templates', { action: 'set', custom_templates: [{ id: 't1', title: 'Daily' }] })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_templates', { action: 'get' })).payload.result.customTemplates.length, 1);
+  assert.equal((await callTool(fullTok, 'monos_saved_searches', { action: 'set', items: [{ id: 's1', name: 'Beta', query: 'tag:beta' }] })).isError, false);
+  assert.equal((await callTool(fullTok, 'monos_preferences', { action: 'set', patch: { theme: 'washi' } })).payload.result.theme, 'washi');
+  assert.equal((await callTool(fullTok, 'monos_notifications', { action: 'list' })).isError, false);
+
+  // New resources & prompts
+  for (const uri of ['monos://tasks', 'monos://tags', 'monos://graph', 'monos://templates', 'monos://notifications']) {
+    assert.equal((await mcpCall(fullTok, 'resources/read', { uri })).status, 200, uri);
+  }
+  assert.equal((await mcpCall(fullTok, 'prompts/get', { name: 'monos_daily_briefing', arguments: {} })).status, 200);
+  assert.equal((await mcpCall(fullTok, 'prompts/get', { name: 'monos_vault_audit', arguments: { stale_days: '90' } })).status, 200);
+
+  // Permanent delete with confirm: true and mcp:admin
+  assert.equal((await callTool(fullTok, 'monos_delete_note_permanent', { path: dup.payload.result.id, confirm: true })).payload.result.permanent, true);
+});

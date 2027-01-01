@@ -232,3 +232,87 @@ test('sqlite vault repository persists notifications, note_user_shares, folder p
   assert.equal(v2.findFolderPublicShareByDomain('docs.example.test').lang, 'ru');
   assert.deepEqual(v2.getVaultKv({ vaultId: 'v1', key: 'shared_note_atts:n1' }), ['pic.png']);
 });
+
+test('sqlite auth repository persists OAuth clients, codes, token rotation, replay revocation, and scoped PATs', (t) => {
+  const dir = tempDir(t);
+  const dbPath = path.join(dir, 'oauth.sqlite');
+  const h1 = openCloudDatabase(dbPath);
+  const auth1 = createSqliteAuthRepository(h1);
+  const user = auth1.createFirstOwner({ email: 'oauth@example.com', passwordHash: 'h', verifiedAt: NOW });
+  const pat = auth1.createMcpToken({ userId: user.id, name: 'RO', tokenHash: 'pat-ro', tokenPrefix: 'mcp_ro', scopes: 'mcp:read', now: NOW });
+  assert.equal(pat.scopes, 'mcp:read');
+  assert.equal(auth1.findUserByMcpTokenHash('pat-ro').mcp.scopes, 'mcp:read');
+
+  auth1.createOAuthClient({
+    clientId: 'mco_cli_1',
+    clientName: 'Claude',
+    redirectUris: ['https://claude.ai/cb'],
+    grantTypes: ['authorization_code', 'refresh_token'],
+    responseTypes: ['code'],
+    tokenEndpointAuthMethod: 'none',
+    scope: 'mcp:read mcp:write',
+    now: NOW,
+  });
+  auth1.createOAuthCode({
+    codeHash: 'code-1',
+    grantId: 'grant-1',
+    clientId: 'mco_cli_1',
+    userId: user.id,
+    redirectUri: 'https://claude.ai/cb',
+    codeChallenge: 'a'.repeat(43),
+    codeChallengeMethod: 'S256',
+    scope: 'mcp:read mcp:write',
+    resource: 'https://monos.test/mcp',
+    expiresAt: NOW + 300_000,
+    now: NOW,
+  });
+  assert.equal(auth1.consumeOAuthCode({ codeHash: 'code-1', now: NOW + 1000 }).status, 'ok');
+  auth1.createOAuthToken({
+    id: 'tok-1',
+    grantId: 'grant-1',
+    userId: user.id,
+    clientId: 'mco_cli_1',
+    clientName: 'Claude',
+    accessTokenHash: 'at-1',
+    refreshTokenHash: 'rt-1',
+    scope: 'mcp:read mcp:write',
+    resource: 'https://monos.test/mcp',
+    accessExpiresAt: NOW + 3_600_000,
+    refreshExpiresAt: NOW + 86_400_000,
+    now: NOW + 1000,
+  });
+  h1.close();
+
+  const h2 = openCloudDatabase(dbPath);
+  t.after(() => h2.close());
+  const auth2 = createSqliteAuthRepository(h2);
+  assert.equal(auth2.findOAuthClient('mco_cli_1').clientName, 'Claude');
+  assert.equal(auth2.findOAuthAccessToken({ tokenHash: 'at-1', now: NOW + 2000 }).token.grantId, 'grant-1');
+  const rot = auth2.rotateOAuthRefreshToken({
+    refreshTokenHash: 'rt-1',
+    nextId: 'tok-2',
+    nextAccessTokenHash: 'at-2',
+    nextRefreshTokenHash: 'rt-2',
+    nextAccessExpiresAt: NOW + 7_200_000,
+    nextRefreshExpiresAt: NOW + 86_400_000,
+    now: NOW + 3000,
+  });
+  assert.equal(rot.status, 'ok');
+  assert.equal(auth2.findOAuthAccessToken({ tokenHash: 'at-1', now: NOW + 3001 }), null);
+  assert.equal(auth2.findOAuthAccessToken({ tokenHash: 'at-2', now: NOW + 3001 }).token.id, 'tok-2');
+  assert.equal(auth2.listOAuthGrants(user.id, NOW + 3001).length, 1);
+
+  // Reusing rt-1 revokes the entire grant family
+  const reuse = auth2.rotateOAuthRefreshToken({
+    refreshTokenHash: 'rt-1',
+    nextId: 'tok-3',
+    nextAccessTokenHash: 'at-3',
+    nextRefreshTokenHash: 'rt-3',
+    nextAccessExpiresAt: NOW + 9_000_000,
+    nextRefreshExpiresAt: NOW + 86_400_000,
+    now: NOW + 4000,
+  });
+  assert.equal(reuse.status, 'reused');
+  assert.equal(auth2.findOAuthAccessToken({ tokenHash: 'at-2', now: NOW + 4001 }), null);
+  assert.equal(auth2.listOAuthGrants(user.id, NOW + 4001).length, 0);
+});

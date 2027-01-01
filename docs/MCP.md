@@ -796,21 +796,54 @@ Monos выбирает свободный порт при каждом запу�
 
 ## Monos Cloud MCP
 
-Начиная с Monos 1.30.0, **Monos Cloud** также предоставляет собственный stateless Streamable HTTP endpoint:
+**Monos Cloud** предоставляет полноценный stateless Streamable HTTP endpoint:
 
 ```text
 https://monos.blinov.monster/mcp
 ```
 
-Управление находится в **Настройки → MCP** (раздел Cloud Settings):
+Сервер поддерживает **два режима авторизации**:
 
-- Один персональный токен `mcp_…` на аккаунт (на сервере хранятся только SHA-256 хеш и префикс из 12 символов; полный токен показывается один раз при первом включении или при выпуске нового).
-- Включение и выключение доступа (`GET` / `PUT /api/cloud/mcp`), перевыпуск токена (`POST /api/cloud/mcp/token`).
-- Сброс пароля автоматически отключает MCP-токен аккаунта (`enabled = 0`).
-- Авторизация только через заголовок `Authorization: Bearer mcp_…`. Запросы с браузерным `Origin` отклоняются с `403 origin`, без токена — `401 mcp_token_required`, с неверным или отключённым токеном — `401 invalid_mcp_token`.
-- Заметки с паролем всегда отклоняются с `423 locked` — Cloud MCP не имеет доступа к разблокированным сессиям браузера.
-- Доступны те же 19 инструментов (`monos_search`, `monos_read_note`, `monos_create_note`, `monos_update_note`, `monos_trash_note`, `monos_tree`, `monos_tree_children`, `monos_backlinks`, `monos_rename_note`, `monos_move_note`, `monos_list_trash`, `monos_restore_note`, `monos_list_attachments`, `monos_read_attachment`, `monos_upload_attachment`, `monos_rename_attachment`, `monos_trash_attachment`, `monos_list_attachment_trash`, `monos_restore_attachment`), ресурсы `monos://tree` и `monos://note/{+path}`, и промпты `monos_read_note` и `monos_search`.
-- Пример конфигурации клиента (Claude Code, Cursor, VS Code и др.):
+1. **OAuth 2.1 (рекомендуется для Claude, Codex, Cursor и любых MCP-клиентов с автоавторизацией)**:
+   - Discovery (RFC 9728 / RFC 8414): `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration`.
+   - Dynamic Client Registration (RFC 7591): `POST /oauth/register`.
+   - Authorization Code + обязательный PKCE `S256` (RFC 7636) + Resource Indicators (RFC 8707): `GET` / `POST /oauth/authorize`.
+   - Выпуск и ротация токенов (access 1 ч, refresh 90 дн., защита от повторного использования кода и refresh-токена с отзывом всей семьи гранта): `POST /oauth/token`.
+   - Отзыв токена (RFC 7009): `POST /oauth/revoke`.
+   - Управление подключёнными приложениями находится в **Настройки → MCP → Подключённые OAuth-приложения** (`GET /api/cloud/mcp/oauth/grants`, `DELETE /api/cloud/mcp/oauth/grants/:grantId`).
+2. **Персональные токены (`mcp_…`) с уровнями прав (`scopes`)**:
+   - Именованные токены (`GET` / `POST /api/cloud/mcp/tokens`, `DELETE /api/cloud/mcp/tokens/:id`) с выбором `mcp:read`, `mcp:read mcp:write` или `mcp:read mcp:write mcp:admin`.
+   - Обратная совместимость с основным токеном аккаунта (`GET` / `PUT /api/cloud/mcp`, `POST /api/cloud/mcp/token`).
+   - На сервере хранятся только SHA-256 хеш и префикс из 12 символов; полный токен показывается один раз.
+
+Безопасность:
+
+- Сброс пароля или отключение аккаунта автоматически отзывает все MCP-токены и все OAuth-гранты и коды.
+- Запросы с браузерным `Origin` на `/mcp` отклоняются с `403 origin`; без токена или с неверным токеном `/mcp` отвечает `401` с заголовком `WWW-Authenticate: Bearer realm="monos-cloud-mcp", resource_metadata=".../.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:write mcp:admin"`.
+- Заметки с паролем всегда отклоняются с `423 locked`.
+- Необратимые операции (`monos_delete_note_permanent`, `monos_delete_folder`) требуют право `mcp:admin` и явный флаг `confirm: true`.
+
+Каталог Cloud MCP включает **48 инструментов**, **7 ресурсов** и **4 промпта**:
+
+- **Заметки и версии**: `monos_search`, `monos_list_notes`, `monos_read_note`, `monos_create_note`, `monos_update_note`, `monos_patch_note`, `monos_update_note_metadata`, `monos_set_note_property`, `monos_set_note_color`, `monos_duplicate_note`, `monos_rename_note`, `monos_move_note`, `monos_trash_note`, `monos_list_trash`, `monos_restore_note`, `monos_delete_note_permanent`, `monos_note_history`.
+- **Папки и дерево**: `monos_tree`, `monos_tree_children`, `monos_create_folder`, `monos_rename_folder`, `monos_move_folder`, `monos_delete_folder`, `monos_set_folder_icon`.
+- **Теги, таблицы, связи и граф**: `monos_list_tags`, `monos_manage_tags`, `monos_query_table`, `monos_backlinks`, `monos_note_links`, `monos_vault_graph`.
+- **Задачи и OCR**: `monos_list_tasks`, `monos_toggle_task`, `monos_ocr`.
+- **Вложения**: `monos_list_attachments` (включая `orphans_only`), `monos_read_attachment`, `monos_upload_attachment`, `monos_rename_attachment`, `monos_trash_attachment`, `monos_list_attachment_trash`, `monos_restore_attachment`.
+- **Совместная работа и шаринг**: `monos_note_comments`, `monos_share_note`, `monos_share_folder`, `monos_shared_with_me`.
+- **Рабочее пространство**: `monos_templates`, `monos_saved_searches`, `monos_preferences`, `monos_notifications`.
+- **Ресурсы**: `monos://tree`, `monos://note/{+path}`, `monos://tasks`, `monos://tags`, `monos://graph`, `monos://templates`, `monos://notifications`.
+- **Промпты**: `monos_read_note`, `monos_search`, `monos_daily_briefing`, `monos_vault_audit`.
+
+Примеры подключения:
+
+```bash
+# Claude Code (OAuth 2.1 — откроет браузер для входа и подтверждения прав)
+claude mcp add --transport http monos https://monos.blinov.monster/mcp
+
+# Codex CLI (OAuth 2.1)
+codex mcp add monos --url https://monos.blinov.monster/mcp
+```
 
 ```json
 {

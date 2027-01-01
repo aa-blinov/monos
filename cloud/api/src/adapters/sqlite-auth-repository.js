@@ -64,15 +64,81 @@ function mapAdminUser(row) {
   } : null;
 }
 
+const DEFAULT_MCP_SCOPES = 'mcp:read mcp:write mcp:admin';
+
+function parseJsonArray(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function mapMcpApiToken(row) {
   return row ? {
     id: row.id,
     name: row.name,
     tokenPrefix: row.token_prefix,
+    scopes: row.scopes || DEFAULT_MCP_SCOPES,
     enabled: Boolean(row.enabled),
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at ?? null,
   } : null;
+}
+
+function mapOAuthClient(row) {
+  if (!row) return null;
+  return {
+    clientId: row.client_id,
+    clientSecretHash: row.client_secret_hash ?? null,
+    clientName: row.client_name,
+    redirectUris: parseJsonArray(row.redirect_uris_json),
+    grantTypes: parseJsonArray(row.grant_types_json),
+    responseTypes: parseJsonArray(row.response_types_json),
+    tokenEndpointAuthMethod: row.token_endpoint_auth_method,
+    scope: row.scope,
+    clientUri: row.client_uri ?? null,
+    logoUri: row.logo_uri ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+function mapOAuthCode(row) {
+  if (!row) return null;
+  return {
+    codeHash: row.code_hash,
+    grantId: row.grant_id,
+    clientId: row.client_id,
+    userId: row.user_id,
+    redirectUri: row.redirect_uri,
+    codeChallenge: row.code_challenge,
+    codeChallengeMethod: row.code_challenge_method,
+    scope: row.scope,
+    resource: row.resource,
+    expiresAt: row.expires_at,
+    usedAt: row.used_at ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+function mapOAuthToken(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    grantId: row.grant_id,
+    userId: row.user_id,
+    clientId: row.client_id,
+    clientName: row.client_name,
+    scope: row.scope,
+    resource: row.resource,
+    accessExpiresAt: row.access_expires_at,
+    refreshExpiresAt: row.refresh_expires_at ?? null,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at ?? null,
+    rotatedAt: row.rotated_at ?? null,
+    revokedAt: row.revoked_at ?? null,
+  };
 }
 
 export function createSqliteAuthRepository(handle) {
@@ -124,12 +190,36 @@ export function createSqliteAuthRepository(handle) {
   const stmtDisableUserMcpApiTokens = db.prepare('UPDATE mcp_api_tokens SET enabled = 0 WHERE user_id = ?');
   const stmtListMcpApiTokens = db.prepare('SELECT * FROM mcp_api_tokens WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC');
   const stmtInsertMcpApiToken = db.prepare(`
-    INSERT INTO mcp_api_tokens (id, user_id, name, token_hash, token_prefix, enabled, created_at, last_used_at, revoked_at)
-    VALUES (?, ?, ?, ?, ?, 1, ?, NULL, NULL)
+    INSERT INTO mcp_api_tokens (id, user_id, name, token_hash, token_prefix, scopes, enabled, created_at, last_used_at, revoked_at)
+    VALUES (?, ?, ?, ?, ?, ?, 1, ?, NULL, NULL)
   `);
   const stmtFindMcpApiTokenByHash = db.prepare('SELECT * FROM mcp_api_tokens WHERE token_hash = ? AND revoked_at IS NULL LIMIT 1');
   const stmtRevokeMcpApiToken = db.prepare('UPDATE mcp_api_tokens SET enabled = 0, revoked_at = ? WHERE user_id = ? AND id = ? AND revoked_at IS NULL');
   const stmtTouchMcpApiToken = db.prepare('UPDATE mcp_api_tokens SET last_used_at = ? WHERE id = ?');
+  const stmtInsertOAuthClient = db.prepare(`
+    INSERT INTO oauth_clients (client_id, client_secret_hash, client_name, redirect_uris_json, grant_types_json, response_types_json, token_endpoint_auth_method, scope, client_uri, logo_uri, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const stmtFindOAuthClient = db.prepare('SELECT * FROM oauth_clients WHERE client_id = ? LIMIT 1');
+  const stmtInsertOAuthCode = db.prepare(`
+    INSERT INTO oauth_codes (code_hash, grant_id, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scope, resource, expires_at, used_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+  `);
+  const stmtFindOAuthCode = db.prepare('SELECT * FROM oauth_codes WHERE code_hash = ? LIMIT 1');
+  const stmtUseOAuthCode = db.prepare('UPDATE oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL');
+  const stmtRevokeUserOAuthCodes = db.prepare('UPDATE oauth_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
+  const stmtInsertOAuthToken = db.prepare(`
+    INSERT INTO oauth_tokens (id, grant_id, user_id, client_id, client_name, access_token_hash, refresh_token_hash, scope, resource, access_expires_at, refresh_expires_at, created_at, last_used_at, rotated_at, revoked_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+  `);
+  const stmtFindOAuthByAccess = db.prepare('SELECT * FROM oauth_tokens WHERE access_token_hash = ? LIMIT 1');
+  const stmtFindOAuthByRefresh = db.prepare('SELECT * FROM oauth_tokens WHERE refresh_token_hash = ? LIMIT 1');
+  const stmtTouchOAuthToken = db.prepare('UPDATE oauth_tokens SET last_used_at = ? WHERE id = ?');
+  const stmtRotateOAuthToken = db.prepare('UPDATE oauth_tokens SET rotated_at = ? WHERE id = ? AND rotated_at IS NULL AND revoked_at IS NULL');
+  const stmtRevokeOAuthGrantAll = db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL');
+  const stmtRevokeUserOAuthGrant = db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND grant_id = ? AND revoked_at IS NULL');
+  const stmtRevokeUserOAuthTokens = db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL');
+  const stmtListUserOAuthTokens = db.prepare('SELECT * FROM oauth_tokens WHERE user_id = ? AND revoked_at IS NULL AND rotated_at IS NULL ORDER BY created_at DESC');
   const stmtInsertMcpAudit = db.prepare(`
     INSERT INTO mcp_audit_log (id, user_id, token_id, token_name, method, tool_name, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -364,6 +454,8 @@ export function createSqliteAuthRepository(handle) {
           stmtRevokeUserSessions.run(userId);
           stmtDisableUserMcpToken.run(now, userId);
           stmtDisableUserMcpApiTokens.run(userId);
+          stmtRevokeUserOAuthTokens.run(now, userId);
+          stmtRevokeUserOAuthCodes.run(now, userId);
         }
         return mapAdminUser(stmtFindUserById.get(userId));
       });
@@ -402,6 +494,8 @@ export function createSqliteAuthRepository(handle) {
         stmtRevokeUserCodesByPurpose.run(now, user.id, 'verification');
         stmtDisableUserMcpToken.run(now, user.id);
         stmtDisableUserMcpApiTokens.run(user.id);
+        stmtRevokeUserOAuthTokens.run(now, user.id);
+        stmtRevokeUserOAuthCodes.run(now, user.id);
         return mapUser(stmtFindUserById.get(user.id));
       });
     },
@@ -464,6 +558,7 @@ export function createSqliteAuthRepository(handle) {
             tokenId: apiToken.id,
             tokenName: apiToken.name,
             tokenPrefix: apiToken.token_prefix,
+            scopes: apiToken.scopes || DEFAULT_MCP_SCOPES,
             createdAt: apiToken.created_at,
             updatedAt: apiToken.last_used_at ?? apiToken.created_at,
           },
@@ -482,6 +577,7 @@ export function createSqliteAuthRepository(handle) {
           tokenId: null,
           tokenName: 'Default',
           tokenPrefix: mcp.tokenPrefix,
+          scopes: DEFAULT_MCP_SCOPES,
           createdAt: mcp.createdAt,
           updatedAt: mcp.updatedAt,
         },
@@ -492,11 +588,13 @@ export function createSqliteAuthRepository(handle) {
       return stmtListMcpApiTokens.all(userId).map(mapMcpApiToken);
     },
 
-    createMcpToken({ userId, name, tokenHash, tokenPrefix, now }) {
+    createMcpToken({ userId, name, tokenHash, tokenPrefix, scopes = DEFAULT_MCP_SCOPES, now }) {
       assertEpoch(now, 'now');
       const id = randomUUID();
-      stmtInsertMcpApiToken.run(id, userId, String(name || 'Token').slice(0, 80), tokenHash, tokenPrefix, now);
-      return { id, name: String(name || 'Token').slice(0, 80), tokenPrefix, enabled: true, createdAt: now, lastUsedAt: null };
+      const safeName = String(name || 'Token').slice(0, 80);
+      const safeScopes = String(scopes || DEFAULT_MCP_SCOPES).trim() || DEFAULT_MCP_SCOPES;
+      stmtInsertMcpApiToken.run(id, userId, safeName, tokenHash, tokenPrefix, safeScopes, now);
+      return { id, name: safeName, tokenPrefix, scopes: safeScopes, enabled: true, createdAt: now, lastUsedAt: null };
     },
 
     revokeMcpToken({ userId, tokenId, now }) {
@@ -539,6 +637,243 @@ export function createSqliteAuthRepository(handle) {
         status: row.status,
         createdAt: row.created_at,
       }));
+    },
+
+    createOAuthClient({
+      clientId,
+      clientSecretHash = null,
+      clientName,
+      redirectUris,
+      grantTypes,
+      responseTypes,
+      tokenEndpointAuthMethod,
+      scope,
+      clientUri = null,
+      logoUri = null,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      const safeName = String(clientName || 'MCP Client').slice(0, 120);
+      const urisJson = JSON.stringify(redirectUris || []);
+      const grantsJson = JSON.stringify(grantTypes || ['authorization_code', 'refresh_token']);
+      const respJson = JSON.stringify(responseTypes || ['code']);
+      const authMethod = String(tokenEndpointAuthMethod || 'none');
+      const safeScope = String(scope || DEFAULT_MCP_SCOPES);
+      stmtInsertOAuthClient.run(
+        clientId,
+        bindValue(clientSecretHash),
+        safeName,
+        urisJson,
+        grantsJson,
+        respJson,
+        authMethod,
+        safeScope,
+        bindValue(clientUri),
+        bindValue(logoUri),
+        now,
+      );
+      return mapOAuthClient(stmtFindOAuthClient.get(clientId));
+    },
+
+    findOAuthClient(clientId) {
+      if (typeof clientId !== 'string' || !clientId) return null;
+      return mapOAuthClient(stmtFindOAuthClient.get(clientId));
+    },
+
+    createOAuthCode({
+      codeHash,
+      grantId,
+      clientId,
+      userId,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod,
+      scope,
+      resource = '',
+      expiresAt,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(expiresAt, 'expiresAt');
+      stmtInsertOAuthCode.run(
+        codeHash,
+        grantId,
+        clientId,
+        userId,
+        redirectUri,
+        codeChallenge,
+        codeChallengeMethod,
+        scope,
+        String(resource || ''),
+        expiresAt,
+        now,
+      );
+      return mapOAuthCode(stmtFindOAuthCode.get(codeHash));
+    },
+
+    consumeOAuthCode({ codeHash, now }) {
+      assertEpoch(now, 'now');
+      return runInTransaction(() => {
+        const row = stmtFindOAuthCode.get(codeHash);
+        if (!row) return { status: 'missing' };
+        if (row.used_at !== null && row.used_at !== undefined) {
+          stmtRevokeOAuthGrantAll.run(now, row.grant_id);
+          return { status: 'replayed', grantId: row.grant_id };
+        }
+        const expiresAt = validStoredExpiry({ expiresAt: row.expires_at });
+        if (expiresAt === null || expiresAt <= now) {
+          stmtUseOAuthCode.run(now, codeHash);
+          return { status: 'expired' };
+        }
+        const info = stmtUseOAuthCode.run(now, codeHash);
+        if (Number(info?.changes ?? 0) === 0) {
+          stmtRevokeOAuthGrantAll.run(now, row.grant_id);
+          return { status: 'replayed', grantId: row.grant_id };
+        }
+        return { status: 'ok', code: mapOAuthCode(stmtFindOAuthCode.get(codeHash)) };
+      });
+    },
+
+    createOAuthToken({
+      id,
+      grantId,
+      userId,
+      clientId,
+      clientName,
+      accessTokenHash,
+      refreshTokenHash = null,
+      scope,
+      resource = '',
+      accessExpiresAt,
+      refreshExpiresAt = null,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(accessExpiresAt, 'accessExpiresAt');
+      if (refreshExpiresAt !== null) assertEpoch(refreshExpiresAt, 'refreshExpiresAt');
+      const safeName = String(clientName || 'MCP Client').slice(0, 120);
+      stmtInsertOAuthToken.run(
+        id,
+        grantId,
+        userId,
+        clientId,
+        safeName,
+        accessTokenHash,
+        bindValue(refreshTokenHash),
+        scope,
+        String(resource || ''),
+        accessExpiresAt,
+        bindValue(refreshExpiresAt),
+        now,
+      );
+      return mapOAuthToken(stmtFindOAuthByAccess.get(accessTokenHash));
+    },
+
+    findOAuthAccessToken({ tokenHash, now }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return null;
+      const row = stmtFindOAuthByAccess.get(tokenHash);
+      if (!row || row.revoked_at != null || row.rotated_at != null) return null;
+      const expiresAt = validStoredExpiry({ expiresAt: row.access_expires_at });
+      if (expiresAt === null || expiresAt <= now) return null;
+      const userRow = stmtFindUserById.get(row.user_id);
+      const user = mapUser(userRow);
+      if (!user) return null;
+      return {
+        user,
+        disabled: Boolean(userRow?.disabled_at != null),
+        token: mapOAuthToken(row),
+      };
+    },
+
+    touchOAuthToken({ tokenId, now }) {
+      if (!tokenId) return;
+      assertEpoch(now, 'now');
+      stmtTouchOAuthToken.run(now, tokenId);
+    },
+
+    rotateOAuthRefreshToken({
+      refreshTokenHash,
+      nextId,
+      nextAccessTokenHash,
+      nextRefreshTokenHash,
+      nextScope = null,
+      nextAccessExpiresAt,
+      nextRefreshExpiresAt,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(nextAccessExpiresAt, 'nextAccessExpiresAt');
+      if (nextRefreshExpiresAt !== null) assertEpoch(nextRefreshExpiresAt, 'nextRefreshExpiresAt');
+      return runInTransaction(() => {
+        const row = stmtFindOAuthByRefresh.get(refreshTokenHash);
+        if (!row) return { status: 'missing' };
+        if (row.revoked_at != null) return { status: 'revoked' };
+        if (row.rotated_at != null) {
+          stmtRevokeOAuthGrantAll.run(now, row.grant_id);
+          return { status: 'reused', grantId: row.grant_id };
+        }
+        if (row.refresh_expires_at != null && row.refresh_expires_at <= now) {
+          return { status: 'expired' };
+        }
+        const info = stmtRotateOAuthToken.run(now, row.id);
+        if (Number(info?.changes ?? 0) === 0) {
+          stmtRevokeOAuthGrantAll.run(now, row.grant_id);
+          return { status: 'reused', grantId: row.grant_id };
+        }
+        stmtInsertOAuthToken.run(
+          nextId,
+          row.grant_id,
+          row.user_id,
+          row.client_id,
+          row.client_name,
+          nextAccessTokenHash,
+          nextRefreshTokenHash,
+          nextScope || row.scope,
+          row.resource,
+          nextAccessExpiresAt,
+          bindValue(nextRefreshExpiresAt),
+          now,
+        );
+        return {
+          status: 'ok',
+          token: mapOAuthToken(stmtFindOAuthByAccess.get(nextAccessTokenHash)),
+          previous: mapOAuthToken(row),
+        };
+      });
+    },
+
+    revokeOAuthTokenByHash({ tokenHash, clientId = null, now }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return false;
+      return runInTransaction(() => {
+        const target = stmtFindOAuthByAccess.get(tokenHash) || stmtFindOAuthByRefresh.get(tokenHash);
+        if (!target) return false;
+        if (clientId && target.client_id !== clientId) return false;
+        const info = stmtRevokeOAuthGrantAll.run(now, target.grant_id);
+        return Number(info?.changes ?? 0) > 0;
+      });
+    },
+
+    listOAuthGrants(userId, now) {
+      assertEpoch(now, 'now');
+      return stmtListUserOAuthTokens.all(userId)
+        .filter((r) => (r.refresh_expires_at != null ? r.refresh_expires_at > now : r.access_expires_at > now))
+        .map((r) => ({
+          grantId: r.grant_id,
+          clientId: r.client_id,
+          clientName: r.client_name,
+          scope: r.scope,
+          createdAt: r.created_at,
+          lastUsedAt: r.last_used_at ?? null,
+          expiresAt: r.refresh_expires_at ?? r.access_expires_at,
+        }));
+    },
+
+    revokeOAuthGrant({ userId, grantId, now }) {
+      assertEpoch(now, 'now');
+      const info = stmtRevokeUserOAuthGrant.run(now, userId, grantId);
+      return Number(info?.changes ?? 0) > 0;
     },
   };
 }

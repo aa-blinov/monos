@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { CloudError } from '../../errors.js';
-import { codes, mcpApiTokens, mcpAuditLog, mcpTokens, sessions, users } from '../schema.js';
+import { codes, mcpApiTokens, mcpAuditLog, mcpTokens, oauthClients, oauthCodes, oauthTokens, sessions, users } from '../schema.js';
 import { assertEpoch, isUniqueViolation, pgConstraintName, validStoredExpiry } from './helpers.js';
 
 function normalizeEmail(email) {
@@ -65,15 +65,81 @@ function mapMcpToken(row) {
   };
 }
 
+const DEFAULT_MCP_SCOPES = 'mcp:read mcp:write mcp:admin';
+
 function mapMcpApiToken(row) {
   if (!row) return null;
   return {
     id: row.id,
     name: row.name,
     tokenPrefix: row.tokenPrefix,
+    scopes: row.scopes || DEFAULT_MCP_SCOPES,
     enabled: Boolean(row.enabled),
     createdAt: Number(row.createdAt),
     lastUsedAt: row.lastUsedAt === null || row.lastUsedAt === undefined ? null : Number(row.lastUsedAt),
+  };
+}
+
+function parseJsonArray(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapOAuthClient(row) {
+  if (!row) return null;
+  return {
+    clientId: row.clientId,
+    clientSecretHash: row.clientSecretHash ?? null,
+    clientName: row.clientName,
+    redirectUris: parseJsonArray(row.redirectUrisJson),
+    grantTypes: parseJsonArray(row.grantTypesJson),
+    responseTypes: parseJsonArray(row.responseTypesJson),
+    tokenEndpointAuthMethod: row.tokenEndpointAuthMethod,
+    scope: row.scope,
+    clientUri: row.clientUri ?? null,
+    logoUri: row.logoUri ?? null,
+    createdAt: Number(row.createdAt),
+  };
+}
+
+function mapOAuthCode(row) {
+  if (!row) return null;
+  return {
+    codeHash: row.codeHash,
+    grantId: row.grantId,
+    clientId: row.clientId,
+    userId: row.userId,
+    redirectUri: row.redirectUri,
+    codeChallenge: row.codeChallenge,
+    codeChallengeMethod: row.codeChallengeMethod,
+    scope: row.scope,
+    resource: row.resource,
+    expiresAt: Number(row.expiresAt),
+    usedAt: row.usedAt === null || row.usedAt === undefined ? null : Number(row.usedAt),
+    createdAt: Number(row.createdAt),
+  };
+}
+
+function mapOAuthToken(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    grantId: row.grantId,
+    userId: row.userId,
+    clientId: row.clientId,
+    clientName: row.clientName,
+    scope: row.scope,
+    resource: row.resource,
+    accessExpiresAt: Number(row.accessExpiresAt),
+    refreshExpiresAt: row.refreshExpiresAt === null || row.refreshExpiresAt === undefined ? null : Number(row.refreshExpiresAt),
+    createdAt: Number(row.createdAt),
+    lastUsedAt: row.lastUsedAt === null || row.lastUsedAt === undefined ? null : Number(row.lastUsedAt),
+    rotatedAt: row.rotatedAt === null || row.rotatedAt === undefined ? null : Number(row.rotatedAt),
+    revokedAt: row.revokedAt === null || row.revokedAt === undefined ? null : Number(row.revokedAt),
   };
 }
 
@@ -329,6 +395,8 @@ export function createDrizzleAuthRepository(pgClient) {
           await tx.delete(sessions).where(eq(sessions.userId, userId));
           await tx.update(mcpTokens).set({ enabled: false, updatedAt: now }).where(eq(mcpTokens.userId, userId));
           await tx.update(mcpApiTokens).set({ enabled: false }).where(eq(mcpApiTokens.userId, userId));
+          await tx.update(oauthTokens).set({ revokedAt: now }).where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)));
+          await tx.update(oauthCodes).set({ usedAt: now }).where(and(eq(oauthCodes.userId, userId), isNull(oauthCodes.usedAt)));
         }
         return mapAdminUser(updated);
       });
@@ -370,6 +438,8 @@ export function createDrizzleAuthRepository(pgClient) {
         await tx.update(codes).set({ usedAt: now }).where(and(eq(codes.userId, userRow.id), eq(codes.purpose, 'verification'), isNull(codes.usedAt)));
         await tx.update(mcpTokens).set({ enabled: false, updatedAt: now }).where(eq(mcpTokens.userId, userRow.id));
         await tx.update(mcpApiTokens).set({ enabled: false }).where(eq(mcpApiTokens.userId, userRow.id));
+        await tx.update(oauthTokens).set({ revokedAt: now }).where(and(eq(oauthTokens.userId, userRow.id), isNull(oauthTokens.revokedAt)));
+        await tx.update(oauthCodes).set({ usedAt: now }).where(and(eq(oauthCodes.userId, userRow.id), isNull(oauthCodes.usedAt)));
         return mapUser(updated);
       });
     },
@@ -447,6 +517,7 @@ export function createDrizzleAuthRepository(pgClient) {
             tokenId: apiToken.id,
             tokenName: apiToken.name,
             tokenPrefix: apiToken.tokenPrefix,
+            scopes: apiToken.scopes || DEFAULT_MCP_SCOPES,
             createdAt: Number(apiToken.createdAt),
             updatedAt: Number(apiToken.lastUsedAt ?? apiToken.createdAt),
           },
@@ -466,6 +537,7 @@ export function createDrizzleAuthRepository(pgClient) {
           tokenId: null,
           tokenName: 'Default',
           tokenPrefix: mcp.tokenPrefix,
+          scopes: DEFAULT_MCP_SCOPES,
           createdAt: mcp.createdAt,
           updatedAt: mcp.updatedAt,
         },
@@ -481,22 +553,24 @@ export function createDrizzleAuthRepository(pgClient) {
       return rows.map(mapMcpApiToken);
     },
 
-    async createMcpToken({ userId, name, tokenHash, tokenPrefix, now }) {
+    async createMcpToken({ userId, name, tokenHash, tokenPrefix, scopes = DEFAULT_MCP_SCOPES, now }) {
       assertEpoch(now, 'now');
       const id = randomUUID();
       const safeName = String(name || 'Token').slice(0, 80);
+      const safeScopes = String(scopes || DEFAULT_MCP_SCOPES).trim() || DEFAULT_MCP_SCOPES;
       await db.insert(mcpApiTokens).values({
         id,
         userId,
         name: safeName,
         tokenHash,
         tokenPrefix,
+        scopes: safeScopes,
         enabled: true,
         createdAt: now,
         lastUsedAt: null,
         revokedAt: null,
       });
-      return { id, name: safeName, tokenPrefix, enabled: true, createdAt: now, lastUsedAt: null };
+      return { id, name: safeName, tokenPrefix, scopes: safeScopes, enabled: true, createdAt: now, lastUsedAt: null };
     },
 
     async revokeMcpToken({ userId, tokenId, now }) {
@@ -559,6 +633,283 @@ export function createDrizzleAuthRepository(pgClient) {
         status: row.status,
         createdAt: Number(row.createdAt),
       }));
+    },
+
+    async createOAuthClient({
+      clientId,
+      clientSecretHash = null,
+      clientName,
+      redirectUris,
+      grantTypes,
+      responseTypes,
+      tokenEndpointAuthMethod,
+      scope,
+      clientUri = null,
+      logoUri = null,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      const values = {
+        clientId,
+        clientSecretHash: clientSecretHash ?? null,
+        clientName: String(clientName || 'MCP Client').slice(0, 120),
+        redirectUrisJson: JSON.stringify(redirectUris || []),
+        grantTypesJson: JSON.stringify(grantTypes || ['authorization_code', 'refresh_token']),
+        responseTypesJson: JSON.stringify(responseTypes || ['code']),
+        tokenEndpointAuthMethod: String(tokenEndpointAuthMethod || 'none'),
+        scope: String(scope || DEFAULT_MCP_SCOPES),
+        clientUri: clientUri ?? null,
+        logoUri: logoUri ?? null,
+        createdAt: now,
+      };
+      await db.insert(oauthClients).values(values);
+      return mapOAuthClient(values);
+    },
+
+    async findOAuthClient(clientId) {
+      if (typeof clientId !== 'string' || !clientId) return null;
+      const [row] = await db.select().from(oauthClients).where(eq(oauthClients.clientId, clientId)).limit(1);
+      return mapOAuthClient(row);
+    },
+
+    async createOAuthCode({
+      codeHash,
+      grantId,
+      clientId,
+      userId,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod,
+      scope,
+      resource = '',
+      expiresAt,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(expiresAt, 'expiresAt');
+      const values = {
+        codeHash,
+        grantId,
+        clientId,
+        userId,
+        redirectUri,
+        codeChallenge,
+        codeChallengeMethod,
+        scope,
+        resource: String(resource || ''),
+        expiresAt,
+        usedAt: null,
+        createdAt: now,
+      };
+      await db.insert(oauthCodes).values(values);
+      return mapOAuthCode(values);
+    },
+
+    async consumeOAuthCode({ codeHash, now }) {
+      assertEpoch(now, 'now');
+      return db.transaction(async (tx) => {
+        const [row] = await tx.select().from(oauthCodes).where(eq(oauthCodes.codeHash, codeHash)).limit(1);
+        if (!row) return { status: 'missing' };
+        if (row.usedAt !== null && row.usedAt !== undefined) {
+          await tx.update(oauthTokens).set({ revokedAt: now }).where(and(eq(oauthTokens.grantId, row.grantId), isNull(oauthTokens.revokedAt)));
+          return { status: 'replayed', grantId: row.grantId };
+        }
+        const expiresAt = validStoredExpiry({ expiresAt: Number(row.expiresAt) });
+        if (expiresAt === null || expiresAt <= now) {
+          await tx.update(oauthCodes).set({ usedAt: now }).where(eq(oauthCodes.codeHash, codeHash));
+          return { status: 'expired' };
+        }
+        const updated = await tx
+          .update(oauthCodes)
+          .set({ usedAt: now })
+          .where(and(eq(oauthCodes.codeHash, codeHash), isNull(oauthCodes.usedAt)))
+          .returning();
+        if (updated.length === 0) {
+          await tx.update(oauthTokens).set({ revokedAt: now }).where(and(eq(oauthTokens.grantId, row.grantId), isNull(oauthTokens.revokedAt)));
+          return { status: 'replayed', grantId: row.grantId };
+        }
+        return { status: 'ok', code: mapOAuthCode(updated[0]) };
+      });
+    },
+
+    async createOAuthToken({
+      id,
+      grantId,
+      userId,
+      clientId,
+      clientName,
+      accessTokenHash,
+      refreshTokenHash = null,
+      scope,
+      resource = '',
+      accessExpiresAt,
+      refreshExpiresAt = null,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(accessExpiresAt, 'accessExpiresAt');
+      if (refreshExpiresAt !== null) assertEpoch(refreshExpiresAt, 'refreshExpiresAt');
+      const values = {
+        id,
+        grantId,
+        userId,
+        clientId,
+        clientName: String(clientName || 'MCP Client').slice(0, 120),
+        accessTokenHash,
+        refreshTokenHash: refreshTokenHash ?? null,
+        scope,
+        resource: String(resource || ''),
+        accessExpiresAt,
+        refreshExpiresAt: refreshExpiresAt ?? null,
+        createdAt: now,
+        lastUsedAt: null,
+        rotatedAt: null,
+        revokedAt: null,
+      };
+      await db.insert(oauthTokens).values(values);
+      return mapOAuthToken(values);
+    },
+
+    async findOAuthAccessToken({ tokenHash, now }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return null;
+      const [row] = await db
+        .select()
+        .from(oauthTokens)
+        .where(and(
+          eq(oauthTokens.accessTokenHash, tokenHash),
+          isNull(oauthTokens.revokedAt),
+          isNull(oauthTokens.rotatedAt),
+        ))
+        .limit(1);
+      if (!row) return null;
+      const expiresAt = validStoredExpiry({ expiresAt: Number(row.accessExpiresAt) });
+      if (expiresAt === null || expiresAt <= now) return null;
+      const [userRow] = await db.select().from(users).where(eq(users.id, row.userId)).limit(1);
+      const user = mapUser(userRow);
+      if (!user) return null;
+      return {
+        user,
+        disabled: Boolean(userRow?.disabledAt != null),
+        token: mapOAuthToken(row),
+      };
+    },
+
+    async touchOAuthToken({ tokenId, now }) {
+      if (!tokenId) return;
+      assertEpoch(now, 'now');
+      await db.update(oauthTokens).set({ lastUsedAt: now }).where(eq(oauthTokens.id, tokenId));
+    },
+
+    async rotateOAuthRefreshToken({
+      refreshTokenHash,
+      nextId,
+      nextAccessTokenHash,
+      nextRefreshTokenHash,
+      nextScope = null,
+      nextAccessExpiresAt,
+      nextRefreshExpiresAt,
+      now,
+    }) {
+      assertEpoch(now, 'now');
+      assertEpoch(nextAccessExpiresAt, 'nextAccessExpiresAt');
+      if (nextRefreshExpiresAt !== null) assertEpoch(nextRefreshExpiresAt, 'nextRefreshExpiresAt');
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(oauthTokens)
+          .where(eq(oauthTokens.refreshTokenHash, refreshTokenHash))
+          .limit(1);
+        if (!row) return { status: 'missing' };
+        if (row.revokedAt !== null && row.revokedAt !== undefined) return { status: 'revoked' };
+        if (row.rotatedAt !== null && row.rotatedAt !== undefined) {
+          await tx.update(oauthTokens).set({ revokedAt: now }).where(and(eq(oauthTokens.grantId, row.grantId), isNull(oauthTokens.revokedAt)));
+          return { status: 'reused', grantId: row.grantId };
+        }
+        if (row.refreshExpiresAt !== null && row.refreshExpiresAt !== undefined && Number(row.refreshExpiresAt) <= now) {
+          return { status: 'expired' };
+        }
+        const marked = await tx
+          .update(oauthTokens)
+          .set({ rotatedAt: now })
+          .where(and(eq(oauthTokens.id, row.id), isNull(oauthTokens.rotatedAt), isNull(oauthTokens.revokedAt)))
+          .returning();
+        if (marked.length === 0) {
+          await tx.update(oauthTokens).set({ revokedAt: now }).where(and(eq(oauthTokens.grantId, row.grantId), isNull(oauthTokens.revokedAt)));
+          return { status: 'reused', grantId: row.grantId };
+        }
+        const nextValues = {
+          id: nextId,
+          grantId: row.grantId,
+          userId: row.userId,
+          clientId: row.clientId,
+          clientName: row.clientName,
+          accessTokenHash: nextAccessTokenHash,
+          refreshTokenHash: nextRefreshTokenHash,
+          scope: nextScope || row.scope,
+          resource: row.resource,
+          accessExpiresAt: nextAccessExpiresAt,
+          refreshExpiresAt: nextRefreshExpiresAt ?? null,
+          createdAt: now,
+          lastUsedAt: null,
+          rotatedAt: null,
+          revokedAt: null,
+        };
+        await tx.insert(oauthTokens).values(nextValues);
+        return { status: 'ok', token: mapOAuthToken(nextValues), previous: mapOAuthToken(row) };
+      });
+    },
+
+    async revokeOAuthTokenByHash({ tokenHash, clientId = null, now }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return false;
+      return db.transaction(async (tx) => {
+        const [accessMatch] = await tx.select().from(oauthTokens).where(eq(oauthTokens.accessTokenHash, tokenHash)).limit(1);
+        const [refreshMatch] = accessMatch ? [null] : await tx.select().from(oauthTokens).where(eq(oauthTokens.refreshTokenHash, tokenHash)).limit(1);
+        const target = accessMatch || refreshMatch;
+        if (!target) return false;
+        if (clientId && target.clientId !== clientId) return false;
+        const rows = await tx
+          .update(oauthTokens)
+          .set({ revokedAt: now })
+          .where(and(eq(oauthTokens.grantId, target.grantId), isNull(oauthTokens.revokedAt)))
+          .returning({ id: oauthTokens.id });
+        return rows.length > 0;
+      });
+    },
+
+    async listOAuthGrants(userId, now) {
+      assertEpoch(now, 'now');
+      const rows = await db
+        .select()
+        .from(oauthTokens)
+        .where(and(
+          eq(oauthTokens.userId, userId),
+          isNull(oauthTokens.revokedAt),
+          isNull(oauthTokens.rotatedAt),
+        ))
+        .orderBy(desc(oauthTokens.createdAt));
+      return rows
+        .filter((r) => (r.refreshExpiresAt !== null && r.refreshExpiresAt !== undefined ? Number(r.refreshExpiresAt) > now : Number(r.accessExpiresAt) > now))
+        .map((r) => ({
+          grantId: r.grantId,
+          clientId: r.clientId,
+          clientName: r.clientName,
+          scope: r.scope,
+          createdAt: Number(r.createdAt),
+          lastUsedAt: r.lastUsedAt === null || r.lastUsedAt === undefined ? null : Number(r.lastUsedAt),
+          expiresAt: r.refreshExpiresAt === null || r.refreshExpiresAt === undefined ? Number(r.accessExpiresAt) : Number(r.refreshExpiresAt),
+        }));
+    },
+
+    async revokeOAuthGrant({ userId, grantId, now }) {
+      assertEpoch(now, 'now');
+      const rows = await db
+        .update(oauthTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(oauthTokens.userId, userId), eq(oauthTokens.grantId, grantId), isNull(oauthTokens.revokedAt)))
+        .returning({ id: oauthTokens.id });
+      return rows.length > 0;
     },
   };
 }
