@@ -3002,7 +3002,7 @@
 <style>
   /* The phone menu keeps every action reachable without covering the note from title to footer. */
   :global([data-testid="editor-more-menu"]) {
-    max-height: min(70vh, 32rem);
+    max-height: min(70dvh, calc(var(--visual-viewport-height, 100dvh) - 5rem), 32rem);
     overscroll-behavior: contain;
   }
 </style>

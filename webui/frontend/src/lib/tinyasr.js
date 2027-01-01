@@ -49,11 +49,18 @@ const INITIAL_STATE = Object.freeze({
   errorCode: '',
 });
 
+export function isInAppWebView(userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
+  return /;\s*wv\)|\b(?:FBAN|FBAV|Instagram|Telegram|VKAndroidApp|MicroMessenger|Line\/|LinkedInApp|Twitter)\b/i.test(
+    String(userAgent || ''),
+  );
+}
+
 export function isTinyAsrSupported() {
   return (
     typeof window !== 'undefined'
     && typeof WebAssembly === 'object'
     && typeof Worker === 'function'
+    && typeof DecompressionStream === 'function'
     && typeof navigator !== 'undefined'
     && Boolean(navigator.mediaDevices?.getUserMedia)
     && Boolean(window.AudioContext || window.webkitAudioContext)
@@ -116,12 +123,21 @@ function readStoredRecentLangs(storage) {
   }
 }
 
-function normalizeMicErrorCode(err) {
+function normalizeMicErrorCode(err, { userAgent = '', online = true } = {}) {
   const errName = String(err?.name || '');
-  if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') return 'mic_denied';
+  const message = String(err?.message || '');
+  if (message === 'DecompressionStream unavailable') return 'unsupported';
+  if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+    if (isInAppWebView(userAgent)) return 'webview_mic';
+    if (errName === 'SecurityError') return 'unsupported';
+    return 'mic_denied';
+  }
   if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') return 'mic_missing';
   if (errName === 'NotReadableError' || errName === 'TrackStartError') return 'mic_busy';
-  if (String(err?.message || '').startsWith('model_http_') || errName === 'TypeError') return 'model_load';
+  if (message === 'model_offline' || (!online && (message.startsWith('model_http_') || errName === 'TypeError'))) {
+    return 'offline';
+  }
+  if (message.startsWith('model_http_') || errName === 'TypeError') return 'model_load';
   return 'generic';
 }
 
@@ -150,10 +166,20 @@ export function createTinyAsrController({
   gunzip = defaultGunzip,
   storage = typeof localStorage !== 'undefined' ? localStorage : null,
   uiLocale = () => 'ru',
+  wakeLock = typeof navigator !== 'undefined' ? navigator.wakeLock : null,
+  doc = typeof document !== 'undefined' ? document : null,
+  deviceMemory = typeof navigator !== 'undefined' ? Number(navigator.deviceMemory || 0) : 0,
+  maxLoadedModels = null,
+  userAgent = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '',
+  isOnline = () => (typeof navigator === 'undefined' || navigator.onLine !== false),
   workletUrl = '/asr-worklet.js',
   modelsBase = TINYASR_MODELS_BASE,
-  stopTimeoutMs = 5000,
+  stopTimeoutMs = 12000,
 } = {}) {
+  const resolvedMaxLoadedModels = Number.isInteger(maxLoadedModels) && maxLoadedModels >= 1
+    ? maxLoadedModels
+    : (deviceMemory > 0 && deviceMemory <= 4 ? 1 : 2);
+  const errorCodeFor = (err) => normalizeMicErrorCode(err, { userAgent, online: isOnline() });
   const initialLang = readStoredLang(storage, 'auto');
   const initialRecentLangs = readStoredRecentLangs(storage);
   let state = { ...INITIAL_STATE, lang: initialLang, recentLangs: initialRecentLangs };
@@ -192,7 +218,11 @@ export function createTinyAsrController({
   let activeCtx = null;
   let prewarmedCtx = null;
   let activeNode = null;
+  let activeSink = null;
   let activeSource = null;
+  let wakeLockSentinel = null;
+  let wakeLockRequesting = false;
+  let visibilityHandler = null;
   let activeOnChange = null;
   let activeOnFinal = null;
   let activeOnCancel = null;
@@ -282,6 +312,8 @@ export function createTinyAsrController({
         if (switchedWaiter) { switchedWaiter.resolve(); switchedWaiter = null; }
         if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
         if (state.status !== 'idle') {
+          detachVisibilityListener();
+          releaseWakeLock();
           void releaseMic();
           setState({ status: 'error', errorCode: 'generic', downloadingLang: '', audioLevel: 0 });
         }
@@ -295,6 +327,8 @@ export function createTinyAsrController({
       if (switchedWaiter) { switchedWaiter.resolve(); switchedWaiter = null; }
       if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
       if (state.status !== 'idle') {
+        detachVisibilityListener();
+        releaseWakeLock();
         void releaseMic();
         setState({ status: 'error', errorCode: 'model_load', downloadingLang: '', audioLevel: 0 });
       }
@@ -335,12 +369,17 @@ export function createTinyAsrController({
     }
   }
 
-  async function fetchArtifact(name, cache, signal, onBytes) {
+  async function fetchArtifact(name, cache, signal, onBytes, { bypassCache = false } = {}) {
     const url = `${modelsBase}/${name}`;
-    const cached = await readCachedArtifact(cache, url);
-    if (cached) {
-      onBytes?.(cached.byteLength);
-      return cached;
+    if (!bypassCache) {
+      const cached = await readCachedArtifact(cache, url);
+      if (cached) {
+        onBytes?.(cached.byteLength);
+        return { bytes: cached, fromCache: true };
+      }
+    }
+    if (!isOnline()) {
+      throw new Error('model_offline');
     }
     const res = await fetchImpl(url, { credentials: 'same-origin', signal });
     if (!res?.ok) {
@@ -372,6 +411,10 @@ export function createTinyAsrController({
       bytes = new Uint8Array(await res.arrayBuffer());
       onBytes?.(bytes.byteLength);
     }
+    const expectedLen = Number(res.headers?.get?.('content-length') || 0);
+    if (Number.isFinite(expectedLen) && expectedLen > 0 && bytes.byteLength !== expectedLen) {
+      throw new Error('model_http_incomplete');
+    }
     if (cache && !signal?.aborted) {
       try {
         await cache.put(url, new Response(bytes, {
@@ -382,7 +425,22 @@ export function createTinyAsrController({
         // quota or private mode: still proceed with in-memory bytes
       }
     }
-    return bytes;
+    return { bytes, fromCache: false };
+  }
+
+  async function fetchAndGunzip(name, cache, signal, onBytes) {
+    const artifact = await fetchArtifact(name, cache, signal, onBytes);
+    try {
+      return await gunzip(artifact.bytes);
+    } catch (err) {
+      if (!artifact.fromCache || signal?.aborted || err?.message === 'DecompressionStream unavailable') {
+        throw err;
+      }
+      try { await cache?.delete?.(`${modelsBase}/${name}`); } catch { /* ignore */ }
+      onBytes?.(-artifact.bytes.byteLength);
+      const fresh = await fetchArtifact(name, cache, signal, onBytes, { bypassCache: true });
+      return gunzip(fresh.bytes);
+    }
   }
 
   async function ensureEngineReady({ targetFile = TINYASR_MODEL_FILE, langLabel = '', wantLid = false, signal } = {}) {
@@ -401,7 +459,7 @@ export function createTinyAsrController({
     const totalBytes = plannedFiles.reduce((sum, f) => sum + (TINYASR_PACK_BYTES[f] || 0), 0);
     let downloadedBytes = 0;
     const reportBytes = (delta) => {
-      downloadedBytes += delta;
+      downloadedBytes = Math.max(0, downloadedBytes + delta);
       const clampedTotal = Math.max(totalBytes, downloadedBytes, 1);
       setState({
         downloadedBytes,
@@ -422,18 +480,16 @@ export function createTinyAsrController({
 
     if (!engineReady) {
       const relaxed = await fetchArtifact('tinyasr-relaxed.wasm', cache, signal, reportBytes);
-      let chosen = relaxed;
+      let chosen = relaxed.bytes;
       let isValid = false;
-      try { isValid = Boolean(validateWasm(relaxed)); } catch { isValid = false; }
+      try { isValid = Boolean(validateWasm(chosen)); } catch { isValid = false; }
       if (!isValid) {
-        chosen = await fetchArtifact('tinyasr.wasm', cache, signal, reportBytes);
+        chosen = (await fetchArtifact('tinyasr.wasm', cache, signal, reportBytes)).bytes;
       }
       wasmBytes = chosen.buffer.slice(chosen.byteOffset, chosen.byteOffset + chosen.byteLength);
-      const vadGz = await fetchArtifact('silero_vad.onnx.gz', cache, signal, reportBytes);
-      vadBuf = await gunzip(vadGz);
+      vadBuf = await fetchAndGunzip('silero_vad.onnx.gz', cache, signal, reportBytes);
       try {
-        const paraGz = await fetchArtifact('tinypar.tpar.gz', cache, signal, reportBytes);
-        paraBuf = await gunzip(paraGz);
+        paraBuf = await fetchAndGunzip('tinypar.tpar.gz', cache, signal, reportBytes);
       } catch (err) {
         if (err?.name === 'AbortError') throw err;
         paraBuf = null;
@@ -441,13 +497,11 @@ export function createTinyAsrController({
     }
 
     if (!loadedModels.has(targetFile)) {
-      const modelGz = await fetchArtifact(targetFile, cache, signal, reportBytes);
-      modelBuf = await gunzip(modelGz);
+      modelBuf = await fetchAndGunzip(targetFile, cache, signal, reportBytes);
     }
 
     if (wantLid && !lidReady) {
-      const lidGz = await fetchArtifact('tinylid.bin.gz', cache, signal, reportBytes);
-      lidBuf = await gunzip(lidGz);
+      lidBuf = await fetchAndGunzip('tinylid.bin.gz', cache, signal, reportBytes);
     }
 
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -458,7 +512,7 @@ export function createTinyAsrController({
       const readyPromise = waitForSlot((slot) => { readyWaiter = slot; });
       const transfers = [wasmBytes, vadBuf];
       if (paraBuf) transfers.push(paraBuf);
-      w.postMessage({ type: 'init', wasm: wasmBytes, vad: vadBuf, para: paraBuf }, transfers);
+      w.postMessage({ type: 'init', wasm: wasmBytes, vad: vadBuf, para: paraBuf, maxLoadedModels: resolvedMaxLoadedModels }, transfers);
       await readyPromise;
     }
 
@@ -484,12 +538,74 @@ export function createTinyAsrController({
     try { stale.close?.().catch?.(() => {}); } catch { /* ignore */ }
   }
 
+  async function acquireWakeLock(token) {
+    if (!wakeLock?.request || wakeLockSentinel || wakeLockRequesting) return;
+    wakeLockRequesting = true;
+    try {
+      const sentinel = await wakeLock.request('screen');
+      if (!sentinel) return;
+      if (token !== runToken || state.status === 'idle' || state.status === 'error') {
+        try { void sentinel.release?.()?.catch?.(() => {}); } catch { /* ignore */ }
+        return;
+      }
+      wakeLockSentinel = sentinel;
+      const onRelease = () => {
+        if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+      };
+      if (typeof sentinel.addEventListener === 'function') {
+        sentinel.addEventListener('release', onRelease);
+      } else {
+        sentinel.onrelease = onRelease;
+      }
+    } catch {
+      // Wake Lock is best-effort and may be denied in battery-saver or unsupported browsers.
+    } finally {
+      wakeLockRequesting = false;
+    }
+  }
+
+  function releaseWakeLock() {
+    const sentinel = wakeLockSentinel;
+    wakeLockSentinel = null;
+    if (!sentinel) return;
+    try {
+      void sentinel.release?.()?.catch?.(() => {});
+    } catch {
+      // ignore release errors
+    }
+  }
+
+  function detachVisibilityListener() {
+    if (visibilityHandler && doc?.removeEventListener) {
+      try { doc.removeEventListener('visibilitychange', visibilityHandler); } catch { /* ignore */ }
+    }
+    visibilityHandler = null;
+  }
+
+  function attachVisibilityListener(token) {
+    detachVisibilityListener();
+    if (!doc?.addEventListener) return;
+    visibilityHandler = () => {
+      if (doc.visibilityState !== 'visible' || token !== runToken) return;
+      if (state.status !== 'listening' && state.status !== 'loading' && state.status !== 'downloading') return;
+      void acquireWakeLock(token);
+      if (activeCtx && (activeCtx.state === 'suspended' || activeCtx.state === 'interrupted')) {
+        void activeCtx.resume?.().catch?.(() => {});
+      }
+    };
+    doc.addEventListener('visibilitychange', visibilityHandler);
+  }
+
   async function releaseMic() {
     if (activeNode) {
       try { activeNode.port && (activeNode.port.onmessage = null); } catch { /* ignore */ }
       try { activeNode.onaudioprocess = null; } catch { /* ignore */ }
       try { activeNode.disconnect(); } catch { /* ignore */ }
       activeNode = null;
+    }
+    if (activeSink) {
+      try { activeSink.disconnect(); } catch { /* ignore */ }
+      activeSink = null;
     }
     if (activeSource) {
       try { activeSource.disconnect(); } catch { /* ignore */ }
@@ -589,7 +705,9 @@ export function createTinyAsrController({
       }
     } catch (err) {
       if (err?.name === 'AbortError' || token !== runToken) return;
-      setState({ status: 'error', errorCode: normalizeMicErrorCode(err), downloadingLang: '', audioLevel: 0 });
+      detachVisibilityListener();
+      releaseWakeLock();
+      setState({ status: 'error', errorCode: errorCodeFor(err), downloadingLang: '', audioLevel: 0 });
     } finally {
       switchingModel = false;
     }
@@ -684,11 +802,21 @@ export function createTinyAsrController({
 
   async function openMic(raw, token) {
     await releaseMic();
-    const stream = await getUserMedia({
-      audio: raw
-        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-        : true,
-    });
+    let stream;
+    try {
+      stream = await getUserMedia({
+        audio: raw
+          ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+          : true,
+      });
+    } catch (err) {
+      if (raw && (err?.name === 'OverconstrainedError' || err?.name === 'TypeError')) {
+        fallbackTried = true;
+        stream = await getUserMedia({ audio: true });
+      } else {
+        throw err;
+      }
+    }
     if (token !== runToken) {
       stream.getTracks().forEach((t) => t.stop());
       return;
@@ -707,7 +835,7 @@ export function createTinyAsrController({
     const ctx = (raw && prewarmedCtx) ? prewarmedCtx : new AudioContextCtor();
     if (ctx === prewarmedCtx) prewarmedCtx = null;
     ctx.onstatechange = () => {
-      if (token === runToken && state.status === 'listening' && ctx.state === 'suspended') {
+      if (token === runToken && state.status === 'listening' && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
         void ctx.resume?.().catch(() => {});
       }
     };
@@ -715,26 +843,34 @@ export function createTinyAsrController({
     activeCtx = ctx;
     const source = ctx.createMediaStreamSource(stream);
     activeSource = source;
-    if (ctx.audioWorklet?.addModule) {
+    let sink = null;
+    if (typeof ctx.createGain === 'function' && ctx.destination) {
+      sink = ctx.createGain();
+      if (sink.gain) sink.gain.value = 0;
+      sink.connect(ctx.destination);
+      activeSink = sink;
+    }
+    if (ctx.audioWorklet?.addModule && typeof AudioWorkletNode === 'function') {
       try {
         await ctx.audioWorklet.addModule(workletUrl);
         if (token !== runToken) return;
         const node = new AudioWorkletNode(ctx, 'monos-asr-resampler');
         node.port.onmessage = (ev) => onAudioChunk(ev.data, token);
         source.connect(node);
+        if (sink) node.connect(sink);
         activeNode = node;
       } catch {
-        attachScriptProcessor(ctx, source, token);
+        attachScriptProcessor(ctx, source, token, sink);
       }
     } else {
-      attachScriptProcessor(ctx, source, token);
+      attachScriptProcessor(ctx, source, token, sink);
     }
-    if (ctx.state === 'suspended') {
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
       await ctx.resume();
     }
   }
 
-  function attachScriptProcessor(ctx, source, token) {
+  function attachScriptProcessor(ctx, source, token, sink = null) {
     const processor = ctx.createScriptProcessor(2048, 1, 1);
     let resampleState = { t: 0, prevRaw: 0, prevFiltered: 0 };
     let pending = [];
@@ -751,7 +887,11 @@ export function createTinyAsrController({
       }
     };
     source.connect(processor);
-    processor.connect(ctx.destination);
+    if (sink) {
+      processor.connect(sink);
+    } else if (ctx.destination) {
+      processor.connect(ctx.destination);
+    }
     activeNode = processor;
   }
 
@@ -797,6 +937,7 @@ export function createTinyAsrController({
     activeModelFile = targetFile;
 
     setState({
+      status: 'loading',
       lang: chosenLang,
       detectedLang: '',
       downloadingLang: '',
@@ -807,6 +948,8 @@ export function createTinyAsrController({
       fullText: '',
       errorCode: '',
     });
+    attachVisibilityListener(token);
+    void acquireWakeLock(token);
 
     try {
       await ensureEngineReady({
@@ -823,6 +966,8 @@ export function createTinyAsrController({
       });
       await openMic(true, token);
       if (token !== runToken) {
+        detachVisibilityListener();
+        releaseWakeLock();
         dropPrewarmedCtx();
         await releaseMic();
         return;
@@ -840,6 +985,8 @@ export function createTinyAsrController({
         detectedLang: chosenLang === 'auto' ? activeLang : '',
       });
     } catch (err) {
+      detachVisibilityListener();
+      releaseWakeLock();
       dropPrewarmedCtx();
       await releaseMic();
       if (err?.name === 'AbortError' || token !== runToken) {
@@ -848,7 +995,7 @@ export function createTinyAsrController({
       }
       setState({
         status: 'error',
-        errorCode: normalizeMicErrorCode(err),
+        errorCode: errorCodeFor(err),
         downloadingLang: '',
         audioLevel: 0,
         micSilent: false,
@@ -901,6 +1048,8 @@ export function createTinyAsrController({
           activeOnCancel = null;
           clearUtteranceBuffer();
           acc.reset();
+          detachVisibilityListener();
+          releaseWakeLock();
           setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '', audioLevel: 0, micSilent: false });
           if (onFinal) onFinal(finalSnap.fullText);
           return finalSnap.fullText;
@@ -921,6 +1070,8 @@ export function createTinyAsrController({
     activeOnCancel = null;
     clearUtteranceBuffer();
     acc.reset();
+    detachVisibilityListener();
+    releaseWakeLock();
     setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '', audioLevel: 0, micSilent: false });
     if (onFinal) onFinal(finalSnap.fullText);
     return finalSnap.fullText;
@@ -937,6 +1088,8 @@ export function createTinyAsrController({
     switchingModel = false;
     if (switchedWaiter) { switchedWaiter.resolve(); switchedWaiter = null; }
     if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
+    detachVisibilityListener();
+    releaseWakeLock();
     dropPrewarmedCtx();
     void releaseMic();
     worker?.postMessage({ type: 'cancel' });
@@ -980,7 +1133,9 @@ export function createTinyAsrController({
           if (token !== runToken) return;
         } catch (err) {
           if (err?.name === 'AbortError' || token !== runToken) return;
-          setState({ status: 'error', errorCode: normalizeMicErrorCode(err), downloadingLang: '', audioLevel: 0 });
+          detachVisibilityListener();
+          releaseWakeLock();
+          setState({ status: 'error', errorCode: errorCodeFor(err), downloadingLang: '', audioLevel: 0 });
           return;
         } finally {
           switchingModel = false;

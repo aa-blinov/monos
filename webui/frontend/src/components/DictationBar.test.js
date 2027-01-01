@@ -109,7 +109,7 @@ test('listening state renders borderless multilingual menu, silent mic notice, a
   expect(onCancel).toHaveBeenCalledTimes(2);
 });
 
-test('error state maps mic_denied, mic_missing, and mic_busy with retry and close buttons', async () => {
+test('error state maps mic_denied, webview_mic, offline, mic_missing, and mic_busy with retry and close buttons', async () => {
   locale.set('ru');
   const onRetry = vi.fn();
   const onCancel = vi.fn();
@@ -119,6 +119,10 @@ test('error state maps mic_denied, mic_missing, and mic_busy with retry and clos
     onCancel,
   });
   expect(screen.getByText('Нет доступа к микрофону')).toBeTruthy();
+  await rerender({ state: { status: 'error', lang: 'ru', errorCode: 'webview_mic' }, onRetry, onCancel });
+  expect(screen.getByText('Откройте в браузере для микрофона')).toBeTruthy();
+  await rerender({ state: { status: 'error', lang: 'ru', errorCode: 'offline' }, onRetry, onCancel });
+  expect(screen.getByText('Нет сети для загрузки модели')).toBeTruthy();
   await rerender({ state: { status: 'error', lang: 'ru', errorCode: 'mic_missing' }, onRetry, onCancel });
   expect(screen.getByText('Микрофон не найден')).toBeTruthy();
   await rerender({ state: { status: 'error', lang: 'ru', errorCode: 'mic_busy' }, onRetry, onCancel });
@@ -129,7 +133,7 @@ test('error state maps mic_denied, mic_missing, and mic_busy with retry and clos
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
 
-test('bar layout renders visible status, full done text, and upward menu placement', async () => {
+test('bar layout renders visible status with compact MB size, full done text, and upward menu placement', async () => {
   locale.set('ru');
   const { rerender } = render(DictationBar, {
     layout: 'bar',
@@ -144,6 +148,7 @@ test('bar layout renders visible status, full done text, and upward menu placeme
   });
   expect(screen.getByTestId('dictation-bar').getAttribute('data-layout')).toBe('bar');
   expect(screen.getByText('Модель 42%')).toBeTruthy();
+  expect(screen.getByText('(15/36 МБ)')).toBeTruthy();
 
   await rerender({
     layout: 'bar',

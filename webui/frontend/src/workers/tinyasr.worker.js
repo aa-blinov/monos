@@ -1,7 +1,8 @@
 // Single-threaded SIMD128 / Relaxed-SIMD TinyASR v10 Web Worker.
 // Runs entirely in the browser with no SharedArrayBuffer / COOP / COEP requirement.
 const BEAM = 1;
-const MAX_LOADED_MODELS = 2;
+const DEFAULT_MAX_LOADED_MODELS = 2;
+let maxLoadedModels = DEFAULT_MAX_LOADED_MODELS;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -52,19 +53,28 @@ function touchModel(file) {
   modelOrder.push(file);
 }
 
-function evictOverflowModels(protectedFile) {
-  while (models.size > MAX_LOADED_MODELS) {
-    const candidate = modelOrder.find((name) => name !== protectedFile && name !== activeModelFile);
+function evictToLimit(limit, protectedFile) {
+  const pinnedActive = session ? activeModelFile : '';
+  while (models.size > limit) {
+    const candidate = modelOrder.find((name) => name !== protectedFile && name !== pinnedActive);
     if (!candidate) break;
     const handle = models.get(candidate);
     models.delete(candidate);
     const idx = modelOrder.indexOf(candidate);
     if (idx !== -1) modelOrder.splice(idx, 1);
+    if (candidate === activeModelFile) {
+      activeModel = 0;
+      activeModelFile = '';
+    }
     if (handle) {
       ex.tinyasr_free(handle);
     }
     self.postMessage({ type: 'evicted', file: candidate });
   }
+}
+
+function evictOverflowModels(protectedFile) {
+  evictToLimit(maxLoadedModels, protectedFile);
 }
 
 function withPcm(samples, fn) {
@@ -113,6 +123,9 @@ function loadModel(file, buf) {
   if (models.has(file)) {
     touchModel(file);
     return;
+  }
+  if (!session && models.size >= maxLoadedModels) {
+    evictToLimit(Math.max(0, maxLoadedModels - 1), file);
   }
   const asr = allocBytes(new Uint8Array(buf));
   const vadBuf = allocBytes(vad);
@@ -188,6 +201,9 @@ self.onmessage = (event) => {
   const msg = event.data || {};
   try {
     if (msg.type === 'init') {
+      if (Number.isInteger(msg.maxLoadedModels) && msg.maxLoadedModels >= 1) {
+        maxLoadedModels = msg.maxLoadedModels;
+      }
       const mod = new WebAssembly.Module(msg.wasm);
       const instance = new WebAssembly.Instance(mod, {
         env: { now: () => performance.now() / 1000 },
@@ -244,6 +260,7 @@ self.onmessage = (event) => {
       if (!activeModel) throw new Error(`Model not loaded: ${msg.file}`);
       activeModelFile = msg.file;
       touchModel(msg.file);
+      evictOverflowModels(msg.file);
       startSession(msg.lang, msg.context, msg.contextTitle);
       self.postMessage({ type: 'started', lang: msg.lang, file: msg.file });
       return;
@@ -254,6 +271,7 @@ self.onmessage = (event) => {
       if (!activeModel) throw new Error(`Model not loaded: ${msg.file}`);
       activeModelFile = msg.file;
       touchModel(msg.file);
+      evictOverflowModels(msg.file);
       startSession(msg.lang, msg.context, msg.contextTitle);
       self.postMessage({ type: 'switched', lang: msg.lang, file: msg.file });
       return;
@@ -272,6 +290,7 @@ self.onmessage = (event) => {
       if (!activeModel) throw new Error(`Model not loaded: ${msg.file}`);
       activeModelFile = msg.file;
       touchModel(msg.file);
+      evictOverflowModels(msg.file);
       startSession(msg.lang, msg.context, msg.contextTitle);
       const collected = [];
       for (const chunk of msg.chunks || []) {

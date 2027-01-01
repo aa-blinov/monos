@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTinyAsrController } from './tinyasr.js';
+import { createTinyAsrController, isInAppWebView } from './tinyasr.js';
 
 function createFakeCache() {
   const map = new Map();
@@ -15,9 +15,13 @@ function createFakeCache() {
         async put(url, res) {
           map.set(url, new Uint8Array(await res.arrayBuffer()));
         },
+        async delete(url) {
+          map.delete(url);
+        },
       };
     },
     size: () => map.size,
+    seed: (url, bytes) => map.set(url, new Uint8Array(bytes)),
   };
 }
 
@@ -311,4 +315,291 @@ test('track.onended finalizes gracefully and silent mic triggers fallback then m
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(finalized, true);
   assert.equal(controller.getState().status, 'idle');
+});
+
+test('wake lock is acquired on start, re-acquired on visibilitychange with suspended ctx resume, and released on stop/cancel', async () => {
+  let requests = 0;
+  let releases = 0;
+  const sentinels = [];
+  const wakeLock = {
+    async request(type) {
+      assert.equal(type, 'screen');
+      requests += 1;
+      const listeners = new Set();
+      const sentinel = {
+        released: false,
+        addEventListener(name, fn) { if (name === 'release') listeners.add(fn); },
+        async release() {
+          if (this.released) return;
+          this.released = true;
+          releases += 1;
+          for (const fn of listeners) fn();
+        },
+      };
+      sentinels.push(sentinel);
+      return sentinel;
+    },
+  };
+  const listeners = new Map();
+  const doc = {
+    visibilityState: 'visible',
+    addEventListener(name, fn) { listeners.set(name, fn); },
+    removeEventListener(name, fn) { if (listeners.get(name) === fn) listeners.delete(name); },
+  };
+  const contexts = [];
+  class TrackingCtx extends FakeAudioContext {
+    constructor() {
+      super();
+      this.resumes = 0;
+      contexts.push(this);
+    }
+
+    async resume() {
+      this.resumes += 1;
+      this.state = 'running';
+    }
+  }
+  const controller = createTinyAsrController({
+    cachesImpl: createFakeCache(),
+    createWorker: () => createFakeWorker(),
+    AudioContextCtor: TrackingCtx,
+    validateWasm: () => true,
+    gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    storage: makeMemoryStorage(),
+    wakeLock,
+    doc,
+    getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    fetchImpl: async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+  });
+
+  await controller.start({ lang: 'ru' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(requests, 1);
+  assert.equal(releases, 0);
+  assert.equal(listeners.has('visibilitychange'), true);
+
+  // Simulate Android locking/hiding the tab and releasing the wake lock.
+  await sentinels[0].release();
+  assert.equal(releases, 1);
+  contexts[contexts.length - 1].state = 'suspended';
+  const beforeResumes = contexts[contexts.length - 1].resumes;
+  doc.visibilityState = 'visible';
+  listeners.get('visibilitychange')?.();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(requests, 2);
+  assert.ok(contexts[contexts.length - 1].resumes > beforeResumes);
+
+  await controller.stop();
+  assert.equal(releases, 2);
+  assert.equal(listeners.has('visibilitychange'), false);
+
+  await controller.start({ lang: 'ru' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(requests, 3);
+  controller.cancel();
+  assert.equal(releases, 3);
+  assert.equal(listeners.has('visibilitychange'), false);
+});
+
+test('offline mode runs cached models without fetch and fails fast with offline for uncached models', async () => {
+  const fakeCache = createFakeCache();
+  let online = true;
+  const fetched = [];
+  const controller = createTinyAsrController({
+    cachesImpl: fakeCache,
+    createWorker: () => createFakeWorker(),
+    AudioContextCtor: FakeAudioContext,
+    validateWasm: () => true,
+    gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    storage: makeMemoryStorage(),
+    isOnline: () => online,
+    getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    fetchImpl: async (url) => {
+      fetched.push(url);
+      return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+    },
+  });
+
+  await controller.start({ lang: 'ru' });
+  assert.equal(controller.getState().status, 'listening');
+  await controller.stop();
+  const countAfterSeed = fetched.length;
+
+  online = false;
+  await controller.start({ lang: 'ru' });
+  assert.equal(controller.getState().status, 'listening');
+  assert.equal(fetched.length, countAfterSeed);
+  await controller.stop();
+
+  const coldController = createTinyAsrController({
+    cachesImpl: createFakeCache(),
+    createWorker: () => createFakeWorker(),
+    AudioContextCtor: FakeAudioContext,
+    validateWasm: () => true,
+    gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    storage: makeMemoryStorage(),
+    isOnline: () => false,
+    getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    fetchImpl: async () => {
+      throw new Error('fetch should not be called offline');
+    },
+  });
+  await coldController.start({ lang: 'ru' });
+  assert.equal(coldController.getState().status, 'error');
+  assert.equal(coldController.getState().errorCode, 'offline');
+});
+
+test('truncated downloads are not cached and corrupt cached gzip self-heals on retry', async () => {
+  const truncatedCache = createFakeCache();
+  const truncatedController = createTinyAsrController({
+    cachesImpl: truncatedCache,
+    createWorker: () => createFakeWorker(),
+    AudioContextCtor: FakeAudioContext,
+    validateWasm: () => true,
+    gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    storage: makeMemoryStorage(),
+    getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    fetchImpl: async () => new Response(new Uint8Array([1, 2]), {
+      status: 200,
+      headers: { 'Content-Length': '10' },
+    }),
+  });
+  await truncatedController.start({ lang: 'ru' });
+  assert.equal(truncatedController.getState().status, 'error');
+  assert.equal(truncatedController.getState().errorCode, 'model_load');
+  assert.equal(truncatedCache.size(), 0);
+
+  const healCache = createFakeCache();
+  healCache.seed('/api/cloud/asr/models/silero_vad.onnx.gz', new Uint8Array([0x1f, 0x8b, 0xff]));
+  const refetched = [];
+  const healController = createTinyAsrController({
+    cachesImpl: healCache,
+    createWorker: () => createFakeWorker(),
+    AudioContextCtor: FakeAudioContext,
+    validateWasm: () => true,
+    gunzip: async (bytes) => {
+      if (bytes[2] === 0xff) throw new Error('corrupt gzip');
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    },
+    storage: makeMemoryStorage(),
+    getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    fetchImpl: async (url) => {
+      refetched.push(url);
+      return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+    },
+  });
+  await healController.start({ lang: 'ru' });
+  assert.equal(healController.getState().status, 'listening');
+  assert.equal(refetched.filter((u) => u.endsWith('/silero_vad.onnx.gz')).length, 1);
+  healController.cancel();
+});
+
+test('in-app WebView maps mic permission denial and SecurityError to webview_mic', async () => {
+  const tgUa = 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36';
+  const chromeUa = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36';
+  assert.equal(isInAppWebView(tgUa), true);
+  assert.equal(isInAppWebView('Telegram Android'), true);
+  assert.equal(isInAppWebView(chromeUa), false);
+
+  for (const [ua, errName, expected] of [
+    [tgUa, 'NotAllowedError', 'webview_mic'],
+    [tgUa, 'SecurityError', 'webview_mic'],
+    [chromeUa, 'NotAllowedError', 'mic_denied'],
+    [chromeUa, 'SecurityError', 'unsupported'],
+  ]) {
+    const controller = createTinyAsrController({
+      cachesImpl: createFakeCache(),
+      createWorker: () => createFakeWorker(),
+      AudioContextCtor: FakeAudioContext,
+      validateWasm: () => true,
+      gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      storage: null,
+      userAgent: ua,
+      fetchImpl: async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+      getUserMedia: async () => {
+        const err = new Error('blocked');
+        err.name = errName;
+        throw err;
+      },
+    });
+    await controller.start({ lang: 'ru' });
+    assert.equal(controller.getState().errorCode, expected);
+  }
+});
+
+test('OverconstrainedError retries default audio constraints and connects processor via silent GainNode', async () => {
+  const calls = [];
+  const connectedTo = [];
+  let gainValue = null;
+  let sinkDisconnected = false;
+  class GainAudioContext extends FakeAudioContext {
+    createGain() {
+      const sink = {
+        gain: {
+          set value(v) { gainValue = v; },
+          get value() { return gainValue; },
+        },
+        connect(target) { connectedTo.push(['sink', target]); },
+        disconnect() { sinkDisconnected = true; },
+      };
+      return sink;
+    }
+
+    createScriptProcessor() {
+      this.processor = {
+        onaudioprocess: null,
+        connect(target) { connectedTo.push(['processor', target]); },
+        disconnect() {},
+      };
+      return this.processor;
+    }
+  }
+  const controller = createTinyAsrController({
+    cachesImpl: createFakeCache(),
+    createWorker: () => createFakeWorker(),
+    AudioContextCtor: GainAudioContext,
+    validateWasm: () => true,
+    gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    storage: makeMemoryStorage(),
+    getUserMedia: async (constraints) => {
+      calls.push(constraints);
+      if (calls.length === 1) {
+        const err = new Error('overconstrained');
+        err.name = 'OverconstrainedError';
+        throw err;
+      }
+      return { getTracks: () => [{ stop() {} }] };
+    },
+    fetchImpl: async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+  });
+
+  await controller.start({ lang: 'ru' });
+  assert.equal(controller.getState().status, 'listening');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].audio, true);
+  assert.equal(gainValue, 0);
+  assert.equal(connectedTo.some(([from]) => from === 'processor'), true);
+  assert.equal(connectedTo.some(([from]) => from === 'sink'), true);
+  await controller.stop();
+  assert.equal(sinkDisconnected, true);
+});
+
+test('deviceMemory selects maxLoadedModels for worker init', async () => {
+  for (const [deviceMemory, expectedLimit] of [[2, 1], [4, 1], [8, 2]]) {
+    const fakeWorker = createFakeWorker();
+    const controller = createTinyAsrController({
+      cachesImpl: createFakeCache(),
+      createWorker: () => fakeWorker,
+      AudioContextCtor: FakeAudioContext,
+      validateWasm: () => true,
+      gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      storage: makeMemoryStorage(),
+      deviceMemory,
+      getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+      fetchImpl: async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+    });
+    await controller.start({ lang: 'ru' });
+    assert.equal(fakeWorker.sent.find((m) => m.type === 'init')?.maxLoadedModels, expectedLimit);
+    controller.cancel();
+  }
 });

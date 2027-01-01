@@ -43,9 +43,12 @@
   $: active = Boolean(state && state.status !== 'idle');
   $: loadedMb = ((state.downloadedBytes || 0) / 1e6).toFixed(1);
   $: totalMb = ((state.totalBytes || 0) / 1e6).toFixed(1);
+  $: loadedMbCompact = Math.round((state.downloadedBytes || 0) / 1e6);
+  $: totalMbCompact = Math.round((state.totalBytes || 0) / 1e6);
   $: downloadLangShort = state.downloadingLang ? shortCodeFor(state.downloadingLang) : '';
   $: downloadStatus = $localizedText.dictation.downloading(state.progress || 0, loadedMb, totalMb);
   $: downloadShortLabel = $localizedText.dictation.downloadingShort(state.progress || 0, downloadLangShort);
+  $: downloadSizeCompact = totalMbCompact > 0 ? $localizedText.dictation.downloadingSize(loadedMbCompact, totalMbCompact) : '';
   $: langItems = [
     { value: 'auto', label: $localizedText.dictation.langAuto, checked: state.lang === 'auto' },
     ...coreEntries.map((entry) => ({
@@ -86,9 +89,11 @@
   $: errorMessage = (() => {
     const dict = $localizedText.dictation;
     if (state.errorCode === 'mic_denied') return dict.errorMicDenied;
+    if (state.errorCode === 'webview_mic') return dict.errorWebView;
     if (state.errorCode === 'mic_missing') return dict.errorMicMissing;
     if (state.errorCode === 'mic_busy') return dict.errorMicBusy;
     if (state.errorCode === 'unsupported') return dict.errorUnsupported;
+    if (state.errorCode === 'offline') return dict.errorOffline;
     if (state.errorCode === 'model_load') return dict.errorModelLoad;
     return dict.errorGeneric;
   })();
@@ -130,6 +135,9 @@
           <Download size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
           {#if isBar}
             <span class="truncate tabular-nums">{downloadShortLabel}</span>
+            {#if downloadSizeCompact}
+              <span class="shrink-0 tabular-nums text-[var(--text-tertiary)]">{downloadSizeCompact}</span>
+            {/if}
           {:else}
             <span class="tabular-nums max-sm:hidden">{downloadShortLabel}</span>
             <span class="tabular-nums sm:hidden">{state.progress || 0}%</span>
@@ -137,7 +145,7 @@
         </span>
         <div
           class={isBar
-            ? 'h-1.5 w-16 shrink-0 overflow-hidden rounded-ui bg-[var(--bg-secondary)]'
+            ? 'h-1.5 w-14 shrink-0 overflow-hidden rounded-ui bg-[var(--bg-secondary)]'
             : 'h-1.5 w-12 overflow-hidden rounded-ui bg-[var(--bg-secondary)] sm:w-16'}
           role="progressbar"
           aria-valuemin="0"
@@ -294,6 +302,8 @@
 
 <style>
   :global([data-testid="dictation-lang-menu"]) {
-    max-height: min(20rem, calc(100dvh - 5rem));
+    max-height: min(20rem, calc(var(--visual-viewport-height, 100dvh) - 5rem));
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 </style>
