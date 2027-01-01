@@ -267,9 +267,11 @@ export async function startWorker(env = process.env, { clock = () => Date.now() 
           asrSeedState.status = 'seeding';
           const result = await asrService.seedAll({
             signal: asrAbort.signal,
-            onProgress: ({ status }) => {
+            onProgress: ({ name, status, code }) => {
               if (status === 'cached' || status === 'uploaded') {
                 asrSeedState.cached = Math.min(asrSeedState.total, asrSeedState.cached + 1);
+              } else if (status === 'failed') {
+                console.error(`monos-cloud-worker asr-models failed item=${name} code=${code || 'error'}`);
               }
             },
           });
