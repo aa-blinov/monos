@@ -91,13 +91,21 @@
   $: extraTagCount = Array.isArray(tags) && tags.length > 4 ? tags.length - 4 : 0;
 
   let propsCollapsed = false;
+  let splitPropsOpen = false;
   let lastPropsPath = '';
+  const isPhoneViewport = () => (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 639px)').matches
+  );
   $: if ((currentFile?.path || '') !== lastPropsPath) {
     lastPropsPath = currentFile?.path || '';
-    propsCollapsed = false;
+    propsCollapsed = isPhoneViewport();
+    splitPropsOpen = false;
   }
   $: if (openPanel === 'properties' || openPanel === 'tags' || openPanel === 'due' || openPanel === 'related') {
     propsCollapsed = false;
+    splitPropsOpen = true;
   }
   const SYSTEM_PROP_KEYS = new Set(['tags', 'title', 'pinned', 'due', 'monos-favorite', 'color', 'source', 'source_url']);
   $: extraProps = (Array.isArray(customProperties) ? customProperties : [])
@@ -172,7 +180,7 @@
 
 <!-- The note's own header is the only bar above it: back, the sidebar and the trash share a row with the
      folder path, so the text starts high and the note's colour covers one block, not two. -->
-<header class="relative isolate z-[35] px-4 pb-2 lg:px-12 lg:pb-3 space-y-1 lg:space-y-2 short:pb-0 short:space-y-0">
+<header class="relative isolate z-[35] px-4 lg:px-12 short:pb-0 short:space-y-0 {splitMode && !splitPropsOpen ? 'pb-0 space-y-0' : 'pb-1.5 sm:pb-2 lg:pb-3 space-y-1 lg:space-y-2'}">
   <!-- The note's colour, set by the editor: the same tint and glow its card has on the board. `!mt-0`: the
        header's vertical spacing must not push these layers down from its top edge. The tint wrapper keeps
        overflow-hidden so downward dropdown panels can escape the header bounds. -->
@@ -201,6 +209,39 @@
     </IconButton>
     {#if folded}
       <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>
+    {:else if splitMode && isCloud && currentFile && !inConflict}
+      <h1 class="sr-only">{editedTitle}</h1>
+      {#if folderAvailable}
+        <div class="relative ml-2 hidden shrink-0 items-center sm:flex" data-panel-anchor="category" inert={loading || undefined}>
+          <button
+            type="button"
+            bind:this={triggers.category}
+            data-testid="property-category-button"
+            aria-haspopup="dialog"
+            aria-expanded={openPanel === 'category'}
+            aria-label={`${$localizedText.editor.propertyCategory}: ${folderLabel || $localizedText.editor.noFolder}`}
+            on:click={() => togglePanel('category')}
+            class="inline-flex h-8 max-w-[12rem] min-w-0 items-center gap-1 rounded-ui px-2 text-sm text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {openPanel === 'category' ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : ''}"
+          >
+            <span class="truncate">{breadcrumbParts.length ? breadcrumbParts[breadcrumbParts.length - 1].name : (folderLabel || $localizedText.editor.noFolder)}</span>
+            <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
+          </button>
+          {#if openPanel === 'category'}
+            <slot name="category" />
+          {/if}
+        </div>
+        <span class="hidden shrink-0 text-xs text-[var(--text-tertiary)] sm:inline" aria-hidden="true">/</span>
+      {/if}
+      <input
+        type="text"
+        bind:this={titleInput}
+        bind:value={editedTitle}
+        readonly={titleLocked || undefined}
+        data-testid="split-header-title"
+        aria-label={$localizedText.editorHeader.noteTitle}
+        placeholder={$localizedText.editorHeader.noteTitle}
+        class="ml-1 h-8 min-w-0 flex-1 rounded-ui !border-none bg-transparent px-1.5 font-serif font-note-heading text-base font-bold tracking-tight text-[var(--text-primary)] outline-none transition focus:bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)]"
+      />
     {:else if isCloud && folderAvailable && currentFile && !inConflict}
       <div class="relative ml-2 flex min-w-0 flex-1 items-center" data-panel-anchor="category" inert={loading || undefined}>
         <button
@@ -289,6 +330,18 @@
         class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'ui-selected' : ''}"
         on:click={onToggleSource}
       >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
+    {/if}
+    {#if isCloud && splitMode && currentFile && !inConflict && !focusMode}
+      <IconButton
+        bare
+        on:click={() => { splitPropsOpen = !splitPropsOpen; }}
+        class="{navButtonClass} {splitPropsOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+        label={$locale === 'ru' ? 'Свойства заметки' : 'Note properties'}
+        aria-expanded={splitPropsOpen}
+        data-testid="split-properties-toggle"
+      >
+        <SlidersHorizontal class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+      </IconButton>
     {/if}
     {#if isCloud && sourceAvailable && !focusMode && !mobileBottomActions}
       <IconButton
@@ -397,16 +450,18 @@
       />
     {/if}
   </div>
+  {#if !splitMode || splitPropsOpen}
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->
-  <div class="{splitMode ? 'ml-0 max-w-none' : 'ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))]'} flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8" class:hidden={folded}>
+  <div class="{splitMode ? 'ml-0 max-w-none pt-1 pb-2' : 'ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))]'} flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8" class:hidden={folded}>
     <div class="flex-1 min-w-0" bind:this={titleWrap}>
+      {#if !splitMode}
       <!-- The note's title is the page's heading; the field below is how it is edited. -->
       <h1 class="sr-only">{editedTitle}</h1>
       <div class="flex items-start gap-2">
         <div class="grid flex-1 min-w-0">
           <span
             aria-hidden="true"
-            class="col-start-1 row-start-1 invisible whitespace-pre-wrap break-words text-2xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight py-1.5 short:py-0.5 max-sm:min-h-11"
+            class="col-start-1 row-start-1 invisible whitespace-pre-wrap break-words text-xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight py-0.5 sm:py-1.5 short:py-0.5 max-sm:min-h-10"
           >{editedTitle || $localizedText.editorHeader.noteTitle}{' '}</span>
           <FieldControl
             bare
@@ -418,7 +473,7 @@
             title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
             aria-label={$localizedText.editorHeader.noteTitle}
             placeholder={$localizedText.editorHeader.noteTitle}
-            class="col-start-1 row-start-1 block h-full min-w-0 resize-none overflow-hidden text-2xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight bg-transparent outline-none w-full py-1.5 short:py-0.5 !border-none max-sm:min-h-11"
+            class="col-start-1 row-start-1 block h-full min-w-0 resize-none overflow-hidden text-xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight bg-transparent outline-none w-full py-0.5 sm:py-1.5 short:py-0.5 !border-none max-sm:min-h-10"
           />
         </div>
         {#if isCloud && pinnedNow && !inConflict && !focusMode}
@@ -436,6 +491,25 @@
           </IconButton>
         {/if}
       </div>
+      {:else if isCloud && folderAvailable && currentFile && !inConflict}
+        <div class="relative mb-1 flex items-center sm:hidden" data-panel-anchor="category" inert={loading || undefined}>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={openPanel === 'category'}
+            aria-label={`${$localizedText.editor.propertyCategory}: ${folderLabel || $localizedText.editor.noFolder}`}
+            on:click={() => togglePanel('category')}
+            class="-ml-2 inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+          >
+            <Folder size="14" strokeWidth="1.7" class="shrink-0" aria-hidden="true" />
+            <span class="truncate">{breadcrumbParts.length ? breadcrumbParts[breadcrumbParts.length - 1].name : (folderLabel || $localizedText.editor.noFolder)}</span>
+            <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
+          </button>
+          {#if openPanel === 'category'}
+            <slot name="category" />
+          {/if}
+        </div>
+      {/if}
       {#if fileInfo && !isCloud}
         <!-- One sentence: the parts follow each other separated by commas. As plain text the line wraps
              like a sentence, so a narrow column never scatters the parts over several rows. -->
@@ -498,17 +572,17 @@
         </div>
       {/if}
       {#if isCloud && currentFile && !inConflict && !focusMode}
-        <div class="mt-2 short:hidden" data-testid="note-properties" inert={loading || undefined}>
-          {#if propsCollapsed && filledPropCount > 0}
+        <div class="{splitMode ? 'mt-0' : 'mt-1.5 sm:mt-2'} short:hidden" data-testid="note-properties" inert={loading || undefined}>
+          {#if !splitMode && propsCollapsed && (filledPropCount > 0 || isPhoneViewport())}
             <button
               type="button"
               data-testid="properties-collapse-toggle"
               aria-expanded="false"
               on:click={() => { propsCollapsed = false; }}
-              class="-ml-2 inline-flex h-7 max-sm:min-h-11 items-center gap-1.5 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+              class="-ml-2 inline-flex h-7 max-sm:min-h-10 items-center gap-1.5 rounded-ui px-2 text-xs text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
             >
               <ChevronRight size="14" strokeWidth="1.7" aria-hidden="true" />
-              <span>{$locale === 'ru' ? 'Свойства' : 'Properties'} ({filledPropCount})</span>
+              <span>{$locale === 'ru' ? 'Свойства' : 'Properties'}{filledPropCount > 0 ? ` (${filledPropCount})` : ''}</span>
             </button>
           {:else}
             {#if filledPropCount > 0}
@@ -779,11 +853,14 @@
               {/if}
             </div>
           {/if}
-          <div class="mt-3 border-b border-[color-mix(in_srgb,var(--border-subtle)_70%,transparent)]"></div>
+          {#if !splitMode}
+            <div class="mt-3 border-b border-[color-mix(in_srgb,var(--border-subtle)_70%,transparent)]"></div>
+          {/if}
         </div>
       {/if}
     </div>
   </div>
+  {/if}
 </header>
 
 <style>

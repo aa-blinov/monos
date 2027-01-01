@@ -47,7 +47,7 @@ test('в Cloud-режиме срок стоит сразу под статусо
   expect(dueRow.nextElementSibling).toBe(tagsRow);
 });
 
-test('split-toggle доступен в Cloud-режиме и выравнивает заголовок на всю ширину при splitMode', async () => {
+test('split-toggle доступен в Cloud-режиме; в splitMode заголовок уезжает в верхнюю строку, а свойства сворачиваются', async () => {
   const onToggleSplit = vi.fn();
   const { rerender } = render(EditorHeader, {
     editedTitle: 'Описание идеи',
@@ -64,6 +64,7 @@ test('split-toggle доступен в Cloud-режиме и выравнива�
 
   const centeredWrap = screen.getByRole('heading', { level: 1 }).closest('div.w-full');
   expect(centeredWrap.className).toContain('48rem');
+  expect(screen.getByTestId('note-properties')).toBeTruthy();
 
   await rerender({
     editedTitle: 'Описание идеи',
@@ -73,6 +74,12 @@ test('split-toggle доступен в Cloud-режиме и выравнива�
     onToggleSplit,
   });
   expect(screen.getByTestId('split-toggle').getAttribute('aria-pressed')).toBe('true');
-  const fullWrap = screen.getByRole('heading', { level: 1 }).closest('div.w-full');
-  expect(fullWrap.className).toContain('max-w-none');
+  expect(screen.getByTestId('split-header-title').value).toBe('Описание идеи');
+  expect(screen.queryByTestId('note-properties')).toBeNull();
+
+  const propsToggle = screen.getByTestId('split-properties-toggle');
+  expect(propsToggle.getAttribute('aria-expanded')).toBe('false');
+  await fireEvent.click(propsToggle);
+  expect(propsToggle.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByTestId('note-properties')).toBeTruthy();
 });

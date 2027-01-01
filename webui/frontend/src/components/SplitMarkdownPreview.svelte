@@ -189,7 +189,7 @@
 <div
   bind:this={scrollEl}
   data-testid="split-preview"
-  class="monos-split-preview font-note-body h-full min-h-0 flex-1 overflow-y-auto px-4 py-4 text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] md:px-6 md:py-6 lg:pl-6 lg:pr-12"
+  class="monos-split-preview font-note-body h-full min-h-0 flex-1 overflow-y-auto px-4 py-4 text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] md:px-6 md:py-6 lg:px-8 lg:py-6"
   on:scroll
   on:click={onClick}
 >

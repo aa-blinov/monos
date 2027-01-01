@@ -7,7 +7,6 @@
   } from 'lucide-svelte';
   import SplitMarkdownPreview from './SplitMarkdownPreview.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
-  import ViewTabs from './ViewTabs.svelte';
   import {
     continueListOnEnter,
     indentLines,
@@ -222,18 +221,28 @@
 </script>
 
 <div class="flex h-full min-h-0 w-full flex-col">
-  <div class="shrink-0 border-b border-[var(--monos-hairline)] bg-[var(--note-page-bg)] px-4 py-1.5 md:hidden">
-    <ViewTabs
-      tabs={mobileTabs}
-      bind:active={narrowTab}
-      ariaLabel={$localizedText.editor.splitMode}
-      testid="split-mobile-tabs"
-      fullWidth={true}
-    />
+  <div class="shrink-0 border-t border-b border-[var(--monos-hairline)] bg-[var(--note-page-bg)] px-4 py-1 md:hidden">
+    <div
+      role="tablist"
+      aria-label={$localizedText.editor.splitMode}
+      data-testid="split-mobile-tabs"
+      class="grid w-full grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-0.5"
+    >
+      {#each mobileTabs as tab (tab.id)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={narrowTab === tab.id}
+          data-testid={tab.testid}
+          class="inline-flex h-8 items-center justify-center rounded-ui text-xs font-medium normal-case tracking-normal transition {narrowTab === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          on:click={() => { narrowTab = tab.id; }}
+        >{tab.label}</button>
+      {/each}
+    </div>
   </div>
 
   <div
-    class="shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--monos-hairline)] bg-[var(--note-page-bg)] px-4 py-1.5 md:flex md:border-t lg:px-12 {narrowTab === 'edit' ? 'flex' : 'hidden'}"
+    class="shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--monos-hairline)] bg-[var(--note-page-bg)] px-4 py-1.5 md:flex md:border-t lg:px-6 {narrowTab === 'edit' ? 'flex' : 'hidden'}"
     role="toolbar"
     aria-label={$localizedText.editor.splitMode}
     data-testid="split-toolbar"
@@ -280,7 +289,7 @@
         on:input={handleInput}
         on:keydown={handleKeydown}
         on:scroll={handleEditorScroll}
-        class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none md:px-6 md:py-6 lg:pl-12 lg:pr-6"
+        class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none md:px-6 md:py-6 lg:px-8 lg:py-6"
       ></textarea>
     </div>
 
