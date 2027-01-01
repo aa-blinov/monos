@@ -149,8 +149,10 @@ export const LocalFileLinks = Extension.create({
           })));
         },
         handleClick(view, pos, event) {
-          if (!(event.metaKey || event.ctrlKey)) return false;
-          return open(view.state, pos);
+          if (view.editable && !(event.metaKey || event.ctrlKey)) return false;
+          if (!open(view.state, pos)) return false;
+          event.preventDefault();
+          return true;
         },
         handleKeyDown(view, event) {
           if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !view.state.selection.empty) return false;

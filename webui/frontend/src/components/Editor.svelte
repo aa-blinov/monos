@@ -97,7 +97,7 @@
   import { taskProgress as taskProgressOf, wordStats } from '../lib/note-stats.js';
   import { summarizeConflicts } from '../lib/conflict-markers.js';
 
-  import { ALargeSmall, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
+  import { ALargeSmall, Check, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Pencil, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
 
   import { interfaceDateTime } from '../lib/date-format.js';
   import LockedNote from './LockedNote.svelte';
@@ -794,6 +794,7 @@
     focusNoteBodyIf: (p) => {
       if ($focusNoteBody === p) {
         focusNoteBody.set(null);
+        if (footerPhone) mobileEditMode = true;
         // The editor mounts after the loading state clears; wait for it, then put the caret in the text.
         tick().then(() => setTimeout(() => richEditor?.focusStart?.(), 0));
       }
@@ -1145,15 +1146,84 @@
   // Hysteresis: folding makes the text area taller, which can pull the scroll back a little; unfolding
   // only near the very top keeps the header from flickering at the threshold. A note that barely
   // scrolls is never folded.
-  const HEADER_FOLD_AFTER = 48;
-  const HEADER_UNFOLD_BEFORE = 8;
-  const HEADER_FOLD_MIN_ROOM = 380;
+  const HEADER_FOLD_AFTER = 64;
+  const HEADER_UNFOLD_BEFORE = 12;
+  const HEADER_FOLD_MIN_ROOM = 440;
+  const HEADER_FOLD_COOLDOWN_MS = 320;
   let headerCompact = false;
-  function updateHeaderCompact({ top, room }) {
-    if (!headerCompact && top > HEADER_FOLD_AFTER && room > HEADER_FOLD_MIN_ROOM) headerCompact = true;
-    else if (headerCompact && top < HEADER_UNFOLD_BEFORE) headerCompact = false;
+  let lastScrollTop = 0;
+  let headerFoldLockedUntil = 0;
+  let headerFoldSettleTimer = null;
+  let lastHeaderFoldPath = '';
+
+  function resetHeaderFold() {
+    headerCompact = false;
+    lastScrollTop = 0;
+    headerFoldLockedUntil = 0;
+    if (headerFoldSettleTimer) {
+      clearTimeout(headerFoldSettleTimer);
+      headerFoldSettleTimer = null;
+    }
   }
-  $: if (currentFile?.path) headerCompact = false;
+
+  function updateHeaderCompact({ top, room }) {
+    const now = Date.now();
+    const delta = top - lastScrollTop;
+    lastScrollTop = top;
+    if (now < headerFoldLockedUntil) {
+      // If the user flicks all the way back to the top during the fold animation,
+      // unfold once the transition finishes so the header never stays stuck folded at top=0.
+      if (headerCompact && top <= HEADER_UNFOLD_BEFORE && !headerFoldSettleTimer) {
+        headerFoldSettleTimer = setTimeout(() => {
+          headerFoldSettleTimer = null;
+          if (headerCompact && lastScrollTop <= HEADER_UNFOLD_BEFORE) {
+            headerCompact = false;
+            headerFoldLockedUntil = Date.now() + HEADER_FOLD_COOLDOWN_MS;
+          }
+        }, Math.max(20, headerFoldLockedUntil - now));
+      }
+      return;
+    }
+    if (!headerCompact && delta > 0 && top > HEADER_FOLD_AFTER && room > HEADER_FOLD_MIN_ROOM) {
+      headerCompact = true;
+      headerFoldLockedUntil = now + HEADER_FOLD_COOLDOWN_MS;
+    } else if (headerCompact && top <= HEADER_UNFOLD_BEFORE && (delta < 0 || top <= 2)) {
+      headerCompact = false;
+      headerFoldLockedUntil = now + HEADER_FOLD_COOLDOWN_MS;
+    }
+  }
+  $: if ((currentFile?.path || '') !== lastHeaderFoldPath) {
+    lastHeaderFoldPath = currentFile?.path || '';
+    resetHeaderFold();
+  }
+  let mobileEditMode = false;
+  let lastMobileModePath = '';
+  $: if ((currentFile?.path || '') !== lastMobileModePath) {
+    lastMobileModePath = currentFile?.path || '';
+    mobileEditMode = Boolean(footerPhone && lastMobileModePath && $focusNoteBody === lastMobileModePath);
+    if (footerPhone && !mobileEditMode) formatToolbarOpen = false;
+  }
+  $: mobileReadMode = !localMode && footerPhone && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff && !mobileEditMode;
+  $: richEditable = !cloudCopyHandoff && !mobileReadMode;
+  $: canMobileEditToggle = !localMode && footerPhone && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff;
+
+  async function enterMobileEditMode() {
+    if (!footerPhone || cloudCopyHandoff || inConflict || lockedFilePath) return;
+    mobileEditMode = true;
+    await tick();
+    richEditor?.focusWithoutScroll?.();
+  }
+
+  function exitMobileEditMode() {
+    if ($asrState.status !== 'idle') void tinyAsr.stop();
+    formatToolbarOpen = false;
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    flushEditorMarkdown();
+    void flushPendingEdits();
+    mobileEditMode = false;
+  }
   const fileBaseName = (path) => String(path || '').split('/').pop().replace(/\.md$/i, '');
 
   async function commitTitle() {
@@ -2160,6 +2230,10 @@
       clearTimeout(formatToastTimer);
       formatToastTimer = null;
     }
+    if (headerFoldSettleTimer) {
+      clearTimeout(headerFoldSettleTimer);
+      headerFoldSettleTimer = null;
+    }
     metadataSaver.cancel();
     // The note is gone: the menu must not keep its checkmarks.
     updateMenuState({ hasNote: false, focus: false, outline: false, notePath: '', noteTitle: '' });
@@ -2304,7 +2378,7 @@
     sourceAvailable={Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked}
     onToggleSource={() => { flushEditorMarkdown(); chooseRawMode(!rawMode); }}
     onToggleSplit={() => { flushEditorMarkdown(); chooseSplitMode(!splitMode); }}
-    titleLocked={inConflict}
+    titleLocked={inConflict || mobileReadMode}
     compact={headerCompact || focusMode}
     {focusMode}
     onExitFocus={() => setFocusMode(false)}
@@ -2580,11 +2654,12 @@
         <RichEditor
           bind:this={richEditor}
           content={richContentForEditor}
-          editable={!cloudCopyHandoff}
+          editable={richEditable}
+          allowReadOnlyTaskToggle={mobileReadMode && !cloudCopyHandoff && !inConflict && !lockedFilePath}
           collab={collabReady ? collabSession : null}
           {commentQuotes}
           focus={focusMode}
-          showToolbar={localMode ? true : formatToolbarOpen}
+          showToolbar={localMode ? true : (formatToolbarOpen && richEditable)}
           bubbleToolbar={!localMode}
           commentSelectionEnabled={showCommentsButton}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
@@ -2781,7 +2856,7 @@
           onChangeLang={(lang) => { void tinyAsr.setLang(lang); }}
         />
       {:else}
-      {#if !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
+      {#if !mobileReadMode && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
         <IconButton
           bare
           type="button"
@@ -2795,7 +2870,7 @@
           <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$locale === 'ru' ? 'Формат' : 'Format'}</span>
         </IconButton>
       {/if}
-      {#if dictationAvailable}
+      {#if !mobileReadMode && dictationAvailable}
         <span class="contents" role="presentation" on:mousedown|preventDefault>
           <IconButton
             bare
@@ -2811,7 +2886,7 @@
           </IconButton>
         </span>
       {/if}
-      {#if showCommentsButton}
+      {#if (!canMobileEditToggle || mobileReadMode) && showCommentsButton}
         <IconButton
           bare
           type="button"
@@ -2830,7 +2905,7 @@
           <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$locale === 'ru' ? 'Комментарии' : 'Comments'}</span>
         </IconButton>
       {/if}
-      {#if !inConflict}
+      {#if (!canMobileEditToggle || mobileReadMode) && !inConflict}
         <IconButton
           bare
           type="button"
@@ -2925,6 +3000,25 @@
             />
           {/if}
         </div>
+      {/if}
+      {#if canMobileEditToggle}
+        <Button
+          variant="primary"
+          size="sm"
+          type="button"
+          data-testid="mobile-edit-toggle"
+          aria-pressed={!mobileReadMode}
+          class="monos-cta ml-auto inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-ui px-4 text-xs font-semibold normal-case tracking-normal"
+          on:click={() => { if (mobileReadMode) void enterMobileEditMode(); else exitMobileEditMode(); }}
+        >
+          {#if mobileReadMode}
+            <Pencil size="16" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.editor.mobileEdit}</span>
+          {:else}
+            <Check size="16" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.editor.mobileDone}</span>
+          {/if}
+        </Button>
       {/if}
       {/if}
     </footer>

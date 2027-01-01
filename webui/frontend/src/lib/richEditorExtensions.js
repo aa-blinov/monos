@@ -239,6 +239,8 @@ export function createRichEditorExtensions(placeholder, {
   hasShell = false,
   // Optional real-time Yjs collaboration descriptor ({ doc, provider, user }).
   collab = null,
+  // Optional read-only task checkbox handler for mobile reading mode.
+  onReadOnlyTaskChecked = null,
 } = {}) {
   return [
     StarterKit.configure({
@@ -273,7 +275,10 @@ export function createRichEditorExtensions(placeholder, {
     TableCell,
     TableHeader,
     TaskList,
-    TaskItem.configure({ nested: true }),
+    TaskItem.configure({
+      nested: true,
+      ...(onReadOnlyTaskChecked ? { onReadOnlyChecked: onReadOnlyTaskChecked } : {}),
+    }),
     InlineMath,
     MathBlock,
     MermaidBlock,

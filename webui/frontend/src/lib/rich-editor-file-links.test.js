@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema } from '@tiptap/pm/model';
-import { collectLocalFileLinks, localFileLinkAt } from './rich-editor-file-links.js';
+import { EditorState } from '@tiptap/pm/state';
+import { collectLocalFileLinks, localFileLinkAt, LocalFileLinks } from './rich-editor-file-links.js';
 
 const schema = new Schema({
   nodes: {
@@ -132,5 +133,34 @@ test('localPathFromHref: относительная ссылка — путь, �
   assert.equal(localPathFromHref('#anchor'), null);
   assert.equal(localPathFromHref('mailto:me@example.com'), null);
   assert.equal(localPathFromHref(''), null);
+});
+
+test('в режиме чтения (editable=false) одиночный клик открывает локальную ссылку на файл', () => {
+  const opened = [];
+  const storage = { links: [] };
+  const plugin = LocalFileLinks.config.addProseMirrorPlugins.call({
+    storage,
+    options: {
+      resolve: (pathValue) => `notes/Work/${pathValue}`,
+      onOpen: (resolved, meta) => opened.push({ resolved, meta }),
+    },
+  })[0];
+
+  const doc = paragraphWith(t('Файл '), t('Trip.mp4', [link('_attachments/Trip.mp4')]));
+  const state = EditorState.create({ doc, plugins: [plugin] });
+  const linkPos = storage.links[0].from + 1;
+
+  let prevented = 0;
+  const event = {
+    metaKey: false,
+    ctrlKey: false,
+    preventDefault() { prevented += 1; },
+  };
+
+  assert.equal(plugin.props.handleClick({ state, editable: true }, linkPos, event), false);
+  assert.equal(opened.length, 0);
+  assert.equal(plugin.props.handleClick({ state, editable: false }, linkPos, event), true);
+  assert.deepEqual(opened, [{ resolved: 'notes/Work/_attachments/Trip.mp4', meta: { kind: 'link' } }]);
+  assert.equal(prevented, 1);
 });
 

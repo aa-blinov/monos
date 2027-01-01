@@ -124,3 +124,18 @@ test('длинная выдержка на десктопной карточке
   expect(text).toBe('Это ваше личное облачное хранилище заметок. Всё сохраняется автоматически по мере ввода текста.');
   expect(text.endsWith('…')).toBe(false);
 });
+
+test('компактная карточка имеет фиксированную высоту и держит теги и дату на разных строках', () => {
+  const { container } = render(NoteCard, { note: { ...note, tags: ['one'] }, compact: true });
+  const card = screen.getByRole('button', { name: /Alpha/ });
+  expect(card.classList.contains('h-48')).toBe(true);
+  expect(card.classList.contains('min-h-28')).toBe(false);
+  const footer = screen.getByTestId('card-compact-footer');
+  expect(footer.classList.contains('flex-col')).toBe(true);
+  const tagsRow = screen.getByTestId('card-compact-tags');
+  const time = container.querySelector('time');
+  expect(tagsRow.parentElement).toBe(footer);
+  expect(time.parentElement).toBe(footer);
+  expect(time.classList.contains('ml-auto')).toBe(true);
+  expect(time.classList.contains('text-right')).toBe(true);
+});

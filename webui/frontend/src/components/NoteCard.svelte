@@ -103,7 +103,7 @@
     ? `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 11%, transparent); --note-glow: color-mix(in srgb, ${accent} 16%, transparent);`
     : `--note-accent: ${accent};`;
   $: cardClass = compact
-    ? 'note-card group relative flex min-h-28 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition'
+    ? 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 py-3 text-left [box-shadow:var(--monos-card-shadow)] transition'
     : 'note-card group relative flex h-52 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay';
 </script>
 
@@ -171,9 +171,9 @@
 
   {#if compact}
     {#if visibleTags.length > 0 || openedDate}
-      <span class="relative mt-auto flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 pt-1.5">
+      <span class="relative mt-auto flex w-full min-w-0 shrink-0 flex-col gap-1.5 pt-2" data-testid="card-compact-footer">
         {#if visibleTags.length > 0}
-          <span class="flex max-w-full shrink-0 items-center gap-1.5 overflow-hidden">
+          <span class="flex max-w-full items-center gap-1.5 overflow-hidden" data-testid="card-compact-tags">
             {#each visibleTags as tag}
               <span class="min-w-0 truncate rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper-lg)] font-medium leading-tight text-[var(--ui-accent-text)]">
                 #{tag}

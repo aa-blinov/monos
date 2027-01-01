@@ -48,6 +48,8 @@
   export let resolveImagePath = () => '';
   export let notePath = '';
   export let editable = true;
+  // Allows checking task items in read-only mode (e.g. mobile reading mode) without opening the keyboard.
+  export let allowReadOnlyTaskToggle = false;
   // Capability gates from the editor. Wiki resolve/suggest/open/create need
   // links.resolve; uploads need attachments; opening a local file is a Local
   // surface. Defaults keep every existing Local usage unchanged.
@@ -354,6 +356,29 @@
     updateWikiBar: updateWikiLinkHere,
   });
 
+  function handleReadOnlyTaskChecked(node, checked) {
+    if (!allowReadOnlyTaskToggle || !editor || editor.isDestroyed) return false;
+    let targetPos = -1;
+    editor.state.doc.descendants((candidate, pos) => {
+      if (candidate === node) {
+        targetPos = pos;
+        return false;
+      }
+      return targetPos === -1;
+    });
+    if (targetPos < 0) return false;
+    const tr = editor.state.tr.setNodeMarkup(targetPos, undefined, { ...node.attrs, checked });
+    editor.view.dispatch(tr);
+    contentSync.noteDirty();
+    contentSync.flush();
+    return true;
+  }
+
+  export function focusWithoutScroll() {
+    if (!editor || editor.isDestroyed) return;
+    editor.commands.focus(null, { scrollIntoView: false });
+  }
+
   function createEditor() {
     if (editor) return;
     // Assembly (extensions, content, burst-aware text input) lives in createRichEditor.js.
@@ -367,6 +392,7 @@
       onWikiLinkActivate: ({ target }) => activateWikiLink(target),
       resolveLocalPath,
       onOpenLocalPath: (path) => { void openLocalFile(path); },
+      onReadOnlyTaskChecked: (node, checked) => handleReadOnlyTaskChecked(node, checked),
       // No shell without Electron: the same words there are a link, never a button that does nothing.
       hasShell: Boolean(window.monosMenu?.openPath),
       collab,
@@ -616,9 +642,9 @@
       dispatch('commentQuoteClick', { id: highlight.dataset.commentId });
       return;
     }
-    // The picture remains note content without attachments, but clicking it must not
-    // emit the attachment rename action.
-    if (!attachmentsEnabled) return;
+    // The picture remains note content without attachments, and tapping an image in read mode
+    // must not open the attachment rename modal.
+    if (!attachmentsEnabled || !editable) return;
     const image = event.target.closest('img[data-attachment-path]');
     if (!image) return;
     dispatch('imageClick', {
@@ -1209,7 +1235,7 @@
     on:dragleave={() => isImageDragging = false}
     on:drop|capture={handleDrop}
     on:click={(event) => { handleClick(event); if (wikiSuggestionsOpen) refreshWikiSuggestionsAfterDomUpdate(); }}
-    class="min-h-0 h-full flex-1 overflow-y-auto overscroll-contain px-4 lg:px-12 pt-4 pb-4 max-sm:pb-16 lg:py-8 cursor-text touch-pan-y [&_.ProseMirror>:first-child]:mt-0
+    class="min-h-0 h-full flex-1 overflow-y-auto overscroll-contain px-4 lg:px-12 pt-4 pb-4 max-sm:pb-16 lg:py-8 {editable ? 'cursor-text' : 'cursor-default'} touch-pan-y [&_.ProseMirror>:first-child]:mt-0
       {isImageDragging ? 'ring-1 ring-inset ring-[color-mix(in_srgb,var(--text-secondary)_35%,transparent)]' : ''}
       [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-full [&_.ProseMirror]:max-w-[var(--content-width,56rem)] [&_.ProseMirror]:mx-auto [&_.ProseMirror_p]:my-2
       [&_.ProseMirror]:[line-height:var(--line-height,1.625)] [&_.ProseMirror]:[font-size:var(--editor-font-size,16px)]
@@ -1269,6 +1295,9 @@
   :global(.ProseMirror .wiki-link-bracket) { font-size: 0; }
   :global(.ProseMirror .wiki-link-missing) { color: var(--text-secondary); text-decoration-style: dashed; text-decoration-color: color-mix(in srgb, var(--text-secondary) 55%, transparent); }
   :global(.ProseMirror .wiki-link-ambiguous) { text-decoration-style: double; }
+  :global(.ProseMirror[contenteditable="false"] a),
+  :global(.ProseMirror[contenteditable="false"] .wiki-link),
+  :global(.ProseMirror[contenteditable="false"] .external-link) { cursor: pointer; }
   /* flow-root keeps the paragraphs' margins inside the editor: a collapsed margin would stick out past min-height and show a scrollbar on a short note. */
   :global(.ProseMirror) { --editor-caret: color-mix(in srgb, var(--text-primary) 82%, var(--yellow) 18%); display: flow-root; min-height: 100%; outline: none; caret-color: var(--editor-caret); }
   :global(.ProseMirror ::selection) { background: color-mix(in srgb, var(--editor-caret) 18%, transparent); color: var(--text-primary); }

@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { trashedNotice } from '../lib/trash-undo.js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { editorAction, outlineHidden, menuState, quietMode } from '../stores.js';
+import { editorAction, focusNoteBody, outlineHidden, menuState, quietMode } from '../stores.js';
 import { noteMode } from '../lib/note-mode.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Editor from './Editor.svelte';
@@ -1240,4 +1240,87 @@ test('Cloud: restored conflict refreshes the latest pane and merges against the 
   await waitFor(() => expect(puts.length).toBe(2), { timeout: 4000 });
   expect(puts[1].baseVersion).toBe('v3');
   expect(puts[1].content).toBe('Merged v3 + draft');
+});
+
+function mockPhoneMatchMedia(matches = true) {
+  const original = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query) => ({
+      matches: query === '(max-width: 639px)' ? matches : false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+  return () => {
+    if (original) Object.defineProperty(window, 'matchMedia', original);
+    else delete window.matchMedia;
+  };
+}
+
+test('на телефоне существующая заметка открывается в режиме чтения и редактируется только по кнопке Edit/Done', async () => {
+  const restoreMedia = mockPhoneMatchMedia(true);
+  try {
+    installCloudRuntime();
+    installFetchMap({
+      [`GET /api/cloud/notes/${CLOUD_UUID}`]: () => jsonResponse({ note: cloudNote({ id: CLOUD_UUID, path: 'Work/Alpha.md', name: 'Alpha', content: 'Alpha body' }) }),
+      [`GET /api/cloud/notes/${CLOUD_UUID_B}`]: () => jsonResponse({ note: cloudNote({ id: CLOUD_UUID_B, path: 'Work/Beta.md', name: 'Beta', content: 'Beta body' }) }),
+    });
+
+    const { rerender } = render(Editor, {
+      props: { currentFile: cloudCurrentFile({ id: CLOUD_UUID, portablePath: 'Work/Alpha.md', name: 'Alpha.md' }) },
+    });
+
+    await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+    expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true);
+    expect(screen.getByDisplayValue('Alpha').readOnly).toBe(true);
+    const toggleBtn = screen.getByTestId('mobile-edit-toggle');
+    expect(toggleBtn.textContent).toContain('Edit');
+    expect(screen.queryByTestId('format-toolbar-toggle')).toBeNull();
+
+    await fireEvent.click(toggleBtn);
+    await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false));
+    expect(screen.getByDisplayValue('Alpha').readOnly).toBe(false);
+    expect(toggleBtn.textContent).toContain('Done');
+    expect(screen.getByTestId('format-toolbar-toggle')).toBeTruthy();
+
+    await fireEvent.click(toggleBtn);
+    await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true));
+    expect(toggleBtn.textContent).toContain('Edit');
+
+    await fireEvent.click(toggleBtn);
+    await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false));
+
+    await rerender({ currentFile: cloudCurrentFile({ id: CLOUD_UUID_B, portablePath: 'Work/Beta.md', name: 'Beta.md' }) });
+    await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Beta body'));
+    expect(screen.getByTestId('rich-editor-input').readOnly).toBe(true);
+    expect(screen.getByTestId('mobile-edit-toggle').textContent).toContain('Edit');
+  } finally {
+    restoreMedia();
+  }
+});
+
+test('на телефоне только что созданная заметка (focusNoteBody) сразу открывается в режиме редактирования', async () => {
+  const restoreMedia = mockPhoneMatchMedia(true);
+  try {
+    installCloudRuntime();
+    installFetchMap(createDefaultCloudResponses({ id: CLOUD_UUID, path: 'Work/New.md', name: 'New', content: '' }));
+    focusNoteBody.set('notes/Work/New.md');
+
+    render(Editor, {
+      props: { currentFile: cloudCurrentFile({ id: CLOUD_UUID, portablePath: 'Work/New.md', name: 'New.md' }) },
+    });
+
+    await waitFor(() => expect(screen.getByDisplayValue('New')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('rich-editor-input').readOnly).toBe(false));
+    expect(screen.getByTestId('mobile-edit-toggle').textContent).toContain('Done');
+  } finally {
+    focusNoteBody.set(null);
+    restoreMedia();
+  }
 });

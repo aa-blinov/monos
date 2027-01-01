@@ -1032,8 +1032,14 @@ export const WikiLinks = Extension.create({
           return DecorationSet.create(state.doc, decorations);
         },
         handleClick(view, pos, event) {
-          if (!(event.metaKey || event.ctrlKey)) return false;
-          return activate(view, pos);
+          if (view.editable && !(event.metaKey || event.ctrlKey)) return false;
+          const links = wikiLinksKey.getState(view.state).links;
+          const hit = wikiLinkAt(links, pos) || (pos > 0 ? wikiLinkAt(links, pos - 1) : null);
+          const target = hit?.target || event.target?.closest?.('.wiki-link[data-wiki-target]')?.dataset?.wikiTarget;
+          if (!target || typeof options.onActivate !== 'function') return false;
+          event.preventDefault();
+          options.onActivate({ target, status: statusOf(target) });
+          return true;
         },
         handleKeyDown(view, event) {
           if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !view.state.selection.empty) return false;
@@ -1124,8 +1130,16 @@ export const ExternalLinks = Extension.create({
           return DecorationSet.create(state.doc, urls.map((url) => Decoration.inline(url.from, url.to, { class: 'external-link' })));
         },
         handleClick(view, pos, event) {
-          if (!(event.metaKey || event.ctrlKey)) return false;
-          return open(view.state, pos);
+          if (view.editable && !(event.metaKey || event.ctrlKey)) return false;
+          const anchorHref = event.target?.closest?.('a[href]')?.getAttribute?.('href');
+          if (anchorHref && isOpenableUrl(anchorHref)) {
+            event.preventDefault();
+            options.onOpen(anchorHref);
+            return true;
+          }
+          if (!open(view.state, pos)) return false;
+          event.preventDefault();
+          return true;
         },
         handleKeyDown(view, event) {
           if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !view.state.selection.empty) return false;

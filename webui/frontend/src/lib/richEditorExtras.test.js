@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InlineMath, MathBlock, MermaidBlock, NoteEmbed, embedHtml, resolveEmbed } from './richEditorExtras.js';
+import { ExternalLinks, InlineMath, MathBlock, MermaidBlock, NoteEmbed, WikiLinks, embedHtml, externalLinksKey, resolveEmbed, wikiLinksKey } from './richEditorExtras.js';
+import { EditorState } from '@tiptap/pm/state';
+import { Schema } from '@tiptap/pm/model';
 
 // TipTap tells the nodes apart by these names, so renaming one silently breaks
 // every note that already uses it.
@@ -124,4 +126,83 @@ test('общий бюджет не даёт одному корню развер
   assert.equal(result.ok, true);
   assert.match(result.html, /embed-limit/);
   assert.match(result.html, /Слишком много вложенных заметок/);
+});
+
+test('в режиме чтения (editable=false) одиночный клик открывает wiki-ссылки и внешние ссылки', () => {
+  const linkSchema = new Schema({
+    nodes: {
+      doc: { content: 'block+' },
+      paragraph: { group: 'block', content: 'inline*' },
+      text: { group: 'inline' },
+    },
+    marks: {
+      link: { attrs: { href: {} } },
+    },
+  });
+
+  const activated = [];
+  const wikiPlugin = WikiLinks.configure({
+    resolve: async () => ({ found: true, path: 'notes/Target.md' }),
+    onActivate: (payload) => activated.push(payload),
+  }).config.addProseMirrorPlugins.call({
+    storage: { statuses: new Map() },
+    options: {
+      resolve: async () => ({ found: true, path: 'notes/Target.md' }),
+      onActivate: (payload) => activated.push(payload),
+    },
+  })[0];
+
+  const wikiDoc = linkSchema.node('doc', null, [
+    linkSchema.node('paragraph', null, [linkSchema.text('Open [[Target]] now')]),
+  ]);
+  const wikiState = EditorState.create({ doc: wikiDoc, plugins: [wikiPlugin] });
+  const wikiPos = wikiLinksKey.getState(wikiState).links[0].from + 2;
+
+  let prevented = 0;
+  const makeEvent = (overrides = {}) => ({
+    metaKey: false,
+    ctrlKey: false,
+    target: null,
+    preventDefault() { prevented += 1; },
+    ...overrides,
+  });
+
+  assert.equal(wikiPlugin.props.handleClick({ state: wikiState, editable: true }, wikiPos, makeEvent()), false);
+  assert.equal(activated.length, 0);
+  assert.equal(wikiPlugin.props.handleClick({ state: wikiState, editable: false }, wikiPos, makeEvent()), true);
+  assert.equal(activated.length, 1);
+  assert.equal(activated[0].target, 'Target');
+  assert.equal(prevented, 1);
+
+  const opened = [];
+  const externalPlugin = ExternalLinks.configure({
+    onOpen: (href) => opened.push(href),
+  }).config.addProseMirrorPlugins.call({
+    options: { onOpen: (href) => opened.push(href) },
+  })[0];
+
+  const extDoc = linkSchema.node('doc', null, [
+    linkSchema.node('paragraph', null, [
+      linkSchema.text('Visit https://example.org or '),
+      linkSchema.text('docs', [linkSchema.mark('link', { href: 'https://example.com/docs' })]),
+    ]),
+  ]);
+  const extState = EditorState.create({ doc: extDoc, plugins: [externalPlugin] });
+  const barePos = externalLinksKey.getState(extState).urls[0].from + 2;
+
+  assert.equal(externalPlugin.props.handleClick({ state: extState, editable: true }, barePos, makeEvent()), false);
+  assert.equal(opened.length, 0);
+  assert.equal(externalPlugin.props.handleClick({ state: extState, editable: false }, barePos, makeEvent()), true);
+  assert.equal(opened[0], 'https://example.org');
+
+  const anchorEvent = makeEvent({
+    target: {
+      closest(selector) {
+        return selector === 'a[href]' ? { getAttribute: () => 'https://example.com/docs' } : null;
+      },
+    },
+  });
+  assert.equal(externalPlugin.props.handleClick({ state: extState, editable: false }, 1, anchorEvent), true);
+  assert.equal(opened[1], 'https://example.com/docs');
+  assert.equal(prevented, 3);
 });

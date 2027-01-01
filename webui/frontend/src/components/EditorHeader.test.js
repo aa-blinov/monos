@@ -99,3 +99,23 @@ test('на мобильном (mobileBottomActions) в шапке нет пил�
   expect(screen.queryByTestId('cloud-session-bar')).toBeNull();
   expect(screen.getByTestId('property-category-button').textContent).toContain('Рабочие проекты');
 });
+
+test('compact плавно сворачивает шапку через grid-rows и не показывает конфликтную подсказку при titleLocked без конфликта', () => {
+  render(EditorHeader, {
+    editedTitle: 'Длинная заметка',
+    currentFile: { path: 'notes/Long.md', name: 'Long' },
+    compact: true,
+    titleLocked: true,
+    inConflict: false,
+  });
+
+  const foldShell = screen.getByTestId('header-fold-shell');
+  expect(foldShell.getAttribute('data-folded')).toBe('true');
+  expect(foldShell.className).toContain('grid-rows-[0fr]');
+  expect(foldShell.className).not.toContain('hidden');
+  expect(screen.getByTestId('header-compact-title').textContent).toBe('Длинная заметка');
+
+  const titleField = screen.getByDisplayValue('Длинная заметка');
+  expect(titleField.readOnly).toBe(true);
+  expect(titleField.getAttribute('title')).toBeNull();
+});

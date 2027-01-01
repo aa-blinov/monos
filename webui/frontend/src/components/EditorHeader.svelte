@@ -154,8 +154,19 @@
     titleInput.onkeydown = titleKeydown;
   }
   $: folded = compact && !titleFocused && !openPanel;
+  let foldAnimating = false;
+  let prevFolded = false;
+  let foldTimer = null;
+  $: if (folded !== prevFolded) {
+    prevFolded = folded;
+    foldAnimating = true;
+    if (foldTimer) clearTimeout(foldTimer);
+    foldTimer = setTimeout(() => { foldAnimating = false; foldTimer = null; }, 240);
+  }
   onMount(() => {
-    return undefined;
+    return () => {
+      if (foldTimer) clearTimeout(foldTimer);
+    };
   });
   export let onTitleInput = () => {};
   export let onCommitTitle = () => {};
@@ -191,7 +202,7 @@
 
 <!-- The note's own header is the only bar above it: back, the sidebar and the trash share a row with the
      folder path, so the text starts high and the note's colour covers one block, not two. -->
-<header class="relative isolate z-[35] px-4 lg:px-12 short:pb-0 short:space-y-0 {splitMode && !splitPropsOpen ? 'pb-0 space-y-0' : 'pb-1.5 sm:pb-2 lg:pb-3 space-y-1 lg:space-y-2'}">
+<header class="relative isolate z-[35] px-4 lg:px-12 short:pb-0 transition-[padding] duration-200 ease-out motion-reduce:transition-none {(splitMode && !splitPropsOpen) || folded ? 'pb-0' : 'pb-1.5 sm:pb-2 lg:pb-3'}">
   <!-- The note's colour, set by the editor: the same tint and glow its card has on the board. `!mt-0`: the
        header's vertical spacing must not push these layers down from its top edge. The tint wrapper keeps
        overflow-hidden so downward dropdown panels can escape the header bounds. -->
@@ -219,7 +230,7 @@
       {/if}
     </IconButton>
     {#if folded}
-      <p class="ml-1 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)] sm:ml-2" data-testid="header-compact-title">{editedTitle}</p>
+      <p class="header-compact-title ml-1 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)] sm:ml-2" data-testid="header-compact-title">{editedTitle}</p>
     {:else if splitMode && isCloud && currentFile && !inConflict}
       <h1 class="sr-only">{editedTitle}</h1>
       {#if folderAvailable}
@@ -496,7 +507,24 @@
   </div>
   {#if !splitMode || splitPropsOpen}
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->
-  <div class="{splitMode ? 'ml-0 max-w-none pt-1 pb-2' : 'ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))]'} flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8" class:hidden={folded}>
+  <div
+    class="header-fold-shell grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none {folded ? 'grid-rows-[0fr] opacity-0 pointer-events-none' : 'grid-rows-[1fr] opacity-100'}"
+    data-testid="header-fold-shell"
+    data-folded={folded ? 'true' : 'false'}
+    aria-hidden={folded || undefined}
+    inert={folded || undefined}
+    on:transitionend={(event) => {
+      if (event.target === event.currentTarget && event.propertyName === 'grid-template-rows') {
+        foldAnimating = false;
+        if (foldTimer) {
+          clearTimeout(foldTimer);
+          foldTimer = null;
+        }
+      }
+    }}
+  >
+  <div class="min-h-0 {folded || foldAnimating ? 'overflow-hidden' : 'overflow-visible'}">
+  <div class="{splitMode ? 'ml-0 max-w-none pt-1 pb-2' : 'ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))] pt-1 lg:pt-2'} flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8 transition-transform duration-200 ease-out motion-reduce:transition-none {folded ? '-translate-y-2' : 'translate-y-0'}">
     <div class="flex-1 min-w-0" bind:this={titleWrap}>
       {#if !splitMode}
       <!-- The note's title is the page's heading; the field below is how it is edited. -->
@@ -514,10 +542,11 @@
             bind:value={editedTitle}
             bind:inputEl={titleInput}
             readonly={titleLocked || undefined}
-            title={titleLocked ? $localizedText.editor.conflictPropertiesLocked : undefined}
+            inputmode={titleLocked ? 'none' : undefined}
+            title={inConflict ? $localizedText.editor.conflictPropertiesLocked : undefined}
             aria-label={$localizedText.editorHeader.noteTitle}
             placeholder={$localizedText.editorHeader.noteTitle}
-            class="col-start-1 row-start-1 block h-full min-w-0 resize-none overflow-hidden text-xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight bg-transparent outline-none w-full py-0.5 sm:py-1.5 short:py-0.5 !border-none max-sm:min-h-10"
+            class="col-start-1 row-start-1 block h-full min-w-0 resize-none overflow-hidden text-xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight bg-transparent outline-none w-full py-0.5 sm:py-1.5 short:py-0.5 !border-none max-sm:min-h-10 {titleLocked ? 'cursor-default' : ''}"
           />
         </div>
         {#if isCloud && pinnedNow && !inConflict && !focusMode}
@@ -904,10 +933,30 @@
       {/if}
     </div>
   </div>
+  </div>
+  </div>
   {/if}
 </header>
 
 <style>
+  @keyframes compact-title-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .header-compact-title {
+    animation: compact-title-in 180ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .header-compact-title {
+      animation: none;
+    }
+  }
   /* The meta line is one sentence: the parts follow each other separated by commas. The date is always
      there and always first, so every part after it ends with a comma and the last one does not. */
   .meta-part::after {
