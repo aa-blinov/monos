@@ -263,7 +263,7 @@
   <div class="{unverifiedUser ? 'py-4 sm:py-8' : 'safe-auth-shell'} monos-calm mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 sm:px-4" data-testid="cloud-auth-column">
     <div class="mb-6 flex items-center justify-between gap-3 sm:mb-4" data-testid="cloud-auth-header">
       <div class="flex items-center gap-3">
-        <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} width="64" height="64" decoding="async" alt="" data-testid="cloud-auth-brand-mark" class="h-11 w-11 shrink-0 object-contain sm:h-16 sm:w-16" aria-hidden="true" />
+        <img src={isDark ? '/brand-mark-dark.png?v=4' : '/brand-mark.png?v=4'} width="64" height="64" decoding="async" alt="" data-testid="cloud-auth-brand-mark" class="h-11 w-11 shrink-0 object-contain sm:h-16 sm:w-16" aria-hidden="true" />
         <span class="font-serif text-2xl font-semibold tracking-tight text-ink">Monos</span>
       </div>
       <div class="inline-flex items-center rounded-ui border border-line bg-surface p-0.5" data-testid="cloud-auth-controls">

@@ -865,7 +865,7 @@ test('cloud-sw.js precaches Manrope, Golos Text, brand marks, and guards non-nav
   assert.match(swText, /\/theme-init\.js/);
   assert.match(swText, /\/fonts\/manrope-cyrillic\.woff2/);
   assert.match(swText, /\/fonts\/golos-text-cyrillic\.woff2/);
-  assert.match(swText, /\/brand-mark\.png\?v=3/);
-  assert.match(swText, /\/brand-mark-dark\.png\?v=3/);
+  assert.match(swText, /\/brand-mark\.png\?v=4/);
+  assert.match(swText, /\/brand-mark-dark\.png\?v=4/);
   assert.match(swText, /text\/html/);
 });

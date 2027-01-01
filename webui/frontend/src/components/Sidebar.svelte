@@ -1256,7 +1256,7 @@
             >
               <Icon.X class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
             </IconButton>
-            <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} width="24" height="24" decoding="async" alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
+            <img src={isDark ? '/brand-mark-dark.png?v=4' : '/brand-mark.png?v=4'} width="24" height="24" decoding="async" alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
             <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Monos</span>
           </div>
           <div class="flex shrink-0 items-center gap-1">
@@ -1298,7 +1298,7 @@
               on:click={() => dispatch('goHome')}
               class="inline-flex h-9 min-w-0 items-center gap-2 rounded-ui px-2 text-base font-semibold text-[var(--text-primary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)]"
             >
-              <img src={isDark ? '/brand-mark-dark.png?v=3' : '/brand-mark.png?v=3'} width="24" height="24" decoding="async" alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
+              <img src={isDark ? '/brand-mark-dark.png?v=4' : '/brand-mark.png?v=4'} width="24" height="24" decoding="async" alt="" class="h-6 w-6 shrink-0 object-contain" aria-hidden="true" />
               <span class="truncate">Monos</span>
             </button>
           {/if}

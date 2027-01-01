@@ -352,21 +352,36 @@ for (const dir of [buildDir, publicDir, clipperDir, siteMediaDir]) {
 
 const brandLight256 = encodePng(256, 256, resizeRgba(markLight.data, markLight.width, markLight.height, 256, 256));
 const brandDark256 = encodePng(256, 256, resizeRgba(markDark.data, markDark.width, markDark.height, 256, 256));
-const brandLight512 = encodePng(512, 512, resizeRgba(markLight.data, markLight.width, markLight.height, 512, 512));
 
 fs.writeFileSync(path.join(publicDir, 'brand-mark.png'), brandLight256);
 fs.writeFileSync(path.join(publicDir, 'brand-mark-dark.png'), brandDark256);
 
-const adaptiveSvg = `<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+const adaptiveSvg = `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <style>
-    .dark { display: none; }
+    .sun { fill: #d4621c; }
+    .ink { fill: #2e2925; stroke: #2e2925; }
+    .ink-stroke { stroke: #2e2925; }
     @media (prefers-color-scheme: dark) {
-      .light { display: none; }
-      .dark { display: inline; }
+      .sun { fill: #e09356; }
+      .ink { fill: #ebe4d6; stroke: #ebe4d6; }
+      .ink-stroke { stroke: #ebe4d6; }
     }
   </style>
-  <image class="light" width="256" height="256" href="data:image/png;base64,${brandLight256.toString('base64')}"/>
-  <image class="dark" width="256" height="256" href="data:image/png;base64,${brandDark256.toString('base64')}"/>
+  <defs>
+    <mask id="monos-sun-cut">
+      <rect width="64" height="64" fill="white"/>
+      <path d="M 25.5 43 L 39.8 19 C 41.2 16.7 44.2 16.7 45.6 19 L 55.5 43 Z" fill="black" stroke="black" stroke-width="4.8" stroke-linejoin="round"/>
+      <path d="M 8.5 43 L 20.2 24 C 21.6 21.7 24.4 21.7 25.8 24 L 37.5 43 Z" fill="black" stroke="black" stroke-width="4.8" stroke-linejoin="round"/>
+    </mask>
+    <mask id="monos-peak-cut">
+      <rect width="64" height="64" fill="white"/>
+      <path d="M 8.5 43 L 20.2 24 C 21.6 21.7 24.4 21.7 25.8 24 L 37.5 43 Z" fill="black" stroke="black" stroke-width="5" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <circle class="sun" cx="31.5" cy="19.5" r="8" mask="url(#monos-sun-cut)"/>
+  <path class="ink" d="M 25.5 43 L 39.8 19 C 41.2 16.7 44.2 16.7 45.6 19 L 55.5 43 Z" stroke-width="2" stroke-linejoin="round" mask="url(#monos-peak-cut)"/>
+  <path class="ink" d="M 8.5 43 L 20.2 24 C 21.6 21.7 24.4 21.7 25.8 24 L 37.5 43 Z" stroke-width="2" stroke-linejoin="round"/>
+  <path class="ink-stroke" d="M 9 50.5 Q 20.5 46.7 32 51.5 Q 43.5 46.7 55 50.5" stroke-width="3.6" stroke-linecap="round"/>
 </svg>
 `;
 
@@ -380,11 +395,25 @@ const desktopSvg = `<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill
       <stop stop-color="#fabd2f" stop-opacity=".1"/>
       <stop offset="1" stop-color="#fabd2f" stop-opacity="0"/>
     </radialGradient>
+    <mask id="monos-tile-sun-cut">
+      <rect width="64" height="64" fill="white"/>
+      <path d="M 25.5 43 L 39.8 19 C 41.2 16.7 44.2 16.7 45.6 19 L 55.5 43 Z" fill="black" stroke="black" stroke-width="4.8" stroke-linejoin="round"/>
+      <path d="M 8.5 43 L 20.2 24 C 21.6 21.7 24.4 21.7 25.8 24 L 37.5 43 Z" fill="black" stroke="black" stroke-width="4.8" stroke-linejoin="round"/>
+    </mask>
+    <mask id="monos-tile-peak-cut">
+      <rect width="64" height="64" fill="white"/>
+      <path d="M 8.5 43 L 20.2 24 C 21.6 21.7 24.4 21.7 25.8 24 L 37.5 43 Z" fill="black" stroke="black" stroke-width="5" stroke-linejoin="round"/>
+    </mask>
   </defs>
   <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#paper)"/>
   <rect x="96" y="96" width="832" height="832" rx="218" fill="url(#sunGlow)"/>
   <rect x="106" y="106" width="812" height="812" rx="208" stroke="#d5c4a1" stroke-width="20"/>
-  <image x="133" y="133" width="758" height="758" href="data:image/png;base64,${brandLight512.toString('base64')}"/>
+  <g transform="translate(133 133) scale(11.84375)">
+    <circle cx="31.5" cy="19.5" r="8" fill="#d4621c" mask="url(#monos-tile-sun-cut)"/>
+    <path d="M 25.5 43 L 39.8 19 C 41.2 16.7 44.2 16.7 45.6 19 L 55.5 43 Z" fill="#2e2925" stroke="#2e2925" stroke-width="2" stroke-linejoin="round" mask="url(#monos-tile-peak-cut)"/>
+    <path d="M 8.5 43 L 20.2 24 C 21.6 21.7 24.4 21.7 25.8 24 L 37.5 43 Z" fill="#2e2925" stroke="#2e2925" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M 9 50.5 Q 20.5 46.7 32 51.5 Q 43.5 46.7 55 50.5" stroke="#2e2925" stroke-width="3.6" stroke-linecap="round"/>
+  </g>
 </svg>
 `;
 
