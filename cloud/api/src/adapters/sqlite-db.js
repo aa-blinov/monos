@@ -437,6 +437,26 @@ function runMigrations(db) {
     db.exec("UPDATE note_index SET indexed_version = ''");
     db.prepare("INSERT INTO app_kv (key, value_json) VALUES ('note_index_schema_version', '2') ON CONFLICT(key) DO UPDATE SET value_json = '2'").run();
   }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS e2ee_keyrings (
+      user_id TEXT PRIMARY KEY,
+      version INTEGER NOT NULL DEFAULT 1,
+      wrapped_by_passphrase_json TEXT NOT NULL,
+      wrapped_by_recovery_json TEXT NOT NULL,
+      recovery_hint TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS note_embeddings (
+      note_id TEXT PRIMARY KEY,
+      vault_id TEXT NOT NULL,
+      indexed_version TEXT NOT NULL,
+      model TEXT NOT NULL DEFAULT 'local-v1',
+      dims INTEGER NOT NULL DEFAULT 128,
+      vector_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_note_embeddings_vault ON note_embeddings(vault_id);
+  `);
 }
 
 export function openCloudDatabase(dbPath) {

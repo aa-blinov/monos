@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CloudError } from '../../errors.js';
 import { dueStatus, parseFrontmatter, parseNoteExtras, upsertFrontmatter } from '../../../../../webui/frontend/src/lib/frontmatter.js';
+import { nextRecurringDue, normalizeRepeat } from '../../../../../shared/recurrence.js';
 import { displayPathOf, stripNotesPrefix, validateAttachmentPath, validatePortableFolderPath, validatePortableNotePath } from '../path.js';
 import { presentNoteDetail, presentNoteSummary } from '../presenter.js';
 import { extractAttachmentRefs } from '../links.js';
@@ -149,6 +150,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
           category: fm.category || '',
           tags: fm.tags || [],
           due: fm.due || '',
+          repeat: normalizeRepeat(extras.repeat || ''),
           dueStatus: status,
           todo: isTodo,
           todoCompleted: Boolean(extras.todoCompleted),
@@ -175,9 +177,33 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const r = await readReadableContent(vaultId, record, sessionKey);
       if (r.locked && !r.unlocked) throw lockedError();
       let nextPlain = r.content;
+      let nextDueOut = '';
+      let repeated = false;
       if (typeof todoCompleted === 'boolean') {
         const parsed = parseFrontmatter(nextPlain);
-        nextPlain = upsertFrontmatter(nextPlain, { title: parsed.title, category: parsed.category, tags: parsed.tags, pinned: parsed.pinned, due: parsed.due || undefined, todo: true, todo_completed: todoCompleted });
+        const extras = parseNoteExtras(nextPlain);
+        const repeatRule = normalizeRepeat(extras.repeat || '');
+        if (todoCompleted && repeatRule && parsed.due) {
+          const nextDue = nextRecurringDue(parsed.due, repeatRule, new Date(now));
+          if (nextDue) {
+            nextDueOut = nextDue;
+            repeated = true;
+            nextPlain = upsertFrontmatter(nextPlain, {
+              title: parsed.title,
+              category: parsed.category,
+              tags: parsed.tags,
+              pinned: parsed.pinned,
+              due: nextDue,
+              repeat: repeatRule,
+              todo: true,
+              todo_completed: false,
+            });
+          } else {
+            nextPlain = upsertFrontmatter(nextPlain, { title: parsed.title, category: parsed.category, tags: parsed.tags, pinned: parsed.pinned, due: parsed.due || undefined, repeat: repeatRule || undefined, todo: true, todo_completed: todoCompleted });
+          }
+        } else {
+          nextPlain = upsertFrontmatter(nextPlain, { title: parsed.title, category: parsed.category, tags: parsed.tags, pinned: parsed.pinned, due: parsed.due || undefined, repeat: repeatRule || undefined, todo: true, todo_completed: todoCompleted });
+        }
       } else if (Number.isInteger(lineIndex) && lineIndex >= 0) {
         const eol = nextPlain.includes('\r\n') ? '\r\n' : '\n';
         const lines = nextPlain.split(/\r?\n/);
@@ -193,7 +219,7 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const stored = r.locked ? sealWithSession(nextPlain, r.lockSession) : nextPlain;
       const updated = await writeVersionedNote({ vaultId, noteId, baseVersion: record.currentVersion, storedContent: stored, now, summary: 'task_toggle' });
       publishChange(userId, { kind: 'note_updated', noteId: updated.id, path: displayPathOf(updated.path), version: updated.currentVersion });
-      return { id: updated.id, version: updated.currentVersion };
+      return { id: updated.id, version: updated.currentVersion, ...(repeated ? { repeated: true, nextDue: nextDueOut } : {}) };
     },
 
     async getVapidPublicKey() {

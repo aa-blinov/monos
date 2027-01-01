@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNotNull, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { CloudError } from '../../errors.js';
-import { codes, mcpApiTokens, mcpAuditLog, mcpTokens, oauthClients, oauthCodes, oauthTokens, sessions, users } from '../schema.js';
+import { authChallenges, codes, mcpApiTokens, mcpAuditLog, mcpTokens, oauthClients, oauthCodes, oauthTokens, sessions, userPasskeys, users } from '../schema.js';
 import { assertEpoch, isUniqueViolation, pgConstraintName, validStoredExpiry } from './helpers.js';
 
 function normalizeEmail(email) {
@@ -1011,6 +1011,10 @@ export function createDrizzleAuthRepository(pgClient) {
             sql`NOT EXISTS (SELECT 1 FROM oauth_codes WHERE oauth_codes.client_id = ${oauthClients.clientId})`,
           ))
           .returning({ clientId: oauthClients.clientId });
+        const delChallenges = await tx
+          .delete(authChallenges)
+          .where(lte(authChallenges.expiresAt, now))
+          .returning({ tokenHash: authChallenges.tokenHash });
 
         return {
           removedSessions: delSessions.length,
@@ -1018,8 +1022,201 @@ export function createDrizzleAuthRepository(pgClient) {
           removedOAuthCodes: delOAuthCodes.length,
           removedOAuthTokens: delOAuthTokens.length,
           removedOAuthClients: delOAuthClients.length,
+          removedAuthChallenges: delChallenges.length,
         };
       });
+    },
+
+    async getUserTotp(userId) {
+      if (typeof userId !== 'string' || !userId) return null;
+      const [row] = await db
+        .select({
+          secret: users.totpSecret,
+          enabledAt: users.totpEnabledAt,
+          recoveryCodesJson: users.totpRecoveryCodesJson,
+        })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (!row || !row.secret) return null;
+      return {
+        secret: row.secret,
+        enabledAt: row.enabledAt === null || row.enabledAt === undefined ? null : Number(row.enabledAt),
+        recoveryCodesJson: row.recoveryCodesJson ?? '[]',
+      };
+    },
+
+    async setUserTotp({ userId, secret, enabledAt, recoveryCodesJson }) {
+      assertEpoch(enabledAt, 'enabledAt');
+      const [updated] = await db
+        .update(users)
+        .set({
+          totpSecret: String(secret),
+          totpEnabledAt: enabledAt,
+          totpRecoveryCodesJson: String(recoveryCodesJson || '[]'),
+        })
+        .where(eq(users.id, userId))
+        .returning({ id: users.id });
+      return Boolean(updated);
+    },
+
+    async clearUserTotp(userId) {
+      const [updated] = await db
+        .update(users)
+        .set({ totpSecret: null, totpEnabledAt: null, totpRecoveryCodesJson: null })
+        .where(eq(users.id, userId))
+        .returning({ id: users.id });
+      return Boolean(updated);
+    },
+
+    async updateUserRecoveryCodes({ userId, recoveryCodesJson }) {
+      const [updated] = await db
+        .update(users)
+        .set({ totpRecoveryCodesJson: String(recoveryCodesJson || '[]') })
+        .where(eq(users.id, userId))
+        .returning({ id: users.id });
+      return Boolean(updated);
+    },
+
+    async createAuthChallenge({ tokenHash, kind, userId = null, payloadJson = '{}', expiresAt, now }) {
+      assertEpoch(now, 'now');
+      assertEpoch(expiresAt, 'expiresAt');
+      await db.insert(authChallenges).values({
+        tokenHash,
+        kind,
+        userId: userId ?? null,
+        payloadJson: String(payloadJson || '{}'),
+        expiresAt,
+        createdAt: now,
+      });
+      return { tokenHash, kind, userId: userId ?? null, payloadJson: String(payloadJson || '{}'), expiresAt, createdAt: now };
+    },
+
+    async consumeAuthChallenge({ tokenHash, kind, now }) {
+      assertEpoch(now, 'now');
+      if (typeof tokenHash !== 'string' || !tokenHash) return null;
+      const [row] = await db
+        .delete(authChallenges)
+        .where(and(eq(authChallenges.tokenHash, tokenHash), eq(authChallenges.kind, kind), gt(authChallenges.expiresAt, now)))
+        .returning();
+      if (!row) return null;
+      return {
+        tokenHash: row.tokenHash,
+        kind: row.kind,
+        userId: row.userId ?? null,
+        payloadJson: row.payloadJson ?? '{}',
+        expiresAt: Number(row.expiresAt),
+        createdAt: Number(row.createdAt),
+      };
+    },
+
+    async createPasskey({
+      id = randomUUID(),
+      userId,
+      credentialId,
+      publicKeySpki,
+      algorithm,
+      signCount = 0,
+      name = '',
+      transports = [],
+      createdAt,
+    }) {
+      assertEpoch(createdAt, 'createdAt');
+      const values = {
+        id,
+        userId,
+        credentialId,
+        publicKeySpki,
+        algorithm: Number(algorithm),
+        signCount: Number(signCount || 0),
+        name: String(name || '').slice(0, 80),
+        transportsJson: JSON.stringify(Array.isArray(transports) ? transports : []),
+        createdAt,
+        lastUsedAt: null,
+      };
+      try {
+        await db.insert(userPasskeys).values(values);
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new CloudError(409, 'passkey_exists', 'Passkey is already registered');
+        }
+        throw err;
+      }
+      return {
+        id: values.id,
+        userId: values.userId,
+        credentialId: values.credentialId,
+        publicKeySpki: values.publicKeySpki,
+        algorithm: values.algorithm,
+        signCount: values.signCount,
+        name: values.name,
+        transports: Array.isArray(transports) ? [...transports] : [],
+        createdAt: values.createdAt,
+        lastUsedAt: null,
+      };
+    },
+
+    async listPasskeysForUser(userId) {
+      const rows = await db
+        .select()
+        .from(userPasskeys)
+        .where(eq(userPasskeys.userId, userId))
+        .orderBy(desc(userPasskeys.createdAt));
+      return rows.map((r) => {
+        let transports = [];
+        try { transports = JSON.parse(r.transportsJson || '[]'); } catch { transports = []; }
+        return {
+          id: r.id,
+          userId: r.userId,
+          credentialId: r.credentialId,
+          algorithm: Number(r.algorithm),
+          signCount: Number(r.signCount || 0),
+          name: r.name || '',
+          transports: Array.isArray(transports) ? transports : [],
+          createdAt: Number(r.createdAt),
+          lastUsedAt: r.lastUsedAt === null || r.lastUsedAt === undefined ? null : Number(r.lastUsedAt),
+        };
+      });
+    },
+
+    async findPasskeyByCredentialId(credentialId) {
+      if (typeof credentialId !== 'string' || !credentialId) return null;
+      const [r] = await db
+        .select()
+        .from(userPasskeys)
+        .where(eq(userPasskeys.credentialId, credentialId))
+        .limit(1);
+      if (!r) return null;
+      let transports = [];
+      try { transports = JSON.parse(r.transportsJson || '[]'); } catch { transports = []; }
+      return {
+        id: r.id,
+        userId: r.userId,
+        credentialId: r.credentialId,
+        publicKeySpki: r.publicKeySpki,
+        algorithm: Number(r.algorithm),
+        signCount: Number(r.signCount || 0),
+        name: r.name || '',
+        transports: Array.isArray(transports) ? transports : [],
+        createdAt: Number(r.createdAt),
+        lastUsedAt: r.lastUsedAt === null || r.lastUsedAt === undefined ? null : Number(r.lastUsedAt),
+      };
+    },
+
+    async updatePasskeyUsage({ id, signCount, lastUsedAt }) {
+      assertEpoch(lastUsedAt, 'lastUsedAt');
+      await db
+        .update(userPasskeys)
+        .set({ signCount: Number(signCount || 0), lastUsedAt })
+        .where(eq(userPasskeys.id, id));
+    },
+
+    async deletePasskeyForUser({ userId, id }) {
+      const deleted = await db
+        .delete(userPasskeys)
+        .where(and(eq(userPasskeys.userId, userId), eq(userPasskeys.id, id)))
+        .returning({ id: userPasskeys.id });
+      return deleted.length > 0;
     },
   };
 }

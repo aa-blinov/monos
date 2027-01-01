@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
-import { attachmentText, noteIndex, notes, sentReminders } from '../schema.js';
+import { attachmentText, noteEmbeddings, noteIndex, notes, sentReminders } from '../schema.js';
 import { stripNotesPrefix } from '../../vault/path.js';
 import { hydrateNoteFromIndexRow } from '../../vault/indexer.js';
 import { assertNow, escapeLike, mapNote, safeJsonParse } from './helpers.js';
@@ -436,6 +436,54 @@ export function createVaultIndexRepository(db) {
         .from(attachmentText)
         .where(and(eq(attachmentText.vaultId, vaultId), eq(attachmentText.status, 'ok')));
       return { indexedCount: Number(row?.cnt ?? 0) };
+    },
+
+    async upsertNoteEmbedding({ vaultId, noteId, indexedVersion, model = 'local-v1', dims = 128, vectorJson, now }) {
+      assertNow(now);
+      await db
+        .insert(noteEmbeddings)
+        .values({
+          noteId,
+          vaultId,
+          indexedVersion: String(indexedVersion || ''),
+          model: String(model || 'local-v1'),
+          dims: Number(dims || 128),
+          vectorJson: String(vectorJson || '[]'),
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: noteEmbeddings.noteId,
+          set: {
+            vaultId,
+            indexedVersion: String(indexedVersion || ''),
+            model: String(model || 'local-v1'),
+            dims: Number(dims || 128),
+            vectorJson: String(vectorJson || '[]'),
+            updatedAt: now,
+          },
+        });
+    },
+
+    async deleteNoteEmbedding({ vaultId, noteId }) {
+      await db
+        .delete(noteEmbeddings)
+        .where(and(eq(noteEmbeddings.vaultId, vaultId), eq(noteEmbeddings.noteId, noteId)));
+    },
+
+    async listNoteEmbeddings({ vaultId }) {
+      const rows = await db
+        .select()
+        .from(noteEmbeddings)
+        .where(eq(noteEmbeddings.vaultId, vaultId));
+      return rows.map((r) => ({
+        noteId: r.noteId,
+        vaultId: r.vaultId,
+        indexedVersion: r.indexedVersion,
+        model: r.model,
+        dims: Number(r.dims || 128),
+        vector: safeJsonParse(r.vectorJson, []),
+        updatedAt: Number(r.updatedAt),
+      }));
     },
   };
 }

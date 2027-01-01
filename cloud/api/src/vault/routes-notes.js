@@ -23,6 +23,19 @@ const renameBody = z.object({ newName: z.string().optional(), new_name: z.string
 const moveBody = z.object({ target: z.string().optional(), targetFolder: z.string().optional() });
 const duplicateBody = z.object({ suffix: z.string().optional() }).nullable().optional();
 const bulkTagBody = z.object({ ids: z.array(z.string()).optional(), paths: z.array(z.string()).optional(), tag: z.string(), remove: z.boolean().optional() });
+const bulkActionBody = z.object({
+  ids: z.array(z.string()).min(1).max(200),
+  action: z.enum(['move', 'delete', 'color']),
+  targetFolder: z.string().optional(),
+  color: z.string().nullable().optional(),
+  permanent: z.boolean().optional(),
+});
+const e2eeKeyringBody = z.object({
+  version: z.number().int().min(1).max(10).optional(),
+  wrappedByPassphrase: z.record(z.string(), z.unknown()),
+  wrappedByRecovery: z.record(z.string(), z.unknown()),
+  recoveryHint: z.string().max(120).optional(),
+});
 const passphraseBody = z.object({ passphrase: z.string() });
 const linkMentionBody = z.object({ targetId: z.string().optional(), target: z.string().optional() });
 const e2eeReplaceBody = z.object({ content: z.string(), baseVersion: z.string().min(1) });
@@ -90,6 +103,34 @@ export function registerNotesRoutes(router, { service, session, verified, origin
       remove: Boolean(req.body.remove),
       sessionKey: sessionKeyOf(req),
     }));
+  }));
+
+  router.post('/notes/bulk-action', session, verified, origin, validateBody(bulkActionBody), asyncRoute(async (req, res) => {
+    res.json(await service.bulkAction({
+      userId: req.auth.user.id,
+      ids: req.body.ids,
+      action: req.body.action,
+      targetFolder: req.body.targetFolder || '',
+      color: req.body.color ?? null,
+      permanent: Boolean(req.body.permanent),
+      sessionKey: sessionKeyOf(req),
+    }));
+  }));
+
+  router.get('/e2ee/keyring', session, verified, asyncRoute(async (req, res) => {
+    res.json({ keyring: await service.getE2eeKeyring({ userId: req.auth.user.id }) });
+  }));
+
+  router.put('/e2ee/keyring', session, verified, origin, validateBody(e2eeKeyringBody), asyncRoute(async (req, res) => {
+    res.json({
+      keyring: await service.setE2eeKeyring({
+        userId: req.auth.user.id,
+        version: req.body.version || 1,
+        wrappedByPassphrase: req.body.wrappedByPassphrase,
+        wrappedByRecovery: req.body.wrappedByRecovery,
+        recoveryHint: req.body.recoveryHint || '',
+      }),
+    });
   }));
 
   router.put('/notes/:id/metadata', session, verified, origin, validateUuid, validateBody(metadataBody), asyncRoute(async (req, res) => {

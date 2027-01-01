@@ -23,6 +23,7 @@ export const MIME_BY_EXT = {
   '.aac': 'audio/aac',
   '.opus': 'audio/opus',
   '.zip': 'application/zip',
+  '.e2ee': 'application/octet-stream',
   '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
 };

@@ -7,6 +7,7 @@ const LABELS = {
   en: {
     about: 'About Monos',
     settings: 'Settings…',
+    quickCapture: 'Quick Capture',
     services: 'Services',
     hide: 'Hide Monos',
     hideOthers: 'Hide Others',
@@ -60,6 +61,7 @@ const LABELS = {
   ru: {
     about: 'О Monos',
     settings: 'Настройки…',
+    quickCapture: 'Быстрая заметка',
     services: 'Службы',
     hide: 'Скрыть Monos',
     hideOthers: 'Скрыть остальные',
@@ -128,6 +130,7 @@ function buildMenuTemplate(locale, send, state = {}) {
         { role: 'about', label: t.about },
         { type: 'separator' },
         { label: t.settings, accelerator: 'Cmd+,', click: () => send('settings') },
+        { label: t.quickCapture, click: () => send('quick-capture') },
         { type: 'separator' },
         { role: 'services', label: t.services },
         { type: 'separator' },

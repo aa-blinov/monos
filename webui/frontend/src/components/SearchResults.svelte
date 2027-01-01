@@ -3,7 +3,8 @@
   import { Button } from '@monos/ui';
   import NoteBoard from './NoteBoard.svelte';
   import PageLoader from './PageLoader.svelte';
-  import { localizedText } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
+  import { runSearch, searchMode } from '../lib/search-results.js';
 
   export let query = '';
   export let results = [];
@@ -15,15 +16,37 @@
   export let mobile = false;
 
   const dispatch = createEventDispatcher();
+  const MODES = [
+    { id: 'hybrid', ru: 'Умный', en: 'Hybrid' },
+    { id: 'semantic', ru: 'По смыслу', en: 'Semantic' },
+    { id: 'exact', ru: 'Точный', en: 'Exact' },
+  ];
+
+  function pickMode(nextMode) {
+    if ($searchMode === nextMode) return;
+    searchMode.set(nextMode);
+    if (query.trim()) void runSearch(query);
+  }
 </script>
 
 <div class="safe-bottom-scroll h-full overflow-y-auto px-4 lg:px-12 py-6 lg:py-8" data-board-scroll>
   {#if results.length > 0}
     <div class="mx-auto max-w-6xl">
-      <div class="mb-6 flex items-baseline justify-between gap-4">
+      <div class="mb-6 flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <div class="text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">{$localizedText.searchResults.heading}</div>
           <div class="mt-1 text-sm text-[var(--text-secondary)]" role="status">{$localizedText.searchResults.matches(total || results.length, query)}</div>
+        </div>
+        <div class="inline-flex items-center gap-1 rounded-ui border border-[var(--border-subtle)] p-0.5" role="group" aria-label={$locale === 'ru' ? 'Режим поиска' : 'Search mode'}>
+          {#each MODES as m (m.id)}
+            <button
+              type="button"
+              data-testid="search-mode-{m.id}"
+              aria-pressed={$searchMode === m.id}
+              class="rounded-ui px-2.5 py-1 text-xs transition max-sm:min-h-9 {$searchMode === m.id ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+              on:click={() => pickMode(m.id)}
+            >{$locale === 'ru' ? m.ru : m.en}</button>
+          {/each}
         </div>
       </div>
       <div class="transition-opacity duration-150 {isSearching ? 'opacity-60' : 'opacity-100'}">

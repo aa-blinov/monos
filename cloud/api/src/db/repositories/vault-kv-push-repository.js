@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { appKv, pushSubscriptions, sentReminders, vaultKv, vaults } from '../schema.js';
+import { appKv, e2eeKeyrings, pushSubscriptions, sentReminders, vaultKv, vaults } from '../schema.js';
 import { assertNow, clone, safeJsonParse } from './helpers.js';
 
 function createMemoryLockSessionStore() {
@@ -182,6 +182,55 @@ export function createVaultKvPushRepository(db, { lockSessionStore = createMemor
           target: [sentReminders.vaultId, sentReminders.noteId, sentReminders.dueValue],
           set: { sentAt: now },
         });
+    },
+
+    async getE2eeKeyring({ userId }) {
+      if (typeof userId !== 'string' || !userId) return null;
+      const [row] = await db
+        .select()
+        .from(e2eeKeyrings)
+        .where(eq(e2eeKeyrings.userId, userId))
+        .limit(1);
+      if (!row) return null;
+      return {
+        version: Number(row.version || 1),
+        wrappedByPassphrase: safeJsonParse(row.wrappedByPassphraseJson, null),
+        wrappedByRecovery: safeJsonParse(row.wrappedByRecoveryJson, null),
+        recoveryHint: row.recoveryHint || '',
+        updatedAt: Number(row.updatedAt),
+      };
+    },
+
+    async setE2eeKeyring({ userId, version = 1, wrappedByPassphraseJson, wrappedByRecoveryJson, recoveryHint = '', now }) {
+      assertNow(now);
+      const values = {
+        userId,
+        version: Number(version || 1),
+        wrappedByPassphraseJson: String(wrappedByPassphraseJson),
+        wrappedByRecoveryJson: String(wrappedByRecoveryJson),
+        recoveryHint: String(recoveryHint || '').slice(0, 120),
+        updatedAt: now,
+      };
+      await db
+        .insert(e2eeKeyrings)
+        .values(values)
+        .onConflictDoUpdate({
+          target: e2eeKeyrings.userId,
+          set: {
+            version: values.version,
+            wrappedByPassphraseJson: values.wrappedByPassphraseJson,
+            wrappedByRecoveryJson: values.wrappedByRecoveryJson,
+            recoveryHint: values.recoveryHint,
+            updatedAt: values.updatedAt,
+          },
+        });
+      return {
+        version: values.version,
+        wrappedByPassphrase: safeJsonParse(values.wrappedByPassphraseJson, null),
+        wrappedByRecovery: safeJsonParse(values.wrappedByRecoveryJson, null),
+        recoveryHint: values.recoveryHint,
+        updatedAt: values.updatedAt,
+      };
     },
 
     setLockSession: (args) => lockSessionStore.setLockSession(args),

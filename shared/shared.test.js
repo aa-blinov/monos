@@ -20,6 +20,22 @@ import {
 import { classifyYamlValue, extractCustomProperties, splitFlowList, unquoteYaml } from './properties.js';
 import { decodeTarget, isExternalTarget, relinkNoteReferences } from './import-relink.js';
 import { decodeBase64Strict } from './mcp-catalog.js';
+import { RECURRENCE_RULES, nextRecurringDue, normalizeRepeat } from './recurrence.js';
+
+test('recurrence normalizes rules and advances due dates safely', () => {
+  assert.ok(RECURRENCE_RULES.includes('weekdays'));
+  assert.equal(normalizeRepeat('Еженедельно'), 'weekly');
+  assert.equal(normalizeRepeat('every month'), 'monthly');
+  assert.equal(normalizeRepeat('bogus'), '');
+
+  const now = new Date(2027, 0, 1); // Friday Jan 1, 2027
+  assert.equal(nextRecurringDue('2027-01-01', 'daily', now), '2027-01-02');
+  assert.equal(nextRecurringDue('2027-01-01 09:30', 'weekdays', now), '2027-01-04 09:30');
+  assert.equal(nextRecurringDue('2026-12-20T14:00', 'weekly', now), '2027-01-03T14:00');
+  assert.equal(nextRecurringDue('2027-01-31', 'monthly', new Date(2027, 0, 31)), '2027-02-28');
+  assert.equal(nextRecurringDue('2024-02-29', 'yearly', new Date(2024, 1, 29)), '2025-02-28');
+  assert.equal(nextRecurringDue('bad-date', 'daily', now), '');
+});
 
 test('note-lock-core seals, unlocks, and validates envelope shape strictly', () => {
   const codec = createLockCodec();

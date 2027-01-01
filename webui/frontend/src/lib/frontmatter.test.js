@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   splitFrontmatter,
   parseFrontmatter,
+  parseNoteExtras,
   upsertFrontmatter,
   setFrontmatterKey,
   replaceFrontmatterBody,
@@ -118,6 +119,16 @@ test('срок на сегодня не считается просроченн�
   assert.equal(dueStatus('2026-10-12', lateEvening), 'today');
   const earlyMorning = new Date(2026, 9, 12, 0, 5);
   assert.equal(dueStatus('2026-10-12', earlyMorning), 'today');
+});
+
+test('repeat сохраняется и читается через parseNoteExtras', () => {
+  const note = '---\ntitle: "П"\ndue: 2027-01-01\n---\n\nТело\n';
+  const withRepeat = setFrontmatterKey(note, 'repeat', 'weekly');
+  assert.match(withRepeat, /repeat: weekly/);
+  assert.equal(parseNoteExtras(withRepeat).repeat, 'weekly');
+  const cleared = setFrontmatterKey(withRepeat, 'repeat', '');
+  assert.ok(!cleared.includes('repeat:'));
+  assert.equal(parseNoteExtras(cleared).repeat, '');
 });
 
 test('dueLabel собирает понятные подписи', () => {

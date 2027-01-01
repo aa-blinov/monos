@@ -2,7 +2,12 @@ import { get } from 'svelte/store';
 import { searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching } from '../stores.js';
 import { cloudRuntimeFor, hasCapability } from './vault/runtime.js';
 import { noteKey } from './dashboard.js';
+import { writable } from 'svelte/store';
 import { searchCachedNotes } from './cloud/offline.js';
+import { searchUnlockedE2eeNotes } from './cloud/e2ee-search.js';
+import { getActiveE2eePassphrase } from './cloud/e2ee.js';
+
+export const searchMode = writable('hybrid'); // 'hybrid' | 'semantic' | 'exact'
 
 export const SEARCH_PAGE_SIZE = 50;
 let searchRequestId = 0;
@@ -28,7 +33,7 @@ function normalizePage(payload, offset = 0) {
   };
 }
 
-export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset = 0, signal } = {}) {
+export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset = 0, mode = get(searchMode), signal } = {}) {
   const runtime = cloudRuntimeFor('search');
   const searchOffline = async () => {
     const local = await searchCachedNotes(runtime.user.id, query, { limit, offset });
@@ -45,8 +50,20 @@ export async function fetchSearchPage(query, { limit = SEARCH_PAGE_SIZE, offset 
       query,
       limit,
       offset,
+      ...(mode && mode !== 'hybrid' ? { mode } : {}),
     }, signal ? { signal } : {});
     const page = normalizePage(payload, offset);
+    if (offset === 0 && getActiveE2eePassphrase()) {
+      const e2eeHits = await searchUnlockedE2eeNotes(query, runtime.adapter).catch(() => []);
+      if (e2eeHits.length > 0) {
+        const seen = new Set(page.results.map(noteKey));
+        const extra = e2eeHits.filter((item) => !seen.has(noteKey(item)));
+        if (extra.length > 0) {
+          page.results = [...extra, ...page.results];
+          page.total += extra.length;
+        }
+      }
+    }
     for (const item of page.results) {
       if (item?.id && item?.path) runtime.adapter.registerNoteRef({ id: item.id, path: item.path });
     }

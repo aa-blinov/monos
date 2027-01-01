@@ -21,6 +21,7 @@
   import ExportPanel from './ExportPanel.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
   import DictationBar from './DictationBar.svelte';
+  import ImageLightbox from './ImageLightbox.svelte';
   import { nextDictationLang, resolveEditorShortcut } from '../lib/keyboard-shortcuts.js';
   import { asrState, isTinyAsrSupported, tinyAsr } from '../lib/tinyasr.js';
   import {
@@ -32,6 +33,13 @@
   import { createCollabSession } from '../lib/cloud/collab.js';
   import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
   import { cloudSession } from '../lib/cloud/session.js';
+  import {
+    decryptE2eeAttachment,
+    encryptE2eeAttachment,
+    getActiveE2eePassphrase,
+    isE2eeAttachmentPath,
+    registerDecryptedBlobUrl,
+  } from '../lib/cloud/e2ee.js';
   import PromptModal from './PromptModal.svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode } from '../stores.js';
@@ -48,6 +56,9 @@
 
   import { layoutLocalGraph } from '../lib/local-graph.js';
   import { dueLabel, dueStatus, parseFrontmatter, parseNoteExtras, replaceFrontmatterBody, setFrontmatterKey, splitFrontmatter } from '../lib/frontmatter.js';
+  import { dailyDateFromPath, dailyNotePathFor, shiftIsoDay } from '../lib/calendar-model.js';
+  import { cleanupDictationText } from '../lib/dictation-cleanup.js';
+  import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-svelte';
   import { parseDueInput, formatDueInput } from '../lib/due-input.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { extractOutline } from '../lib/outline.js';
@@ -233,9 +244,33 @@
     richEditor?.updateDictation?.(text);
   }
 
+  let lastDictated = null; // { path, text }
+  let cleanupTimer = null;
+  let lightboxState = null; // { images, index }
+
+  function applyDictationCleanup() {
+    if (!lastDictated || (loadedFilePath || currentFile?.path) !== lastDictated.path) return;
+    const raw = lastDictated.text;
+    const cleaned = cleanupDictationText(raw);
+    lastDictated = null;
+    if (cleanupTimer) { clearTimeout(cleanupTimer); cleanupTimer = null; }
+    if (!cleaned || cleaned === raw) return;
+    const idx = editedContent.lastIndexOf(raw);
+    if (idx !== -1) {
+      editedContent = editedContent.slice(0, idx) + cleaned + editedContent.slice(idx + raw.length);
+      if (richEditor?.refreshContent) richEditor.refreshContent(editedContent);
+    }
+  }
+
   function handleDictationFinal(text, target) {
     dictationTarget = null;
     if (!target || (loadedFilePath || currentFile?.path) !== target.path) return;
+    const finalText = String(text || '').trim();
+    if (finalText.length >= 6) {
+      lastDictated = { path: target.path, text: finalText };
+      if (cleanupTimer) clearTimeout(cleanupTimer);
+      cleanupTimer = setTimeout(() => { lastDictated = null; }, 20000);
+    }
     if (target.mode === 'split') {
       void splitEditor?.commitDictation?.(text);
       return;
@@ -392,6 +427,7 @@
     lastEditorCommandId = editorCommand.id;
     if (editorCommand.kind === 'focus') setFocusMode(true);
     else if (editorCommand.kind === 'outline') toggleOutline();
+    else if (editorCommand.kind === 'voice') setTimeout(() => startDictation(), 200);
   }
   // Дедлайн заметки живёт в YAML-шапке и потому переживает перезагрузку,
   // экспорт в PDF и попадает в git как обычная строка. В поле его можно печатать
@@ -924,6 +960,38 @@
     );
   }
 
+  $: dueRepeat = parseNoteExtras(editedContent).repeat || '';
+  $: currentDailyDate = dailyDateFromPath(loadedFilePath || currentFile?.portablePath || currentFile?.path || '');
+
+  function setRepeatRule(rule) {
+    if (!currentFile?.path) return;
+    editedContent = setFrontmatterKey(editedContent, 'repeat', String(rule || ''));
+  }
+
+  async function jumpDailyNote(iso) {
+    if (!iso || localMode) return;
+    try {
+      const created = await createNoteRequest({
+        title: iso,
+        category: 'Daily',
+        tags: [],
+        content: `---\ntitle: "${iso}"\ncategory: "Daily"\ntags: []\n---\n\n# ${iso}\n\n`,
+        openIfExists: true,
+      });
+      if (created?.note) {
+        dispatch('navigate', {
+          id: created.note.id,
+          path: `notes/${created.note.path || dailyNotePathFor(iso)}`,
+          portablePath: created.note.path || dailyNotePathFor(iso),
+          name: iso,
+          isDir: false,
+        });
+      }
+    } catch {
+      // ignore navigation error
+    }
+  }
+
   function applyDue(value) {
     if (!currentFile?.path) return;
     editedContent = setFrontmatterKey(editedContent, 'due', value || '');
@@ -1421,8 +1489,28 @@
     };
   });
 
+  const e2eeAttUrls = new Map();
+  const e2eeAttLoading = new Set();
+
   function resolveEditorImageSrc(src) {
-    return displayImageSrc(visibleFile?.path, src);
+    const raw = displayImageSrc(visibleFile?.path, src);
+    if (!isE2eeAttachmentPath(raw)) return raw;
+    if (e2eeAttUrls.has(raw)) return e2eeAttUrls.get(raw);
+    const pass = getActiveE2eePassphrase();
+    if (pass && !e2eeAttLoading.has(raw) && typeof fetch === 'function') {
+      e2eeAttLoading.add(raw);
+      void fetch(raw, { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('att_fetch_failed'))))
+        .then((buf) => decryptE2eeAttachment(new Uint8Array(buf), pass))
+        .then(({ bytes, mime }) => {
+          const blobUrl = registerDecryptedBlobUrl(URL.createObjectURL(new Blob([bytes], { type: mime })));
+          e2eeAttUrls.set(raw, blobUrl);
+          if (editedContent && richEditor?.refreshDecorations) richEditor.refreshDecorations();
+        })
+        .catch(() => { /* leave original url */ })
+        .finally(() => { e2eeAttLoading.delete(raw); });
+    }
+    return raw;
   }
 
   function resolveEditorImagePath(src) {
@@ -1458,7 +1546,15 @@
     if (formatToastTimer) clearTimeout(formatToastTimer);
     try {
       const converted = await convertImageToWebp(file, { name: imageNameFor(file) });
-      const uploaded = await uploadAttachment(filePath, converted, converted.name);
+      let uploadFile = converted;
+      let uploadName = converted.name;
+      const e2eePass = fileInfo?.e2ee ? getActiveE2eePassphrase() : null;
+      if (e2eePass && typeof converted.arrayBuffer === 'function') {
+        const encBytes = await encryptE2eeAttachment(new Uint8Array(await converted.arrayBuffer()), e2eePass, { mime: converted.type || 'image/webp', name: converted.name });
+        uploadName = converted.name.toLowerCase().endsWith('.e2ee') ? converted.name : `${converted.name}.e2ee`;
+        uploadFile = new File([encBytes], uploadName, { type: 'application/octet-stream' });
+      }
+      const uploaded = await uploadAttachment(filePath, uploadFile, uploadName);
       formatToast = '';
       // Do not insert into a different note if the user switched while uploading.
       if ((visibleFile?.path || currentFile?.path) !== filePath) return null;
@@ -1485,7 +1581,15 @@
     const filePath = visibleFile?.path || currentFile?.path;
     if (!filePath) return null;
     try {
-      return await uploadAttachment(filePath, file, file.name);
+      let uploadFile = file;
+      let uploadName = file.name;
+      const e2eePass = fileInfo?.e2ee ? getActiveE2eePassphrase() : null;
+      if (e2eePass && typeof file.arrayBuffer === 'function') {
+        const encBytes = await encryptE2eeAttachment(new Uint8Array(await file.arrayBuffer()), e2eePass, { mime: file.type || 'application/octet-stream', name: file.name });
+        uploadName = file.name.toLowerCase().endsWith('.e2ee') ? file.name : `${file.name}.e2ee`;
+        uploadFile = new File([encBytes], uploadName, { type: 'application/octet-stream' });
+      }
+      return await uploadAttachment(filePath, uploadFile, uploadName);
     } catch (error) {
       console.error('Attachment upload failed:', error);
       formatToast = $localizedText.editor.attachmentUploadFailed;
@@ -1880,8 +1984,16 @@
       cloudConflict
       || imageRename
       || showHistory
+      || lightboxState
       || (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')),
     );
+    if (!hasOpenModal && ((e.metaKey || e.ctrlKey) && ((e.altKey && String(e.key || '').toLowerCase() === 'f') || (!e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === 'h')))) {
+      if (!rawMode && !splitMode) {
+        e.preventDefault();
+        richEditor?.openFindReplace?.();
+        return;
+      }
+    }
     const action = resolveEditorShortcut(e, {
       hasOpenModal,
       dictationStatus: $asrState.status,
@@ -2533,6 +2645,7 @@
           bind:inputEl={dueTextInput}
           invalid={dueInvalid}
           date={dueDate}
+          repeat={dueRepeat}
           status={dueStatusOf}
           label={dueLabelOf}
           panelClass={cloudPanelClass}
@@ -2540,6 +2653,7 @@
           focusAction={focusFirstControl}
           on:clear={clearDue}
           on:pick={(event) => setDueIso(event.detail)}
+          on:repeat={(event) => setRepeatRule(event.detail)}
         />
       {/if}
     </svelte:fragment>
@@ -2693,6 +2807,33 @@
   {#if isLoading && !displayedFile}
     <PageLoader label={$localizedText.editor.gatheringThoughts} />
   {:else}
+    {#if currentDailyDate && !focusMode}
+      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-1 text-xs text-[var(--text-secondary)] lg:px-12" data-testid="daily-nav-bar">
+        <button type="button" class="inline-flex items-center gap-1 rounded-ui px-2 py-0.5 hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => void jumpDailyNote(shiftIsoDay(currentDailyDate, -1))}>
+          <ChevronLeft size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span class="tabular-nums">{shiftIsoDay(currentDailyDate, -1)}</span>
+        </button>
+        <span class="font-medium tabular-nums text-[var(--text-primary)]">{currentDailyDate}</span>
+        <button type="button" class="inline-flex items-center gap-1 rounded-ui px-2 py-0.5 hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => void jumpDailyNote(shiftIsoDay(currentDailyDate, 1))}>
+          <span class="tabular-nums">{shiftIsoDay(currentDailyDate, 1)}</span>
+          <ChevronRight size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+      </div>
+    {/if}
+    {#if lastDictated && lastDictated.path === (loadedFilePath || currentFile?.path) && $asrState.status === 'idle'}
+      <div class="flex shrink-0 items-center justify-end gap-2 border-b border-[var(--border-subtle)] px-4 py-1 text-xs lg:px-12" data-testid="dictation-cleanup-bar">
+        <button
+          type="button"
+          data-testid="dictation-cleanup-btn"
+          class="inline-flex items-center gap-1 rounded-ui bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] px-2.5 py-1 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+          on:click={applyDictationCleanup}
+        >
+          <Sparkles size="12" strokeWidth="1.7" aria-hidden="true" />
+          <span>{$locale === 'ru' ? 'Причесать текст' : 'Clean up text'}</span>
+        </button>
+        <button type="button" class="px-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" on:click={() => { lastDictated = null; }}>×</button>
+      </div>
+    {/if}
     <div class="flex-1 flex min-w-0 min-h-0">
       <div class="flex-1 flex flex-col min-w-0 min-h-0">
         {#if splitMode}
@@ -2709,6 +2850,7 @@
               on:change={(e) => { editedContent = replaceFrontmatterBody(editedContent, e.detail); }}
               on:openNote={(e) => openLinkedNote(e.detail)}
               on:toggleCheckbox={(e) => toggleNthTaskCheckbox(e.detail)}
+              on:openImage={(e) => { lightboxState = e.detail; }}
               on:recorded={(e) => handleVoiceRecorded(e.detail)}
             />
           {/await}
@@ -2766,6 +2908,7 @@
             if (collabSession) collabSession.sendCheckpoint(md);
           }}
           on:imageClick={openImageRename}
+          on:openImage={(event) => { lightboxState = event.detail; }}
           on:openNote={(event) => openLinkedNote(event.detail)}
           on:scrolled={(event) => updateHeaderCompact(event.detail)}
           on:createLinkedNote={(event) => createLinkedNote(event.detail)}
@@ -2851,6 +2994,7 @@
         bind:inputEl={dueTextInput}
         invalid={dueInvalid}
         date={dueDate}
+        repeat={dueRepeat}
         status={dueStatusOf}
         label={dueLabelOf}
         panelClass={panelClass}
@@ -2858,6 +3002,7 @@
         focusAction={focusFirstControl}
         on:clear={clearDue}
         on:pick={(event) => setDueIso(event.detail)}
+        on:repeat={(event) => setRepeatRule(event.detail)}
       />
       <svelte:fragment slot="related">
         {#if can('links.resolve') && propertyPanel === 'related'}
@@ -2951,6 +3096,13 @@
           onChangeLang={(lang) => { void tinyAsr.setLang(lang); }}
         />
       {:else}
+      {#if !mobileReadMode && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff && can('attachments')}
+        <div class="inline-flex shrink-0 items-center">
+          {#key loadedFilePath}
+            <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+          {/key}
+        </div>
+      {/if}
       {#if !mobileReadMode && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
         <IconButton
           bare
@@ -3125,6 +3277,13 @@
     </footer>
   {/if}
 </div>
+{#if lightboxState?.images?.length}
+  <ImageLightbox
+    images={lightboxState.images}
+    index={lightboxState.index || 0}
+    on:close={() => { lightboxState = null; }}
+  />
+{/if}
 {#if displayedFile && !displayedFile.isDir && !focusMode && !inConflict && commentsOpen && showCommentsButton}
   {#await import('./CommentsPanel.svelte') then commentsMod}
     <svelte:component

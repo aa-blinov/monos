@@ -21,8 +21,10 @@ export function watchKeyboard(win, doc) {
       editableFocused: Boolean(active?.matches?.(EDITABLE)),
     });
     if (up) {
-      doc.documentElement.setAttribute('data-keyboard', '');
+      const inDialog = Boolean(active?.closest?.('[role="dialog"], [role="alertdialog"]'));
       doc.documentElement.style?.setProperty?.('--visual-viewport-height', `${Math.round(viewport.height)}px`);
+      if (inDialog) doc.documentElement.removeAttribute('data-keyboard');
+      else doc.documentElement.setAttribute('data-keyboard', '');
     } else {
       doc.documentElement.removeAttribute('data-keyboard');
       doc.documentElement.style?.removeProperty?.('--visual-viewport-height');

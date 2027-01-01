@@ -1377,5 +1377,78 @@ export function createSqliteVaultRepository(handle, { isMemoryAdapter = false } 
     listAttachmentTextStats(vaultId) {
       return { indexedCount: Number(stmt("SELECT COUNT(*) AS cnt FROM attachment_text WHERE vault_id = ? AND status = 'ok'").get(vaultId)?.cnt ?? 0) };
     },
+
+    getE2eeKeyring({ userId }) {
+      const r = stmt('SELECT version, wrapped_by_passphrase_json, wrapped_by_recovery_json, recovery_hint, updated_at FROM e2ee_keyrings WHERE user_id = ?').get(userId);
+      if (!r) return null;
+      let wrappedByPassphrase = null;
+      let wrappedByRecovery = null;
+      try { wrappedByPassphrase = JSON.parse(r.wrapped_by_passphrase_json); } catch { wrappedByPassphrase = null; }
+      try { wrappedByRecovery = JSON.parse(r.wrapped_by_recovery_json); } catch { wrappedByRecovery = null; }
+      return {
+        version: Number(r.version || 1),
+        wrappedByPassphrase,
+        wrappedByRecovery,
+        recoveryHint: r.recovery_hint || '',
+        updatedAt: Number(r.updated_at),
+      };
+    },
+
+    setE2eeKeyring({ userId, version = 1, wrappedByPassphraseJson, wrappedByRecoveryJson, recoveryHint = '', now }) {
+      assertNow(now);
+      stmt(`
+        INSERT INTO e2ee_keyrings (user_id, version, wrapped_by_passphrase_json, wrapped_by_recovery_json, recovery_hint, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          version = excluded.version,
+          wrapped_by_passphrase_json = excluded.wrapped_by_passphrase_json,
+          wrapped_by_recovery_json = excluded.wrapped_by_recovery_json,
+          recovery_hint = excluded.recovery_hint,
+          updated_at = excluded.updated_at
+      `).run(userId, Number(version || 1), String(wrappedByPassphraseJson), String(wrappedByRecoveryJson), String(recoveryHint || '').slice(0, 120), now);
+      return {
+        version: Number(version || 1),
+        wrappedByPassphrase: JSON.parse(wrappedByPassphraseJson),
+        wrappedByRecovery: JSON.parse(wrappedByRecoveryJson),
+        recoveryHint: String(recoveryHint || '').slice(0, 120),
+        updatedAt: now,
+      };
+    },
+
+    upsertNoteEmbedding({ vaultId, noteId, indexedVersion, model = 'local-v1', dims = 128, vectorJson, now }) {
+      assertNow(now);
+      stmt(`
+        INSERT INTO note_embeddings (note_id, vault_id, indexed_version, model, dims, vector_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(note_id) DO UPDATE SET
+          vault_id = excluded.vault_id,
+          indexed_version = excluded.indexed_version,
+          model = excluded.model,
+          dims = excluded.dims,
+          vector_json = excluded.vector_json,
+          updated_at = excluded.updated_at
+      `).run(noteId, vaultId, String(indexedVersion || ''), String(model || 'local-v1'), Number(dims || 128), String(vectorJson || '[]'), now);
+    },
+
+    deleteNoteEmbedding({ vaultId, noteId }) {
+      stmt('DELETE FROM note_embeddings WHERE vault_id = ? AND note_id = ?').run(vaultId, noteId);
+    },
+
+    listNoteEmbeddings({ vaultId }) {
+      const rows = stmt('SELECT note_id, vault_id, indexed_version, model, dims, vector_json, updated_at FROM note_embeddings WHERE vault_id = ?').all(vaultId);
+      return rows.map((r) => {
+        let vector = [];
+        try { vector = JSON.parse(r.vector_json || '[]'); } catch { vector = []; }
+        return {
+          noteId: r.note_id,
+          vaultId: r.vault_id,
+          indexedVersion: r.indexed_version,
+          model: r.model,
+          dims: Number(r.dims || 128),
+          vector,
+          updatedAt: Number(r.updated_at),
+        };
+      });
+    },
   };
 }

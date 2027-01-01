@@ -18,7 +18,8 @@ async function resetDb(client) {
       attachments, attachment_trash, note_index, vault_kv, app_kv,
       push_subscriptions, sent_reminders, note_shares, folder_shares,
       inbound_email_tokens, attachment_text, note_comments,
-      folder_public_shares, notifications, note_user_shares
+      folder_public_shares, notifications, note_user_shares,
+      user_passkeys, auth_challenges, e2ee_keyrings, note_embeddings
     RESTART IDENTITY CASCADE
   `);
 }
@@ -278,7 +279,55 @@ test('drizzle postgres repositories enforce constraints, CAS, Cyrillic pg_trgm s
     'idx_codes_active_invites',
     'idx_oauth_codes_expires',
     'idx_oauth_tokens_refresh_expires',
+    'idx_user_passkeys_user',
+    'idx_auth_challenges_expires',
+    'idx_note_embeddings_vault',
   ]) {
     assert.equal(idxNames.has(expectedIdx), true, `missing index ${expectedIdx}`);
   }
+
+  // Migration 0004: TOTP, auth challenges, passkeys, E2EE keyring, and note embeddings.
+  assert.equal(await authRepo.setUserTotp({ userId: owner.id, secret: 'GEZDGNBVGY3TQOJQ', enabledAt: now, recoveryCodesJson: JSON.stringify(['hash1']) }), true);
+  assert.equal((await authRepo.getUserTotp(owner.id)).secret, 'GEZDGNBVGY3TQOJQ');
+  await authRepo.createAuthChallenge({ tokenHash: 'ch-1', kind: 'mfa_login', userId: owner.id, payloadJson: '{}', expiresAt: now + 60_000, now });
+  assert.equal((await authRepo.consumeAuthChallenge({ tokenHash: 'ch-1', kind: 'mfa_login', now })).userId, owner.id);
+  assert.equal(await authRepo.consumeAuthChallenge({ tokenHash: 'ch-1', kind: 'mfa_login', now }), null);
+  const pk = await authRepo.createPasskey({
+    userId: owner.id,
+    credentialId: 'cred-pg-1',
+    publicKeySpki: 'AAAA',
+    algorithm: -7,
+    signCount: 0,
+    name: 'Phone',
+    transports: ['internal'],
+    createdAt: now,
+  });
+  assert.equal((await authRepo.listPasskeysForUser(owner.id)).length, 1);
+  assert.equal((await authRepo.findPasskeyByCredentialId('cred-pg-1')).id, pk.id);
+  await authRepo.updatePasskeyUsage({ id: pk.id, signCount: 3, lastUsedAt: now + 5000 });
+  assert.equal((await authRepo.findPasskeyByCredentialId('cred-pg-1')).signCount, 3);
+  assert.equal(await authRepo.deletePasskeyForUser({ userId: owner.id, id: pk.id }), true);
+
+  await vaultRepo.setE2eeKeyring({
+    userId: owner.id,
+    version: 1,
+    wrappedByPassphraseJson: JSON.stringify({ data: 'x' }),
+    wrappedByRecoveryJson: JSON.stringify({ data: 'y' }),
+    recoveryHint: 'desk',
+    now,
+  });
+  assert.equal((await vaultRepo.getE2eeKeyring({ userId: owner.id })).recoveryHint, 'desk');
+
+  await vaultRepo.upsertNoteEmbedding({
+    vaultId: v1.id,
+    noteId: 'emb-note-1',
+    indexedVersion: 'ver-1',
+    model: 'local-v1',
+    dims: 4,
+    vectorJson: JSON.stringify([0.5, 0.5, 0.5, 0.5]),
+    now,
+  });
+  assert.equal((await vaultRepo.listNoteEmbeddings({ vaultId: v1.id })).length, 1);
+  await vaultRepo.deleteNoteEmbedding({ vaultId: v1.id, noteId: 'emb-note-1' });
+  assert.equal((await vaultRepo.listNoteEmbeddings({ vaultId: v1.id })).length, 0);
 });

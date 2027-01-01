@@ -12,7 +12,7 @@
 <script>
   import { onDestroy, onMount, tick } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { Plus } from 'lucide-svelte';
+  import { FilePlus, FolderPlus, Plus } from 'lucide-svelte';
 import { get } from 'svelte/store';
   import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
   import { Button, FieldControl, IconButton, Modal, Portal, Spinner } from '@monos/ui';
@@ -20,6 +20,7 @@ import { get } from 'svelte/store';
   import Sidebar from './components/Sidebar.svelte';
   import Header from './components/Header.svelte';
   import NoteBoard from './components/NoteBoard.svelte';
+  import CreateNoteModal from './components/CreateNoteModal.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
   import { applyTheme, applyTypographyVars, detectDarkMode, dismissBootSplash, normalizeNotePath } from './lib/app-shell.js';
@@ -46,6 +47,7 @@ import { pickAndImport } from './lib/backup.js';
   import { loadShellSettings, parseShellSettings } from './lib/shell-settings.js';
   import { runSearch, loadMoreSearch, clearSearchResults } from './lib/search-results.js';
   import { createNoteRequest, renameItemRequest } from './lib/sidebar-api.js';
+  import { saveFileContent, uploadAttachment } from './lib/editor-api.js';
   import { isoDate } from './lib/date-format.js';
   import { buildStarterNotes } from './lib/starter-notes.js';
   import { getVaultRuntime } from './lib/vault/runtime.js';
@@ -161,6 +163,7 @@ import { pickAndImport } from './lib/backup.js';
   let routePath = initialRoutePath;
   const ROUTE_SPECS = [
     { path: '/tasks', place: 'openTasks', cap: 'tasks', view: 'tasks', title: (t) => t.sidebar?.tasks || '' },
+    { path: '/calendar', place: 'openCalendar', cap: 'tasks', view: 'calendar', title: (t) => t.sidebar?.calendar || (get(locale) === 'ru' ? 'Календарь' : 'Calendar') },
     { path: '/inbox', place: 'openInbox', cap: 'inbox', view: 'inbox', title: (t) => t.sidebar?.inbox || '' },
     { path: '/shared', prefix: '/shared/', place: 'openShared', cap: 'shared', view: 'shared', title: (t) => t.sidebar?.shared || '' },
     { path: '/settings', place: '', cap: 'settings', view: 'cloudSettings', title: (t) => t.sidebar?.settings || '' },
@@ -202,7 +205,9 @@ import { pickAndImport } from './lib/backup.js';
   let importError = '';
 
   let showCreateNoteModal = false;
+  let mobileFabMenuOpen = false;
   let createNoteInitialCategory = '';
+  $: if (routePath !== '/' || showCreateNoteModal) mobileFabMenuOpen = false;
   let savedQuickNote = null;
   let infoModal = null; // { title, message }
 
@@ -368,6 +373,10 @@ import { pickAndImport } from './lib/backup.js';
   let pendingGoAt = 0;
 
   function handleKeydown(e) {
+    if (e.key === 'Escape' && mobileFabMenuOpen && !e.defaultPrevented) {
+      mobileFabMenuOpen = false;
+      return;
+    }
     // Escape closes the narrow-window menu, unless the palette or a dialog already used it.
     if (e.key === 'Escape' && isMobile && $sidebarOpen && !e.defaultPrevented) {
       setSidebarOpen(false);
@@ -548,6 +557,7 @@ import { pickAndImport } from './lib/backup.js';
     cloudSettings: () => import('./components/CloudSettings.svelte'),
     help: () => import('./components/HelpView.svelte'),
     tasks: () => import('./components/TasksView.svelte'),
+    calendar: () => import('./components/CalendarView.svelte'),
     inbox: () => import('./components/InboxView.svelte'),
     shared: () => import('./components/SharedFoldersView.svelte'),
     trash: () => import('./components/TrashView.svelte'),
@@ -558,7 +568,7 @@ import { pickAndImport } from './lib/backup.js';
     map: () => import('./components/NoteMap.svelte'),
   };
   const ASYNC_DATA_VIEWS = new Set([
-    'notePage', 'tasks', 'inbox', 'shared', 'trash', 'properties', 'favorites', 'attachments', 'map',
+    'notePage', 'tasks', 'calendar', 'inbox', 'shared', 'trash', 'properties', 'favorites', 'attachments', 'map',
   ]);
   let loadedViews = {};
   let viewLoadError = '';
@@ -808,6 +818,24 @@ import { pickAndImport } from './lib/backup.js';
       try { window.__monosReleaseAsr?.(); } catch { /* ignore */ }
     };
     window.addEventListener('pagehide', handlePageHide);
+    const handleSharedFiles = () => { void consumeAndroidSharedFiles(); };
+    const handleUpdateAvailable = (info) => {
+      if (!info?.available || !info?.downloadUrl) return;
+      const ver = String(info.version || '').trim();
+      const msg = $locale === 'ru'
+        ? `Доступно обновление Monos ${ver}`
+        : `Monos update ${ver} is available`;
+      showNotice(msg, {
+        ms: 15000,
+        action: {
+          label: $locale === 'ru' ? 'Скачать' : 'Download',
+          onClick: () => window.MonosAndroid?.downloadUpdate?.(info.downloadUrl),
+        },
+      });
+    };
+    window.__monosOnSharedFiles = handleSharedFiles;
+    window.__monosOnUpdateAvailable = handleUpdateAvailable;
+    if (caps.create) void consumeAndroidSharedFiles();
     if (typeof window !== 'undefined' && window.location?.search) {
       const params = new URLSearchParams(window.location.search);
       const action = params.get('action');
@@ -833,8 +861,21 @@ import { pickAndImport } from './lib/backup.js';
               })
               .catch(() => {});
           }
-        } else if (action === 'new-note' && caps.create) {
+        } else if ((action === 'new-note' || action === 'new') && caps.create) {
           openNewNoteFlow();
+        } else if (action === 'voice' && caps.create) {
+          const title = $locale === 'ru' ? `Голос ${isoDate()}` : `Voice ${isoDate()}`;
+          void createNoteRequest({ title, category: '', tags: [], content: '' })
+            .then((data) => {
+              const created = data?.note || data;
+              if (created?.id) {
+                promoteRecentNote(created);
+                handleNavigate({ detail: { id: created.id, path: created.path || `${title}.md`, name: created.name || title, isDir: false } });
+                if (sidebarComponent) void sidebarComponent.loadTree();
+                setTimeout(() => editorViewCommand.set({ kind: 'voice', id: Date.now() }), 300);
+              }
+            })
+            .catch(() => {});
         } else if (action === 'search' && caps.search) {
           openCommandPalette('search');
         }
@@ -850,6 +891,8 @@ import { pickAndImport } from './lib/backup.js';
         bootCurtainTimer = null;
       }
       if (window.__monosTrimMemory === trimMemory) delete window.__monosTrimMemory;
+      if (window.__monosOnSharedFiles === handleSharedFiles) delete window.__monosOnSharedFiles;
+      if (window.__monosOnUpdateAvailable === handleUpdateAvailable) delete window.__monosOnUpdateAvailable;
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('popstate', handlePopState);
       systemThemeQuery?.removeEventListener?.('change', handleSystemThemeChange);
@@ -1101,6 +1144,75 @@ import { pickAndImport } from './lib/backup.js';
   // Gated by localMode or notes.pins so unprivileged Cloud slices never rewrite board refs from Local pin state.
   $: if (caps.pins && $pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
 
+  let lastWidgetPayload = '';
+  let consumingSharedFiles = false;
+
+  async function consumeAndroidSharedFiles() {
+    if (consumingSharedFiles || !caps.create || typeof window === 'undefined') return;
+    const raw = window.MonosAndroid?.consumePendingSharedFiles?.();
+    if (!raw) return;
+    consumingSharedFiles = true;
+    try {
+      const payload = JSON.parse(raw);
+      const files = Array.isArray(payload?.files) ? payload.files : [];
+      const sharedTitle = String(payload?.title || '').trim();
+      const sharedText = String(payload?.text || '').trim();
+      if (!files.length && !sharedText && !sharedTitle) return;
+      const firstName = String(files[0]?.name || '').trim();
+      const fallbackTitle = firstName ? firstName.replace(/\.[^.]+$/, '') : 'Shared note';
+      const title = (sharedTitle || (sharedText ? sharedText.split(/\r?\n/)[0] : '') || fallbackTitle).slice(0, 80).trim();
+      const data = await createNoteRequest({ title, category: '', tags: [], content: '' });
+      const created = data?.note || data;
+      if (!created?.id) return;
+      const lines = [];
+      if (sharedText) lines.push(sharedText);
+      for (const entry of files) {
+        const name = String(entry?.name || `file-${Date.now()}`).trim();
+        const mime = String(entry?.mime || 'application/octet-stream').trim();
+        const b64 = String(entry?.base64 || '');
+        if (!b64) continue;
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        const file = new File([bytes], name, { type: mime });
+        const att = await uploadAttachment(created, file, name);
+        const rel = att?.relativePath || `_attachments/${name}`;
+        lines.push(mime.startsWith('image/') ? `![${name}](${rel})` : `[${name}](${rel})`);
+      }
+      if (lines.length) {
+        await saveFileContent(created, `${lines.join('\n\n')}\n`, created.version || '');
+      }
+      promoteRecentNote(created);
+      handleNavigate({ detail: { id: created.id, path: created.path || `${title}.md`, name: created.name || title, isDir: false } });
+      if (sidebarComponent) void sidebarComponent.loadTree();
+    } catch {
+      showNotice($locale === 'ru' ? 'Не удалось сохранить полученные файлы' : 'Could not save shared files');
+    } finally {
+      consumingSharedFiles = false;
+    }
+  }
+
+  function syncAndroidWidget(pinned, recent) {
+    if (typeof window === 'undefined' || !window.MonosAndroid?.updateWidgetData) return;
+    const seen = new Set();
+    const items = [];
+    for (const entry of [...(pinned || []), ...(recent || [])]) {
+      if (!entry || items.length >= 3) break;
+      const key = noteKey(entry) || entry.path;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const title = String(entry.name || entry.title || '').trim();
+      if (!title) continue;
+      items.push({ title, path: noteRoute(entry) });
+    }
+    const json = JSON.stringify({ items });
+    if (json === lastWidgetPayload) return;
+    lastWidgetPayload = json;
+    try { window.MonosAndroid.updateWidgetData(json); } catch { /* ignore */ }
+  }
+
+  $: syncAndroidWidget($pinnedNotes, $homeRecentNotes);
+
   function promoteRecentNote(note) {
     const ref = toNavRef(note);
     if (!ref) return;
@@ -1190,6 +1302,7 @@ import { pickAndImport } from './lib/backup.js';
   };
   const openTrash = () => navigateToRoute('/trash');
   const openTasks = () => navigateToRoute('/tasks');
+  const openCalendar = () => navigateToRoute('/calendar');
   const openInbox = () => navigateToRoute('/inbox');
   const openTemplatesManager = () => navigateToRoute('/templates');
   const openPropertiesView = () => navigateToRoute('/properties');
@@ -1510,6 +1623,7 @@ import { pickAndImport } from './lib/backup.js';
     if (event.detail === 'openSavedSearches') openSavedSearchPanel();
     if (event.detail === 'openProperties') openPropertiesView();
     if (event.detail === 'openMap') openMap();
+    if (event.detail === 'openCalendar') void openCalendar();
     if (event.detail === 'openAttachments') openAttachments();
     if (event.detail === 'openFavorites') openFavorites();
     // Синхронизация из палитры и по ⌘⇧S идёт тем же путём, что и строка в боковой панели:
@@ -1657,6 +1771,7 @@ import { pickAndImport } from './lib/backup.js';
           on:ready={() => { bootSidebarReady = true; }}
           on:itemsDeleted={(event) => dropFromBoard(event.detail)}
           on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false, skipFlush: true })}
+          on:folderCreated={() => { invalidateBoardFolderCache(); void loadBoardTree(); }}
           on:openSettings={openSettings}
           on:openTrash={openTrash}
           on:openTags={openTagPanel}
@@ -1667,6 +1782,7 @@ import { pickAndImport } from './lib/backup.js';
           on:openSavedSearches={openSavedSearchPanel}
           on:openTemplatesManager={openTemplatesManager}
           on:openTasks={openTasks}
+          on:openCalendar={openCalendar}
           on:openInbox={openInbox}
           on:openShared={openShared}
           on:openFolderShare={openFolderShareModal}
@@ -1848,6 +1964,16 @@ import { pickAndImport } from './lib/backup.js';
           {:else}
             <PageLoader />
           {/if}
+        {:else if routePath === '/calendar'}
+          {#if loadedViews.calendar}
+            <svelte:component
+              this={loadedViews.calendar}
+              on:ready={markBootRouteReady}
+              on:openFull={handleNavigate}
+            />
+          {:else}
+            <PageLoader />
+          {/if}
         {:else if routePath === '/inbox'}
           {#if loadedViews.inbox}
             <svelte:component this={loadedViews.inbox} on:ready={markBootRouteReady} />
@@ -1981,18 +2107,62 @@ import { pickAndImport } from './lib/backup.js';
               {/if}
             </div>
           </div>
-          {#if hasBoardContent && isMobile && caps.create}
-            <div class="safe-fab-bottom pointer-events-none fixed inset-x-4 z-30 flex justify-end sm:hidden">
+          {#if hasBoardContent && isMobile && caps.create && !showCreateNoteModal}
+            {#if mobileFabMenuOpen}
+              <button
+                type="button"
+                tabindex="-1"
+                aria-label={$localizedText.modal.close}
+                class="fixed inset-0 z-30 cursor-default bg-transparent sm:hidden"
+                on:click={() => mobileFabMenuOpen = false}
+              ></button>
+            {/if}
+            <div class="safe-fab-bottom pointer-events-none fixed inset-x-4 z-40 flex flex-col items-end gap-2 sm:hidden">
+              {#if mobileFabMenuOpen}
+                <div
+                  role="menu"
+                  data-testid="mobile-fab-menu"
+                  class="pointer-events-auto flex min-w-44 flex-col gap-1 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-1.5 shadow-overlay"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="mobile-fab-new-note"
+                    class="flex h-10 w-full items-center gap-2 rounded-ui px-3 text-left text-sm font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-secondary)]"
+                    on:click={() => { mobileFabMenuOpen = false; openNewNoteFlow({ detail: { category: $boardFolder } }); }}
+                  >
+                    <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
+                    <span>{$localizedText.app.board.newNoteShort}</span>
+                  </button>
+                  {#if caps.tree}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="mobile-fab-new-folder"
+                      class="flex h-10 w-full items-center gap-2 rounded-ui px-3 text-left text-sm font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-secondary)]"
+                      on:click={() => { mobileFabMenuOpen = false; sidebarComponent?.openNewFolder?.($boardFolder || ''); }}
+                    >
+                      <FolderPlus size="16" strokeWidth="1.7" aria-hidden="true" />
+                      <span>{$localizedText.app.board.newFolderShort}</span>
+                    </button>
+                  {/if}
+                </div>
+              {/if}
               <Button
                 variant="primary"
                 size="lg"
                 type="button"
-                data-testid="mobile-fab-new-note"
-                class="monos-cta pointer-events-auto h-11 shrink-0 items-center gap-1.5 px-4 font-semibold normal-case tracking-normal shadow-lg"
-                on:click={() => openNewNoteFlow({ detail: { category: $boardFolder } })}
+                data-testid="mobile-fab-create"
+                aria-label={$locale === 'ru' ? 'Создать' : 'Create'}
+                aria-expanded={caps.tree ? mobileFabMenuOpen : undefined}
+                aria-haspopup={caps.tree ? 'menu' : undefined}
+                class="monos-cta pointer-events-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full p-0 shadow-lg"
+                on:click={() => {
+                  if (caps.tree) mobileFabMenuOpen = !mobileFabMenuOpen;
+                  else openNewNoteFlow({ detail: { category: $boardFolder } });
+                }}
               >
-                <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-                <span>{$localizedText.app.board.newNoteShort}</span>
+                <Plus size="20" strokeWidth="1.7" class="transition-transform duration-150 {mobileFabMenuOpen ? 'rotate-45' : ''}" aria-hidden="true" />
               </Button>
             </div>
           {/if}
@@ -2008,18 +2178,13 @@ import { pickAndImport } from './lib/backup.js';
   </div>
 
   {#if showCreateNoteModal}
-    {#await import('./components/CreateNoteModal.svelte') then createNoteModule}
-      <svelte:component
-        this={createNoteModule.default}
-        open={showCreateNoteModal}
-        category={createNoteInitialCategory}
-        onClose={() => showCreateNoteModal = false}
-        onCreated={handleNoteCreated}
-        onPickTemplate={handlePickTemplate}
-      />
-    {:catch err}
-      {(() => { showCreateNoteModal = false; if (!(isChunkLoadError(err) && tryChunkReloadOnce())) showNotice($localizedText.cloud.errors.network); return ''; })()}
-    {/await}
+    <CreateNoteModal
+      open={showCreateNoteModal}
+      category={createNoteInitialCategory}
+      onClose={() => showCreateNoteModal = false}
+      onCreated={handleNoteCreated}
+      onPickTemplate={handlePickTemplate}
+    />
   {/if}
 
   {#if savedQuickNote}

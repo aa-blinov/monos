@@ -3,7 +3,7 @@
   import { Button } from '@monos/ui';
   import FilterSheet from './FilterSheet.svelte';
   import PageLoader from './PageLoader.svelte';
-  import { Check, CheckSquare, SlidersHorizontal, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
+  import { Check, CheckSquare, Repeat, SlidersHorizontal, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
   import { createIsPhoneStore } from '../lib/viewport.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
@@ -320,6 +320,9 @@
                   <span class="inline-flex items-center gap-1 rounded-ui px-1.5 py-0.5 {item.dueStatus === 'overdue' && !itemDone ? 'bg-[color-mix(in_srgb,var(--red)_14%,transparent)] text-[var(--red-text)]' : item.dueStatus === 'today' && !itemDone ? 'bg-[color-mix(in_srgb,var(--yellow)_18%,transparent)] text-[var(--yellow-text)]' : ''}">
                     {#if item.dueStatus === 'overdue' && !itemDone}<AlertCircle size="12" strokeWidth="1.7" />{:else}<CalendarDays size="12" strokeWidth="1.7" />{/if}
                     {formatDue(item.due)}
+                    {#if item.repeat}
+                      <Repeat size="12" strokeWidth="1.7" class="ml-0.5 opacity-75" aria-label={item.repeat} />
+                    {/if}
                   </span>
                 {/if}
               </div>

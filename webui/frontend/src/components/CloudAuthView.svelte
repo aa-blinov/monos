@@ -9,18 +9,21 @@
     Separator,
     TextField,
   } from '@monos/ui';
-  import { Moon, Sun } from 'lucide-svelte';
+  import { Moon, Sun, KeyRound, ShieldCheck } from 'lucide-svelte';
   import { isSupportedLocale, locale, localizedText } from '../lib/strings.js';
   import { themeMode } from '../stores.js';
   import { detectDarkMode } from '../lib/app-shell.js';
+  import { isWebAuthnSupported, requestPasskeyLoginAssertion } from '../lib/cloud/webauthn.js';
   import {
     acceptInvite,
     bootstrapOwner,
+    completePasskeyLogin,
     confirmRecovery,
     login,
     requestRecovery,
     requestVerification,
     verifyEmail,
+    verifyMfaLogin,
     cloudErrorText,
   } from '../lib/cloud/session.js';
 
@@ -87,6 +90,9 @@
   let recoveryRequestNotice = '';
   let recoveryConfirmError = '';
   let recoveryConfirmNotice = '';
+  let mfaChallengeToken = '';
+  let mfaCode = '';
+  const passkeySupported = isWebAuthnSupported();
 
   const desktopBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
     ? window.monosDesktop
@@ -168,6 +174,8 @@
     recoveryRequestNotice = '';
     recoveryConfirmError = '';
     recoveryConfirmNotice = '';
+    mfaChallengeToken = '';
+    mfaCode = '';
     if (view === 'login') void focusLoginEmail();
   }
 
@@ -197,8 +205,41 @@
     }
   }
 
-  function submitLogin() {
-    run(() => login({ email, password }), { actionKey: 'login', createsSession: true });
+  async function submitLogin() {
+    error = '';
+    notice = '';
+    busy = true;
+    busyAction = 'login';
+    try {
+      const result = await login({ email, password });
+      if (result?.status === 'mfa_required' && result.challengeToken) {
+        mfaChallengeToken = result.challengeToken;
+        mfaCode = '';
+        return;
+      }
+      if (result?.status === 'verified') {
+        dispatch('verified', result);
+      }
+    } catch (err) {
+      error = cloudErrorText(err, $localizedText);
+    } finally {
+      busy = false;
+      busyAction = '';
+    }
+  }
+
+  function submitMfa() {
+    run(() => verifyMfaLogin({ challengeToken: mfaChallengeToken, code: mfaCode }), {
+      actionKey: 'mfa',
+      createsSession: true,
+    });
+  }
+
+  function submitPasskeyLogin() {
+    run(async () => {
+      const answer = await requestPasskeyLoginAssertion(email);
+      return completePasskeyLogin(answer);
+    }, { actionKey: 'passkey', createsSession: true });
   }
 
   function submitInvite() {
@@ -318,6 +359,36 @@
       {/if}
 
       {#if view === 'login'}
+        {#if mfaChallengeToken}
+          <form data-testid="cloud-mfa-form" class="flex flex-col gap-6" on:submit|preventDefault={submitMfa}>
+            <div class="space-y-4">
+              <div class="space-y-1.5">
+                <div class="flex items-center gap-2 text-ink">
+                  <ShieldCheck size="20" strokeWidth="1.7" aria-hidden="true" />
+                  <h1 class="font-serif text-3xl tracking-tight text-ink">{$locale === 'ru' ? 'Двухфакторная проверка' : 'Two-factor check'}</h1>
+                </div>
+                <p class="text-xs text-ink-soft">{$locale === 'ru' ? 'Введите 6-значный код из приложения или резервный код' : 'Enter a 6-digit authenticator code or a recovery code'}</p>
+              </div>
+              <TextField
+                id="cloud-mfa-code"
+                variant="boxed"
+                size="md"
+                label={$locale === 'ru' ? 'Код подтверждения' : 'Verification code'}
+                placeholder="123456"
+                bind:value={mfaCode}
+                disabled={busy}
+                autocomplete="one-time-code"
+              />
+              {#if error}
+                <Notice tone="danger">{error}</Notice>
+              {/if}
+            </div>
+            <div class="flex flex-col gap-2">
+              <Button variant="primary" size="md" type="submit" disabled={busy || !mfaCode.trim()} loading={busyAction === 'mfa'} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$locale === 'ru' ? 'Подтвердить' : 'Verify'}</Button>
+              <Button variant="quiet" size="sm" type="button" disabled={busy} full class="normal-case tracking-normal max-sm:min-h-11" on:click={() => { mfaChallengeToken = ''; mfaCode = ''; error = ''; }}>{$locale === 'ru' ? 'Назад ко входу' : 'Back to sign in'}</Button>
+            </div>
+          </form>
+        {:else}
         <form data-testid="cloud-login-form" class="flex flex-col gap-6" on:submit|preventDefault={submitLogin}>
           <div class="space-y-4">
             <div class="space-y-1.5">
@@ -355,7 +426,13 @@
             {/if}
           </div>
           <div class="flex flex-col gap-3" data-testid="cloud-login-actions">
-            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busy} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
+            <Button variant="primary" size="md" type="submit" disabled={busy} loading={busyAction === 'login'} full class="monos-cta font-semibold normal-case tracking-normal max-sm:min-h-11">{$localizedText.cloud.login.submit}</Button>
+            {#if passkeySupported}
+              <Button variant="secondary" size="md" type="button" data-testid="cloud-passkey-login" disabled={busy} loading={busyAction === 'passkey'} full class="font-medium normal-case tracking-normal max-sm:min-h-11" on:click={submitPasskeyLogin}>
+                <KeyRound size="16" strokeWidth="1.7" aria-hidden="true" />
+                <span>{$locale === 'ru' ? 'Войти по Passkey' : 'Sign in with Passkey'}</span>
+              </Button>
+            {/if}
             <Separator />
             <nav class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
               <Link href="/invite" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-10" on:click={(e) => { e.preventDefault(); go('/invite'); }}>{$localizedText.cloud.login.acceptInvite}</Link>
@@ -365,6 +442,7 @@
             </nav>
           </div>
         </form>
+        {/if}
       {/if}
 
       {#if view === 'invite'}

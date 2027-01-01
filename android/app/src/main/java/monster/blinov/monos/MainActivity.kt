@@ -13,12 +13,17 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -31,12 +36,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
@@ -44,25 +52,40 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootLayout: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var lockOverlay: FrameLayout
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermissionRequest: PermissionRequest? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    @Volatile private var currentHostTrusted = false
     private var pageReady = false
     private var splashStartedAt = 0L
     private var showingOffline = false
     private var lastRequestedUrl = BuildConfig.MONOS_BASE_URL + "/"
     private var currentBgColor = Color.parseColor("#FBF8F1")
     private var currentIsDark = false
+    private var updateCheckedThisSession = false
+
+    private val pendingSharedFilesLock = Any()
+    private var pendingSharedFilesJson: String? = null
+
+    private var biometricUnlocked = false
+    private var biometricPromptShowing = false
+    private var lastBackgroundedAt = 0L
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -134,6 +157,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         rootLayout.addView(webView)
+        lockOverlay = buildLockOverlay()
+        rootLayout.addView(lockOverlay)
         setContentView(rootLayout)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { view, insets ->
@@ -151,6 +176,7 @@ class MainActivity : AppCompatActivity() {
         registerBackNavigation()
         registerNetworkMonitor()
 
+        handleIncomingMediaIntent(intent)
         val initialUrl = resolveIntentUrl(intent) ?: (BuildConfig.MONOS_BASE_URL + "/")
         if (savedInstanceState != null && intent?.action == Intent.ACTION_MAIN) {
             webView.restoreState(savedInstanceState)
@@ -158,11 +184,20 @@ class MainActivity : AppCompatActivity() {
         } else {
             loadMonosUrl(initialUrl)
         }
+
+        if (isBiometricLockEnabled() && isBiometricAvailable()) {
+            pageReady = true
+            lockOverlay.visibility = View.VISIBLE
+            promptBiometricUnlock()
+        } else {
+            biometricUnlocked = true
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (handleIncomingMediaIntent(intent)) return
         val url = resolveIntentUrl(intent) ?: return
         loadMonosUrl(url)
     }
@@ -180,8 +215,16 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().flush()
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!biometricPromptShowing && biometricUnlocked) {
+            lastBackgroundedAt = SystemClock.elapsedRealtime()
+        }
+    }
+
     override fun onDestroy() {
         unregisterNetworkMonitor()
+        ioExecutor.shutdownNow()
         fileUploadCallback?.onReceiveValue(null)
         fileUploadCallback = null
         pendingPermissionRequest?.deny()
@@ -238,6 +281,7 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                currentHostTrusted = isTrustedUrl(url)
                 if (url != null && !url.startsWith(OFFLINE_ASSET_URL)) {
                     showingOffline = false
                 }
@@ -246,6 +290,19 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 pageReady = true
+                currentHostTrusted = isTrustedUrl(url)
+                if (currentHostTrusted) {
+                    val hasPendingFiles = synchronized(pendingSharedFilesLock) { !pendingSharedFilesJson.isNullOrEmpty() }
+                    if (hasPendingFiles) {
+                        webView.evaluateJavascript("window.__monosOnSharedFiles && window.__monosOnSharedFiles();", null)
+                    }
+                    if (!updateCheckedThisSession) {
+                        updateCheckedThisSession = true
+                        UpdateChecker.checkAsync(this@MainActivity, force = false) { info ->
+                            dispatchUpdateInfoToWeb(info, fromManualCheck = false)
+                        }
+                    }
+                }
             }
 
             override fun onReceivedError(
@@ -428,8 +485,204 @@ class MainActivity : AppCompatActivity() {
 
     private fun showOfflinePage() {
         showingOffline = true
+        currentHostTrusted = false
         pageReady = true
         webView.loadUrl(OFFLINE_ASSET_URL)
+    }
+
+    private fun isTrustedUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", ignoreCase = true)
+            && uri.host.equals(BuildConfig.MONOS_HOST, ignoreCase = true)
+    }
+
+    private fun handleIncomingMediaIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val action = intent.action
+        val type = intent.type
+        if (action == Intent.ACTION_SEND && type == "text/plain") return false
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return false
+        val uris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (streamUri != null) uris.add(streamUri)
+        } else {
+            val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            if (list != null) uris.addAll(list)
+        }
+        if (uris.isEmpty()) return false
+        val title = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+        val limited = uris.take(MAX_SHARED_FILES)
+        ioExecutor.execute {
+            val filesArray = JSONArray()
+            for ((index, uri) in limited.withIndex()) {
+                val entry = readSharedFile(uri, index) ?: continue
+                filesArray.put(entry)
+            }
+            if (filesArray.length() == 0 && title.isEmpty() && text.isEmpty()) return@execute
+            val payload = JSONObject()
+                .put("title", title)
+                .put("text", text)
+                .put("files", filesArray)
+                .toString()
+            synchronized(pendingSharedFilesLock) {
+                pendingSharedFilesJson = payload
+            }
+            mainHandler.post {
+                if (!isDestroyed && pageReady && currentHostTrusted) {
+                    webView.evaluateJavascript("window.__monosOnSharedFiles && window.__monosOnSharedFiles();", null)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun readSharedFile(uri: Uri, index: Int): JSONObject? {
+        return runCatching {
+            val mime = contentResolver.getType(uri)?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+            var displayName = ""
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (col >= 0) displayName = cursor.getString(col).orEmpty().trim()
+                }
+            }
+            if (displayName.isEmpty()) {
+                val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                displayName = if (!ext.isNullOrBlank()) "shared-${index + 1}.$ext" else "shared-${index + 1}"
+            }
+            val stream = contentResolver.openInputStream(uri) ?: return@runCatching null
+            val out = ByteArrayOutputStream()
+            stream.use { input ->
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_SHARED_FILE_BYTES) return@runCatching null
+                    out.write(buf, 0, read)
+                }
+            }
+            val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            JSONObject()
+                .put("name", displayName)
+                .put("mime", mime)
+                .put("base64", b64)
+        }.getOrNull()
+    }
+
+    private fun buildLockOverlay(): FrameLayout {
+        val overlay = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(currentBgColor)
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+        }
+        val unlockBtn = Button(this).apply {
+            text = getString(R.string.biometric_title)
+            setOnClickListener { promptBiometricUnlock() }
+        }
+        overlay.addView(
+            unlockBtn,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
+        )
+        return overlay
+    }
+
+    private fun allowedAuthenticators(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
+    }
+
+    private fun isBiometricAvailable(): Boolean {
+        val res = BiometricManager.from(this).canAuthenticate(allowedAuthenticators())
+        return res == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun isBiometricLockEnabled(): Boolean {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_BIOMETRIC_LOCK, false)
+    }
+
+    private fun promptBiometricUnlock() {
+        if (biometricPromptShowing || isDestroyed || isFinishing) return
+        biometricPromptShowing = true
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    biometricPromptShowing = false
+                    biometricUnlocked = true
+                    lastBackgroundedAt = 0L
+                    lockOverlay.visibility = View.GONE
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    biometricPromptShowing = false
+                    lockOverlay.visibility = View.VISIBLE
+                }
+
+                override fun onAuthenticationFailed() {
+                    // Keep overlay visible so user can retry.
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(getString(R.string.biometric_title))
+            .setSubtitle(getString(R.string.biometric_subtitle))
+            .setAllowedAuthenticators(allowedAuthenticators())
+            .build()
+        runCatching { prompt.authenticate(info) }.onFailure {
+            biometricPromptShowing = false
+        }
+    }
+
+    private fun dispatchUpdateInfoToWeb(info: UpdateInfo?, fromManualCheck: Boolean) {
+        val payload = JSONObject().apply {
+            put("currentVersion", BuildConfig.VERSION_NAME)
+            put("manual", fromManualCheck)
+            if (info == null) {
+                put("available", false)
+                put("error", true)
+            } else {
+                put("available", info.available)
+                put("version", info.version)
+                put("downloadUrl", info.downloadUrl)
+            }
+        }
+        val json = payload.toString()
+        mainHandler.post {
+            if (isDestroyed || !currentHostTrusted) return@post
+            webView.evaluateJavascript("window.__monosOnUpdateCheckResult && window.__monosOnUpdateCheckResult($json);", null)
+            if (info?.available == true) {
+                webView.evaluateJavascript("window.__monosOnUpdateAvailable && window.__monosOnUpdateAvailable($json);", null)
+            }
+        }
     }
 
     private fun resolveIntentUrl(intent: Intent?): String? {
@@ -460,6 +713,7 @@ class MainActivity : AppCompatActivity() {
         currentIsDark = isDark
         rootLayout.setBackgroundColor(bgColor)
         webView.setBackgroundColor(bgColor)
+        if (::lockOverlay.isInitialized) lockOverlay.setBackgroundColor(bgColor)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.isAppearanceLightStatusBars = !isDark
         controller.isAppearanceLightNavigationBars = !isDark
@@ -515,10 +769,87 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun scheduleBackgroundSync(pendingCount: Int) {
             mainHandler.post {
-                val activeUrl = webView.url ?: return@post
-                val uri = Uri.parse(activeUrl)
-                if (!uri.host.equals(BuildConfig.MONOS_HOST, ignoreCase = true)) return@post
+                if (!currentHostTrusted) return@post
                 OfflineSyncWorker.schedule(applicationContext, pendingCount)
+            }
+        }
+
+        @JavascriptInterface
+        fun consumePendingSharedFiles(): String {
+            if (!currentHostTrusted) return ""
+            return synchronized(pendingSharedFilesLock) {
+                val out = pendingSharedFilesJson ?: ""
+                pendingSharedFilesJson = null
+                out
+            }
+        }
+
+        @JavascriptInterface
+        fun isBiometricAvailable(): Boolean {
+            if (!currentHostTrusted) return false
+            return this@MainActivity.isBiometricAvailable()
+        }
+
+        @JavascriptInterface
+        fun isBiometricLockEnabled(): Boolean {
+            if (!currentHostTrusted) return false
+            return this@MainActivity.isBiometricLockEnabled()
+        }
+
+        @JavascriptInterface
+        fun setBiometricLockEnabled(enabled: Boolean) {
+            if (!currentHostTrusted) return
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_BIOMETRIC_LOCK, enabled)
+                .apply()
+            if (enabled) biometricUnlocked = true
+        }
+
+        @JavascriptInterface
+        fun updateWidgetData(json: String?) {
+            if (!currentHostTrusted) return
+            if (json.isNullOrBlank() || json.length > MAX_WIDGET_JSON_LEN) return
+            MonosQuickWidgetProvider.saveAndRefresh(applicationContext, json)
+        }
+
+        @JavascriptInterface
+        fun checkForUpdates() {
+            if (!currentHostTrusted) return
+            UpdateChecker.checkAsync(applicationContext, force = true) { info ->
+                dispatchUpdateInfoToWeb(info, fromManualCheck = true)
+            }
+        }
+
+        @JavascriptInterface
+        fun getLatestUpdateInfo(): String {
+            if (!currentHostTrusted) return ""
+            val cached = UpdateChecker.getCached(applicationContext) ?: return ""
+            return JSONObject()
+                .put("available", cached.available)
+                .put("version", cached.version)
+                .put("downloadUrl", cached.downloadUrl)
+                .put("currentVersion", BuildConfig.VERSION_NAME)
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun downloadUpdate(url: String?) {
+            if (!currentHostTrusted || !UpdateChecker.isSafeApkUrl(url)) return
+            mainHandler.post {
+                try {
+                    val req = DownloadManager.Request(Uri.parse(url)).apply {
+                        setMimeType("application/vnd.android.package-archive")
+                        setTitle("Monos update")
+                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "monos-update.apk")
+                    }
+                    val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                    dm.enqueue(req)
+                    Toast.makeText(this@MainActivity, R.string.download_started, Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, R.string.download_failed, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -526,11 +857,26 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isForeground.set(true)
+        if (isBiometricLockEnabled() && isBiometricAvailable() && !biometricPromptShowing) {
+            val expired = lastBackgroundedAt > 0L
+                && (SystemClock.elapsedRealtime() - lastBackgroundedAt) >= BIOMETRIC_RELOCK_MS
+            if (!biometricUnlocked || expired) {
+                biometricUnlocked = false
+                lockOverlay.visibility = View.VISIBLE
+                promptBiometricUnlock()
+            }
+        }
     }
 
     companion object {
         val isForeground = AtomicBoolean(false)
         private const val OFFLINE_ASSET_URL = "file:///android_asset/offline.html"
         private const val SPLASH_TIMEOUT_MS = 2500L
+        private const val PREFS_NAME = "monos_prefs"
+        private const val KEY_BIOMETRIC_LOCK = "biometric_lock"
+        private const val BIOMETRIC_RELOCK_MS = 30_000L
+        private const val MAX_SHARED_FILES = 5
+        private const val MAX_SHARED_FILE_BYTES = 15 * 1024 * 1024
+        private const val MAX_WIDGET_JSON_LEN = 65_536
     }
 }

@@ -21,7 +21,7 @@
 const MANAGED_KEYS = ['title', 'category', 'tags', 'pinned'];
 // Срок не входит в MANAGED_KEYS: он переписывается, только когда его явно передали
 // (кнопка срока идёт через setFrontmatterKey). Сохранение без срока оставляет строку как есть.
-const SETTABLE_KEYS = [...MANAGED_KEYS, 'due', 'todo', 'todo_completed'];
+const SETTABLE_KEYS = [...MANAGED_KEYS, 'due', 'repeat', 'todo', 'todo_completed'];
 const BOM = '\uFEFF';
 
 function quoteYamlString(value) {
@@ -163,7 +163,7 @@ export function parseFrontmatter(content) {
  */
 export function parseNoteExtras(content) {
   const { frontmatter } = splitFrontmatter(content);
-  const result = { sourceUrl: '', todo: false, todoCompleted: false };
+  const result = { sourceUrl: '', todo: false, todoCompleted: false, repeat: '' };
   if (!frontmatter) return result;
   for (const line of frontmatter.split(/\r?\n/)) {
     if (/^\s/.test(line)) continue;
@@ -177,6 +177,8 @@ export function parseNoteExtras(content) {
       result.todo = /^(true|yes|1)$/i.test(unquoteYamlString(value));
     } else if (key === 'todo_completed') {
       result.todoCompleted = /^(true|yes|1)$/i.test(unquoteYamlString(value));
+    } else if (key === 'repeat') {
+      result.repeat = unquoteYamlString(value);
     }
   }
   return result;
@@ -242,6 +244,7 @@ export function upsertFrontmatter(content, metadata = {}) {
   // `due`, `todo`, and `todo_completed` are rewritten only when the caller explicitly passes them.
   const rewrittenKeys = [...MANAGED_KEYS];
   if (metadata.due !== undefined) rewrittenKeys.push('due');
+  if (metadata.repeat !== undefined) rewrittenKeys.push('repeat');
   if (metadata.todo !== undefined) rewrittenKeys.push('todo');
   if (metadata.todo_completed !== undefined) rewrittenKeys.push('todo_completed');
 
@@ -252,6 +255,7 @@ export function upsertFrontmatter(content, metadata = {}) {
   lines.push(`tags: [${tags.map((tag) => quoteYamlString(tag)).join(', ')}]`);
   // An empty value removes the key instead of writing `due: ""`.
   if (metadata.due) lines.push(`due: ${metadata.due}`);
+  if (metadata.repeat) lines.push(`repeat: ${metadata.repeat}`);
   if (metadata.todo) lines.push('todo: true');
   if (metadata.todo_completed) lines.push('todo_completed: true');
   if (metadata.pinned) lines.push('pinned: true');
@@ -278,6 +282,7 @@ export function setFrontmatterKey(content, key, value) {
     tags: parsed.tags,
     pinned: parsed.pinned,
     due: undefined,
+    repeat: undefined,
     todo: undefined,
     todo_completed: undefined,
   };

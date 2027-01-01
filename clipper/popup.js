@@ -5,11 +5,22 @@ const DEFAULTS = {
   folder: 'clips',
   tags: '',
   captureImages: true,
+  includeScreenshot: false,
 };
 
-function setStatus(message, tone = '') {
+function setStatus(message, tone = '', linkUrl = '', linkLabel = 'Open note') {
   const el = $('status');
   el.textContent = message;
+  if (linkUrl && /^https?:\/\//i.test(linkUrl)) {
+    const sep = document.createTextNode(' ');
+    const a = document.createElement('a');
+    a.href = linkUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = linkLabel;
+    el.appendChild(sep);
+    el.appendChild(a);
+  }
   if (tone) el.dataset.tone = tone;
   else delete el.dataset.tone;
 }
@@ -39,6 +50,7 @@ async function loadSettings() {
   $('folder').value = stored.folder || DEFAULTS.folder;
   $('tags').value = stored.tags || '';
   $('captureImages').checked = stored.captureImages !== false;
+  $('includeScreenshot').checked = Boolean(stored.includeScreenshot);
   void loadCloudFolders();
 }
 
@@ -49,6 +61,7 @@ async function saveSettings() {
     folder: $('folder').value.trim(),
     tags: $('tags').value.trim(),
     captureImages: $('captureImages').checked,
+    includeScreenshot: $('includeScreenshot').checked,
   });
 }
 
@@ -126,6 +139,7 @@ function extractPagePayload(captureImages) {
   const selection = String(window.getSelection?.() || '').trim();
 
   const images = [];
+  const failedImageUrls = [];
   if (captureImages) {
     const els = [...root.querySelectorAll('img')].slice(0, 15);
     for (let i = 0; i < els.length; i += 1) {
@@ -145,7 +159,9 @@ function extractPagePayload(captureImages) {
           images.push({ url: src, name: `clip-${i + 1}.webp`, dataUrl });
         }
       } catch {
-        // Cross-origin tainted canvas: keep remote URL in Markdown safely.
+        if (failedImageUrls.length < 10 && !failedImageUrls.includes(src)) {
+          failedImageUrls.push(src);
+        }
       }
     }
   }
@@ -156,6 +172,7 @@ function extractPagePayload(captureImages) {
     markdown,
     selection,
     images,
+    failedImageUrls,
   };
 }
 
@@ -189,16 +206,22 @@ async function clip(mode) {
     }
 
     let screenshotDataUrl = '';
-    if (mode === 'screenshot') {
+    let screenshotWarning = '';
+    const wantsScreenshot = mode === 'screenshot' || (mode === 'article' && $('includeScreenshot').checked);
+    if (wantsScreenshot) {
       const cap = await chrome.runtime.sendMessage({ type: 'captureScreenshot' });
       if (!cap?.ok) {
-        setStatus(cap?.error || 'Screenshot failed.', 'error');
-        return;
+        if (mode === 'screenshot') {
+          setStatus(cap?.error || 'Screenshot failed.', 'error');
+          return;
+        }
+        screenshotWarning = ' (screenshot skipped)';
+      } else {
+        screenshotDataUrl = cap.dataUrl;
       }
-      screenshotDataUrl = cap.dataUrl;
     }
 
-    let extracted = { title: tab.title || '', url: tab.url || '', markdown: '', selection: '', images: [] };
+    let extracted = { title: tab.title || '', url: tab.url || '', markdown: '', selection: '', images: [], failedImageUrls: [] };
     if (mode !== 'bookmark' && mode !== 'screenshot') {
       const [result] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
@@ -206,6 +229,22 @@ async function clip(mode) {
         args: [$('captureImages').checked],
       });
       if (result?.result) extracted = result.result;
+    }
+
+    if (mode === 'article' && $('captureImages').checked && Array.isArray(extracted.failedImageUrls) && extracted.failedImageUrls.length) {
+      const candidates = extracted.failedImageUrls.slice(0, 8);
+      for (let i = 0; i < candidates.length; i += 1) {
+        const imgUrl = candidates[i];
+        try {
+          const fetched = await chrome.runtime.sendMessage({ type: 'fetchImageAsDataUrl', url: imgUrl });
+          if (fetched?.ok && fetched.dataUrl) {
+            const ext = (fetched.mime || '').split('/')[1]?.replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '') || 'img';
+            extracted.images.push({ url: imgUrl, name: `clip-ext-${i + 1}.${ext}`, dataUrl: fetched.dataUrl });
+          }
+        } catch {
+          // Best effort fallback only.
+        }
+      }
     }
 
     const title = $('title').value.trim() || extracted.title || tab.title || 'Clip';
@@ -239,7 +278,8 @@ async function clip(mode) {
       return;
     }
     const extra = data.attachmentsSaved ? ` (+${data.attachmentsSaved} files)` : '';
-    setStatus(`Saved: ${data.path || title}${extra}`, 'ok');
+    const noteUrl = data.id ? `${endpoint}/note/${encodeURIComponent(data.id)}` : `${endpoint}/`;
+    setStatus(`Saved: ${data.path || title}${extra}${screenshotWarning}`, 'ok', noteUrl, 'Open note');
     void loadCloudFolders();
   } catch (err) {
     setStatus(err?.message || 'Clip failed.', 'error');

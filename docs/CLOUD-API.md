@@ -516,3 +516,19 @@ an `undefined` `verifiedAt` or serialize `NaN` as `null`).
   - Public zero-JS site routes: `GET / POST /s/f/:token` (supports `?q=...` search), `GET /s/f/:token/p/:noteId`, `GET /s/f/:token/asset/:noteId/:name` (excludes locked/E2EE notes, localized UI, OpenGraph meta omitted on password-gated pages, zero-JS dark/light theme toggle, rewrites `[[wiki-links]]`, relative `.md` links, and referenced `_attachments/...` URLs).
   - Custom domains bound via `customDomain` serve the matching published section at `/` (`/?q=...`), `/p/:noteId`, and `/asset/:noteId/:name`.
   - `POST /api/cloud/shares/duplicate` (`{ kind: 'note' | 'folder', token, password?, targetFolder? }`) copies an unlocked shared note or section (plus referenced attachments) into the caller's vault.
+
+## Security, E2EE Keyring, Bulk Actions & Search Modes
+
+- **Two-factor auth (TOTP):**
+  - `GET /api/cloud/auth/mfa/status` — returns whether TOTP is enabled and remaining recovery code count.
+  - `POST /api/cloud/auth/mfa/totp/setup`, `POST /api/cloud/auth/mfa/totp/enable`, `POST /api/cloud/auth/mfa/totp/disable`, `POST /api/cloud/auth/mfa/recovery/regenerate`.
+  - `POST /api/cloud/auth/mfa/verify` — completes login after `mfa_required` challenge using a TOTP code or one-time recovery code.
+- **Passkeys (WebAuthn):**
+  - `GET /api/cloud/auth/passkeys`, `DELETE /api/cloud/auth/passkeys/:id`.
+  - `POST /api/cloud/auth/passkeys/register/options`, `POST /api/cloud/auth/passkeys/register/verify`.
+  - `POST /api/cloud/auth/passkeys/login/options`, `POST /api/cloud/auth/passkeys/login/verify`.
+- **E2EE keyring:**
+  - `GET /api/cloud/e2ee/keyring`, `PUT /api/cloud/e2ee/keyring` — stores wrapped master secret envelopes for passphrase rotation and recovery key restoration (server never sees plaintext keys).
+- **Bulk note actions & search modes:**
+  - `POST /api/cloud/notes/bulk-action` (`{ ids, action: 'move' | 'tag' | 'color' | 'delete', ... }`) — applies batch operations on selected notes.
+  - `POST /api/cloud/search` accepts optional `mode: 'exact' | 'hybrid' | 'semantic'` (omitted defaults to `hybrid`).

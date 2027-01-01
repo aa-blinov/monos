@@ -3,6 +3,7 @@ import { ApiError, del, get, post } from '../api/client.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../vault/runtime.js';
 import { clearCloudOfflineCache, hasIndexedDb, loadOfflineSession, saveOfflineSession, setCloudOffline } from './offline.js';
 import { lockE2eeSession } from './e2ee.js';
+import { clearE2eeSearchIndex } from './e2ee-search.js';
 import { clearTabs } from '../open-tabs.js';
 import { clearViewCache } from './view-cache.js';
 import { clearCloudBootstrap } from './bootstrap.js';
@@ -62,6 +63,7 @@ function clearMemorySessionState() {
   setSession('anonymous', null);
   configureVaultRuntime(null);
   lockE2eeSession();
+  clearE2eeSearchIndex();
   clearTabs();
   clearViewCache();
   clearCloudBootstrap();
@@ -265,7 +267,46 @@ export async function bootstrapCloudSession({ allowCachedFallback = false } = {}
 export async function login({ email, password } = {}) {
   const myEpoch = nextEpoch();
   const answer = await post(`${AUTH}/login`, { email, password }, SAME_ORIGIN);
+  if (answer?.mfaRequired && answer?.challengeToken) {
+    return {
+      status: 'mfa_required',
+      mfaRequired: true,
+      challengeToken: answer.challengeToken,
+      methods: Array.isArray(answer.methods) ? answer.methods : ['totp', 'recovery'],
+    };
+  }
   return establishSession(answer?.user, myEpoch);
+}
+
+export async function completePasskeyLogin(answer) {
+  const myEpoch = nextEpoch();
+  return establishSession(answer?.user, myEpoch);
+}
+
+export async function verifyMfaLogin({ challengeToken, code } = {}) {
+  const myEpoch = nextEpoch();
+  const answer = await post(`${AUTH}/mfa/verify`, { challengeToken, code }, SAME_ORIGIN);
+  return establishSession(answer?.user, myEpoch);
+}
+
+export async function getMfaStatus() {
+  return get(`${AUTH}/mfa/status`, undefined, SAME_ORIGIN);
+}
+
+export async function setupTotp() {
+  return post(`${AUTH}/mfa/totp/setup`, {}, SAME_ORIGIN);
+}
+
+export async function enableTotp({ setupToken, code }) {
+  return post(`${AUTH}/mfa/totp/enable`, { setupToken, code }, SAME_ORIGIN);
+}
+
+export async function disableTotp({ password, code }) {
+  return post(`${AUTH}/mfa/totp/disable`, { password, code }, SAME_ORIGIN);
+}
+
+export async function regenerateRecoveryCodes({ password, code }) {
+  return post(`${AUTH}/mfa/recovery-codes/regenerate`, { password, code }, SAME_ORIGIN);
 }
 
 // The development entry's owner bootstrap. The server creates the first owner

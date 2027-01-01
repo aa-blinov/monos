@@ -761,6 +761,7 @@
       showCreateFolderModal = false;
       newFolderNameInput = '';
       await Promise.all([loadTree(), loadDirectories()]);
+      dispatch('folderCreated');
     } catch (err) {
       folderError = $localizedText.sidebar.errors.createFolder(err.message);
     } finally {
@@ -1915,6 +1916,7 @@
           on:openTags={() => dispatch('openTags')}
           on:openSavedSearches={() => dispatch('openSavedSearches')}
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
+          on:openCalendar={() => dispatch('openCalendar')}
           on:openTrash={() => dispatch('openTrash')}
         />
         <SidebarItem
@@ -1966,6 +1968,7 @@
           on:openTags={() => dispatch('openTags')}
           on:openSavedSearches={() => dispatch('openSavedSearches')}
           on:openTemplatesManager={() => dispatch('openTemplatesManager')}
+          on:openCalendar={() => dispatch('openCalendar')}
           on:openTrash={() => dispatch('openTrash')}
         />
         <SidebarItem

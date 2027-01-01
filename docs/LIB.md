@@ -303,8 +303,22 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `open-tabs.test.js` | Tab cap (12), title updates, rename tracking, neighbor fallback on close |
 | `user-css.js` | Custom user stylesheet store (`userCss`), `isSafeMode` (`?safemode=1`), and `applyUserCss` (`<style id="monos-user-css">`) |
 | `user-css.test.js` | Safe-mode query detection |
-| `cloud/e2ee.js` | Client-side zero-knowledge E2EE (`PBKDF2-SHA256` 310k + `AES-256-GCM`), armored `MONOS E2EE NOTE` format, and volatile session key store |
-| `cloud/e2ee.test.js` | Round-trip encrypt/decrypt, wrong passphrase rejection, memory wipe on lock |
+| `cloud/e2ee.js` | Client-side zero-knowledge E2EE (`PBKDF2-SHA256` 310k + `AES-256-GCM`), armored `MONOS E2EE NOTE` format, keyring/recovery/rotation, encrypted `.e2ee` attachments, and volatile session key store |
+| `cloud/e2ee.test.js` | Round-trip encrypt/decrypt, keyring recovery/rotation, encrypted attachments, wrong passphrase rejection, memory wipe on lock |
+| `cloud/e2ee-search.js` | Volatile in-memory search index over unlocked E2EE notes, wiped on lock/logout |
+| `cloud/e2ee-search.test.js` | Decrypted E2EE search and wipe on lock |
+| `cloud/webauthn.js` | Browser WebAuthn Passkey helpers (`isWebAuthnSupported`, base64url, register/login/list/delete) |
+| `cloud/webauthn.test.js` | Base64url round-trip and mocked WebAuthn register/login ceremonies |
+| `qr-svg.js` | Pure JS ISO/IEC 18004 QR code SVG generator (byte mode, ECC-L, versions 1–8) for 2FA TOTP setup |
+| `qr-svg.test.js` | Finder patterns, otpauth URI scaling, SVG output, payload cap |
+| `calendar-model.js` | Pure Monday-first 6x7 calendar grid math, Daily note path resolution, and due-task day mapping |
+| `calendar-model.test.js` | Month grid layout, date shifting, Daily path parsing, task mapping |
+| `dictation-cleanup.js` | Pure RU+EN dictation post-processor (spoken punctuation, filler removal, stutter dedupe, capitalization, paragraph split) |
+| `dictation-cleanup.test.js` | Cyrillic/English spoken punctuation, fillers, stutters, paragraph splitting |
+| `block-drag.js` | ProseMirror top-level block reorder helpers and `BlockDragHandle` TipTap extension (`Alt+ArrowUp`/`Alt+ArrowDown` + left grip) |
+| `block-drag.test.js` | Block reordering up/down and invalid-index rejection |
+| `pull-to-refresh.js` | Touch pull-to-refresh controller active only at `scrollTop <= 0` outside modals |
+| `pull-to-refresh.test.js` | Threshold, release refresh, scroll-position guard |
 
 ## Adding a New Module
 

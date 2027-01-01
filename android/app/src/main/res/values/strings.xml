@@ -7,4 +7,9 @@
     <string name="download_started">Downloading file</string>
     <string name="download_failed">Could not start download</string>
     <string name="mic_permission_denied">Microphone access is required for dictation</string>
+    <string name="widget_name">Monos Quick Notes</string>
+    <string name="widget_new">+ Note</string>
+    <string name="widget_voice">Voice</string>
+    <string name="biometric_title">Unlock Monos</string>
+    <string name="biometric_subtitle">Verify your identity to open your notes</string>
 </resources>

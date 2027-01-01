@@ -7,6 +7,7 @@ import { presentNoteSummary, presentNoteSummaryFromIndex } from '../presenter.js
 import { extractAttachmentRefs, relinkContentForRenames } from '../links.js';
 import { isClientE2eeNote, isLockedNote, readWithSession, sealWithSession } from '../lock.js';
 import { extractNoteIndexEntry } from '../indexer.js';
+import { LOCAL_EMBEDDING_MODEL, computeLocalEmbedding } from '../semantic.js';
 import { generateVapidKeys, sendWebPush } from '../web-push.js';
 import { extractAttachmentText, isOcrCandidate } from '../ocr.js';
 
@@ -457,7 +458,25 @@ export function createVaultContext({
   async function syncNoteIndex(vaultId, record, rawContent) {
     if (!hasIndex || !record) return;
     try {
-      await repo.upsertNoteIndex({ vaultId, entry: extractNoteIndexEntry(record, rawContent) });
+      const entry = extractNoteIndexEntry(record, rawContent);
+      await repo.upsertNoteIndex({ vaultId, entry });
+      if (typeof repo.upsertNoteEmbedding === 'function') {
+        if (entry.locked || isClientE2eeNote(rawContent)) {
+          await repo.deleteNoteEmbedding?.({ vaultId, noteId: record.id });
+        } else {
+          const textForEmbed = `${entry.title || ''}\n${(entry.tags || []).join(' ')}\n${entry.ftsBody || rawContent || ''}`;
+          const vector = computeLocalEmbedding(textForEmbed);
+          await repo.upsertNoteEmbedding({
+            vaultId,
+            noteId: record.id,
+            indexedVersion: entry.indexedVersion,
+            model: LOCAL_EMBEDDING_MODEL,
+            dims: vector.length,
+            vectorJson: JSON.stringify(vector),
+            now: readNow(),
+          });
+        }
+      }
     } catch {
       indexedVaultCheckedAt.delete(vaultId);
       diagnostic('note_index_update_failed');

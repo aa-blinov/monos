@@ -459,13 +459,91 @@ export function createNotesService(ctx) {
           for (const v of removed.versions) await cleanupNewObject({ vaultId, noteId, version: v });
         }
         if (sessionKey) await repo.deleteLockSession?.({ sessionKey, vaultId, noteId });
+        await repo.deleteNoteEmbedding?.({ vaultId, noteId });
         publishChange(userId, { kind: 'note_deleted', noteId, permanent: true });
         return { deleted: true, permanent: true, id: noteId };
       }
       const trashed = await repo.trashNote({ vaultId, noteId, now });
       if (!trashed) throw noteNotFound();
+      await repo.deleteNoteEmbedding?.({ vaultId, noteId });
       publishChange(userId, { kind: 'note_trashed', noteId: trashed.id, path: displayPathOf(trashed.originalPath) });
       return { deleted: true, permanent: false, id: trashed.id, path: displayPathOf(trashed.originalPath) };
+    },
+
+    async bulkAction({ userId, ids = [], action, targetFolder = '', color = null, permanent = false, sessionKey = '' }) {
+      const vaultId = await ensureVaultId(userId);
+      const changed = [];
+      const failed = [];
+      const uniqueIds = [...new Set(ids.filter((id) => typeof id === 'string' && id.trim()))];
+      for (const noteId of uniqueIds) {
+        try {
+          if (action === 'color') {
+            const updated = await repo.setNoteColor({ vaultId, noteId, color });
+            if (!updated) throw noteNotFound();
+            changed.push(noteId);
+          } else if (action === 'delete') {
+            if (permanent) {
+              const removed = await repo.deleteNotePermanently({ vaultId, noteId })
+                || await repo.deleteTrashedNotePermanently({ vaultId, noteId });
+              if (!removed) throw noteNotFound();
+              await repo.deleteNoteEmbedding?.({ vaultId, noteId });
+            } else {
+              const trashed = await repo.trashNote({ vaultId, noteId, now: readNow() });
+              if (!trashed) throw noteNotFound();
+              await repo.deleteNoteEmbedding?.({ vaultId, noteId });
+            }
+            changed.push(noteId);
+          } else if (action === 'move') {
+            const existing = await repo.findNote({ vaultId, noteId });
+            if (!existing) throw noteNotFound();
+            const cleanFolder = stripNotesPrefix(targetFolder);
+            if (cleanFolder) validatePortableFolderPath(cleanFolder);
+            const fileName = existing.path.split('/').pop();
+            const newPath = validatePortableNotePath(cleanFolder ? `${cleanFolder}/${fileName}` : fileName);
+            if (newPath !== existing.path) {
+              const moved = await repo.updateNotePath({ vaultId, noteId, newPath, now: readNow() });
+              if (moved.status === 'exists') throw noteExists();
+              if (moved.status === 'missing') throw noteNotFound();
+              const r = await readReadableContent(vaultId, moved.note, sessionKey);
+              if (!r.locked || r.unlocked) {
+                const fm = parseFrontmatter(r.content);
+                const plain = upsertFrontmatter(r.content, { ...fm, category: cleanFolder });
+                const stored = r.locked ? sealWithSession(plain, r.lockSession) : plain;
+                await writeVersionedNote({ vaultId, noteId, baseVersion: moved.note.currentVersion, storedContent: stored, now: readNow(), summary: 'moved' });
+              }
+              await relinkVault(vaultId, [{ oldPath: moved.oldPath, newPath }], readNow(), sessionKey);
+            }
+            changed.push(noteId);
+          } else {
+            throw new CloudError(400, 'invalid_action', 'Unsupported bulk action');
+          }
+        } catch (err) {
+          failed.push({ id: noteId, code: err?.code || 'failed' });
+        }
+      }
+      if (changed.length > 0) {
+        publishChange(userId, { kind: action === 'delete' ? 'note_trashed' : action === 'color' ? 'note_color' : 'note_moved' });
+      }
+      return { changed, failed };
+    },
+
+    async getE2eeKeyring({ userId }) {
+      if (typeof repo.getE2eeKeyring !== 'function') return null;
+      return repo.getE2eeKeyring({ userId });
+    },
+
+    async setE2eeKeyring({ userId, version = 1, wrappedByPassphrase, wrappedByRecovery, recoveryHint = '' }) {
+      if (typeof repo.setE2eeKeyring !== 'function') {
+        throw new CloudError(501, 'not_supported', 'E2EE keyring storage is unavailable');
+      }
+      return repo.setE2eeKeyring({
+        userId,
+        version,
+        wrappedByPassphraseJson: JSON.stringify(wrappedByPassphrase),
+        wrappedByRecoveryJson: JSON.stringify(wrappedByRecovery),
+        recoveryHint,
+        now: readNow(),
+      });
     },
 
     async listTrash({ userId, limit = 200 }) {

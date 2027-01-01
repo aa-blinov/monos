@@ -19,7 +19,16 @@
   import { findHeadingPos } from '../lib/outline.js';
   import { scrollBehavior } from '../lib/motion.js';
   import { insertImageFile as insertImageFileInto, insertNoteLink as insertNoteLinkAt, handlePaste as pasteIntoEditor, handleDrop as dropIntoEditor, dragKind } from '../lib/rich-editor-clipboard.js';
-  import { findStateOf, applyFindTermTo, stepFindIn, findPositionLabel, createFindPanelController } from '../lib/rich-editor-find.js';
+  import {
+    findStateOf,
+    applyFindQueryTo,
+    applyFindTermTo,
+    stepFindIn,
+    replaceCurrentIn,
+    replaceAllIn,
+    findPositionLabel,
+    createFindPanelController,
+  } from '../lib/rich-editor-find.js';
   import { editorKeydownAction, editorKeyupAction } from '../lib/rich-editor-keys.js';
   import { createWikiBarController } from '../lib/rich-editor-wiki-bar.js';
   import { createMenuPlacementController, menuHeightOf, menuWidthOf } from '../lib/rich-editor-menu-placement.js';
@@ -284,6 +293,10 @@
   $: findTotal = $findCtl.total;
   $: findAt = $findCtl.at;
   let findInput;
+  let replaceOpen = false;
+  let replaceValue = '';
+  let findCaseSensitive = false;
+  let selectedImg = null; // { pos, src, alt, width, left, top }
 
   // The find core (state reading, term application, stepping) lives in lib/rich-editor-find.js;
   // the component keeps the panel state and mirrors the returned counts into it.
@@ -295,9 +308,23 @@
 
   function applyFindTerm(term) {
     findCtl.setTerm(term);
-    const state = applyFindTermTo(editor?.view, term);
+    const state = applyFindQueryTo(editor?.view, {
+      term,
+      replace: replaceValue,
+      caseSensitive: findCaseSensitive,
+    });
     if (!state) return;
     findCtl.applyState(state);
+  }
+
+  function applyReplaceCurrent() {
+    const state = replaceCurrentIn(editor?.view, $findCtl.term, replaceValue, findCaseSensitive);
+    if (state) findCtl.applyState(state);
+  }
+
+  function applyReplaceAll() {
+    const state = replaceAllIn(editor?.view, $findCtl.term, replaceValue, findCaseSensitive);
+    if (state) findCtl.applyState(state);
   }
 
   function stepFind(backwards) {
@@ -309,6 +336,40 @@
   export function openFind() {
     findCtl.open();
     tick().then(() => { findInput?.focus(); findInput?.select(); });
+  }
+
+  export function openFindReplace() {
+    if (editable) replaceOpen = true;
+    openFind();
+  }
+
+  export function refreshContent(md) {
+    if (!editor || editor.isDestroyed) return;
+    applyEditorContent(md || '');
+    contentSync.markApplied(md || '');
+  }
+
+  function collectNoteImages(clickedSrc) {
+    if (!editorEl) return { images: [], index: 0 };
+    const els = [...editorEl.querySelectorAll('img')];
+    const images = els.map((el) => ({
+      src: el.getAttribute('src') || '',
+      alt: el.getAttribute('alt') || '',
+      caption: el.closest('.editor-image-frame')?.querySelector('.editor-image-caption')?.textContent || '',
+    }));
+    const idx = Math.max(0, els.findIndex((el) => (el.getAttribute('src') || '') === clickedSrc));
+    return { images, index: idx };
+  }
+
+  function applyImageWidth(width) {
+    if (!editor || !selectedImg || !Number.isInteger(selectedImg.pos)) return;
+    const node = editor.state.doc.nodeAt(selectedImg.pos);
+    if (!node || node.type.name !== 'image') { selectedImg = null; return; }
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(selectedImg.pos, undefined, {
+      ...node.attrs,
+      width: width || null,
+    }));
+    selectedImg = { ...selectedImg, width: width || null };
   }
 
   export function findText(query) {
@@ -432,7 +493,10 @@
     applyCommentHighlights(commentQuotes);
   }
 
-  $: if (editor && editor.isEditable !== editable) editor.setEditable(editable);
+  $: if (editor && editor.isEditable !== editable) {
+    editor.setEditable(editable);
+    editor.view.dispatch(editor.state.tr.setMeta(wikiLinksKey, 'editable'));
+  }
 
   function applyEditorContent(nextContent) {
     contentSync.applyContent(editor, nextContent);
@@ -642,16 +706,55 @@
       dispatch('commentQuoteClick', { id: highlight.dataset.commentId });
       return;
     }
+    const anyImage = event.target?.closest?.('img');
+    if (!anyImage) {
+      selectedImg = null;
+      return;
+    }
+    const src = anyImage.getAttribute('src') || '';
+    if (!editable) {
+      const { images, index } = collectNoteImages(src);
+      if (images.length > 0) dispatch('openImage', { images, index });
+      return;
+    }
+    if (editor && surfaceEl) {
+      const rawSrc = anyImage.dataset?.rawSrc || anyImage.getAttribute('data-raw-src') || src;
+      let foundPos = null;
+      let foundWidth = null;
+      editor.state.doc.descendants((node, pos) => {
+        if (foundPos !== null) return false;
+        if (node.type.name === 'image' && (node.attrs.src === rawSrc || node.attrs.src === src)) {
+          foundPos = pos;
+          foundWidth = node.attrs.width || null;
+          return false;
+        }
+        return true;
+      });
+      if (foundPos !== null) {
+        const sRect = surfaceEl.getBoundingClientRect();
+        const iRect = anyImage.getBoundingClientRect();
+        selectedImg = {
+          pos: foundPos,
+          src,
+          alt: anyImage.getAttribute('alt') || '',
+          width: foundWidth,
+          left: Math.max(8, Math.min(Math.max(8, sRect.width - 230), Math.round(iRect.left - sRect.left))),
+          top: Math.max(8, Math.round(iRect.top - sRect.top + 8)),
+        };
+      }
+    }
     // The picture remains note content without attachments, and tapping an image in read mode
     // must not open the attachment rename modal.
-    if (!attachmentsEnabled || !editable) return;
+    if (!attachmentsEnabled) return;
     const image = event.target.closest('img[data-attachment-path]');
     if (!image) return;
-    dispatch('imageClick', {
-      path: image.dataset.attachmentPath,
-      src: image.getAttribute('src'),
-      alt: image.getAttribute('alt') || '',
-    });
+    if (event.detail >= 2) {
+      dispatch('imageClick', {
+        path: image.dataset.attachmentPath,
+        src,
+        alt: image.getAttribute('alt') || '',
+      });
+    }
   }
 
   $: wikiSuggestionsOpen = wikiSuggestionRange && wikiSuggestions.length > 0;
@@ -1135,11 +1238,20 @@
   {#if findOpen}
     <FindInNotePanel
       bind:value={findTerm}
+      bind:replaceValue={replaceValue}
       bind:inputEl={findInput}
+      {editable}
+      {replaceOpen}
+      caseSensitive={findCaseSensitive}
       label={findLabel}
       on:termchange={(event) => applyFindTerm(event.detail)}
+      on:replacechange={(event) => { replaceValue = event.detail; }}
+      on:togglereplace={() => { replaceOpen = !replaceOpen; }}
+      on:togglecase={() => { findCaseSensitive = !findCaseSensitive; applyFindTerm($findCtl.term); }}
+      on:replace={applyReplaceCurrent}
+      on:replaceall={applyReplaceAll}
       on:step={(event) => stepFind(event.detail.backwards)}
-      on:close={() => closeFind({ focus: true })}
+      on:close={() => { replaceOpen = false; closeFind({ focus: true }); }}
     />
   {/if}
   <!-- Toolbar: one scrolling row on a phone, the everyday buttons plus "More tools" on a desktop -->
@@ -1266,6 +1378,34 @@
       [&_.ProseMirror_th]:px-3 [&_.ProseMirror_th]:py-2 [&_.ProseMirror_th]:text-left [&_.ProseMirror_th]:font-semibold [&_.ProseMirror_th]:bg-[var(--bg-secondary)]
       [&_.ProseMirror_td]:px-3 [&_.ProseMirror_td]:py-2"
   ></div>
+  {#if selectedImg && editable}
+    <div
+      data-testid="image-resize-pill"
+      role="toolbar"
+      aria-label={$locale === 'ru' ? 'Размер изображения' : 'Image size'}
+      class="absolute z-30 flex items-center gap-0.5 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-0.5 text-xs shadow-md"
+      style={`left: ${selectedImg.left}px; top: ${selectedImg.top}px;`}
+    >
+      {#each ['25%', '50%', '75%', '100%'] as size (size)}
+        <button
+          type="button"
+          class="rounded-ui px-1.5 py-0.5 transition {selectedImg.width === size ? 'ui-selected font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}"
+          on:mousedown|preventDefault
+          on:click={() => applyImageWidth(size === '100%' ? null : size)}
+        >{size}</button>
+      {/each}
+      <button
+        type="button"
+        class="rounded-ui px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+        on:mousedown|preventDefault
+        on:click={() => {
+          const { images, index } = collectNoteImages(selectedImg.src);
+          selectedImg = null;
+          if (images.length > 0) dispatch('openImage', { images, index });
+        }}
+      >{$locale === 'ru' ? 'Открыть' : 'View'}</button>
+    </div>
+  {/if}
   {#if wikiSuggestionsOpen}
     <WikiSuggestionsMenu
       suggestions={wikiSuggestions}

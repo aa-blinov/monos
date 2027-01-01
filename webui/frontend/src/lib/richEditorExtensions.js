@@ -16,6 +16,7 @@ import { search } from 'prosemirror-search';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { MarkdownFidelity, serializeImage } from './markdown-fidelity.js';
+import { BlockDragHandle } from './block-drag.js';
 import { ExtendedMarkdown } from './extended-markdown-nodes.js';
 import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCaret from '@tiptap/extension-collaboration-caret';
@@ -40,6 +41,22 @@ function imageCaption(attributes, attachmentPath) {
   return fileName.replace(/\.[^.]+$/, '') || 'image';
 }
 
+function parseImageAltWidth(rawAlt) {
+  const text = String(rawAlt || '');
+  const m = /^(.*?)\|(\d{1,4}(?:%|px)?)\s*$/.exec(text);
+  if (!m) return { alt: text, width: null };
+  return { alt: m[1].trim(), width: m[2] };
+}
+
+function normalizeImageWidthCss(width) {
+  if (!width) return '';
+  const clean = String(width).trim();
+  if (/^\d{1,3}%$/.test(clean)) return clean;
+  if (/^\d{2,4}px$/.test(clean)) return clean;
+  if (/^\d{2,4}$/.test(clean)) return `${clean}px`;
+  return '';
+}
+
 const AttachmentImage = Image.extend({
   addOptions() {
     return {
@@ -57,12 +74,15 @@ const AttachmentImage = Image.extend({
           const img = dom.querySelector?.('img');
           if (!img) return false;
           const rawSrc = dom.getAttribute('data-raw-src') || img.getAttribute('data-raw-src') || img.getAttribute('src') || '';
-          return {
-            src: rawSrc,
-            alt: img.getAttribute('alt') || '',
-            title: img.getAttribute('title') || null,
-            wiki: dom.getAttribute('data-wiki') === 'true',
-          };
+            const rawAlt = img.getAttribute('alt') || '';
+            const parsedAlt = parseImageAltWidth(rawAlt);
+            return {
+              src: rawSrc,
+              alt: parsedAlt.alt,
+              title: img.getAttribute('title') || null,
+              wiki: dom.getAttribute('data-wiki') === 'true',
+              width: dom.getAttribute('data-width') || parsedAlt.width || null,
+            };
         },
         contentElement: () => null,
       },
@@ -74,7 +94,14 @@ const AttachmentImage = Image.extend({
                 const base = typeof rule.getAttrs === 'function' ? rule.getAttrs(dom) : {};
                 if (base === false) return false;
                 const rawSrc = dom.getAttribute('data-raw-src') || dom.getAttribute('src') || '';
-                return { ...base, src: rawSrc, wiki: dom.getAttribute('data-wiki') === 'true' };
+                const parsedAlt = parseImageAltWidth(base.alt || dom.getAttribute('alt') || '');
+                return {
+                  ...base,
+                  src: rawSrc,
+                  alt: parsedAlt.alt,
+                  wiki: dom.getAttribute('data-wiki') === 'true',
+                  width: dom.getAttribute('data-width') || parsedAlt.width || null,
+                };
               },
             }
           : rule
@@ -98,6 +125,7 @@ const AttachmentImage = Image.extend({
     const caption = imageCaption(HTMLAttributes, attachmentPath);
     // A dated name the app made up (image-20261016-105833) says nothing; the picture goes without a caption.
     const showsCaption = !/^image-\d{8}-\d{6}(?:[-\s]\d+)?$/.test(caption);
+    const widthCss = normalizeImageWidthCss(HTMLAttributes.width);
     return [
       'span',
       {
@@ -105,6 +133,8 @@ const AttachmentImage = Image.extend({
         contenteditable: 'false',
         'data-raw-src': rawSrc,
         ...(HTMLAttributes.wiki ? { 'data-wiki': 'true' } : {}),
+        ...(HTMLAttributes.width ? { 'data-width': String(HTMLAttributes.width) } : {}),
+        ...(widthCss ? { style: `width: ${widthCss}; max-width: 100%;` } : {}),
       },
       ['img', imageAttrs],
       ...(showsCaption ? [['span', { class: 'editor-image-caption' }, caption]] : []),
@@ -113,7 +143,7 @@ const AttachmentImage = Image.extend({
 
   // `wiki`: the picture was written as `![[name.png]]` and is written back that way.
   addAttributes() {
-    return { ...this.parent?.(), wiki: { default: false, rendered: false } };
+    return { ...this.parent?.(), wiki: { default: false, rendered: false }, width: { default: null, rendered: false } };
   },
 
   addStorage() {
@@ -292,6 +322,7 @@ export function createRichEditorExtensions(placeholder, {
     SoftBreak,
     ...ExtendedMarkdown,
     FindInNote,
+    BlockDragHandle,
     CommentHighlights,
     BodyHeadingLevel,
     MarkdownFidelity,

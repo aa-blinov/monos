@@ -161,9 +161,19 @@ export function serializeCodeBlock(state, node) {
 }
 
 // `![[picture.png]]` stays that way when the paragraph around it is edited.
+// Optional Obsidian-compatible width (`|50%` or `|420`) is written ONLY when explicitly set.
 export function serializeImage(state, node, parent, index) {
+  const width = node.attrs.width ? String(node.attrs.width).trim() : '';
   if (node.attrs.wiki && /^_attachments\//.test(node.attrs.src || '')) {
-    state.write(`![[${node.attrs.src.replace(/^_attachments\//, '')}]]`);
+    const file = node.attrs.src.replace(/^_attachments\//, '');
+    state.write(`![[${file}${width ? `|${width}` : ''}]]`);
+    return;
+  }
+  if (width) {
+    const altBase = String(node.attrs.alt || '').trim();
+    const alt = altBase ? `${altBase}|${width}` : `|${width}`;
+    const title = node.attrs.title ? ` ${state.quote(node.attrs.title)}` : '';
+    state.write(`![${state.esc(alt)}](${String(node.attrs.src || '').replace(/[()]/g, '\\$&')}${title})`);
     return;
   }
   defaultMarkdownSerializer.nodes.image(state, node, parent, index);

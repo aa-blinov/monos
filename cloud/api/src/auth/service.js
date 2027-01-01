@@ -5,6 +5,18 @@ import { createCode, hashCode } from './codes.js';
 import { hashPassword, validatePassword, verifyPassword } from './password.js';
 import { assertValidEpochMs, readValidClock } from './time.js';
 import { assertPublicUserShape, isPublicUserShape } from './user-record.js';
+import {
+  buildOtpAuthUri,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  normalizeRecoveryCode,
+  verifyTotp,
+} from './totp.js';
+import {
+  deriveRpIdFromOrigins,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+} from './webauthn.js';
 
 // Deliberately minimal address check: one local part, one @, and a dotted
 // domain. The repository remains the authority on normalized uniqueness.
@@ -360,6 +372,329 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       // Validate the full public shape before any session is issued (I-4): a
       // malformed adapter record (non-string id/email/role) gets a fixed,
       // leak-free server error rather than a session or a partial DTO.
+      assertPublicUserShape(user);
+      const totp = typeof repo.getUserTotp === 'function' ? await repo.getUserTotp(user.id) : null;
+      if (totp?.enabledAt != null) {
+        const now = readNow();
+        const challengeToken = randomBytes(32).toString('base64url');
+        await repo.createAuthChallenge({
+          tokenHash: hashCode(challengeToken),
+          kind: 'mfa_login',
+          userId: user.id,
+          payloadJson: JSON.stringify({ userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 256) : '' }),
+          expiresAt: now + 5 * 60 * 1000,
+          now,
+        });
+        return { mfaRequired: true, challengeToken, methods: ['totp', 'recovery'] };
+      }
+      const { sessionToken, expiresAt } = await createSession(user.id, { userAgent });
+      return { user, sessionToken, expiresAt };
+    },
+
+    async verifyMfaLogin({ challengeToken, code, userAgent = '' } = {}) {
+      if (typeof challengeToken !== 'string' || !challengeToken || typeof code !== 'string' || !code.trim()) {
+        throw invalidCredentialsError();
+      }
+      const now = readNow();
+      const challenge = await repo.consumeAuthChallenge({
+        tokenHash: hashCode(challengeToken),
+        kind: 'mfa_login',
+        now,
+      });
+      if (!challenge || !challenge.userId) {
+        throw new CloudError(401, 'invalid_mfa_challenge', 'MFA challenge is invalid or expired');
+      }
+      const user = await repo.findUserById(challenge.userId);
+      if (!user || !Number.isInteger(user.verifiedAt)) throw invalidCredentialsError();
+      if (typeof repo.isUserDisabled === 'function' && (await repo.isUserDisabled(user.id))) {
+        throw new CloudError(403, 'account_disabled', 'Account is disabled');
+      }
+      const totp = await repo.getUserTotp(user.id);
+      if (!totp?.enabledAt) throw invalidCredentialsError();
+
+      const validTotp = verifyTotp(totp.secret, code, now);
+      let usedRecovery = false;
+      if (!validTotp) {
+        let hashes = [];
+        try { hashes = JSON.parse(totp.recoveryCodesJson || '[]'); } catch { hashes = []; }
+        const normalized = normalizeRecoveryCode(code);
+        const presentedHash = hashCode(normalized);
+        const idx = hashes.indexOf(presentedHash);
+        if (idx === -1) {
+          throw new CloudError(401, 'invalid_mfa_code', 'Invalid authenticator or recovery code');
+        }
+        hashes.splice(idx, 1);
+        await repo.updateUserRecoveryCodes({ userId: user.id, recoveryCodesJson: JSON.stringify(hashes) });
+        usedRecovery = true;
+      }
+      let storedUa = '';
+      try { storedUa = JSON.parse(challenge.payloadJson || '{}').userAgent || ''; } catch { storedUa = ''; }
+      assertPublicUserShape(user);
+      const { sessionToken, expiresAt } = await createSession(user.id, { userAgent: userAgent || storedUa });
+      return { user, sessionToken, expiresAt, usedRecovery };
+    },
+
+    async getMfaStatus({ userId }) {
+      const totp = typeof repo.getUserTotp === 'function' ? await repo.getUserTotp(userId) : null;
+      let remaining = 0;
+      if (totp?.enabledAt) {
+        try { remaining = JSON.parse(totp.recoveryCodesJson || '[]').length; } catch { remaining = 0; }
+      }
+      const passkeys = typeof repo.listPasskeysForUser === 'function' ? await repo.listPasskeysForUser(userId) : [];
+      return {
+        totpEnabled: Boolean(totp?.enabledAt),
+        enabledAt: totp?.enabledAt ?? null,
+        recoveryCodesRemaining: remaining,
+        passkeysCount: passkeys.length,
+      };
+    },
+
+    async setupTotp({ userId }) {
+      const user = await repo.findUserById(userId);
+      if (!user) throw unauthorizedError();
+      const now = readNow();
+      const secret = generateTotpSecret();
+      const setupToken = randomBytes(32).toString('base64url');
+      await repo.createAuthChallenge({
+        tokenHash: hashCode(setupToken),
+        kind: 'totp_setup',
+        userId: user.id,
+        payloadJson: JSON.stringify({ secret }),
+        expiresAt: now + 10 * 60 * 1000,
+        now,
+      });
+      return {
+        setupToken,
+        secret,
+        otpauthUri: buildOtpAuthUri({ secret, email: user.email, issuer: 'Monos' }),
+      };
+    },
+
+    async enableTotp({ userId, setupToken, code }) {
+      if (typeof setupToken !== 'string' || !setupToken || typeof code !== 'string') {
+        throw new CloudError(400, 'invalid_code', 'Invalid setup token or verification code');
+      }
+      const now = readNow();
+      const challenge = await repo.consumeAuthChallenge({
+        tokenHash: hashCode(setupToken),
+        kind: 'totp_setup',
+        now,
+      });
+      if (!challenge || challenge.userId !== userId) {
+        throw new CloudError(400, 'invalid_code', 'Setup token is invalid or expired');
+      }
+      let secret = '';
+      try { secret = JSON.parse(challenge.payloadJson || '{}').secret || ''; } catch { secret = ''; }
+      if (!secret || !verifyTotp(secret, code, now)) {
+        throw new CloudError(400, 'invalid_mfa_code', 'Verification code does not match');
+      }
+      const recoveryCodes = generateRecoveryCodes(8);
+      const hashes = recoveryCodes.map((c) => hashCode(normalizeRecoveryCode(c)));
+      await repo.setUserTotp({
+        userId,
+        secret,
+        enabledAt: now,
+        recoveryCodesJson: JSON.stringify(hashes),
+      });
+      return { enabled: true, enabledAt: now, recoveryCodes };
+    },
+
+    async disableTotp({ userId, password, code }) {
+      const user = await repo.findUserById(userId);
+      if (!user) throw unauthorizedError();
+      const ok = typeof password === 'string' && password.length > 0 && await verifyPassword(user.passwordHash, password).catch(() => false);
+      if (!ok) throw invalidCredentialsError();
+      const totp = await repo.getUserTotp(userId);
+      if (!totp?.enabledAt) return { disabled: true };
+      const now = readNow();
+      const validTotp = verifyTotp(totp.secret, code, now);
+      if (!validTotp) {
+        let hashes = [];
+        try { hashes = JSON.parse(totp.recoveryCodesJson || '[]'); } catch { hashes = []; }
+        if (!hashes.includes(hashCode(normalizeRecoveryCode(code)))) {
+          throw new CloudError(401, 'invalid_mfa_code', 'Invalid authenticator or recovery code');
+        }
+      }
+      await repo.clearUserTotp(userId);
+      return { disabled: true };
+    },
+
+    async regenerateRecoveryCodes({ userId, password, code }) {
+      const user = await repo.findUserById(userId);
+      if (!user) throw unauthorizedError();
+      const ok = typeof password === 'string' && password.length > 0 && await verifyPassword(user.passwordHash, password).catch(() => false);
+      if (!ok) throw invalidCredentialsError();
+      const totp = await repo.getUserTotp(userId);
+      if (!totp?.enabledAt) throw new CloudError(400, 'totp_not_enabled', 'TOTP is not enabled');
+      const now = readNow();
+      if (!verifyTotp(totp.secret, code, now)) {
+        throw new CloudError(401, 'invalid_mfa_code', 'Invalid authenticator code');
+      }
+      const recoveryCodes = generateRecoveryCodes(8);
+      const hashes = recoveryCodes.map((c) => hashCode(normalizeRecoveryCode(c)));
+      await repo.updateUserRecoveryCodes({ userId, recoveryCodesJson: JSON.stringify(hashes) });
+      return { recoveryCodes };
+    },
+
+    async listPasskeys({ userId }) {
+      return typeof repo.listPasskeysForUser === 'function' ? repo.listPasskeysForUser(userId) : [];
+    },
+
+    async beginPasskeyRegistration({ userId, requestOrigin = '' }) {
+      const user = await repo.findUserById(userId);
+      if (!user) throw unauthorizedError();
+      const now = readNow();
+      const rpId = deriveRpIdFromOrigins(config.allowedOrigins, requestOrigin);
+      const challenge = randomBytes(32).toString('base64url');
+      const challengeToken = randomBytes(32).toString('base64url');
+      const existing = await repo.listPasskeysForUser(userId);
+      await repo.createAuthChallenge({
+        tokenHash: hashCode(challengeToken),
+        kind: 'passkey_register',
+        userId: user.id,
+        payloadJson: JSON.stringify({ challenge, rpId }),
+        expiresAt: now + 5 * 60 * 1000,
+        now,
+      });
+      return {
+        challengeToken,
+        options: {
+          challenge,
+          rp: { name: 'Monos', id: rpId },
+          user: {
+            id: Buffer.from(user.id, 'utf8').toString('base64url'),
+            name: user.email,
+            displayName: user.email,
+          },
+          pubKeyCredParams: [
+            { type: 'public-key', alg: -7 },
+            { type: 'public-key', alg: -8 },
+            { type: 'public-key', alg: -257 },
+          ],
+          excludeCredentials: existing.map((p) => ({
+            type: 'public-key',
+            id: p.credentialId,
+            ...(p.transports?.length ? { transports: p.transports } : {}),
+          })),
+          authenticatorSelection: {
+            residentKey: 'preferred',
+            userVerification: 'preferred',
+          },
+          timeout: 60000,
+          attestation: 'none',
+        },
+      };
+    },
+
+    async finishPasskeyRegistration({ userId, challengeToken, name = '', response }) {
+      if (typeof challengeToken !== 'string' || !challengeToken) {
+        throw new CloudError(400, 'invalid_webauthn', 'Missing challenge token');
+      }
+      const now = readNow();
+      const challengeRec = await repo.consumeAuthChallenge({
+        tokenHash: hashCode(challengeToken),
+        kind: 'passkey_register',
+        now,
+      });
+      if (!challengeRec || challengeRec.userId !== userId) {
+        throw new CloudError(400, 'invalid_webauthn', 'Passkey registration challenge expired or invalid');
+      }
+      const payload = JSON.parse(challengeRec.payloadJson || '{}');
+      const verified = verifyRegistrationResponse({
+        response,
+        expectedChallenge: payload.challenge,
+        expectedOrigins: config.allowedOrigins,
+        expectedRpId: payload.rpId,
+      });
+      const created = await repo.createPasskey({
+        userId,
+        credentialId: verified.credentialId,
+        publicKeySpki: verified.publicKeySpki,
+        algorithm: verified.algorithm,
+        signCount: verified.signCount,
+        name: String(name || 'Passkey').trim().slice(0, 80) || 'Passkey',
+        transports: verified.transports,
+        createdAt: now,
+      });
+      const { publicKeySpki: _pk, ...pub } = created;
+      return pub;
+    },
+
+    async deletePasskey({ userId, id }) {
+      return repo.deletePasskeyForUser({ userId, id });
+    },
+
+    async beginPasskeyLogin({ email = '', requestOrigin = '' } = {}) {
+      const now = readNow();
+      const rpId = deriveRpIdFromOrigins(config.allowedOrigins, requestOrigin);
+      const challenge = randomBytes(32).toString('base64url');
+      const challengeToken = randomBytes(32).toString('base64url');
+      let allowCredentials = [];
+      const cleanEmail = typeof email === 'string' ? normalizeEmail(email) : '';
+      if (cleanEmail && EMAIL_PATTERN.test(cleanEmail)) {
+        const user = await repo.findUserByEmail(cleanEmail);
+        if (user) {
+          const list = await repo.listPasskeysForUser(user.id);
+          allowCredentials = list.map((p) => ({
+            type: 'public-key',
+            id: p.credentialId,
+            ...(p.transports?.length ? { transports: p.transports } : {}),
+          }));
+        }
+      }
+      await repo.createAuthChallenge({
+        tokenHash: hashCode(challengeToken),
+        kind: 'passkey_login',
+        userId: null,
+        payloadJson: JSON.stringify({ challenge, rpId }),
+        expiresAt: now + 5 * 60 * 1000,
+        now,
+      });
+      return {
+        challengeToken,
+        options: {
+          challenge,
+          rpId,
+          allowCredentials,
+          userVerification: 'preferred',
+          timeout: 60000,
+        },
+      };
+    },
+
+    async finishPasskeyLogin({ challengeToken, response, userAgent = '' } = {}) {
+      if (typeof challengeToken !== 'string' || !challengeToken || !response?.id) {
+        throw new CloudError(401, 'invalid_webauthn', 'Passkey assertion is missing or invalid');
+      }
+      const now = readNow();
+      const challengeRec = await repo.consumeAuthChallenge({
+        tokenHash: hashCode(challengeToken),
+        kind: 'passkey_login',
+        now,
+      });
+      if (!challengeRec) {
+        throw new CloudError(401, 'invalid_webauthn', 'Passkey challenge expired or invalid');
+      }
+      const payload = JSON.parse(challengeRec.payloadJson || '{}');
+      const cred = await repo.findPasskeyByCredentialId(String(response.id));
+      if (!cred) {
+        throw new CloudError(401, 'invalid_webauthn', 'Passkey not recognized');
+      }
+      const { newSignCount } = verifyAuthenticationResponse({
+        response,
+        credential: cred,
+        expectedChallenge: payload.challenge,
+        expectedOrigins: config.allowedOrigins,
+        expectedRpId: payload.rpId,
+      });
+      const user = await repo.findUserById(cred.userId);
+      if (!user || !Number.isInteger(user.verifiedAt)) {
+        throw invalidCredentialsError();
+      }
+      if (typeof repo.isUserDisabled === 'function' && (await repo.isUserDisabled(user.id))) {
+        throw new CloudError(403, 'account_disabled', 'Account is disabled');
+      }
+      await repo.updatePasskeyUsage({ id: cred.id, signCount: newSignCount, lastUsedAt: now });
       assertPublicUserShape(user);
       const { sessionToken, expiresAt } = await createSession(user.id, { userAgent });
       return { user, sessionToken, expiresAt };

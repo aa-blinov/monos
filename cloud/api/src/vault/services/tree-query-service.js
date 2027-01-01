@@ -21,6 +21,7 @@ import {
   suggestNotes,
 } from '../links.js';
 import { searchIndexedVaultNotes, searchVaultNotes, tokenizeQuery } from '../search.js';
+import { computeLocalEmbedding, cosineSimilarity, fuzzyTrigramSimilarity } from '../semantic.js';
 import { sealWithSession } from '../lock.js';
 import {
   invalidPagination,
@@ -408,18 +409,98 @@ export function createTreeQueryService(ctx) {
       return { ...table, rows: table.rows.slice(0, Math.max(1, Math.min(2000, Number(limit) || 500))) };
     },
 
-    async search({ userId, query = '', limit = 50, offset = 0, sessionKey = '' }) {
+    async search({ userId, query = '', limit = 50, offset = 0, mode = 'hybrid', sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      const positiveTerms = tokenizeQuery(query).filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
+      const parsedTokens = tokenizeQuery(query);
+      const positiveTerms = parsedTokens.filter((t) => t.kind === 'term' && !t.negated).map((t) => t.value);
+      const hasOnlyTerms = parsedTokens.length > 0 && parsedTokens.every((t) => t.kind === 'term' && !t.negated);
+      const safeMode = mode === 'exact' || mode === 'semantic' ? mode : 'hybrid';
+
+      let exactResult;
+      let all;
       if (hasIndex) {
-        const all = await loadIndexedNotesForSession(vaultId, sessionKey);
+        all = await loadIndexedNotesForSession(vaultId, sessionKey);
         const ftsHitIds = positiveTerms.length > 0 ? await repo.searchFtsNoteIds({ vaultId, terms: positiveTerms }) : null;
         const attachmentHitMap = await buildAttachmentHitMap(vaultId, all, positiveTerms);
-        return searchIndexedVaultNotes(all, { query, ftsHitIds, attachmentHitMap, limit, offset });
+        exactResult = searchIndexedVaultNotes(all, { query, ftsHitIds, attachmentHitMap, limit, offset });
+      } else {
+        all = await loadAllReadableNotes(vaultId, sessionKey);
+        const attachmentHitMap = await buildAttachmentHitMap(vaultId, all, positiveTerms);
+        exactResult = searchVaultNotes(all, { query, attachmentHitMap, limit, offset });
       }
-      const all = await loadAllReadableNotes(vaultId, sessionKey);
-      const attachmentHitMap = await buildAttachmentHitMap(vaultId, all, positiveTerms);
-      return searchVaultNotes(all, { query, attachmentHitMap, limit, offset });
+
+      if (safeMode === 'exact' || !hasOnlyTerms || positiveTerms.length === 0) {
+        return exactResult;
+      }
+
+      const queryVec = computeLocalEmbedding(query);
+      const storedEmbeddings = typeof repo.listNoteEmbeddings === 'function'
+        ? await repo.listNoteEmbeddings({ vaultId })
+        : [];
+      const embedById = new Map(storedEmbeddings.map((e) => [e.noteId, e.vector]));
+      const exactIds = new Set(exactResult.results.map((r) => r.id));
+      const semanticHits = [];
+
+      for (const note of all) {
+        if (note.locked && !note.unlocked) continue;
+        if (safeMode === 'hybrid' && exactIds.has(note.id)) continue;
+        const titleText = String(note.title || note.name || noteStemOf(note.path || ''));
+        const tagText = Array.isArray(note.tags) ? note.tags.join(' ') : '';
+        const bodySample = String(note.content || note.excerpt || '');
+        const docVec = embedById.get(note.id) || computeLocalEmbedding(`${titleText}\n${tagText}\n${bodySample}`);
+        const cos = cosineSimilarity(queryVec, docVec);
+        const fuzzy = fuzzyTrigramSimilarity(query, `${titleText} ${tagText} ${bodySample.slice(0, 600)}`);
+        const combined = Math.max(cos, fuzzy * 0.85, cos * 0.75 + fuzzy * 0.45);
+        if (combined < 0.24) continue;
+        semanticHits.push({
+          score: combined,
+          updatedAt: note.updatedAt || 0,
+          item: {
+            id: note.id,
+            path: displayPathOf(note.path),
+            name: titleText,
+            title: titleText,
+            category: note.category || '',
+            tags: Array.isArray(note.tags) ? note.tags : [],
+            due: note.due || '',
+            pinned: Boolean(note.pinned),
+            favorite: Boolean(note.favorite),
+            locked: Boolean(note.locked),
+            modified: new Date(note.updatedAt || 0).toISOString(),
+            excerpt: String(note.excerpt || '').slice(0, 180),
+            matchKind: 'semantic',
+            score: Math.round(combined * 100) / 100,
+          },
+        });
+      }
+
+      semanticHits.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt);
+      const safeLimit = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
+      const safeOffset = Math.max(0, Number.isInteger(offset) ? offset : 0);
+
+      if (safeMode === 'semantic') {
+        const page = semanticHits.slice(safeOffset, safeOffset + safeLimit).map((m) => m.item);
+        return {
+          results: page,
+          total: semanticHits.length,
+          limit: safeLimit,
+          offset: safeOffset,
+          hasMore: safeOffset + page.length < semanticHits.length,
+          mode: 'semantic',
+        };
+      }
+
+      const appended = semanticHits.map((m) => m.item).slice(0, Math.max(0, safeLimit - exactResult.results.length));
+      const combinedResults = [...exactResult.results, ...appended];
+      const total = exactResult.total + semanticHits.length;
+      return {
+        results: combinedResults,
+        total,
+        limit: safeLimit,
+        offset: safeOffset,
+        hasMore: safeOffset + combinedResults.length < total,
+        mode: 'hybrid',
+      };
     },
 
     async suggest({ userId, query = '', limit = 15, sessionKey = '' }) {

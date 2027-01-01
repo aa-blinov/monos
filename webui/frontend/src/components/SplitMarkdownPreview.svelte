@@ -139,9 +139,16 @@
         },
         image(token) {
           const href = typeof token === 'string' ? token : token.href;
-          const text = typeof token === 'string' ? '' : (token.text || '');
+          const rawText = typeof token === 'string' ? '' : (token.text || '');
+          const wm = /^(.*?)\|(\d{1,4}(?:%|px)?)\s*$/.exec(rawText);
+          const alt = wm ? wm[1].trim() : rawText;
+          const width = wm ? (/^\d+$/.test(wm[2]) ? `${wm[2]}px` : wm[2]) : '';
           const resolved = resolveImageSrc(href);
-          return `<img src="${escapeHtml(resolved)}" alt="${escapeHtml(text)}" loading="lazy" />`;
+          if (/\.(?:webm|m4a|ogg|mp3|wav|opus|aac|flac)(?:[?#]|$)/i.test(String(href || ''))) {
+            return `<audio controls preload="metadata" src="${escapeHtml(resolved)}" class="my-2 w-full max-w-md"></audio>`;
+          }
+          const style = width ? ` style="width:${escapeHtml(width)};max-width:100%"` : '';
+          return `<img src="${escapeHtml(resolved)}" alt="${escapeHtml(alt)}" data-lightbox-img="1" loading="lazy"${style} class="cursor-zoom-in" />`;
         },
         link(token) {
           const href = String((typeof token === 'string' ? token : token.href) || '').trim();
@@ -190,6 +197,14 @@
     if (wiki) {
       event.preventDefault();
       dispatch('openNote', { target: wiki.dataset.wikiTarget });
+      return;
+    }
+    const img = event.target?.closest?.('img[data-lightbox-img]');
+    if (img && scrollEl) {
+      const els = [...scrollEl.querySelectorAll('img[data-lightbox-img]')];
+      const images = els.map((el) => ({ src: el.getAttribute('src') || '', alt: el.getAttribute('alt') || '', caption: el.getAttribute('alt') || '' }));
+      const index = Math.max(0, els.indexOf(img));
+      dispatch('openImage', { images, index });
       return;
     }
     const cb = event.target?.closest?.('input[data-preview-task]');

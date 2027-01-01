@@ -15,6 +15,7 @@ const keywords = {
   openTags: 'теги tags метки ярлыки',
   openProperties: 'свойства properties таблица заметок поля fields table статус',
   openMap: 'карта map граф graph связи links',
+  openCalendar: 'календарь calendar daily ежедневник дата месяц',
   openFavorites: 'избранное favorites звёзды stars закладки',
   openAttachments: 'вложения attachments картинки файлы images pdf фотографии',
   openTemplates: 'шаблоны templates заготовки',

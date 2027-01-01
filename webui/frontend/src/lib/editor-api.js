@@ -297,3 +297,11 @@ export const bulkTagRequest = async (refsOrPaths, tag, remove = false) => {
   }
   return cloud.adapter.cloudPost('/api/cloud/notes/bulk-tag', { ids, paths, tag, remove });
 };
+
+export const bulkNoteActionRequest = async (ids, payload = {}) => {
+  const cloud = cloudRuntimeFor('notes.read');
+  return cloud.adapter.cloudPost('/api/cloud/notes/bulk-action', {
+    ids: Array.isArray(ids) ? ids : [],
+    ...payload,
+  });
+};

@@ -23,6 +23,9 @@ export const users = pgTable(
     verifiedAt: epochMs('verified_at'),
     createdAt: epochMs('created_at'),
     disabledAt: epochMs('disabled_at'),
+    totpSecret: text('totp_secret'),
+    totpEnabledAt: epochMs('totp_enabled_at'),
+    totpRecoveryCodesJson: text('totp_recovery_codes_json'),
   },
   (table) => [
     uniqueIndex('idx_single_owner').on(table.role).where(sql`${table.role} = 'owner'`),
@@ -505,5 +508,64 @@ export const noteUserShares = pgTable(
     index('idx_note_user_shares_owner').on(table.ownerUserId),
     index('idx_note_user_shares_target').on(table.targetUserId),
     index('idx_note_user_shares_note').on(table.ownerVaultId, table.noteId),
+  ],
+);
+
+export const userPasskeys = pgTable(
+  'user_passkeys',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    credentialId: text('credential_id').notNull().unique(),
+    publicKeySpki: text('public_key_spki').notNull(),
+    algorithm: integer('algorithm').notNull(),
+    signCount: epochMs('sign_count').notNull().default(0),
+    name: text('name').notNull().default(''),
+    transportsJson: text('transports_json').notNull().default('[]'),
+    createdAt: epochMs('created_at').notNull(),
+    lastUsedAt: epochMs('last_used_at'),
+  },
+  (table) => [
+    index('idx_user_passkeys_user').on(table.userId, table.createdAt),
+  ],
+);
+
+export const authChallenges = pgTable(
+  'auth_challenges',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    kind: text('kind').notNull(),
+    userId: text('user_id'),
+    payloadJson: text('payload_json').notNull().default('{}'),
+    expiresAt: epochMs('expires_at').notNull(),
+    createdAt: epochMs('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_auth_challenges_expires').on(table.expiresAt),
+  ],
+);
+
+export const e2eeKeyrings = pgTable('e2ee_keyrings', {
+  userId: text('user_id').primaryKey(),
+  version: integer('version').notNull().default(1),
+  wrappedByPassphraseJson: text('wrapped_by_passphrase_json').notNull(),
+  wrappedByRecoveryJson: text('wrapped_by_recovery_json').notNull(),
+  recoveryHint: text('recovery_hint').notNull().default(''),
+  updatedAt: epochMs('updated_at').notNull(),
+});
+
+export const noteEmbeddings = pgTable(
+  'note_embeddings',
+  {
+    noteId: text('note_id').primaryKey(),
+    vaultId: text('vault_id').notNull(),
+    indexedVersion: text('indexed_version').notNull(),
+    model: text('model').notNull().default('local-v1'),
+    dims: integer('dims').notNull().default(128),
+    vectorJson: text('vector_json').notNull(),
+    updatedAt: epochMs('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_note_embeddings_vault').on(table.vaultId),
   ],
 );

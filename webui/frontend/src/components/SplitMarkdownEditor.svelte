@@ -401,6 +401,7 @@
         {resolveImageSrc}
         on:scroll={handlePreviewScroll}
         on:openNote
+        on:openImage
         on:toggleCheckbox
       />
     </div>

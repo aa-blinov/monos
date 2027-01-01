@@ -156,6 +156,7 @@
       { id: 'openTags', when: can('tags.list') },
       { id: 'openProperties', when: can('notes.properties') },
       { id: 'openMap', when: can('map') },
+      { id: 'openCalendar', when: can('notes.read') },
       { id: 'openFavorites', when: can('favorites') },
       { id: 'openAttachments', when: can('attachments') },
       { id: 'openTemplates', when: can('templates') },

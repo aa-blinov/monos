@@ -45,6 +45,8 @@ see [CLOUD-API.md](CLOUD-API.md).
 | GET | `/categories` | `vault/routes-tree.js` |
 | POST | `/change-password` | `auth/routes.js` |
 | GET | `/directories` | `vault/routes-tree.js` |
+| GET | `/e2ee/keyring` | `vault/routes-notes.js` |
+| PUT | `/e2ee/keyring` | `vault/routes-notes.js` |
 | GET | `/events` | `vault/routes-notes.js` |
 | GET | `/f/:token` | `vault/share.js` |
 | POST | `/f/:token` | `vault/share.js` |
@@ -63,6 +65,12 @@ see [CLOUD-API.md](CLOUD-API.md).
 | POST | `/logout` | `auth/routes.js` |
 | ALL | `/mcp` | `app.js` |
 | GET | `/me` | `auth/routes.js` |
+| POST | `/mfa/recovery-codes/regenerate` | `auth/routes.js` |
+| GET | `/mfa/status` | `auth/routes.js` |
+| POST | `/mfa/totp/disable` | `auth/routes.js` |
+| POST | `/mfa/totp/enable` | `auth/routes.js` |
+| POST | `/mfa/totp/setup` | `auth/routes.js` |
+| POST | `/mfa/verify` | `auth/routes.js` |
 | GET | `/models` | `asr/routes.js` |
 | GET | `/models/:name` | `asr/routes.js` |
 | GET | `/notes` | `vault/routes.js` |
@@ -98,6 +106,7 @@ see [CLOUD-API.md](CLOUD-API.md).
 | POST | `/notes/:id/unlock` | `vault/routes-notes.js` |
 | POST | `/notes/:id/unprotect` | `vault/routes-notes.js` |
 | GET | `/notes/broken-links` | `vault/routes-notes.js` |
+| POST | `/notes/bulk-action` | `vault/routes-notes.js` |
 | POST | `/notes/bulk-tag` | `vault/routes-notes.js` |
 | GET | `/notes/count` | `vault/routes-notes.js` |
 | GET | `/notes/maintenance` | `vault/routes-notes.js` |
@@ -115,6 +124,12 @@ see [CLOUD-API.md](CLOUD-API.md).
 | POST | `/notifications/read-all` | `vault/routes-shares.js` |
 | POST | `/ocr/reindex` | `vault/routes-attachments.js` |
 | GET | `/ocr/status` | `vault/routes-attachments.js` |
+| GET | `/passkeys` | `auth/routes.js` |
+| DELETE | `/passkeys/:id` | `auth/routes.js` |
+| POST | `/passkeys/login/options` | `auth/routes.js` |
+| POST | `/passkeys/login/verify` | `auth/routes.js` |
+| POST | `/passkeys/register/options` | `auth/routes.js` |
+| POST | `/passkeys/register/verify` | `auth/routes.js` |
 | GET | `/preferences` | `vault/routes-tree.js` |
 | PUT | `/preferences` | `vault/routes-tree.js` |
 | POST | `/print/bundle` | `vault/routes-transfer.js` |

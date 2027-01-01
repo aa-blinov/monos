@@ -38,6 +38,10 @@ export function createMemoryAuthRepository() {
   const oauthClientsById = new Map();
   const oauthCodesByHash = new Map();
   const oauthTokensById = new Map();
+  const totpByUserId = new Map();
+  const authChallengesByHash = new Map();
+  const passkeysById = new Map();
+  const passkeyIdsByCredId = new Map();
   const DEFAULT_MCP_SCOPES = 'mcp:read mcp:write mcp:admin';
   const SCOPE_RANK = { 'mcp:read': 1, 'mcp:write': 2, 'mcp:admin': 3 };
 
@@ -851,13 +855,129 @@ export function createMemoryAuthRepository() {
         }
       }
 
+      let removedAuthChallenges = 0;
+      for (const [hash, rec] of authChallengesByHash.entries()) {
+        if (rec.expiresAt <= now) {
+          authChallengesByHash.delete(hash);
+          removedAuthChallenges += 1;
+        }
+      }
+
       return {
         removedSessions,
         removedCodes,
         removedOAuthCodes,
         removedOAuthTokens,
         removedOAuthClients,
+        removedAuthChallenges,
       };
+    },
+
+    getUserTotp(userId) {
+      const entry = totpByUserId.get(userId);
+      return entry ? { ...entry } : null;
+    },
+
+    setUserTotp({ userId, secret, enabledAt, recoveryCodesJson }) {
+      assertEpoch(enabledAt, 'enabledAt');
+      if (!usersById.has(userId)) return false;
+      totpByUserId.set(userId, {
+        secret: String(secret),
+        enabledAt,
+        recoveryCodesJson: String(recoveryCodesJson || '[]'),
+      });
+      return true;
+    },
+
+    clearUserTotp(userId) {
+      return totpByUserId.delete(userId);
+    },
+
+    updateUserRecoveryCodes({ userId, recoveryCodesJson }) {
+      const entry = totpByUserId.get(userId);
+      if (!entry) return false;
+      entry.recoveryCodesJson = String(recoveryCodesJson || '[]');
+      return true;
+    },
+
+    createAuthChallenge({ tokenHash, kind, userId = null, payloadJson = '{}', expiresAt, now }) {
+      assertEpoch(now, 'now');
+      assertEpoch(expiresAt, 'expiresAt');
+      const record = { tokenHash, kind, userId: userId ?? null, payloadJson: String(payloadJson || '{}'), expiresAt, createdAt: now };
+      authChallengesByHash.set(tokenHash, record);
+      return { ...record };
+    },
+
+    consumeAuthChallenge({ tokenHash, kind, now }) {
+      assertEpoch(now, 'now');
+      const rec = authChallengesByHash.get(tokenHash);
+      if (!rec || rec.kind !== kind || rec.expiresAt <= now) {
+        if (rec && rec.expiresAt <= now) authChallengesByHash.delete(tokenHash);
+        return null;
+      }
+      authChallengesByHash.delete(tokenHash);
+      return { ...rec };
+    },
+
+    createPasskey({
+      id = randomUUID(),
+      userId,
+      credentialId,
+      publicKeySpki,
+      algorithm,
+      signCount = 0,
+      name = '',
+      transports = [],
+      createdAt,
+    }) {
+      assertEpoch(createdAt, 'createdAt');
+      if (passkeyIdsByCredId.has(credentialId)) {
+        throw new CloudError(409, 'passkey_exists', 'Passkey is already registered');
+      }
+      const record = {
+        id,
+        userId,
+        credentialId,
+        publicKeySpki,
+        algorithm: Number(algorithm),
+        signCount: Number(signCount || 0),
+        name: String(name || '').slice(0, 80),
+        transports: Array.isArray(transports) ? [...transports] : [],
+        createdAt,
+        lastUsedAt: null,
+      };
+      passkeysById.set(id, record);
+      passkeyIdsByCredId.set(credentialId, id);
+      return { ...record, transports: [...record.transports] };
+    },
+
+    listPasskeysForUser(userId) {
+      return [...passkeysById.values()]
+        .filter((r) => r.userId === userId)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(({ publicKeySpki: _pk, ...pub }) => ({ ...pub, transports: [...pub.transports] }));
+    },
+
+    findPasskeyByCredentialId(credentialId) {
+      const id = passkeyIdsByCredId.get(credentialId);
+      const r = id ? passkeysById.get(id) : null;
+      return r ? { ...r, transports: [...r.transports] } : null;
+    },
+
+    updatePasskeyUsage({ id, signCount, lastUsedAt }) {
+      assertEpoch(lastUsedAt, 'lastUsedAt');
+      const r = passkeysById.get(id);
+      if (!r) return;
+      r.signCount = Number(signCount || 0);
+      r.lastUsedAt = lastUsedAt;
+    },
+
+    deletePasskeyForUser({ userId, id }) {
+      const r = passkeysById.get(id);
+      if (!r || r.userId !== userId) return false;
+      passkeysById.delete(id);
+      passkeyIdsByCredId.delete(r.credentialId);
+      return true;
     },
   };
 }

@@ -219,8 +219,13 @@ test('the full flow works at a 390px phone viewport', async ({ page, localAttemp
   await loginViaUi(page, OWNER);
   await waitForDashboard(page);
 
-  // Phone creation goes through the bottom FAB on a populated board (or welcome card CTA when empty).
-  await page.getByTestId('mobile-fab-new-note').or(page.getByTestId('welcome-write-action')).or(page.getByTestId('header-new-note')).first().click();
+  // Phone creation goes through the circular + FAB menu on a populated board (or welcome card CTA when empty).
+  const fabCreate = page.getByTestId('mobile-fab-create');
+  const starter = fabCreate.or(page.getByTestId('welcome-write-action')).or(page.getByTestId('header-new-note')).first();
+  await starter.click();
+  if (await page.getByTestId('mobile-fab-new-note').isVisible().catch(() => false)) {
+    await page.getByTestId('mobile-fab-new-note').click();
+  }
   await page.getByLabel('Name', { exact: true }).fill('Phone Slice Note');
   await page.getByRole('button', { name: /^Create$/ }).click();
   await expect(page.getByTestId('editor-shell')).toBeVisible({ timeout: 20000 });

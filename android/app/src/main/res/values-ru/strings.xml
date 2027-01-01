@@ -7,4 +7,9 @@
     <string name="download_started">Загрузка файла</string>
     <string name="download_failed">Не удалось начать загрузку</string>
     <string name="mic_permission_denied">Для диктовки нужен доступ к микрофону</string>
+    <string name="widget_name">Monos: быстрые заметки</string>
+    <string name="widget_new">+ Заметка</string>
+    <string name="widget_voice">Голос</string>
+    <string name="biometric_title">Разблокировать Monos</string>
+    <string name="biometric_subtitle">Подтвердите личность для доступа к заметкам</string>
 </resources>

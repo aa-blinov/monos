@@ -1002,6 +1002,7 @@ export const WikiLinks = Extension.create({
   },
 
   addProseMirrorPlugins() {
+    const editor = this.editor;
     const { statuses } = this.storage;
     const options = this.options;
     const statusOf = (target) => statuses.get(wikiLinkKey(target)) || { kind: 'pending' };
@@ -1034,8 +1035,8 @@ export const WikiLinks = Extension.create({
               'data-wiki-target': link.target,
             }));
             // The brackets are Markdown, not content: they hide while the caret is elsewhere and come back as
-            // soon as it touches the link, so the text can still be edited. The note's file is not changed.
-            const touched = selTo >= link.from && selFrom <= link.to;
+            // soon as it touches the link in edit mode, so the text can still be edited. In read mode they stay hidden.
+            const touched = Boolean(editor?.isEditable) && selTo >= link.from && selFrom <= link.to;
             if (touched || link.to - link.from < 5) continue;
             decorations.push(Decoration.inline(link.from, link.from + 2, { class: 'wiki-link-bracket' }));
             decorations.push(Decoration.inline(link.to - 2, link.to, { class: 'wiki-link-bracket' }));
@@ -1049,6 +1050,14 @@ export const WikiLinks = Extension.create({
             }
           }
           return DecorationSet.create(state.doc, decorations);
+        },
+        handleDOMEvents: {
+          mousedown(view, event) {
+            if ((!view.editable || event.metaKey || event.ctrlKey) && event.target?.closest?.('.wiki-link[data-wiki-target]')) {
+              event.preventDefault();
+            }
+            return false;
+          },
         },
         handleClick(view, pos, event) {
           if (view.editable && !(event.metaKey || event.ctrlKey)) return false;

@@ -48,28 +48,39 @@
   import { userCss } from '../lib/user-css.js';
   import { clearCloudCachedDataOnly, cloudOfflineState, getOfflineStats, removeCachedNote, syncVaultForOffline } from '../lib/cloud/offline.js';
   import {
+    createE2eeKeyring,
     decryptE2eeNote,
     e2eeSession,
     encryptE2eeNote,
     getActiveE2eePassphrase,
     isClientE2eeNote,
     lockE2eeSession,
+    recoverE2eeWithRecoveryKey,
+    reencryptAllE2eeNotes,
     setE2eeAutoEncrypt,
     unlockE2eeSession,
+    unlockE2eeWithKeyring,
   } from '../lib/cloud/e2ee.js';
+  import { generateQrSvg } from '../lib/qr-svg.js';
+  import { deletePasskey, isWebAuthnSupported, listPasskeys, registerPasskey } from '../lib/cloud/webauthn.js';
   import {
     changePassword,
     cloudErrorText,
     cloudSession,
+    disableTotp,
     disableUser,
+    enableTotp,
     enableUser,
+    getMfaStatus,
     invite,
     listAdminUsers,
     listSessions,
     logout,
+    regenerateRecoveryCodes,
     revokeInvitation,
     revokeOtherSessions,
     revokeSession,
+    setupTotp,
   } from '../lib/cloud/session.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -288,6 +299,287 @@
   let e2eeStatus = '';
   let e2eeError = '';
   let e2eeProgress = '';
+  let e2eeKeyring = null;
+  let e2eeRecoveryKeyShown = '';
+  let e2eeRecoveryHint = '';
+  let e2eeRecoveryInput = '';
+  let e2eeNewPassphrase = '';
+  let e2eeRotateOpen = false;
+  let e2eeRecoverOpen = false;
+
+  let mfaOpen = false;
+  let mfaLoaded = false;
+  let mfaStatus = { totpEnabled: false, enabledAt: null, recoveryCodesRemaining: 0, passkeysCount: 0 };
+  let mfaSetup = null; // { setupToken, secret, otpauthUri, qrSvg }
+  let mfaVerifyCode = '';
+  let mfaPassword = '';
+  let mfaRecoveryCodes = [];
+  let mfaBusy = false;
+  let mfaStatusMsg = '';
+  let mfaError = '';
+
+  let passkeysOpen = false;
+  let passkeys = [];
+  let passkeyName = '';
+  let passkeyBusy = false;
+  let passkeyError = '';
+  let passkeyStatus = '';
+  const passkeysSupported = isWebAuthnSupported();
+
+  const androidBridge = typeof window !== 'undefined' ? window.MonosAndroid : null;
+  let androidBioAvailable = Boolean(androidBridge?.isBiometricAvailable?.());
+  let androidBioEnabled = Boolean(androidBridge?.isBiometricLockEnabled?.());
+  let androidUpdateStatus = '';
+  let androidUpdateUrl = '';
+
+  function handleAndroidUpdateResult(info) {
+    if (!info || info.error) {
+      androidUpdateStatus = $locale === 'ru' ? 'Не удалось проверить обновления' : 'Update check failed';
+      androidUpdateUrl = '';
+      return;
+    }
+    if (info.available && info.downloadUrl) {
+      androidUpdateStatus = $locale === 'ru'
+        ? `Доступна версия ${info.version}`
+        : `Update ${info.version} is available`;
+      androidUpdateUrl = String(info.downloadUrl);
+    } else {
+      androidUpdateStatus = $locale === 'ru'
+        ? `У вас последняя версия (${info.currentVersion || ''})`
+        : `You are up to date (${info.currentVersion || ''})`;
+      androidUpdateUrl = '';
+    }
+  }
+
+  $: if ((mfaOpen || passkeysOpen) && !mfaLoaded) {
+    mfaLoaded = true;
+    void loadMfaAndPasskeys();
+  }
+
+  async function loadMfaAndPasskeys() {
+    try {
+      const [status, list] = await Promise.all([
+        getMfaStatus(),
+        listPasskeys().catch(() => []),
+      ]);
+      if (status) mfaStatus = status;
+      passkeys = Array.isArray(list) ? list : [];
+    } catch {
+      // ignore if endpoint unavailable in minimal mocks
+    }
+  }
+
+  async function handleStartTotpSetup() {
+    if (mfaBusy) return;
+    mfaBusy = true;
+    mfaError = '';
+    mfaStatusMsg = '';
+    try {
+      const data = await setupTotp();
+      mfaSetup = { ...data, qrSvg: generateQrSvg(data.otpauthUri, { size: 176 }) };
+      mfaVerifyCode = '';
+    } catch (err) {
+      mfaError = cloudErrorText(err, $localizedText) || err?.message || 'Setup failed';
+    } finally {
+      mfaBusy = false;
+    }
+  }
+
+  async function handleEnableTotp() {
+    if (!mfaSetup || !mfaVerifyCode.trim() || mfaBusy) return;
+    mfaBusy = true;
+    mfaError = '';
+    try {
+      const res = await enableTotp({ setupToken: mfaSetup.setupToken, code: mfaVerifyCode.trim() });
+      mfaSetup = null;
+      mfaVerifyCode = '';
+      mfaRecoveryCodes = Array.isArray(res?.recoveryCodes) ? res.recoveryCodes : [];
+      mfaStatus = { ...mfaStatus, totpEnabled: true, recoveryCodesRemaining: mfaRecoveryCodes.length };
+      mfaStatusMsg = $locale === 'ru' ? 'Двухфакторная защита включена' : 'Two-factor authentication enabled';
+    } catch (err) {
+      mfaError = cloudErrorText(err, $localizedText) || err?.message || 'Enable failed';
+    } finally {
+      mfaBusy = false;
+    }
+  }
+
+  async function handleDisableTotp() {
+    if (!mfaPassword || !mfaVerifyCode.trim() || mfaBusy) return;
+    mfaBusy = true;
+    mfaError = '';
+    try {
+      await disableTotp({ password: mfaPassword, code: mfaVerifyCode.trim() });
+      mfaStatus = { ...mfaStatus, totpEnabled: false, recoveryCodesRemaining: 0 };
+      mfaRecoveryCodes = [];
+      mfaPassword = '';
+      mfaVerifyCode = '';
+      mfaStatusMsg = $locale === 'ru' ? 'Двухфакторная защита отключена' : 'Two-factor authentication disabled';
+    } catch (err) {
+      mfaError = cloudErrorText(err, $localizedText) || err?.message || 'Disable failed';
+    } finally {
+      mfaBusy = false;
+    }
+  }
+
+  async function handleRegenerateRecovery() {
+    if (!mfaPassword || !mfaVerifyCode.trim() || mfaBusy) return;
+    mfaBusy = true;
+    mfaError = '';
+    try {
+      const res = await regenerateRecoveryCodes({ password: mfaPassword, code: mfaVerifyCode.trim() });
+      mfaRecoveryCodes = Array.isArray(res?.recoveryCodes) ? res.recoveryCodes : [];
+      mfaStatus = { ...mfaStatus, recoveryCodesRemaining: mfaRecoveryCodes.length };
+      mfaPassword = '';
+      mfaVerifyCode = '';
+      mfaStatusMsg = $locale === 'ru' ? 'Выпущены новые резервные коды' : 'New recovery codes generated';
+    } catch (err) {
+      mfaError = cloudErrorText(err, $localizedText) || err?.message || 'Failed';
+    } finally {
+      mfaBusy = false;
+    }
+  }
+
+  async function handleAddPasskey() {
+    if (passkeyBusy) return;
+    passkeyBusy = true;
+    passkeyError = '';
+    passkeyStatus = '';
+    try {
+      const created = await registerPasskey(passkeyName.trim() || 'Passkey');
+      if (created) passkeys = [created, ...passkeys];
+      passkeyName = '';
+      passkeyStatus = $locale === 'ru' ? 'Passkey добавлен' : 'Passkey added';
+    } catch (err) {
+      passkeyError = cloudErrorText(err, $localizedText) || err?.message || ($locale === 'ru' ? 'Не удалось добавить Passkey' : 'Failed to register passkey');
+    } finally {
+      passkeyBusy = false;
+    }
+  }
+
+  async function handleDeletePasskey(id) {
+    if (passkeyBusy) return;
+    passkeyBusy = true;
+    passkeyError = '';
+    try {
+      await deletePasskey(id);
+      passkeys = passkeys.filter((p) => p.id !== id);
+    } catch (err) {
+      passkeyError = cloudErrorText(err, $localizedText) || err?.message || 'Failed';
+    } finally {
+      passkeyBusy = false;
+    }
+  }
+
+  async function loadE2eeKeyring() {
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      const res = await runtime.adapter.cloudGet('/api/cloud/e2ee/keyring');
+      e2eeKeyring = res?.keyring || null;
+    } catch {
+      e2eeKeyring = null;
+    }
+  }
+
+  async function handleCreateE2eeRecovery() {
+    const pass = getActiveE2eePassphrase();
+    if (!pass || e2eeBusy) return;
+    e2eeBusy = true;
+    e2eeBusyAction = 'keyring';
+    e2eeError = '';
+    try {
+      const { recoveryKey, keyring } = await createE2eeKeyring(pass, e2eeRecoveryHint);
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudPut('/api/cloud/e2ee/keyring', keyring);
+      e2eeKeyring = keyring;
+      e2eeRecoveryKeyShown = recoveryKey;
+      e2eeStatus = $locale === 'ru' ? 'Сохраните ключ восстановления в надёжном месте' : 'Save this recovery key in a safe place';
+    } catch (err) {
+      e2eeError = err?.message || 'Failed';
+    } finally {
+      e2eeBusy = false;
+      e2eeBusyAction = '';
+    }
+  }
+
+  async function handleRotateE2eePassphrase() {
+    const oldPass = getActiveE2eePassphrase();
+    if (!oldPass || !e2eeNewPassphrase || e2eeBusy) return;
+    e2eeBusy = true;
+    e2eeBusyAction = 'rotate';
+    e2eeError = '';
+    e2eeProgress = '';
+    try {
+      const runtime = getVaultRuntime();
+      const summary = await reencryptAllE2eeNotes({
+        adapter: runtime.adapter,
+        oldPassphrase: oldPass,
+        newPassphrase: e2eeNewPassphrase,
+        onProgress: ({ done, total }) => { e2eeProgress = `${done}/${total}`; },
+      });
+      if (e2eeKeyring) {
+        const { recoveryKey, keyring } = await createE2eeKeyring(e2eeNewPassphrase, e2eeKeyring.recoveryHint || '');
+        await runtime.adapter.cloudPut('/api/cloud/e2ee/keyring', keyring);
+        e2eeKeyring = keyring;
+        e2eeRecoveryKeyShown = recoveryKey;
+      }
+      await unlockE2eeSession(e2eeNewPassphrase, { autoEncrypt: $e2eeSession.autoEncrypt });
+      e2eeNewPassphrase = '';
+      e2eeRotateOpen = false;
+      e2eeStatus = $locale === 'ru'
+        ? `Мастер-фраза обновлена (перешифровано: ${summary.reencrypted})`
+        : `Passphrase updated (re-encrypted: ${summary.reencrypted})`;
+    } catch (err) {
+      e2eeError = err?.message || 'Rotate failed';
+    } finally {
+      e2eeProgress = '';
+      e2eeBusy = false;
+      e2eeBusyAction = '';
+    }
+  }
+
+  async function handleRecoverE2eeKey() {
+    if (!e2eeKeyring || !e2eeRecoveryInput.trim() || !e2eeNewPassphrase || e2eeBusy) return;
+    e2eeBusy = true;
+    e2eeBusyAction = 'recover';
+    e2eeError = '';
+    try {
+      const recovered = await recoverE2eeWithRecoveryKey(e2eeKeyring, e2eeRecoveryInput.trim(), e2eeNewPassphrase);
+      const runtime = getVaultRuntime();
+      await runtime.adapter.cloudPut('/api/cloud/e2ee/keyring', recovered.keyring);
+      e2eeKeyring = recovered.keyring;
+      await unlockE2eeSession(recovered.secret, { autoEncrypt: false });
+      e2eeRecoveryInput = '';
+      e2eeNewPassphrase = '';
+      e2eeRecoverOpen = false;
+      e2eeStatus = $locale === 'ru' ? 'Доступ восстановлен и мастер-фраза обновлена' : 'Key recovered and passphrase updated';
+    } catch (err) {
+      e2eeError = err?.code === 'wrong_passphrase'
+        ? ($locale === 'ru' ? 'Неверный ключ восстановления' : 'Invalid recovery key')
+        : (err?.message || 'Recovery failed');
+    } finally {
+      e2eeBusy = false;
+      e2eeBusyAction = '';
+    }
+  }
+
+  function toggleAndroidBiometric(enabled) {
+    try {
+      androidBridge?.setBiometricLockEnabled?.(Boolean(enabled));
+      androidBioEnabled = Boolean(enabled);
+    } catch {
+      androidBioEnabled = false;
+    }
+  }
+
+  function triggerAndroidUpdateCheck() {
+    try {
+      androidUpdateStatus = $locale === 'ru' ? 'Проверяем обновления…' : 'Checking for updates…';
+      androidBridge?.checkForUpdates?.();
+    } catch {
+      androidUpdateStatus = $locale === 'ru' ? 'Не удалось проверить обновления' : 'Update check failed';
+    }
+  }
   let confirmingE2eeAction = '';
   let confirmingRevokeOthers = false;
   let pendingDisableMember = null;
@@ -592,7 +884,17 @@
     e2eeError = '';
     e2eeStatus = '';
     try {
-      await unlockE2eeSession(e2eePassphrase, { autoEncrypt: false });
+      await loadE2eeKeyring();
+      let activeSecret = e2eePassphrase;
+      if (e2eeKeyring?.wrappedByPassphrase) {
+        try {
+          activeSecret = await unlockE2eeWithKeyring(e2eeKeyring, e2eePassphrase);
+        } catch {
+          // If the user enters the raw master secret instead of the wrapper passphrase, fall through only when it mismatches keyring? No — fail closed.
+          throw new Error($locale === 'ru' ? 'Неверный мастер-пароль E2EE' : 'Incorrect E2EE passphrase');
+        }
+      }
+      await unlockE2eeSession(activeSecret, { autoEncrypt: false });
       e2eePassphrase = '';
       e2eeStatus = $locale === 'ru' ? 'Ключ разблокирован в памяти браузера' : 'Master key unlocked in memory';
     } catch (err) {
@@ -1205,6 +1507,9 @@
         desktopCloudUrl = window.location.origin;
       }
     }
+    if (androidBridge) {
+      window.__monosOnUpdateCheckResult = handleAndroidUpdateResult;
+    }
     const requestedSection = $settingsSection;
     if (requestedSection) {
       settingsSection.set('');
@@ -1216,6 +1521,9 @@
   onDestroy(() => {
     scrollSpy.destroy();
     clearTimeout(mcpCopyTimer);
+    if (typeof window !== 'undefined' && window.__monosOnUpdateCheckResult === handleAndroidUpdateResult) {
+      delete window.__monosOnUpdateCheckResult;
+    }
   });
 </script>
 
@@ -2282,6 +2590,133 @@
             </SettingsDisclosure>
 
             <SettingsDisclosure
+              bind:open={mfaOpen}
+              wrapperTestid="cloud-mfa-section"
+              testid="cloud-disclosure-mfa"
+              title={$locale === 'ru' ? 'Двухфакторная защита (2FA)' : 'Two-factor authentication (2FA)'}
+            >
+              <svelte:fragment slot="badge">
+                {#if mfaStatus.totpEnabled}
+                  <Badge tone="accent">{$locale === 'ru' ? 'Включена' : 'Enabled'}</Badge>
+                {/if}
+              </svelte:fragment>
+              <div class="space-y-3 pb-2 pt-2">
+                {#if !mfaStatus.totpEnabled && !mfaSetup}
+                  <p class="text-xs text-ink-soft">
+                    {$locale === 'ru'
+                      ? 'Защитите вход одноразовым 6-значным кодом (Google Authenticator, 1Password, Authy)'
+                      : 'Protect sign-in with a 6-digit authenticator code (1Password, Authy, Google Authenticator)'}
+                  </p>
+                  <div class="flex justify-end">
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={mfaBusy} on:click={() => { void loadMfaAndPasskeys(); void handleStartTotpSetup(); }}>
+                      {$locale === 'ru' ? 'Настроить 2FA' : 'Set up 2FA'}
+                    </Button>
+                  </div>
+                {:else if mfaSetup}
+                  <div class="flex flex-wrap items-start gap-4">
+                    <div class="shrink-0 overflow-hidden rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-2">
+                      {@html mfaSetup.qrSvg}
+                    </div>
+                    <div class="min-w-48 flex-1 space-y-2">
+                      <CopyField
+                        boxed={true}
+                        label={$locale === 'ru' ? 'Секрет для ручного ввода' : 'Manual setup key'}
+                        labelClass="text-xs text-ink-soft"
+                        buttonClass="shrink-0 normal-case tracking-normal font-medium"
+                        value={mfaSetup.secret}
+                        copyLabel={$localizedText.cloud.mcp.copy}
+                        copiedLabel={$localizedText.cloud.mcp.copied}
+                        copied={mcpCopied === 'totp-secret'}
+                        on:copy={() => copyMcp(mfaSetup.secret, 'totp-secret')}
+                      />
+                      <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={handleEnableTotp}>
+                        <div class="min-w-36 flex-1">
+                          <TextField id="cloud-mfa-setup-code" variant="boxed" size="sm" label={$locale === 'ru' ? 'Код из приложения' : 'Authenticator code'} placeholder="123456" bind:value={mfaVerifyCode} autocomplete="one-time-code" />
+                        </div>
+                        <Button variant="primary" size="sm" type="submit" disabled={mfaBusy || !mfaVerifyCode.trim()} loading={mfaBusy}>
+                          {$locale === 'ru' ? 'Подтвердить' : 'Enable'}
+                        </Button>
+                      </form>
+                    </div>
+                  </div>
+                {:else}
+                  <p class="text-xs text-ink-soft">
+                    {$locale === 'ru'
+                      ? `Осталось резервных кодов: ${mfaStatus.recoveryCodesRemaining}`
+                      : `Recovery codes remaining: ${mfaStatus.recoveryCodesRemaining}`}
+                  </p>
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <PasswordField id="cloud-mfa-pw" variant="boxed" size="sm" label={$locale === 'ru' ? 'Текущий пароль' : 'Current password'} showLabel={$localizedText.cloud.showPassword} bind:value={mfaPassword} />
+                    <TextField id="cloud-mfa-manage-code" variant="boxed" size="sm" label={$locale === 'ru' ? 'Код 2FA или резервный' : '2FA or recovery code'} bind:value={mfaVerifyCode} />
+                  </div>
+                  <div class="flex flex-wrap justify-end gap-2">
+                    <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={mfaBusy || !mfaPassword || !mfaVerifyCode.trim()} on:click={handleRegenerateRecovery}>
+                      {$locale === 'ru' ? 'Новые резервные коды' : 'Regenerate codes'}
+                    </Button>
+                    <Button variant="danger" size="sm" class="normal-case tracking-normal font-medium" disabled={mfaBusy || !mfaPassword || !mfaVerifyCode.trim()} on:click={handleDisableTotp}>
+                      {$locale === 'ru' ? 'Отключить 2FA' : 'Disable 2FA'}
+                    </Button>
+                  </div>
+                {/if}
+                {#if mfaRecoveryCodes.length > 0}
+                  <div class="space-y-1.5 rounded-ui border border-[var(--monos-hairline)] bg-surface p-3" data-testid="cloud-mfa-recovery-codes">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Резервные коды (сохраните один раз)' : 'Recovery codes (save once)'}</span>
+                      <Button variant="text" size="sm" on:click={() => copyMcp(mfaRecoveryCodes.join('\n'), 'totp-codes')}>
+                        {mcpCopied === 'totp-codes' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                      </Button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1 font-mono text-xs text-ink">
+                      {#each mfaRecoveryCodes as rc}<span>{rc}</span>{/each}
+                    </div>
+                  </div>
+                {/if}
+                {#if mfaStatusMsg}<Notice tone="success">{mfaStatusMsg}</Notice>{/if}
+                {#if mfaError}<Notice tone="danger">{mfaError}</Notice>{/if}
+              </div>
+            </SettingsDisclosure>
+
+            <SettingsDisclosure
+              bind:open={passkeysOpen}
+              wrapperTestid="cloud-passkeys-section"
+              testid="cloud-disclosure-passkeys"
+              title="Passkeys (WebAuthn)"
+              count={passkeys.length}
+            >
+              <div class="space-y-3 pb-2 pt-2">
+                {#if !passkeysSupported}
+                  <Notice tone="info">{$locale === 'ru' ? 'Этот браузер не поддерживает Passkeys' : 'This browser does not support Passkeys'}</Notice>
+                {:else}
+                  <form class="flex flex-wrap items-end gap-2" on:submit|preventDefault={handleAddPasskey}>
+                    <div class="min-w-44 flex-1">
+                      <TextField id="cloud-passkey-name" variant="boxed" size="sm" label={$locale === 'ru' ? 'Название ключа' : 'Passkey label'} placeholder={$locale === 'ru' ? 'Например, MacBook или телефон' : 'e.g. MacBook or phone'} bind:value={passkeyName} />
+                    </div>
+                    <Button variant="secondary" size="sm" type="submit" disabled={passkeyBusy} loading={passkeyBusy}>
+                      {$locale === 'ru' ? 'Добавить Passkey' : 'Add Passkey'}
+                    </Button>
+                  </form>
+                {/if}
+                {#if passkeys.length > 0}
+                  <ul class="divide-y divide-[var(--monos-hairline)] rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] text-xs">
+                    {#each passkeys as pk (pk.id)}
+                      <li class="flex items-center justify-between gap-2 px-3 py-2">
+                        <div class="min-w-0">
+                          <div class="truncate font-semibold text-ink">{pk.name || 'Passkey'}</div>
+                          <div class="text-ink-faint">{formatMoment(pk.lastUsedAt || pk.createdAt)}</div>
+                        </div>
+                        <Button variant="quiet" size="sm" disabled={passkeyBusy} on:click={() => handleDeletePasskey(pk.id)}>
+                          {$locale === 'ru' ? 'Удалить' : 'Remove'}
+                        </Button>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+                {#if passkeyStatus}<Notice tone="success">{passkeyStatus}</Notice>{/if}
+                {#if passkeyError}<Notice tone="danger">{passkeyError}</Notice>{/if}
+              </div>
+            </SettingsDisclosure>
+
+            <SettingsDisclosure
               bind:open={e2eeOpen}
               wrapperTestid="cloud-e2ee-section"
               testid="cloud-disclosure-e2ee"
@@ -2292,11 +2727,11 @@
                   <Badge tone="accent">{$locale === 'ru' ? 'Разблокирован' : 'Unlocked'}</Badge>
                 {/if}
               </svelte:fragment>
-                <div class="space-y-2 pb-2 pt-2">
+                <div class="space-y-3 pb-2 pt-2">
                   <p class="text-xs text-ink-soft">
                     {$locale === 'ru'
-                      ? 'Шифрует содержимое заметок прямо в браузере (PBKDF2 + AES-256-GCM). Мастер-ключ живёт только в оперативной памяти'
-                      : 'Encrypts note bodies in your browser (PBKDF2 + AES-256-GCM). The master key lives only in browser memory'}
+                      ? 'Шифрует заметки и их вложения прямо в браузере (PBKDF2 + AES-256-GCM). Расшифрованный поиск работает только в памяти браузера'
+                      : 'Encrypts notes and attachments in your browser (PBKDF2 + AES-256-GCM). Decrypted search runs strictly in browser memory'}
                   </p>
                   {#if $e2eeSession.unlocked}
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2310,6 +2745,12 @@
                         <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={() => { lockE2eeSession(); e2eeStatus = ''; }}>
                           {$locale === 'ru' ? 'Заблокировать' : 'Lock key'}
                         </Button>
+                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} on:click={() => { e2eeRotateOpen = !e2eeRotateOpen; }}>
+                          {$locale === 'ru' ? 'Сменить фразу' : 'Rotate passphrase'}
+                        </Button>
+                        <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} loading={e2eeBusyAction === 'keyring'} on:click={handleCreateE2eeRecovery}>
+                          {$locale === 'ru' ? 'Ключ восстановления' : 'Recovery key'}
+                        </Button>
                         <Button variant="quiet" size="sm" class="normal-case tracking-normal font-medium" disabled={e2eeBusy} loading={e2eeBusyAction === 'decrypt'} on:click={() => { confirmingE2eeAction = 'decrypt'; }}>
                           {$locale === 'ru' ? 'Расшифровать все' : 'Decrypt all notes'}
                         </Button>
@@ -2318,6 +2759,28 @@
                         </Button>
                       </div>
                     </div>
+                    {#if e2eeRecoveryKeyShown}
+                      <CopyField
+                        boxed={true}
+                        label={$locale === 'ru' ? 'Ключ восстановления E2EE (сохраните один раз)' : 'E2EE recovery key (save once)'}
+                        labelClass="text-xs font-semibold text-ink"
+                        value={e2eeRecoveryKeyShown}
+                        copyLabel={$localizedText.cloud.mcp.copy}
+                        copiedLabel={$localizedText.cloud.mcp.copied}
+                        copied={mcpCopied === 'e2ee-rk'}
+                        on:copy={() => copyMcp(e2eeRecoveryKeyShown, 'e2ee-rk')}
+                      />
+                    {/if}
+                    {#if e2eeRotateOpen}
+                      <form class="flex flex-wrap items-end gap-2 border-t border-[var(--monos-hairline)] pt-2" on:submit|preventDefault={handleRotateE2eePassphrase}>
+                        <div class="min-w-48 flex-1">
+                          <PasswordField id="cloud-e2ee-new-pass" variant="boxed" size="sm" label={$locale === 'ru' ? 'Новая мастер-фраза' : 'New master passphrase'} showLabel={$localizedText.cloud.showPassword} bind:value={e2eeNewPassphrase} autocomplete="new-password" />
+                        </div>
+                        <Button variant="primary" size="sm" type="submit" disabled={e2eeBusy || !e2eeNewPassphrase} loading={e2eeBusyAction === 'rotate'}>
+                          {$locale === 'ru' ? 'Перешифровать' : 'Re-encrypt'}
+                        </Button>
+                      </form>
+                    {/if}
                   {:else}
                     <form class="flex flex-wrap items-end justify-end gap-2" on:submit|preventDefault={handleUnlockE2ee}>
                       <div class="min-w-56 flex-1">
@@ -2336,12 +2799,54 @@
                         {$locale === 'ru' ? 'Разблокировать ключ' : 'Unlock master key'}
                       </Button>
                     </form>
+                    <div class="flex justify-end">
+                      <Button variant="text" size="sm" class="text-xs normal-case tracking-normal" on:click={() => { e2eeRecoverOpen = !e2eeRecoverOpen; void loadE2eeKeyring(); }}>
+                        {$locale === 'ru' ? 'Восстановить по ключу' : 'Recover with recovery key'}
+                      </Button>
+                    </div>
+                    {#if e2eeRecoverOpen}
+                      <form class="space-y-2 border-t border-[var(--monos-hairline)] pt-2" on:submit|preventDefault={handleRecoverE2eeKey}>
+                        <div class="grid gap-2 sm:grid-cols-2">
+                          <TextField id="cloud-e2ee-rk-input" variant="boxed" size="sm" label={$locale === 'ru' ? 'Ключ восстановления' : 'Recovery key'} bind:value={e2eeRecoveryInput} />
+                          <PasswordField id="cloud-e2ee-rk-new-pass" variant="boxed" size="sm" label={$locale === 'ru' ? 'Новая мастер-фраза' : 'New passphrase'} showLabel={$localizedText.cloud.showPassword} bind:value={e2eeNewPassphrase} autocomplete="new-password" />
+                        </div>
+                        <div class="flex justify-end">
+                          <Button variant="secondary" size="sm" type="submit" disabled={e2eeBusy || !e2eeKeyring || !e2eeRecoveryInput.trim() || !e2eeNewPassphrase} loading={e2eeBusyAction === 'recover'}>
+                            {$locale === 'ru' ? 'Восстановить доступ' : 'Recover key'}
+                          </Button>
+                        </div>
+                      </form>
+                    {/if}
                   {/if}
                   {#if e2eeProgress}<p class="text-xs tabular-nums text-ink-soft">{e2eeProgress}</p>{/if}
                   {#if e2eeStatus}<p class="text-xs text-ink-soft">{e2eeStatus}</p>{/if}
                   {#if e2eeError}<Notice tone="danger">{e2eeError}</Notice>{/if}
                 </div>
             </SettingsDisclosure>
+
+            {#if androidBridge}
+              <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-4" data-testid="cloud-android-section">
+                <h3 class="text-xs font-semibold text-ink">{$locale === 'ru' ? 'Приложение Android' : 'Android app'}</h3>
+                {#if androidBioAvailable}
+                  <Checkbox id="cloud-android-biometric" checked={androidBioEnabled} on:change={(e) => toggleAndroidBiometric(e.target.checked)}>
+                    {$locale === 'ru' ? 'Запрашивать биометрию при входе' : 'Require biometrics to unlock'}
+                  </Checkbox>
+                {/if}
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs text-ink-soft">{androidUpdateStatus || ($locale === 'ru' ? 'Проверка новых сборок APK' : 'Check for newer APK releases')}</span>
+                  <div class="flex flex-wrap gap-2">
+                    {#if androidUpdateUrl}
+                      <Button variant="primary" size="sm" class="monos-cta normal-case tracking-normal font-semibold" on:click={() => androidBridge?.downloadUpdate?.(androidUpdateUrl)}>
+                        {$locale === 'ru' ? 'Скачать APK' : 'Download APK'}
+                      </Button>
+                    {/if}
+                    <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" on:click={triggerAndroidUpdateCheck}>
+                      {$locale === 'ru' ? 'Проверить обновления APK' : 'Check APK updates'}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            {/if}
             {#if confirmingE2eeAction === 'encrypt'}
               <ConfirmModal
                 title={$locale === 'ru' ? 'Зашифровать все заметки?' : 'Encrypt all notes?'}

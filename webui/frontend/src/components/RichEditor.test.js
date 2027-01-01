@@ -284,3 +284,19 @@ test('RichEditor: attachment activation and paste/drop stay disabled without att
   expect(effects.image).toEqual([]);
   expect(effects.document).toEqual([]);
 });
+
+test('в режиме чтения нажатие на wiki-link не раскрывает скобки [[...]]', async () => {
+  render(RichEditor, {
+    props: {
+      content: 'See [[Target Note]] here',
+      editable: false,
+      onUpdate: () => {},
+    },
+  });
+  await waitFor(() => expect(document.querySelector('.wiki-link[data-wiki-target="Target Note"]')).toBeTruthy());
+  expect(document.querySelectorAll('.wiki-link-bracket').length).toBeGreaterThanOrEqual(2);
+  const linkEl = document.querySelector('.wiki-link[data-wiki-target="Target Note"]');
+  await fireEvent.mouseDown(linkEl);
+  await fireEvent.click(linkEl);
+  expect(document.querySelectorAll('.wiki-link-bracket').length).toBeGreaterThanOrEqual(2);
+});

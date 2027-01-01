@@ -14,6 +14,8 @@
   export let highlight = false;
   export let compact = false;
   export let draggable = true;
+  export let selectable = false;
+  export let selected = false;
 
   const dispatch = createEventDispatcher();
 
@@ -103,8 +105,8 @@
     ? `--note-accent: ${accent}; --note-tint: color-mix(in srgb, ${accent} 11%, transparent); --note-glow: color-mix(in srgb, ${accent} 16%, transparent);`
     : `--note-accent: ${accent};`;
   $: cardClass = compact
-    ? 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 py-3 text-left [box-shadow:var(--monos-card-shadow)] transition'
-    : 'note-card group relative flex h-52 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay';
+    ? `note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border ${selected ? 'border-[var(--monos-cta)] ring-2 ring-[var(--monos-cta)]' : 'border-[var(--monos-card-border)]'} bg-[var(--monos-card-bg)] px-3 py-3 text-left [box-shadow:var(--monos-card-shadow)] transition`
+    : `note-card group relative flex h-52 w-full flex-col overflow-hidden rounded-ui border ${selected ? 'border-[var(--monos-cta)] ring-2 ring-[var(--monos-cta)]' : 'border-[var(--monos-card-border)]'} bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay`;
 </script>
 
 <div
@@ -120,12 +122,27 @@
   class={cardClass}
   style={cardStyle}
   {draggable}
-  on:click={() => dispatch('open', note)}
+  on:click={(event) => {
+    if (selectable || event.shiftKey || event.metaKey || event.ctrlKey) {
+      if (selectable || event.shiftKey) {
+        dispatch('toggleSelect', { note, event });
+        return;
+      }
+    }
+    dispatch('open', note);
+  }}
   on:contextmenu={handleContextMenu}
   on:dragstart={(event) => dispatch('dragStart', { note, event })}
   on:dragover={(event) => { event.preventDefault(); dispatch('dragOver', { note, event }); }}
   on:drop={(event) => dispatch('drop', { note, event })}
 >
+  {#if selectable}
+    <span
+      data-testid="card-select-check"
+      aria-hidden="true"
+      class="absolute right-2 top-2 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full border text-xs font-bold {selected ? 'border-[var(--monos-cta)] bg-[var(--monos-cta)] text-[var(--monos-cta-ink)]' : 'border-[var(--border-subtle)] bg-[var(--bg-primary)] text-transparent'}"
+    >✓</span>
+  {/if}
   {#if hasCustomColor}
     <span class="pointer-events-none absolute inset-0 bg-[var(--note-tint)] opacity-75 transition group-hover:opacity-100"></span>
     <span class="pointer-events-none absolute inset-0" style="background: radial-gradient(circle at 100% 0%, var(--note-glow), transparent 62%);"></span>
@@ -145,6 +162,15 @@
       {visibleName}
     {/if}
   </span>
+  {#if note?.matchKind === 'semantic'}
+    <span data-testid="card-semantic-badge" class="relative mt-1 inline-flex w-fit shrink-0 items-center rounded-ui bg-[color-mix(in_srgb,var(--yellow)_16%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--yellow-text)]">
+      {$localizedText.searchResults.heading === 'Search results' ? 'Semantic match' : 'По смыслу'}
+    </span>
+  {:else if note?.matchKind === 'e2ee'}
+    <span data-testid="card-e2ee-badge" class="relative mt-1 inline-flex w-fit shrink-0 items-center rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_14%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
+      E2EE
+    </span>
+  {/if}
   {#if pathLabel}
     <!-- The folder in the words it has: nine cards of CAPS WITH TRACKING above the excerpt all shout at once, and a
          card is a dense list where the loudest thing should be the title. A status mark stays a mark. -->

@@ -144,3 +144,13 @@ test('runSearch отменяет предыдущий запрос при сме
   await firstPromise;
   assert.deepEqual(get(searchResults).map((note) => note.path), ['beta.md']);
 });
+
+test('fetchSearchPage передаёт mode=semantic когда режим отличается от hybrid', async () => {
+  let request;
+  globalThis.fetch = async (_url, init) => {
+    request = JSON.parse(init.body);
+    return jsonResponse(200, page([{ id: '1', path: 'a.md', matchKind: 'semantic' }]));
+  };
+  await fetchSearchPage('meeting', { mode: 'semantic' });
+  assert.deepEqual(request, { query: 'meeting', limit: 50, offset: 0, mode: 'semantic' });
+});

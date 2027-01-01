@@ -32,6 +32,7 @@
   let trashedPath = '';
   let restoring = false;
   let titleInput;
+  let didFocus = false;
   $: if (titleInput) {
     titleInput.onkeydown = (event) => {
       if (event.key === 'Enter' && !blockedName) submitCreateNote();
@@ -41,13 +42,21 @@
         onClose();
       }
     };
-    // preventScroll: on a short screen focusing the field scrolled the dialog past its title and close button.
-    if (open) titleInput.focus({ preventScroll: true });
+    // Focus after Portal attaches the node to document.body (appendChild blurs focused descendants).
+    if (open && !didFocus) {
+      didFocus = true;
+      queueMicrotask(() => {
+        if (open && titleInput?.isConnected && document.activeElement !== titleInput) {
+          titleInput.focus({ preventScroll: true });
+        }
+      });
+    }
   }
 
   $: if (open) {
     newNoteCategory = category;
   } else {
+    didFocus = false;
     newNoteTitle = '';
     newNoteCategory = '';
     isCreating = false;

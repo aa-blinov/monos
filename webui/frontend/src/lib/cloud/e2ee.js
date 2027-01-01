@@ -13,12 +13,187 @@ const MAX_PBKDF2_ITERATIONS = 2_000_000;
 const FM_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 let activeMasterKey = null; // { passphrase: string, fingerprint: string }
+let decryptedBlobUrls = new Set();
 
 export const e2eeSession = writable({
   unlocked: false,
   autoEncrypt: false,
   fingerprint: '',
 });
+
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateRecoveryKey() {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(24));
+  let raw = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    raw += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+  }
+  return (raw.match(/.{1,4}/g) || [raw]).join('-');
+}
+
+function normalizeSecret(secret) {
+  return String(secret || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+async function wrapDataKey(masterKeyBytes, secret) {
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const kek = await deriveE2eeKey(secret, salt, PBKDF2_ITERATIONS);
+  const ct = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, kek, masterKeyBytes);
+  return {
+    v: 1,
+    iter: PBKDF2_ITERATIONS,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ct: bytesToBase64(ct),
+  };
+}
+
+async function unwrapDataKey(wrapped, secret) {
+  const iter = Number(wrapped?.iter || PBKDF2_ITERATIONS);
+  const salt = base64ToBytes(wrapped.salt);
+  const iv = base64ToBytes(wrapped.iv);
+  const ct = base64ToBytes(wrapped.ct);
+  const kek = await deriveE2eeKey(secret, salt, iter);
+  try {
+    return new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, kek, ct));
+  } catch {
+    const err = new Error('wrong_passphrase');
+    err.code = 'wrong_passphrase';
+    throw err;
+  }
+}
+
+export async function createE2eeKeyring(masterSecret, recoveryHint = '') {
+  if (!masterSecret) throw new Error('passphrase_required');
+  const recoveryKey = generateRecoveryKey();
+  const dataKeyBytes = new TextEncoder().encode(String(masterSecret));
+  const wrappedByPassphrase = await wrapDataKey(dataKeyBytes, masterSecret);
+  const wrappedByRecovery = await wrapDataKey(dataKeyBytes, normalizeSecret(recoveryKey));
+  return {
+    recoveryKey,
+    keyring: {
+      version: 1,
+      wrappedByPassphrase,
+      wrappedByRecovery,
+      recoveryHint: String(recoveryHint || '').slice(0, 120),
+    },
+  };
+}
+
+export async function unlockE2eeWithKeyring(keyring, passphrase) {
+  const dataKeyBytes = await unwrapDataKey(keyring.wrappedByPassphrase, passphrase);
+  return new TextDecoder().decode(dataKeyBytes);
+}
+
+export async function recoverE2eeWithRecoveryKey(keyring, recoveryKey, newPassphrase) {
+  if (!newPassphrase) throw new Error('passphrase_required');
+  const dataKeyBytes = await unwrapDataKey(keyring.wrappedByRecovery, normalizeSecret(recoveryKey));
+  const wrappedByPassphrase = await wrapDataKey(dataKeyBytes, newPassphrase);
+  return {
+    secret: new TextDecoder().decode(dataKeyBytes),
+    keyring: {
+      ...keyring,
+      wrappedByPassphrase,
+    },
+  };
+}
+
+export async function rotateE2eePassphrase(keyring, currentPassphrase, newPassphrase) {
+  if (!newPassphrase) throw new Error('passphrase_required');
+  const dataKeyBytes = await unwrapDataKey(keyring.wrappedByPassphrase, currentPassphrase);
+  const wrappedByPassphrase = await wrapDataKey(dataKeyBytes, newPassphrase);
+  return {
+    secret: new TextDecoder().decode(dataKeyBytes),
+    keyring: {
+      ...keyring,
+      wrappedByPassphrase,
+    },
+  };
+}
+
+export async function reencryptAllE2eeNotes({ adapter, oldPassphrase, newPassphrase, onProgress } = {}) {
+  if (!adapter || !oldPassphrase || !newPassphrase) throw new Error('invalid_args');
+  const listed = await adapter.listNotes({ limit: 100 });
+  const targets = (listed?.notes || []).filter((n) => n?.locked || n?.e2ee);
+  let reencrypted = 0;
+  let skipped = 0;
+  for (let i = 0; i < targets.length; i += 1) {
+    const item = targets[i];
+    if (typeof onProgress === 'function') onProgress({ done: i, total: targets.length });
+    const detail = await adapter.readNote({ id: item.id, path: item.path });
+    const raw = detail?.ciphertext || detail?.content || '';
+    if (!isClientE2eeNote(raw)) {
+      skipped += 1;
+      continue;
+    }
+    const plain = await decryptE2eeNote(raw, oldPassphrase);
+    const resealed = await encryptE2eeNote(plain, newPassphrase);
+    await adapter.cloudPut(`/api/cloud/notes/${encodeURIComponent(item.id)}/e2ee-content`, {
+      content: resealed,
+      baseVersion: detail.version,
+    });
+    reencrypted += 1;
+  }
+  if (typeof onProgress === 'function') onProgress({ done: targets.length, total: targets.length });
+  return { reencrypted, skipped, total: targets.length };
+}
+
+export function isE2eeAttachmentPath(filePath) {
+  return String(filePath || '').toLowerCase().endsWith('.e2ee');
+}
+
+export async function encryptE2eeAttachment(bytes, passphrase, { mime = 'application/octet-stream', name = 'file' } = {}) {
+  if (!passphrase) throw new Error('passphrase_required');
+  const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveE2eeKey(passphrase, salt, PBKDF2_ITERATIONS);
+  const headerJson = new TextEncoder().encode(JSON.stringify({ v: 1, iter: PBKDF2_ITERATIONS, mime, name }));
+  const payload = new Uint8Array(raw.length);
+  payload.set(raw);
+  const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload));
+  const total = new Uint8Array(4 + headerJson.length + 16 + 12 + ct.length);
+  const view = new DataView(total.buffer);
+  view.setUint32(0, headerJson.length, false);
+  let off = 4;
+  total.set(headerJson, off); off += headerJson.length;
+  total.set(salt, off); off += 16;
+  total.set(iv, off); off += 12;
+  total.set(ct, off);
+  return total;
+}
+
+export async function decryptE2eeAttachment(buffer, passphrase) {
+  if (!passphrase) throw new Error('passphrase_required');
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.length < 32) throw new Error('lock_damaged');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const headerLen = view.getUint32(0, false);
+  if (headerLen <= 0 || headerLen > 4096 || 4 + headerLen + 28 >= bytes.length) throw new Error('lock_damaged');
+  let header;
+  try {
+    header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + headerLen)));
+  } catch {
+    throw new Error('lock_damaged');
+  }
+  const saltStart = 4 + headerLen;
+  const ivStart = saltStart + 16;
+  const ctStart = ivStart + 12;
+  const key = await deriveE2eeKey(passphrase, bytes.subarray(saltStart, ivStart), Number(header.iter || PBKDF2_ITERATIONS));
+  const plain = new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(ivStart, ctStart) }, key, bytes.subarray(ctStart)));
+  return {
+    bytes: plain,
+    mime: header.mime || 'application/octet-stream',
+    name: header.name || 'file',
+  };
+}
+
+export function registerDecryptedBlobUrl(url) {
+  if (url) decryptedBlobUrls.add(url);
+  return url;
+}
 
 function bytesToBase64(bytes) {
   let bin = '';
@@ -156,5 +331,9 @@ export function getActiveE2eePassphrase() {
 
 export function lockE2eeSession() {
   activeMasterKey = null;
+  for (const url of decryptedBlobUrls) {
+    try { globalThis.URL?.revokeObjectURL?.(url); } catch { /* ignore */ }
+  }
+  decryptedBlobUrls = new Set();
   e2eeSession.set({ unlocked: false, autoEncrypt: false, fingerprint: '' });
 }

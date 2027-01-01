@@ -1,8 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, Menu, dialog, ipcMain, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, dialog, globalShortcut, ipcMain, screen, session, shell } = require('electron');
 const { APP_NAME, buildMenuTemplate, buildDockTemplate, buildContextMenuTemplate } = require('./menu.cjs');
+const { registerQuickCaptureShortcut, createQuickCaptureController } = require('./quick-capture.cjs');
 const {
   MIN_WIDTH, MIN_HEIGHT, DEFAULT_WIDTH, DEFAULT_HEIGHT,
   readWindowState, writeWindowState, boundsOnScreen, clampBoundsToDisplays,
@@ -28,6 +29,19 @@ let quitFlushed = false;
 let cloudUrl = DEFAULT_CLOUD_URL;
 let switchingUrl = false;
 let appOrigin = '';
+const quickCapture = createQuickCaptureController({
+  BrowserWindow,
+  Notification,
+  session,
+  appOriginGetter: () => appOrigin || cloudUrl,
+  localeGetter: () => menuLocale,
+  isMainWindowFocused: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()),
+  onNoteCreated: () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.executeJavaScript('window.dispatchEvent(new Event("focus"));', true).catch(() => {});
+    }
+  },
+});
 const offlinePageUrl = pathToFileURL(path.join(__dirname, 'cloud-offline.html')).href;
 let menuLocale = 'en';
 const pendingMenuCommands = [];
@@ -67,6 +81,10 @@ function applyApplicationMenu() {
 }
 
 function sendMenuCommand(command, payload) {
+  if (command === 'quick-capture') {
+    quickCapture.toggle();
+    return;
+  }
   if (command === 'print') {
     if (mainWindow && !mainWindow.isDestroyed()) void printCurrentNote();
     return;
@@ -397,12 +415,28 @@ function boot() {
     configureApplicationMenu();
     configureSessionPermissions();
     createWindow(cloudUrl);
+    registerQuickCaptureShortcut(globalShortcut, () => quickCapture.toggle());
   } catch (error) {
     console.error(error);
     dialog.showErrorBox(menuLocale === 'ru' ? 'Monos не запустился' : 'Monos failed to start', error?.message || String(error));
     app.quit();
   }
 }
+
+ipcMain.handle('quick-capture:meta', (event) => {
+  if (!quickCapture.isSenderAllowed(event)) return { locale: 'en' };
+  return { locale: menuLocale };
+});
+
+ipcMain.handle('quick-capture:submit', (event, payload) => {
+  if (!quickCapture.isSenderAllowed(event)) return { ok: false, error: 'forbidden' };
+  return quickCapture.submit(payload);
+});
+
+ipcMain.on('quick-capture:close', (event) => {
+  if (!quickCapture.isSenderAllowed(event)) return;
+  quickCapture.close();
+});
 
 ipcMain.on('menu:locale', (event, locale) => {
   if (!trustedSender(event)) return;
@@ -470,6 +504,11 @@ app.on('before-quit', (event) => {
     quitFlushed = true;
     app.quit();
   });
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  quickCapture.destroy();
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

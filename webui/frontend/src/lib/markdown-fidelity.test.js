@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeInline } from './markdown-fidelity.js';
+import { escapeInline, serializeImage } from './markdown-fidelity.js';
 
 test('brackets, tildes and angle brackets stay as written when nothing reads them as syntax', () => {
   assert.equal(escapeInline('Text[^1] and [[Wiki]] and Array[0]'), 'Text[^1] and [[Wiki]] and Array[0]');
@@ -36,4 +36,22 @@ test('the start of a line is guarded against lists, headings, quotes and task ma
 test('a pipe in a table cell is escaped, and only there', () => {
   assert.equal(escapeInline('x | y', { inTable: true }), 'x \\| y');
   assert.equal(escapeInline('x | y'), 'x | y');
+});
+
+test('serializeImage emits Obsidian pipe width only when explicitly set', () => {
+  const writeState = () => {
+    const buf = { out: '', write(s) { this.out += s; }, esc(s) { return s; }, quote(s) { return `"${s}"`; } };
+    return buf;
+  };
+  const s1 = writeState();
+  serializeImage(s1, { attrs: { src: '_attachments/pic.png', wiki: true, width: null, alt: '' } });
+  assert.equal(s1.out, '![[pic.png]]');
+
+  const s2 = writeState();
+  serializeImage(s2, { attrs: { src: '_attachments/pic.png', wiki: true, width: '50%', alt: '' } });
+  assert.equal(s2.out, '![[pic.png|50%]]');
+
+  const s3 = writeState();
+  serializeImage(s3, { attrs: { src: 'https://example.com/a.png', wiki: false, width: '420', alt: 'Diagram' } });
+  assert.equal(s3.out, '![Diagram|420](https://example.com/a.png)');
 });

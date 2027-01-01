@@ -12,6 +12,8 @@
   export let invalid = false;
   /** Stored ISO date ('' when none), for the quick-day pressed states. */
   export let date = '';
+  /** Recurrence rule ('daily' | 'weekdays' | 'weekly' | 'biweekly' | 'monthly' | 'yearly' | ''). */
+  export let repeat = '';
   /** 'overdue' | 'today' | 'tomorrow' | ... as computed by the editor, colours the label chip. */
   export let status = 'none';
   /** The human due label ("today", "in 3 days") shown beside the field. */
@@ -51,6 +53,15 @@
     const baseDate = parsedDue.date || isoDayFromToday(0);
     dispatch('pick', combineDueValue(baseDate, nextTime));
   }
+  const REPEAT_OPTIONS = [
+    { value: '', ru: 'Нет', en: 'None' },
+    { value: 'daily', ru: 'Каждый день', en: 'Daily' },
+    { value: 'weekdays', ru: 'По будням', en: 'Weekdays' },
+    { value: 'weekly', ru: 'Раз в неделю', en: 'Weekly' },
+    { value: 'biweekly', ru: 'Раз в 2 нед.', en: 'Biweekly' },
+    { value: 'monthly', ru: 'Раз в месяц', en: 'Monthly' },
+    { value: 'yearly', ru: 'Раз в год', en: 'Yearly' },
+  ];
 </script>
 
 <div use:focusAction role="dialog" aria-label={$localizedText.editor.propertyDue} data-testid="property-panel" data-panel="due" class="{panelClass} sm:left-auto sm:right-0">
@@ -138,6 +149,20 @@
         class="h-7 w-28 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none max-sm:h-11"
         on:change={(event) => pickTime(event.currentTarget.value)}
       />
+    </div>
+    <div class="mt-2 flex items-center justify-between gap-2">
+      <span class="text-xs text-[var(--text-tertiary)]">{$locale === 'ru' ? 'Повтор' : 'Repeat'}</span>
+      <select
+        data-testid="due-repeat"
+        value={repeat || ''}
+        aria-label={$locale === 'ru' ? 'Повторение срока' : 'Repeat rule'}
+        class="h-7 w-32 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-xs text-[var(--text-primary)] outline-none max-sm:h-11"
+        on:change={(event) => dispatch('repeat', event.currentTarget.value)}
+      >
+        {#each REPEAT_OPTIONS as opt (opt.value)}
+          <option value={opt.value}>{$locale === 'ru' ? opt.ru : opt.en}</option>
+        {/each}
+      </select>
     </div>
   {:else}
     <div class="mt-1.5 flex justify-end border-t border-[var(--border-subtle)] pt-1.5">

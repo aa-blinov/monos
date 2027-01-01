@@ -560,3 +560,37 @@ test('NoteBoard на телефоне держит полный путь и фи
     boardTag.set('');
   }
 });
+
+test('NoteBoard поддерживает множественный выбор и массовые действия через bulk-tag', async () => {
+  const fetchMock = vi.fn(async (input) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url === '/api/cloud/notes/bulk-tag') return jsonResponse({ ok: true, count: 2 });
+    return jsonResponse({}, false);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+  render(NoteBoard, { notes });
+
+  await fireEvent.click(screen.getByTestId('board-select-toggle'));
+  const bar = screen.getByTestId('board-bulk-bar');
+  expect(bar.textContent).toContain('Selected: 0');
+
+  await fireEvent.click(screen.getByRole('button', { name: /Alpha/ }));
+  expect(bar.textContent).toContain('Selected: 1');
+
+  await fireEvent.click(within(bar).getByRole('button', { name: 'All' }));
+  expect(bar.textContent).toContain('Selected: 2');
+
+  await fireEvent.click(within(bar).getByRole('button', { name: 'Tag' }));
+  const input = within(bar).getByPlaceholderText('Tag name');
+  await fireEvent.input(input, { target: { value: 'focus' } });
+  await fireEvent.click(within(bar).getByRole('button', { name: 'Apply' }));
+
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+    '/api/cloud/notes/bulk-tag',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ ids: [UUID_ALPHA, UUID_BETA], paths: [], tag: 'focus', remove: false }),
+    }),
+  ));
+});

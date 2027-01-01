@@ -14,9 +14,10 @@
   import FilterSheet from './FilterSheet.svelte';
   import FolderCard from './FolderCard.svelte';
   import NoteCard from './NoteCard.svelte';
-  import { loadFileContent, setItemColorRequest } from '../lib/editor-api.js';
+  import { loadFileContent, bulkNoteActionRequest, bulkTagRequest, setItemColorRequest } from '../lib/editor-api.js';
+  import { createPullToRefreshController } from '../lib/pull-to-refresh.js';
   import { moveItemRequest } from '../lib/sidebar-api.js';
-  import { displayFolderName, localizedText } from '../lib/strings.js';
+  import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { boardBrowseFolders, boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
@@ -55,6 +56,77 @@
   const phoneViewport = createIsPhoneStore();
   let filterSheetOpen = false;
   let mobileTagQuery = '';
+  let selectMode = false;
+  let selectedKeys = new Set();
+  let bulkBusy = false;
+  let bulkMoveFolder = '';
+  let bulkTagInput = '';
+  let bulkMode = ''; // '' | 'move' | 'tag' | 'color' | 'delete'
+  let ptrDistance = 0;
+  let ptrReady = false;
+  let ptrRefreshing = false;
+
+  const ptr = createPullToRefreshController({
+    onRefresh: async () => {
+      ptrRefreshing = true;
+      try {
+        window?.MonosAndroid?.haptic?.('confirm');
+        await loadHomeRecentNotes({ queueIfBusy: true });
+      } finally {
+        ptrRefreshing = false;
+        ptrDistance = 0;
+        ptrReady = false;
+      }
+    },
+  });
+
+  function toggleCardSelect(note) {
+    const key = noteKey(note);
+    if (!key) return;
+    selectMode = true;
+    const next = new Set(selectedKeys);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    selectedKeys = next;
+  }
+
+  function clearSelection() {
+    selectMode = false;
+    selectedKeys = new Set();
+    bulkMode = '';
+    bulkMoveFolder = '';
+    bulkTagInput = '';
+  }
+
+  function selectAllVisible() {
+    selectedKeys = new Set(visibleNotes.map((n) => noteKey(n)).filter(Boolean));
+  }
+
+  function selectedIds() {
+    return visibleNotes.filter((n) => selectedKeys.has(noteKey(n)) && n.id).map((n) => n.id);
+  }
+
+  async function runBulkAction(action, extra = {}) {
+    const ids = selectedIds();
+    if (bulkBusy || ids.length === 0) return;
+    bulkBusy = true;
+    try {
+      if (action === 'tag') {
+        const tag = String(extra.tag || '').trim();
+        if (tag) await bulkTagRequest(visibleNotes.filter((n) => selectedKeys.has(noteKey(n))), tag);
+      } else {
+        await bulkNoteActionRequest(ids, { action, ...extra });
+      }
+      clearSelection();
+      invalidateBoardFolderCache();
+      await loadHomeRecentNotes({ queueIfBusy: true });
+      dispatch('treeChanged');
+    } catch {
+      // keep selection open so user can retry
+    } finally {
+      bulkBusy = false;
+    }
+  }
 
   let orderedNotes = [];
   let notesSignature = '';
@@ -230,6 +302,11 @@
   }
 
   function handleWindowKeydown(event) {
+    if (selectMode && event.key === 'Escape') {
+      event.stopPropagation();
+      clearSelection();
+      return;
+    }
     if (viewMenuOpen && event.key === 'Escape') {
       event.stopPropagation();
       viewMenuOpen = false;
@@ -841,6 +918,16 @@
   </div>
   <!-- Creation closes the single row. The folder recedes behind the single filled Note button. -->
   <div class="hidden shrink-0 items-center gap-2 sm:flex">
+    {#if visibleNotes.length > 0}
+      <Button
+        variant="quiet"
+        size="sm"
+        type="button"
+        data-testid="board-select-toggle"
+        class="h-9 shrink-0 items-center px-2.5 text-xs font-medium normal-case tracking-normal {selectMode ? 'ui-selected text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        on:click={() => { if (selectMode) clearSelection(); else selectMode = true; }}
+      >{selectMode ? ($locale === 'ru' ? 'Готово' : 'Done') : ($locale === 'ru' ? 'Выбрать' : 'Select')}</Button>
+    {/if}
     {#if caps.tree}
     <Button
       variant="quiet"
@@ -925,7 +1012,31 @@
   </nav>
 {/if}
 
-<div class="space-y-8" role="presentation" bind:clientWidth={boardWidth}>
+<div
+  class="space-y-8"
+  role="presentation"
+  bind:clientWidth={boardWidth}
+  on:touchstart={(e) => ptr.onTouchStart(e, e.currentTarget.closest('[data-board-scroll]'))}
+  on:touchmove={(e) => {
+    const st = ptr.onTouchMove(e, e.currentTarget.closest('[data-board-scroll]'));
+    ptrDistance = st.distance;
+    ptrReady = st.ready;
+  }}
+  on:touchend={() => void ptr.onTouchEnd()}
+>
+  {#if ptrDistance > 8 || ptrRefreshing}
+    <div
+      data-testid="board-ptr-indicator"
+      class="flex items-center justify-center overflow-hidden text-xs text-[var(--text-secondary)] transition-[height] duration-150"
+      style={`height: ${ptrRefreshing ? 36 : ptrDistance}px;`}
+    >
+      {ptrRefreshing
+        ? ($locale === 'ru' ? 'Обновляем…' : 'Refreshing…')
+        : ptrReady
+          ? ($locale === 'ru' ? 'Отпустите для обновления' : 'Release to refresh')
+          : ($locale === 'ru' ? 'Потяните вниз для обновления' : 'Pull down to refresh')}
+    </div>
+  {/if}
   {#if currentFolder && !showFolderTiles && visibleNotes.length === 0 && !query.trim() && !$homeRecentLoading && !$boardFolderSwitching}
     <div class="flex min-h-48 flex-col items-center justify-center gap-3 rounded-ui border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center" data-testid="board-folder-empty">
       <p class="font-serif text-lg font-bold tracking-tight text-[var(--text-primary)]">{$localizedText.app.board.emptyFolder}</p>
@@ -998,7 +1109,10 @@
             {query}
             {highlight}
             compact={mobile}
-            draggable={!highlight && caps.move}
+            selectable={selectMode}
+            selected={selectedKeys.has(noteKey(note))}
+            draggable={!selectMode && !highlight && caps.move}
+            on:toggleSelect={(event) => toggleCardSelect(event.detail.note)}
             on:dragStart={(event) => handleCardDragStart(event.detail.event, event.detail.note)}
             on:open={(event) => openFull(event.detail)}
             on:context={handleCardContext}
@@ -1010,6 +1124,57 @@
   {/if}
 </div>
 
+{#if selectMode}
+  <div
+    data-testid="board-bulk-bar"
+    class="fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 shadow-2xl"
+  >
+    <span class="text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+      {$locale === 'ru' ? `Выбрано: ${selectedKeys.size}` : `Selected: ${selectedKeys.size}`}
+    </span>
+    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" on:click={selectAllVisible}>
+      {$locale === 'ru' ? 'Все' : 'All'}
+    </Button>
+    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'move' ? '' : 'move'; }}>
+      {$locale === 'ru' ? 'В папку' : 'Move'}
+    </Button>
+    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'tag' ? '' : 'tag'; }}>
+      {$locale === 'ru' ? 'Тег' : 'Tag'}
+    </Button>
+    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'color' ? '' : 'color'; }}>
+      {$locale === 'ru' ? 'Цвет' : 'Color'}
+    </Button>
+    <Button variant="danger" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'delete' ? '' : 'delete'; }}>
+      {$locale === 'ru' ? 'В корзину' : 'Trash'}
+    </Button>
+    <Button variant="text" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" on:click={clearSelection}>
+      {$locale === 'ru' ? 'Отмена' : 'Cancel'}
+    </Button>
+    {#if bulkMode === 'delete'}
+      <div class="flex w-full items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5 text-xs">
+        <span class="text-[var(--text-secondary)]">{$locale === 'ru' ? `Переместить в корзину: ${selectedKeys.size}?` : `Move ${selectedKeys.size} note(s) to trash?`}</span>
+        <Button variant="danger" size="sm" disabled={bulkBusy} class="h-7 px-2.5 text-xs normal-case tracking-normal" on:click={() => void runBulkAction('delete')}>{$locale === 'ru' ? 'Подтвердить' : 'Confirm'}</Button>
+      </div>
+    {:else if bulkMode === 'move'}
+      <form class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('move', { targetFolder: bulkMoveFolder })}>
+        <input type="text" bind:value={bulkMoveFolder} placeholder={$locale === 'ru' ? 'Папка (пусто = корень)' : 'Folder (empty = root)'} class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
+        <Button variant="primary" size="sm" type="submit" disabled={bulkBusy} class="h-7 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Перенести' : 'Apply'}</Button>
+      </form>
+    {:else if bulkMode === 'tag'}
+      <form class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('tag', { tag: bulkTagInput })}>
+        <input type="text" bind:value={bulkTagInput} placeholder={$locale === 'ru' ? 'Имя тега' : 'Tag name'} class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
+        <Button variant="primary" size="sm" type="submit" disabled={bulkBusy || !bulkTagInput.trim()} class="h-7 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Добавить' : 'Apply'}</Button>
+      </form>
+    {:else if bulkMode === 'color'}
+      <div class="flex w-full flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5">
+        <button type="button" class="h-6 rounded-ui border border-[var(--border-subtle)] px-2 text-xs" on:click={() => void runBulkAction('color', { color: null })}>{$locale === 'ru' ? 'Без цвета' : 'None'}</button>
+        {#each colorOptions as opt (opt.value)}
+          <button type="button" class="h-6 w-6 rounded-full border border-[var(--border-subtle)]" style={`background:${opt.value}`} aria-label={opt.label || opt.value} on:click={() => void runBulkAction('color', { color: opt.value })}></button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/if}
 {#if folderContextMenu.show && folderContextMenu.folder}
   <div
     bind:this={folderContextMenuEl}

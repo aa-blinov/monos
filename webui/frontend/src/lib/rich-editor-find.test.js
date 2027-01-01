@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Schema } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { search } from 'prosemirror-search';
-import { findStateFromMatches, findStateOf, applyFindTermTo, stepFindIn, findPositionLabel, createFindPanelController } from './rich-editor-find.js';
+import { findStateFromMatches, findStateOf, applyFindTermTo, stepFindIn, replaceCurrentIn, replaceAllIn, replaceInPlainText, findPositionLabel, createFindPanelController } from './rich-editor-find.js';
 
 const schema = new Schema({
   nodes: {
@@ -109,4 +109,23 @@ test('контроллер панели поиска: подписка види�
   unsubscribe();
   ctl.open();
   assert.deepEqual(seen, [false, true, true, true, false]);
+});
+
+test('replaceCurrentIn, replaceAllIn и replaceInPlainText заменяют совпадения безопасно', () => {
+  const view = makeView('alpha beta Alpha alpha');
+  assert.deepEqual(replaceCurrentIn(view, 'alpha', 'ONE', true), { total: 1, at: 1 });
+  assert.equal(view.state.doc.textContent, 'ONE beta Alpha alpha');
+  replaceAllIn(view, 'alpha', 'X', false);
+  assert.equal(view.state.doc.textContent, 'ONE beta X X');
+
+  assert.deepEqual(replaceInPlainText('foo bar Foo', { term: 'foo', replace: 'baz', all: true, caseSensitive: false }), {
+    text: 'baz bar baz',
+    count: 2,
+    cursor: 0,
+  });
+  assert.deepEqual(replaceInPlainText('foo bar foo', { term: 'foo', replace: 'Z', all: false, caseSensitive: true, fromIndex: 4 }), {
+    text: 'foo bar Z',
+    count: 1,
+    cursor: 9,
+  });
 });

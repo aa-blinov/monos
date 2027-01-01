@@ -3,7 +3,15 @@
 // instance arrives as an argument (like rich-editor-clipboard), so the rules test against a plain
 // EditorState without a mounted editor. Panel open/close state and focus stay in the component.
 
-import { SearchQuery, setSearchState, getSearchState, findNext as searchNextMatch, findPrev as searchPrevMatch } from 'prosemirror-search';
+import {
+  SearchQuery,
+  setSearchState,
+  getSearchState,
+  findNext as searchNextMatch,
+  findPrev as searchPrevMatch,
+  replaceNext as searchReplaceNext,
+  replaceAll as searchReplaceAll,
+} from 'prosemirror-search';
 
 /**
  * Count and 1-based position of the match the selection sits on (0 when it sits on none).
@@ -25,11 +33,20 @@ export function findStateOf(view) {
   return findStateFromMatches(matches, view.state.selection);
 }
 
-/** Sets the search term (dispatching into the view) and returns the fresh state; null without a view. */
-export function applyFindTermTo(view, term) {
+/** Sets a full SearchQuery (term, replacement, caseSensitive) and returns fresh state. */
+export function applyFindQueryTo(view, { term = '', replace = '', caseSensitive = false } = {}) {
   if (!view) return null;
-  view.dispatch(setSearchState(view.state.tr, new SearchQuery({ search: term })));
+  view.dispatch(setSearchState(view.state.tr, new SearchQuery({
+    search: term,
+    replace,
+    caseSensitive: Boolean(caseSensitive),
+  })));
   return findStateOf(view);
+}
+
+/** Sets the search term (dispatching into the view) and returns the fresh state; null without a view. */
+export function applyFindTermTo(view, term, options = {}) {
+  return applyFindQueryTo(view, { term, replace: options.replace || '', caseSensitive: options.caseSensitive || false });
 }
 
 /** Steps to the next/previous match and returns the fresh state; null without a view or a term. */
@@ -37,6 +54,55 @@ export function stepFindIn(view, backwards, term) {
   if (!view || !term) return null;
   (backwards ? searchPrevMatch : searchNextMatch)(view.state, view.dispatch);
   return findStateOf(view);
+}
+
+/** Replaces the current match (or jumps to next) and returns updated match count. */
+export function replaceCurrentIn(view, term, replace = '', caseSensitive = false) {
+  if (!view || !term) return null;
+  const state = applyFindQueryTo(view, { term, replace, caseSensitive });
+  if (state && state.total > 0 && state.at === 0) {
+    searchNextMatch(view.state, view.dispatch);
+  }
+  searchReplaceNext(view.state, view.dispatch);
+  return findStateOf(view);
+}
+
+/** Replaces all occurrences in the ProseMirror view and returns updated match count. */
+export function replaceAllIn(view, term, replace = '', caseSensitive = false) {
+  if (!view || !term) return null;
+  applyFindQueryTo(view, { term, replace, caseSensitive });
+  searchReplaceAll(view.state, view.dispatch);
+  return findStateOf(view);
+}
+
+/** Pure plain-text replace helper for raw/split markdown surfaces. */
+export function replaceInPlainText(text, { term = '', replace = '', all = false, caseSensitive = false, fromIndex = 0 } = {}) {
+  const source = String(text ?? '');
+  const needle = String(term ?? '');
+  if (!needle) return { text: source, count: 0, cursor: fromIndex };
+  const flags = `${all ? 'g' : ''}${caseSensitive ? '' : 'i'}`;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(escaped, flags);
+  if (all) {
+    let count = 0;
+    const next = source.replace(re, () => { count += 1; return replace; });
+    return { text: next, count, cursor: fromIndex };
+  }
+  const tail = source.slice(Math.max(0, fromIndex));
+  let match = re.exec(tail);
+  let base = Math.max(0, fromIndex);
+  if (!match && fromIndex > 0) {
+    match = re.exec(source);
+    base = 0;
+  }
+  if (!match) return { text: source, count: 0, cursor: fromIndex };
+  const start = base + match.index;
+  const end = start + match[0].length;
+  return {
+    text: source.slice(0, start) + replace + source.slice(end),
+    count: 1,
+    cursor: start + replace.length,
+  };
 }
 
 /**

@@ -61,6 +61,28 @@ const adminCreateUserBody = z
     password: z.string(),
   })
   .strict();
+const mfaVerifyBody = z.object({ challengeToken: z.string(), code: z.string() }).strict();
+const mfaEnableBody = z.object({ setupToken: z.string(), code: z.string() }).strict();
+const mfaConfirmBody = z.object({ password: z.string(), code: z.string() }).strict();
+const passkeyRegVerifyBody = z.object({
+  challengeToken: z.string(),
+  name: z.string().max(80).optional(),
+  response: z.object({
+    clientDataJSON: z.string(),
+    attestationObject: z.string(),
+    transports: z.array(z.string()).max(8).optional(),
+  }),
+}).strict();
+const passkeyLoginOptionsBody = z.object({ email: z.string().optional() }).strict();
+const passkeyLoginVerifyBody = z.object({
+  challengeToken: z.string(),
+  response: z.object({
+    id: z.string(),
+    clientDataJSON: z.string(),
+    authenticatorData: z.string(),
+    signature: z.string(),
+  }),
+}).strict();
 
 function invalidRequestError() {
   return new CloudError(400, 'invalid_request', INVALID_REQUEST_DETAIL);
@@ -221,11 +243,180 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     limiter(),
     validateBody(loginBody, invalidCredentialsError),
     asyncRoute(async (req, res) => {
-      const { user, sessionToken, expiresAt } = await service.login({
+      const result = await service.login({
         ...req.body,
         userAgent: req.get('user-agent') || '',
       });
+      if (result.mfaRequired) {
+        res.status(200).json({
+          mfaRequired: true,
+          challengeToken: result.challengeToken,
+          methods: result.methods,
+        });
+        return;
+      }
       // Login returns its own fresh session; never create a second one here.
+      setSessionCookie(res, config, { sessionToken: result.sessionToken, expiresAt: result.expiresAt });
+      sendUser(res, 200, result.user);
+    }),
+  );
+
+  router.post(
+    '/mfa/verify',
+    origin,
+    limiter(),
+    validateBody(mfaVerifyBody),
+    asyncRoute(async (req, res) => {
+      const { user, sessionToken, expiresAt, usedRecovery } = await service.verifyMfaLogin({
+        challengeToken: req.body.challengeToken,
+        code: req.body.code,
+        userAgent: req.get('user-agent') || '',
+      });
+      setSessionCookie(res, config, { sessionToken, expiresAt });
+      assertPublicUserShape(user);
+      res.status(200).json({ user: publicUserDto(user), usedRecovery });
+    }),
+  );
+
+  router.get(
+    '/mfa/status',
+    session,
+    verified,
+    asyncRoute(async (req, res) => {
+      res.json(await service.getMfaStatus({ userId: req.auth.user.id }));
+    }),
+  );
+
+  router.post(
+    '/mfa/totp/setup',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      res.json(await service.setupTotp({ userId: req.auth.user.id }));
+    }),
+  );
+
+  router.post(
+    '/mfa/totp/enable',
+    session,
+    verified,
+    origin,
+    validateBody(mfaEnableBody),
+    asyncRoute(async (req, res) => {
+      res.json(await service.enableTotp({
+        userId: req.auth.user.id,
+        setupToken: req.body.setupToken,
+        code: req.body.code,
+      }));
+    }),
+  );
+
+  router.post(
+    '/mfa/totp/disable',
+    session,
+    verified,
+    origin,
+    validateBody(mfaConfirmBody),
+    asyncRoute(async (req, res) => {
+      res.json(await service.disableTotp({
+        userId: req.auth.user.id,
+        password: req.body.password,
+        code: req.body.code,
+      }));
+    }),
+  );
+
+  router.post(
+    '/mfa/recovery-codes/regenerate',
+    session,
+    verified,
+    origin,
+    validateBody(mfaConfirmBody),
+    asyncRoute(async (req, res) => {
+      res.json(await service.regenerateRecoveryCodes({
+        userId: req.auth.user.id,
+        password: req.body.password,
+        code: req.body.code,
+      }));
+    }),
+  );
+
+  router.get(
+    '/passkeys',
+    session,
+    verified,
+    asyncRoute(async (req, res) => {
+      res.json({ passkeys: await service.listPasskeys({ userId: req.auth.user.id }) });
+    }),
+  );
+
+  router.post(
+    '/passkeys/register/options',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      res.json(await service.beginPasskeyRegistration({
+        userId: req.auth.user.id,
+        requestOrigin: req.get('origin') || '',
+      }));
+    }),
+  );
+
+  router.post(
+    '/passkeys/register/verify',
+    session,
+    verified,
+    origin,
+    validateBody(passkeyRegVerifyBody),
+    asyncRoute(async (req, res) => {
+      const passkey = await service.finishPasskeyRegistration({
+        userId: req.auth.user.id,
+        challengeToken: req.body.challengeToken,
+        name: req.body.name || 'Passkey',
+        response: req.body.response,
+      });
+      res.status(201).json({ passkey });
+    }),
+  );
+
+  router.delete(
+    '/passkeys/:id',
+    session,
+    verified,
+    origin,
+    asyncRoute(async (req, res) => {
+      const deleted = await service.deletePasskey({ userId: req.auth.user.id, id: req.params.id });
+      if (!deleted) throw new CloudError(404, 'not_found', 'Passkey not found');
+      res.json({ deleted: true });
+    }),
+  );
+
+  router.post(
+    '/passkeys/login/options',
+    origin,
+    limiter(),
+    validateBody(passkeyLoginOptionsBody),
+    asyncRoute(async (req, res) => {
+      res.json(await service.beginPasskeyLogin({
+        email: req.body.email || '',
+        requestOrigin: req.get('origin') || '',
+      }));
+    }),
+  );
+
+  router.post(
+    '/passkeys/login/verify',
+    origin,
+    limiter(),
+    validateBody(passkeyLoginVerifyBody),
+    asyncRoute(async (req, res) => {
+      const { user, sessionToken, expiresAt } = await service.finishPasskeyLogin({
+        challengeToken: req.body.challengeToken,
+        response: req.body.response,
+        userAgent: req.get('user-agent') || '',
+      });
       setSessionCookie(res, config, { sessionToken, expiresAt });
       sendUser(res, 200, user);
     }),

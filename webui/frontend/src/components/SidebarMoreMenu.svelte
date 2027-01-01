@@ -14,7 +14,7 @@
    */
   import { createEventDispatcher } from 'svelte';
   import { Icon } from '../lib/tree-icons.js';
-  import { localizedText } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
   import { SidebarItem } from '@monos/ui';
 
   export let mobile = false;
@@ -51,6 +51,7 @@
     showTasksLink
       ? { value: 'openTasks', label: $localizedText.sidebar.tasks, icon: Icon.CheckSquare, testid: 'open-tasks' }
       : null,
+    { value: 'openCalendar', label: $locale === 'ru' ? 'Календарь' : 'Calendar', icon: Icon.Calendar, testid: 'open-calendar' },
     showSharedLink
       ? { value: 'openShared', label: $localizedText.sidebar.shared, icon: Icon.Users, testid: 'open-shared' }
       : null,
