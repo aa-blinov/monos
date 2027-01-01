@@ -332,15 +332,17 @@ export function createTreeQueryService(ctx) {
     async setFolderIcon({ userId, itemPath, icon, color }) {
       const clean = stripNotesPrefix(itemPath);
       const vaultId = await ensureVaultId(userId);
+      const cleanIcon = icon === undefined ? undefined : (typeof icon === 'string' ? (icon.replace(/[\u0000-\u001F\u007F]/g, '').trim() || null) : icon);
+      const cleanColor = color === undefined ? undefined : (typeof color === 'string' ? (color.replace(/[\u0000-\u001F\u007F]/g, '').trim() || null) : color);
       if (clean.endsWith('.md')) {
         const note = await repo.findNoteByPath({ vaultId, path: clean });
         if (!note) throw noteNotFound();
-        if (color !== undefined) await repo.setNoteColor({ vaultId, noteId: note.id, color });
+        if (cleanColor !== undefined) await repo.setNoteColor({ vaultId, noteId: note.id, color: cleanColor });
         publishChange(userId, { kind: 'note_color', noteId: note.id, path: displayPathOf(clean) });
-        return { path: displayPathOf(clean), icon: icon || null, color: color || null };
+        return { path: displayPathOf(clean), icon: cleanIcon || null, color: cleanColor || null };
       }
       if (clean) validatePortableFolderPath(clean);
-      const cfg = await repo.setFolderConfig({ vaultId, path: clean, icon, color });
+      const cfg = await repo.setFolderConfig({ vaultId, path: clean, icon: cleanIcon, color: cleanColor });
       publishChange(userId, { kind: 'folder_updated', path: displayPathOf(clean) });
       return { path: displayPathOf(clean), ...cfg };
     },

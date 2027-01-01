@@ -334,3 +334,38 @@ test('FileTree: мобильная кнопка действий открыва�
     }),
   );
 });
+
+test('FileTree рендерит Lucide иконку раздела со stroke-width="1.7"', () => {
+  const { container } = render(FileTree, {
+    props: {
+      node: {
+        path: 'notes/Projects',
+        name: 'Projects',
+        is_dir: true,
+        icon: 'rocket',
+        color: '#d14b3e',
+        children: [],
+      },
+    },
+  });
+
+  const rocket = container.querySelector('svg.lucide-rocket');
+  expect(rocket).toBeTruthy();
+  expect(rocket.getAttribute('stroke-width')).toBe('1.7');
+});
+
+test('FileTree рендерит одиночный и ZWJ эмодзи для раздела', () => {
+  render(FileTree, {
+    props: {
+      node: {
+        path: 'notes/Personal',
+        name: 'Personal',
+        is_dir: true,
+        icon: '👨‍💻',
+        children: [],
+      },
+    },
+  });
+
+  expect(screen.getByTestId('tree-node-emoji').textContent).toBe('👨‍💻');
+});

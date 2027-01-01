@@ -3,21 +3,12 @@
   import { Button, IconButton, SidebarItem } from '@monos/ui';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { longPress } from '../lib/mobile-gestures.js';
-  import { Icon } from '../lib/tree-icons.js';
+  import { Icon, pickerIconMap } from '../lib/tree-icons.js';
+  import { isEmojiIcon } from '../lib/icons.js';
   import { NOTE_LINK_DRAG_TYPE, noteLinkPayload } from '../lib/drag-payload.js';
   import { writeNoteDragPayload, readNoteDragPayload } from '../lib/drag-payload.js';
 
   const dispatch = createEventDispatcher();
-
-  const iconMap = {
-    "folder": Icon.Folder, "folder-open": Icon.FolderOpen, "graduation-cap": Icon.GraduationCap,
-    "archive": Icon.Archive, "beaker": Icon.Beaker, "book-open": Icon.BookOpen,
-    "briefcase": Icon.Briefcase, "building": Icon.Building, "calendar": Icon.Calendar,
-    "chart-bar": Icon.BarChart, "clipboard": Icon.Clipboard, "code": Icon.Code,
-    "file-text": Icon.FileText, "globe": Icon.Globe, "heart": Icon.Heart,
-    "home": Icon.Home, "inbox": Icon.Inbox, "lightbulb": Icon.Lightbulb,
-    "map": Icon.Map, "puzzle": Icon.Puzzle, "rocket": Icon.Rocket, "tag": Icon.Tag, "star": Icon.Star
-  };
 
   export let node;
   export let expanded = false;
@@ -163,7 +154,7 @@
 
 <div class="group text-sm {cloudScale ? '' : 'lg:text-xs'}">
   <div
-    class="touch-row flex min-w-0 items-center gap-0.5"
+    class="touch-row group/row flex min-w-0 items-center gap-0.5"
     role="presentation"
     use:longPress={{ enabled: true, onLongPress: handleLongPress }}
   >
@@ -190,15 +181,19 @@
         <span class="flex h-4 w-4 items-center justify-center" style="color: {node.color || ''}">
           <Icon.ChevronRight class="{cloudScale ? 'h-3.5 w-3.5' : 'h-3 w-3'} transition-transform duration-200 {isExpanded ? 'rotate-90' : ''}" strokeWidth="1.7" aria-hidden="true" />
         </span>
-        {#if node.icon && iconMap[node.icon]}
+        {#if isEmojiIcon(node.icon)}
+          <span class="monos-emoji flex h-4 w-4 items-center justify-center text-sm leading-none" aria-hidden="true" data-testid="tree-node-emoji">{node.icon}</span>
+        {:else if node.icon && pickerIconMap[node.icon]}
           <span class="flex h-4 w-4 items-center justify-center" style="color: {node.color || ''}">
-            <svelte:component this={iconMap[node.icon]} size={cloudScale ? '16' : '14'} />
+            <svelte:component this={pickerIconMap[node.icon]} size={cloudScale ? '16' : '14'} strokeWidth="1.7" aria-hidden="true" />
           </span>
         {/if}
       {:else}
-        {#if node.icon && iconMap[node.icon]}
+        {#if isEmojiIcon(node.icon)}
+          <span class="monos-emoji flex h-4 w-4 items-center justify-center text-sm leading-none" aria-hidden="true" data-testid="tree-node-emoji">{node.icon}</span>
+        {:else if node.icon && pickerIconMap[node.icon]}
           <span class="flex h-4 w-4 items-center justify-center" style="color: {node.color || ''}">
-            <svelte:component this={iconMap[node.icon]} size={cloudScale ? '16' : '14'} />
+            <svelte:component this={pickerIconMap[node.icon]} size={cloudScale ? '16' : '14'} strokeWidth="1.7" aria-hidden="true" />
           </span>
         {:else}
           <Icon.FileText class="{cloudScale ? 'h-4 w-4' : 'h-3 w-3'} shrink-0 opacity-45" strokeWidth="1.7" aria-hidden="true" />
@@ -227,7 +222,7 @@
     data-testid="tree-row-actions"
     label={$localizedText.sidebar.context.actionsFor(fileName)}
     tooltipText=""
-    class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] lg:hidden"
+    class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] lg:h-7 lg:w-0 lg:overflow-hidden lg:opacity-0 lg:pointer-events-none lg:group-hover/row:w-7 lg:group-hover/row:opacity-100 lg:group-hover/row:pointer-events-auto lg:focus-visible:w-7 lg:focus-visible:opacity-100 lg:focus-visible:pointer-events-auto"
     on:click={openRowActions}
   >
     <Icon.MoreHorizontal size="16" strokeWidth="1.7" aria-hidden="true" />

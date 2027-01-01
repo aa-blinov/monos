@@ -53,8 +53,8 @@ syncedWithStorage('locale', locale, () => {
   return isSupportedLocale(saved) ? saved : defaultLocale;
 });
 
-const EN_COLOR_SLOTS = ['Stone', 'Gray', 'Red', 'Orange', 'Yellow', 'Green', 'Aqua', 'Blue', 'Deep blue', 'Purple'];
-const RU_COLOR_SLOTS = ['Камень', 'Серый', 'Красный', 'Оранжевый', 'Жёлтый', 'Зелёный', 'Аква', 'Голубой', 'Синий', 'Фиолетовый'];
+const EN_COLOR_SLOTS = ['Stone', 'Gray', 'Red', 'Orange', 'Yellow', 'Olive', 'Green', 'Aqua', 'Teal', 'Sky', 'Blue', 'Indigo', 'Purple', 'Plum', 'Rose'];
+const RU_COLOR_SLOTS = ['Камень', 'Серый', 'Красный', 'Оранжевый', 'Жёлтый', 'Оливковый', 'Зелёный', 'Аква', 'Бирюзовый', 'Голубой', 'Синий', 'Индиго', 'Фиолетовый', 'Сливовый', 'Розовый'];
 
 function buildPaletteColorNames(slots, legacyMap) {
   const names = { ...legacyMap };
@@ -77,6 +77,12 @@ const enColorNames = buildPaletteColorNames(EN_COLOR_SLOTS, {
   '#83a598': 'Blue',
   '#458588': 'Deep blue',
   '#d3869b': 'Purple',
+  '#a89d8e': 'Stone',
+  '#8c8071': 'Gray',
+  '#d9722c': 'Orange',
+  '#d4a332': 'Yellow',
+  '#7d9434': 'Olive',
+  '#355f7d': 'Blue',
 });
 
 const ruColorNames = buildPaletteColorNames(RU_COLOR_SLOTS, {
@@ -90,6 +96,12 @@ const ruColorNames = buildPaletteColorNames(RU_COLOR_SLOTS, {
   '#83a598': 'Голубой',
   '#458588': 'Синий',
   '#d3869b': 'Фиолетовый',
+  '#a89d8e': 'Камень',
+  '#8c8071': 'Серый',
+  '#d9722c': 'Оранжевый',
+  '#d4a332': 'Жёлтый',
+  '#7d9434': 'Оливковый',
+  '#355f7d': 'Синий',
 });
 
 const enText = {
@@ -885,6 +897,13 @@ const enText = {
       cancel: 'Cancel',
       iconColor: 'Icon & Color',
       color: 'Color',
+      defaultColor: 'Default color',
+      iconsTab: 'Icons',
+      emojiTab: 'Emoji',
+      customEmojiPlaceholder: 'Paste any emoji',
+      customEmojiHint: 'Enter one emoji from your keyboard',
+      apply: 'Apply',
+      reset: 'Reset',
       none: 'None',
       newSection: 'New Section',
       root: 'Root',
@@ -2598,6 +2617,13 @@ const ruText = {
       cancel: 'Отмена',
       iconColor: 'Иконка и цвет',
       color: 'Цвет',
+      defaultColor: 'Без цвета',
+      iconsTab: 'Иконки',
+      emojiTab: 'Эмодзи',
+      customEmojiPlaceholder: 'Вставьте любой эмодзи',
+      customEmojiHint: 'Введите один эмодзи с клавиатуры',
+      apply: 'Применить',
+      reset: 'Сбросить',
       none: 'Нет',
       newSection: 'Новый раздел',
       root: 'Корень',

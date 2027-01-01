@@ -29,7 +29,7 @@
       on:click={() => dispatch('pick', '')}
     >{$localizedText.editor.noColor}</Button>
   </div>
-  <div class="flex flex-wrap items-center gap-1.5">
+  <div class="grid grid-cols-5 gap-1.5">
     {#each options as color}
       <IconButton
         bare

@@ -73,6 +73,24 @@ test('full parity lifecycle: folders, tree cursor, rename+relink, metadata, prop
   const icon = await f.req('POST', '/folders/icon', { headers: a.headers, body: { path: 'notes/Work', icon: 'folder', color: 'blue' } });
   assert.equal(icon.status, 200);
 
+  // Emoji folder icons (single and ZWJ) round-trip via /tree and clear cleanly
+  const emojiDir = await f.req('POST', '/folders', { headers: a.headers, body: { path: 'notes/Emoji' } });
+  assert.equal(emojiDir.status, 201);
+  for (const emoji of ['🚀', '👨‍💻']) {
+    const setRes = await f.req('POST', '/folders/icon', { headers: a.headers, body: { path: 'notes/Emoji', icon: emoji, color: null } });
+    assert.equal(setRes.status, 200);
+    assert.equal(setRes.body.icon, emoji);
+    const treeRes = await f.req('GET', '/tree', { headers: a.headers });
+    assert.equal(treeRes.status, 200);
+    const node = treeRes.body.children.find((c) => c.path === 'notes/Emoji');
+    assert.equal(node?.icon, emoji);
+    assert.equal(node?.color, null);
+  }
+  const clearRes = await f.req('POST', '/folders/icon', { headers: a.headers, body: { path: 'notes/Emoji', icon: null, color: null } });
+  assert.equal(clearRes.status, 200);
+  assert.equal(clearRes.body.icon, null);
+  assert.equal(clearRes.body.color, null);
+
   // Create two linked notes
   const alphaRes = await f.req('POST', '/notes', {
     headers: a.headers,

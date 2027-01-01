@@ -4,7 +4,7 @@ import { asyncRoute, sessionKeyOf, validateBody } from '../http/route-helpers.js
 const folderBody = z.object({ path: z.string() });
 const folderRenameBody = z.object({ path: z.string(), newName: z.string() });
 const folderMoveBody = z.object({ source: z.string(), target: z.string() });
-const folderIconBody = z.object({ path: z.string().optional(), icon: z.string().nullable().optional(), color: z.string().nullable().optional() });
+const folderIconBody = z.object({ path: z.string().optional(), icon: z.string().max(32).nullable().optional(), color: z.string().max(32).nullable().optional() });
 const searchBody = z.object({ query: z.string().optional(), limit: z.number().int().optional(), offset: z.number().int().optional() });
 const tagRenameBody = z.object({ from: z.string(), to: z.string() });
 const tagDeleteBody = z.object({ tag: z.string() });

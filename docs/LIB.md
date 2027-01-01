@@ -58,7 +58,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `themes.js` | Source of truth for six Monos editorial palettes (washi, canvas, fjord, grove, indigo, clay) in light and dark variants, legacy key aliases, and AA-checked `--code-*` roles; paired with `src/themes.css` |
 | `themes.test.js` | Locks 1:1 parity between `themes.js` and `src/themes.css`, WCAG AA contrast across all 12 pairs, and legacy theme aliasing |
-| `note-colors.js` | Ten-color palette per theme for tagging notes; `getNoteColorOptions(themeName)` |
+| `note-colors.js` | Fifteen-color dual-mode palette per theme for tagging notes and sections; `getNoteColorOptions(themeName)` |
 | `note-colors.test.js` | Per-theme color list length, hex validity, legacy alias mapping, unknown theme falls back to washi |
 | `form-field-alignment.test.js` | Reads `app.css` and asserts the global input rule carries no vertical geometry, so the cascade doesn't silently win over the field component's own height and shift the underline |
 | `favorites.js` | Favourite notes: the `favorite` property, `loadFavoriteNotes`, `setFavoriteRequest`; used by `Editor.svelte` and `FavoritesView.svelte` |
@@ -204,7 +204,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `sidebar-pinned.test.js` | Authoritative list sync, race protection with `pinSyncMark`, optimistic pin/unpin rollback, `pinEvents`, and legacy localStorage migration |
 | `tooltip.js` | `installTooltips(document)`, `tooltipClass`, `placeTooltip`, `hintOf` — the app's one tooltip: every `title=`/`data-tooltip` shows in the kit tooltip look after the same delay, beside or under its element, kept on screen |
 | `tooltip.test.js` | Label vs sentence look, placement below/above/right and inside the window, where the hint comes from |
-| `tree-icons.js` | Named lucide icons used by the tree and sidebar, exported as one `Icon` object (no namespace import, so unused icons are tree-shaken) |
+| `tree-icons.js` | Named lucide icons used by the tree and sidebar, exported as `Icon` and `pickerIconMap` (no namespace import, so unused icons are tree-shaken) |
 | `tree-icons.test.js` | Every imported icon is exported by `lucide-svelte` |
 | `sidebar-api.js` | Wrappers for the sidebar's HTTP endpoints (see also API wrappers above) |
 | `sidebar-tree-builder.js` | Builds a fresh lazy tree off-side through keyset pages; previous loaded paths are requirements to find again, raw cursors stay separate from deduped children, and absence is accepted only after exhaustion |
@@ -282,7 +282,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 
 | Module | Purpose |
 |--------|---------|
-| `icons.js` | Available `lucide-svelte` icon names for the icon picker: the shared list, the folder-only glyphs, and the note list without them |
+| `icons.js` | Icon and emoji catalog for the picker (`iconOptions`, `folderIcons`, `noteIconOptions`, `emojiOptions`) plus pure helpers (`isNamedIcon`, `normalizeEmojiIcon`, `isEmojiIcon`) |
 | `attachments.js` | Helpers for the editor's attachment model (sort, dedupe, find by name); `imageNameFor` keeps a picture's own name unless it is a generic one, `markdownLinkPath` escapes spaces and parentheses for a Markdown link; `attachmentKindFromName` and `attachmentExtension` name a kind the way the backend does, `isAttachableFile` takes any file but a note |
 | `rich-editor-file-links.js` | `collectLocalFileLinks(doc)`, `localFileLinkAt` and the `LocalFileLinks` extension: paths in the text, in inline code and in links to files of the notes are decorated, and Ctrl/⌘+click opens them; the text is never rewritten |
 | `rich-editor-file-links.test.js` | Positions in the document, a link to a file and one to a web page, inline code with spaces, a code block that is not a path |

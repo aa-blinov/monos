@@ -688,6 +688,14 @@ textarea::placeholder,
   font-size: 0.75rem;
 }
 
+.monos-emoji {
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji', sans-serif;
+}
+
+.monos-emoji::placeholder {
+  font-family: var(--ui-font);
+}
+
 @media (max-width: 639px) {
   .monos-search-field button {
     min-height: 2.75rem;

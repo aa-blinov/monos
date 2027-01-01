@@ -480,6 +480,65 @@ test('Sidebar не предлагает папки в иконках замет�
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
+test('Sidebar сохраняет эмодзи раздела, подставляет текущие значения и сбрасывает иконку и цвет', async () => {
+  const baseFetch = createFetchMock();
+  const iconPosts = [];
+  let folderIcon = 'rocket';
+  let folderColor = '#d14b3e';
+  const fetchMock = vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    const method = init.method || 'GET';
+    if (url === '/api/cloud/folders/icon' && method === 'POST') {
+      const body = JSON.parse(init.body || '{}');
+      iconPosts.push(body);
+      if ('icon' in body) folderIcon = body.icon;
+      if ('color' in body) folderColor = body.color;
+      return jsonResponse({ path: body.path, icon: folderIcon, color: folderColor });
+    }
+    const res = await baseFetch(input, init);
+    if (url.startsWith('/api/cloud/tree/children')) {
+      const requestUrl = new URL(url, 'http://localhost');
+      if ((requestUrl.searchParams.get('path') || 'notes') === 'notes') {
+        const data = await res.json();
+        data.children = data.children.map((child) => (
+          child.path === 'notes/Work' ? { ...child, icon: folderIcon, color: folderColor } : child
+        ));
+        return jsonResponse(data);
+      }
+    }
+    return res;
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+
+  render(Sidebar);
+  await treeLoaded();
+
+  await fireEvent.contextMenu(screen.getByText('Work').closest('button'));
+  await fireEvent.click(screen.getByText(uiText.sidebar.context.editIcon));
+  let dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'rocket' }).getAttribute('aria-pressed')).toBe('true');
+
+  // Clear color first, then pick an emoji
+  await fireEvent.click(within(dialog).getByTestId('icon-picker-color-default'));
+  await waitFor(() => expect(iconPosts.at(-1)).toEqual({ path: 'notes/Work', color: null }));
+
+  await fireEvent.click(within(dialog).getByTestId('icon-picker-tab-emoji'));
+  await fireEvent.click(within(dialog).getByRole('button', { name: '🚀' }));
+  await waitFor(() => expect(iconPosts.at(-1)).toEqual({ path: 'notes/Work', icon: '🚀', color: null }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  // Reopen picker: emoji tab should be preselected, reset clears both icon and color
+  await fireEvent.contextMenu(screen.getByText('Work').closest('button'));
+  await fireEvent.click(screen.getByText(uiText.sidebar.context.editIcon));
+  dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByTestId('icon-picker-tab-emoji').getAttribute('aria-selected')).toBe('true');
+
+  await fireEvent.click(within(dialog).getByTestId('icon-picker-reset'));
+  await waitFor(() => expect(iconPosts.at(-1)).toEqual({ path: 'notes/Work', icon: null, color: null }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
 test('Sidebar создаёт quick note из буфера обмена в Quick Notes', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 5, 2, 19, 36, 39));

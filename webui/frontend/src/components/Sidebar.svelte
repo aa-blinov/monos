@@ -29,7 +29,7 @@
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import ConfirmModal from './ConfirmModal.svelte';
   import { iconOptions, noteIconOptions } from '../lib/icons.js';
-  import { locale, localizedText } from '../lib/strings.js';
+  import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
 
@@ -108,24 +108,14 @@
     markdownImage,
   } from '../lib/attachments.js';
   import { editorState, activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
-  import { DEFAULT_ICON_COLOR, getNoteColorOptions } from '../lib/note-colors.js';
+  import { getNoteColorOptions } from '../lib/note-colors.js';
   import { interfaceDateTime, isoStamp } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
-  import { Icon } from '../lib/tree-icons.js';
+  import { Icon, pickerIconMap } from '../lib/tree-icons.js';
   import { buildSidebarTree } from '../lib/sidebar-tree-builder.js';
   import { createSidebarMutationQueue } from '../lib/sidebar-mutation-queue.js';
 
   const dispatch = createEventDispatcher();
-
-  const iconMap = {
-    "folder": Icon.Folder, "folder-open": Icon.FolderOpen, "graduation-cap": Icon.GraduationCap,
-    "archive": Icon.Archive, "beaker": Icon.Beaker, "book-open": Icon.BookOpen,
-    "briefcase": Icon.Briefcase, "building": Icon.Building, "calendar": Icon.Calendar,
-    "chart-bar": Icon.BarChart, "clipboard": Icon.Clipboard, "code": Icon.Code,
-    "file-text": Icon.FileText, "globe": Icon.Globe, "heart": Icon.Heart,
-    "home": Icon.Home, "inbox": Icon.Inbox, "lightbulb": Icon.Lightbulb,
-    "map": Icon.Map, "puzzle": Icon.Puzzle, "rocket": Icon.Rocket, "tag": Icon.Tag, "star": Icon.Star
-  };
 
   /** @type {Object} */
   let tree = null;
@@ -209,8 +199,12 @@
   let iconPickerIsDir = false;
   /** @type {string} */
   let iconPickerTarget = null;
+  /** @type {string | null} */
+  let iconPickerIcon = null;
   /** @type {string} */
-  let selectedColor = DEFAULT_ICON_COLOR;
+  let iconPickerName = '';
+  /** @type {string} */
+  let selectedColor = '';
 
   $: colorOptions = getNoteColorOptions($activeTheme);
 
@@ -684,10 +678,14 @@
 
   async function setFolderIcon(icon) {
     if (!iconPickerTarget) return;
+    const target = iconPickerTarget;
+    const nextIcon = icon || null;
+    const nextColor = selectedColor || null;
     try {
-      const body = { icon: icon || null };
-      if (icon) body.color = selectedColor;
-      await setItemIconRequest(iconPickerTarget, body);
+      const body = { icon: nextIcon, color: nextColor };
+      await setItemIconRequest(target, body);
+      iconPickerIcon = nextIcon;
+      patchTreeFolder(target, () => ({ icon: nextIcon, color: nextColor }));
       showIconModal = false;
       await loadTree();
     } catch (err) {
@@ -697,12 +695,29 @@
 
   async function setItemColor(color) {
     if (!iconPickerTarget) return;
-    selectedColor = color;
+    const target = iconPickerTarget;
+    const nextColor = color || null;
+    selectedColor = nextColor || '';
     try {
-      await setItemIconRequest(iconPickerTarget, { color });
-      await loadTree();
+      await setItemIconRequest(target, { color: nextColor });
+      patchTreeFolder(target, () => ({ color: nextColor }));
     } catch (err) {
       console.error('Failed to set color:', err);
+    }
+  }
+
+  async function resetFolderIcon() {
+    if (!iconPickerTarget) return;
+    const target = iconPickerTarget;
+    try {
+      await setItemIconRequest(target, { icon: null, color: null });
+      iconPickerIcon = null;
+      selectedColor = '';
+      patchTreeFolder(target, () => ({ icon: null, color: null }));
+      showIconModal = false;
+      await loadTree();
+    } catch (err) {
+      console.error('Failed to reset icon:', err);
     }
   }
 
@@ -926,8 +941,14 @@
       closeContextMenu();
       dispatch('openFolderShare', { folderPath: categoryPath, tab: 'collab' });
     } else if (action === 'setIcon') {
+      const targetNode = findNode(tree, path);
       iconPickerIsDir = contextMenu.isDir;
       iconPickerTarget = path;
+      iconPickerIcon = targetNode?.icon || null;
+      selectedColor = targetNode?.color || '';
+      iconPickerName = contextMenu.isDir && /^(notes\/)?[^/]+$/.test(path)
+        ? displayFolderName(name, $localizedText)
+        : displayNoteName(name);
       showIconModal = true;
     } else if (action === 'rename') {
       renameTarget = { path, name, isDir: contextMenu.isDir };
@@ -2018,13 +2039,15 @@
   <IconPickerModal
     {colorOptions}
     iconOptions={iconPickerIsDir ? iconOptions : noteIconOptions}
-    {iconMap}
+    iconMap={pickerIconMap}
     {selectedColor}
-    noneLabel={$localizedText.sidebar.modals.none}
+    selectedIcon={iconPickerIcon}
+    targetName={iconPickerName}
     showIcons={!(isCloudSidebar && !iconPickerIsDir)}
     on:close={() => showIconModal = false}
     on:color={(e) => setItemColor(e.detail)}
     on:icon={(e) => setFolderIcon(e.detail)}
+    on:reset={resetFolderIcon}
   />
 {/if}
 

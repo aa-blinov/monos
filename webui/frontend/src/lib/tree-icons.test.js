@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { iconOptions } from './icons.js';
 
 // Сами иконки — .svelte-файлы, Node их не импортирует. Проверяем текстом:
 // каждое имя из импорта tree-icons.js должно быть экспортом lucide-svelte.
@@ -44,4 +45,15 @@ test('tree-icons: каждая иконка экспортируется lucide-
   const exported = exportedNames();
   const missing = importedNames().filter((name) => !exported.has(name));
   assert.deepEqual(missing, [], 'пропавшие экспорты lucide-svelte');
+});
+
+test('tree-icons: pickerIconMap покрывает все ключи из iconOptions', () => {
+  const mapBlock = source.match(/export const pickerIconMap = \{([\s\S]*?)\};/);
+  assert.ok(mapBlock, 'pickerIconMap не найден');
+  const keys = new Set();
+  for (const m of mapBlock[1].matchAll(/(?:'([^']+)'|([a-z][a-z0-9-]*))\s*:\s*Icon\./g)) {
+    keys.add(m[1] || m[2]);
+  }
+  const missing = iconOptions.filter((slug) => !keys.has(slug));
+  assert.deepEqual(missing, [], `в pickerIconMap не хватает: ${missing.join(', ')}`);
 });
