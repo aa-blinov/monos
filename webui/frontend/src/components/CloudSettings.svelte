@@ -41,6 +41,7 @@
     tabsToSpaces,
     lineHeight,
     contentWidth,
+    settingsSection,
   } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { exportNotesArchive, importNotesArchive, previewNotesImport } from '../lib/backup.js';
@@ -1134,6 +1135,12 @@
       } catch {
         desktopCloudUrl = window.location.origin;
       }
+    }
+    const requestedSection = $settingsSection;
+    if (requestedSection) {
+      settingsSection.set('');
+      await tick();
+      goToSection({ detail: requestedSection });
     }
   });
 

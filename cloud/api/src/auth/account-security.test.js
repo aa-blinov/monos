@@ -78,15 +78,13 @@ test('account security, sessions, owner admin, named MCP tokens, and audit log w
     const admin2 = await (await get('/api/cloud/auth/admin/users', ownerCookie1)).json();
     assert.equal(admin2.invitations.length, 0);
 
-    // Invite active member, accept, verify, disable, confirm blocked, re-enable
+    // Invite active member, accept (verified + session in one step), disable, confirm blocked, re-enable
     await post('/api/cloud/auth/invitations', { email: 'member@example.com' }, ownerCookie1);
     const inviteCode = mailer.messages.find((m) => m.email === 'member@example.com' && m.purpose === 'invite').code;
-    assert.equal((await post('/api/cloud/auth/accept-invite', { code: inviteCode, password: 'member-password-123' })).status, 204);
-    const verifyCode = mailer.messages.find((m) => m.email === 'member@example.com' && m.purpose === 'verification').code;
-    const verifiedMember = await post('/api/cloud/auth/verify-email', { code: verifyCode });
-    assert.equal(verifiedMember.status, 200);
-    const memberCookie = cookieFrom(verifiedMember);
-    const memberId = (await verifiedMember.json()).user.id;
+    const acceptedMember = await post('/api/cloud/auth/accept-invite', { code: inviteCode, password: 'member-password-123' });
+    assert.equal(acceptedMember.status, 201);
+    const memberCookie = cookieFrom(acceptedMember);
+    const memberId = (await acceptedMember.json()).user.id;
 
     // Owner cannot disable self
     const ownerId = admin1.users.find((u) => u.role === 'owner').id;

@@ -127,12 +127,25 @@
     }
   }
 
-  // Switching surfaces clears the previous surface's input and messages.
+  function consumeQueryCode() {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = (params.get('code') || '').trim();
+    if (fromQuery) {
+      params.delete('code');
+      const rest = params.toString();
+      window.history.replaceState({}, '', rest ? `${window.location.pathname}?${rest}` : window.location.pathname);
+    }
+    return fromQuery;
+  }
+
+  // Switching surfaces clears the previous surface's input and messages,
+  // while pre-filling one-time codes arriving via email links (?code=...).
   $: {
     view;
     email = '';
     password = '';
-    code = '';
+    code = (view === 'invite' || view === 'verify' || view === 'recovery') ? consumeQueryCode() : '';
     token = '';
     busy = false;
     busyAction = '';
@@ -179,7 +192,11 @@
   }
 
   function submitInvite() {
-    run(() => acceptInvite({ code, password }), { actionKey: 'invite', successNotice: $localizedText.cloud.inviteView.success });
+    run(() => acceptInvite({ code, password }), {
+      actionKey: 'invite',
+      createsSession: true,
+      successNotice: $localizedText.cloud.inviteView.success,
+    });
   }
 
   function submitVerify() {
@@ -293,7 +310,10 @@
       {#if view === 'login'}
         <form data-testid="cloud-login-form" class="flex flex-col gap-6" on:submit|preventDefault={submitLogin}>
           <div class="space-y-4">
-            <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.login.title}</h1>
+            <div class="space-y-1.5">
+              <h1 class="font-serif text-3xl tracking-tight text-ink">{$localizedText.cloud.login.title}</h1>
+              <p class="text-xs text-ink-soft" data-testid="cloud-login-invite-hint">{$localizedText.cloud.login.inviteOnlyHint}</p>
+            </div>
             <TextField
               id="cloud-login-email"
               type="email"
@@ -371,8 +391,7 @@
             {/if}
           </div>
           <div class="mt-auto flex flex-col gap-3 pt-6 sm:mt-0 sm:pt-0">
-            <nav class="flex flex-col items-end gap-1 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
-              <Link href="/verify" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/verify'); }}>{$localizedText.cloud.inviteView.toVerify}</Link>
+            <nav class="flex justify-end text-xs sm:justify-start">
               <Link href="/login" tone="soft" underline="hover" class="inline-flex items-center max-sm:min-h-11 max-sm:text-sm" on:click={(e) => { e.preventDefault(); go('/login'); }}>{$localizedText.cloud.inviteView.toLogin}</Link>
             </nav>
             <Separator />

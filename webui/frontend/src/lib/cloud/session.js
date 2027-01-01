@@ -262,10 +262,12 @@ export async function verifyEmail({ code } = {}) {
   return establishSession(answer?.user, myEpoch);
 }
 
-// Acceptance creates an unverified member and mails a verification code; it
-// deliberately creates no session, so the state does not change here.
+// Acceptance consumes the invite, creates a verified member and session cookie,
+// and installs the Cloud runtime in one step.
 export async function acceptInvite({ code, password } = {}) {
-  await post(`${AUTH}/accept-invite`, { code, password }, SAME_ORIGIN);
+  const myEpoch = nextEpoch();
+  const answer = await post(`${AUTH}/accept-invite`, { code, password }, SAME_ORIGIN);
+  return establishSession(answer?.user, myEpoch);
 }
 
 // Both request routes answer 204 for every input, known account or not.

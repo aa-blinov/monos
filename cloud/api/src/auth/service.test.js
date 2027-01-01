@@ -279,16 +279,28 @@ test('invite validates the email before creating a code or sending mail', async 
   assert.equal(context.mailer.messages.length, 0);
 });
 
+async function createUnverifiedMember(context, email = 'member@example.com') {
+  const passwordHash = await hashPassword(VALID_PASSWORD);
+  const member = await context.repo.createUser({
+    email,
+    passwordHash,
+    role: 'member',
+    verifiedAt: null,
+  });
+  await context.service.requestVerification({ email });
+  const verificationCode = context.mailer.messages.at(-1).code;
+  return { member, verificationCode };
+}
+
 async function acceptMemberInvite(context, email = 'member@example.com') {
   const owner = await bootstrapOwner(context);
   await context.service.invite({ actor: owner, email });
   const inviteCode = context.mailer.messages.at(-1).code;
   const member = await context.service.acceptInvite({ code: inviteCode, password: VALID_PASSWORD });
-  const verificationCode = context.mailer.messages.at(-1).code;
-  return { owner, member, inviteCode, verificationCode };
+  return { owner, member, inviteCode };
 }
 
-test('acceptInvite consumes a valid invite, creates an unverified member, and sends a verification code', async () => {
+test('acceptInvite consumes a valid invite and creates a verified member without sending a verification code', async () => {
   const context = createContext();
   const owner = await bootstrapOwner(context);
   await context.service.invite({ actor: owner, email: 'member@example.com' });
@@ -299,22 +311,19 @@ test('acceptInvite consumes a valid invite, creates an unverified member, and se
   assert.match(user.id, UUID_PATTERN);
   assert.equal(user.email, 'member@example.com');
   assert.equal(user.role, 'member');
-  assert.equal(user.verifiedAt, null);
+  assert.equal(user.verifiedAt, NOW);
   assert.equal(await verifyPassword(user.passwordHash, VALID_PASSWORD), true);
-  assert.deepEqual(await context.repo.findUserByEmail('member@example.com'), user);
-  assert.equal(context.mailer.messages.length, 2);
-  const verification = context.mailer.messages[1];
-  assert.equal(verification.purpose, 'verification');
-  assert.equal(verification.email, 'member@example.com');
-  assert.match(verification.code, CODE_PATTERN);
-  assert.notEqual(verification.code, inviteCode);
+  const stored = await context.repo.findUserByEmail('member@example.com');
+  assert.equal(await verifyPassword(stored.passwordHash, VALID_PASSWORD), true);
+  assert.equal(stored.verifiedAt, NOW);
+  assert.equal(context.mailer.messages.length, 1);
   assert.ok(!JSON.stringify(user).includes(inviteCode));
-  assert.ok(!JSON.stringify(user).includes(verification.code));
 });
 
 test('acceptInvite rejects unknown, replayed, malformed, and wrong-purpose codes with 400 invalid_code', async () => {
   const context = createContext();
-  const { inviteCode, verificationCode } = await acceptMemberInvite(context);
+  const { inviteCode } = await acceptMemberInvite(context);
+  const { verificationCode } = await createUnverifiedMember(context, 'unverified@example.com');
 
   await assert.rejects(
     () => context.service.acceptInvite({ code: inviteCode, password: VALID_PASSWORD }),
@@ -401,18 +410,19 @@ test('acceptInvite rejects an invite at the exact seven-day expiry boundary', as
 
 test('verifyEmail consumes the code, marks the user verified, and returns the updated user', async () => {
   const context = createContext();
-  const { member, verificationCode } = await acceptMemberInvite(context);
+  const { member, verificationCode } = await createUnverifiedMember(context);
 
   const user = await context.service.verifyEmail({ code: verificationCode });
 
-  assert.deepEqual(user, { ...member, verifiedAt: NOW });
-  assert.deepEqual(await context.repo.findUserById(member.id), user);
+  assert.equal(user.id, member.id);
+  assert.equal(user.verifiedAt, NOW);
+  assert.equal((await context.repo.findUserById(member.id)).verifiedAt, NOW);
   assert.ok(!JSON.stringify(user).includes(verificationCode));
 });
 
 test('verifyEmail rejects unknown, replayed, malformed, wrong-purpose, and expired codes with 400 invalid_code', async () => {
   const context = createContext();
-  const { verificationCode } = await acceptMemberInvite(context);
+  const { verificationCode } = await createUnverifiedMember(context);
 
   await context.service.verifyEmail({ code: verificationCode });
   await assert.rejects(
@@ -450,7 +460,7 @@ test('verifyEmail rejects unknown, replayed, malformed, wrong-purpose, and expir
 
   // Expiry: a verification code is invalid at the exact fifteen-minute boundary.
   const expiredContext = createContext();
-  const { verificationCode: expiredCode } = await acceptMemberInvite(expiredContext);
+  const { verificationCode: expiredCode } = await createUnverifiedMember(expiredContext);
   expiredContext.setNow(NOW + QUARTER_HOUR_MS);
   await assert.rejects(
     () => expiredContext.service.verifyEmail({ code: expiredCode }),
@@ -461,13 +471,13 @@ test('verifyEmail rejects unknown, replayed, malformed, wrong-purpose, and expir
 
 test('requestVerification sends a fresh usable code only for an existing unverified user', async () => {
   const context = createContext();
-  const { verificationCode: firstCode } = await acceptMemberInvite(context);
+  const { verificationCode: firstCode } = await createUnverifiedMember(context);
 
   const result = await context.service.requestVerification({ email: '  MEMBER@example.com ' });
 
   assert.equal(result, undefined);
-  assert.equal(context.mailer.messages.length, 3);
-  const resent = context.mailer.messages[2];
+  assert.equal(context.mailer.messages.length, 2);
+  const resent = context.mailer.messages[1];
   assert.equal(resent.purpose, 'verification');
   assert.equal(resent.email, 'member@example.com');
   assert.match(resent.code, CODE_PATTERN);
@@ -480,7 +490,7 @@ test('requestVerification sends a fresh usable code only for an existing unverif
 
 test('requestVerification resolves identically without mail for unknown, verified, and malformed emails', async () => {
   const context = createContext();
-  const { verificationCode } = await acceptMemberInvite(context);
+  const { verificationCode } = await createUnverifiedMember(context);
   await context.service.verifyEmail({ code: verificationCode });
   const baselineMessages = context.mailer.messages.length;
 
@@ -541,20 +551,14 @@ test('the service awaits asynchronous repository and mailer adapters', async () 
   const inviteCode = outbox.messages.at(-1).code;
   const member = await service.acceptInvite({ code: inviteCode, password: VALID_PASSWORD });
   assert.equal(member.role, 'member');
-  assert.equal(member.verifiedAt, null);
-
-  await service.requestVerification({ email: 'member@example.com' });
-  const verificationCode = outbox.messages.at(-1).code;
-  const verified = await service.verifyEmail({ code: verificationCode });
-  assert.equal(verified.verifiedAt, NOW);
+  assert.equal(member.verifiedAt, NOW);
 
   assert.equal(await service.requestVerification({ email: 'unknown@example.com' }), undefined);
 });
 
 async function acceptAndVerifyMember(context, email = 'member@example.com') {
-  const { owner, member, verificationCode } = await acceptMemberInvite(context, email);
-  const verified = await context.service.verifyEmail({ code: verificationCode });
-  return { owner, member: verified };
+  const { owner, member } = await acceptMemberInvite(context, email);
+  return { owner, member };
 }
 
 // Replaces a repository method with a counting spy that still delegates to the
@@ -681,7 +685,7 @@ test('login gives one generic 401 invalid_credentials for unknown email, wrong p
 
 test('login verifies credentials before verifiedAt and creates no session for an unverified user', async () => {
   const context = createContext();
-  const { member, verificationCode } = await acceptMemberInvite(context);
+  const { member, verificationCode } = await createUnverifiedMember(context);
   assert.equal(member.verifiedAt, null);
   const createSessionCalls = spyOnRepoMethod(context.repo, 'createSession');
 
@@ -800,7 +804,7 @@ test('requestRecovery resolves identically for known, unknown, and malformed ema
 
 test('requestRecovery stores only the code hash with userId and email and a 15-minute expiry, including for unverified users', async () => {
   const context = createContext();
-  const { member } = await acceptMemberInvite(context);
+  const { member } = await createUnverifiedMember(context);
   assert.equal(member.verifiedAt, null, 'this test intentionally uses an unverified user');
 
   const result = await context.service.requestRecovery({ email: member.email });
@@ -877,7 +881,7 @@ test('confirmRecovery rejects missing, malformed, wrong-purpose, and expired cod
   // Wrong purpose: a verification code is not a recovery code, and the failed
   // attempt must not consume it.
   const wrongPurposeContext = createContext();
-  const { verificationCode } = await acceptMemberInvite(wrongPurposeContext);
+  const { verificationCode } = await createUnverifiedMember(wrongPurposeContext);
   await assert.rejects(
     () => wrongPurposeContext.service.confirmRecovery({ code: verificationCode, password: NEW_PASSWORD }),
     isCloudError(400, 'invalid_code'),
@@ -954,10 +958,7 @@ test('confirmRecovery revokes every other recovery code and session of the user,
   const { owner, member } = await acceptAndVerifyMember(context);
 
   // An unverified third user with a pending verification code.
-  await context.service.invite({ actor: owner, email: 'third@example.com' });
-  const inviteCode = context.mailer.messages.at(-1).code;
-  await context.service.acceptInvite({ code: inviteCode, password: VALID_PASSWORD });
-  const thirdVerificationCode = context.mailer.messages.at(-1).code;
+  const { verificationCode: thirdVerificationCode } = await createUnverifiedMember(context, 'third@example.com');
 
   // Two outstanding recovery codes for the member and one for the owner.
   await context.service.requestRecovery({ email: member.email });
@@ -1128,7 +1129,7 @@ test('login performs a fixed dummy Argon2id verify for unknown emails and return
 
 test('verifyEmail revokes sibling verification codes so a second old code cannot mint a session', async () => {
   const context = createContext();
-  const { member } = await acceptMemberInvite(context);
+  const { member } = await createUnverifiedMember(context);
   // Request a second verification code so two are outstanding.
   await context.service.requestVerification({ email: member.email });
   const firstCode = context.mailer.messages.at(-2).code;
@@ -1150,7 +1151,7 @@ test('verifyEmail revokes sibling verification codes so a second old code cannot
 
 test('verifyEmail allows exactly one of two concurrent verifications', async () => {
   const context = createContext();
-  const { member } = await acceptMemberInvite(context);
+  const { member } = await createUnverifiedMember(context);
   await context.service.requestVerification({ email: member.email });
   const firstCode = context.mailer.messages.at(-2).code;
   const secondCode = context.mailer.messages.at(-1).code;
@@ -1167,7 +1168,7 @@ test('verifyEmail allows exactly one of two concurrent verifications', async () 
 test('a successful recovery revokes same-user verification codes; a fresh code is required', async () => {
   const context = createContext();
   // An unverified member with an outstanding verification code.
-  const { member, verificationCode } = await acceptMemberInvite(context);
+  const { member, verificationCode } = await createUnverifiedMember(context);
   assert.equal(member.verifiedAt, null);
   await context.service.requestRecovery({ email: member.email });
   const recoveryCode = context.mailer.messages.at(-1).code;
@@ -1362,7 +1363,7 @@ test('requestVerification and requestRecovery answer identically for lookup, cre
   for (const method of ['requestVerification', 'requestRecovery']) {
     for (const failurePoint of ['lookup', 'createCode', 'sendVerification', 'sendRecovery']) {
       const context = createContext();
-      const { member } = await acceptMemberInvite(context);
+      const { member } = await createUnverifiedMember(context);
       const diagnostics = [];
       const baseRepo = context.repo;
       const failingRepo = {
@@ -1407,7 +1408,7 @@ test('requestVerification and requestRecovery answer identically for lookup, cre
 
 test('requestVerification compensates by consuming the code when delivery fails after create', async () => {
   const context = createContext();
-  const { member } = await acceptMemberInvite(context);
+  const { member } = await createUnverifiedMember(context);
   const diagnostics = [];
   const baseRepo = context.repo;
   let persistedCodeHash = null;
@@ -1532,7 +1533,7 @@ test('known and unknown verification/recovery requests have identical status and
   // produce identical status/body and no error oracle; it deliberately does
   // NOT assert equal latency (the residual is documented, not eliminated).
   const context = createContext();
-  const { member } = await acceptMemberInvite(context); // unverified member
+  const { member } = await createUnverifiedMember(context); // unverified member
   const slowMailer = {
     isMemoryAdapter: true,
     messages: [],

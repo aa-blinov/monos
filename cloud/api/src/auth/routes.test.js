@@ -323,7 +323,7 @@ test('invitations require a verified owner session and use that authenticated ac
   assert.equal(anonymous.body.code, 'unauthorized');
 });
 
-test('accept-invite is sessionless and verify-email creates the first session', async (t) => {
+test('accept-invite creates a verified member and session cookie in one step', async (t) => {
   const fixture = await createFixture(t);
   const inviteCode = 'raw-invite-code';
   await fixture.repo.createCode({
@@ -337,9 +337,29 @@ test('accept-invite is sessionless and verify-email creates the first session', 
   const accepted = await request(fixture, 'POST', '/accept-invite', {
     body: { code: inviteCode, password: VALID_PASSWORD },
   });
-  assertGenericNoContent(accepted);
+  assert.equal(accepted.status, 201);
   const member = await fixture.repo.findUserByEmail('member@example.com');
-  assert.equal(member.verifiedAt, null);
+  assert.equal(member.verifiedAt, NOW);
+  assertPublicUser(accepted.body, member);
+  assert.ok(!JSON.stringify(accepted.body).includes(inviteCode));
+  assert.equal(fixture.mailer.messages.filter((message) => message.purpose === 'verification').length, 0);
+  const setCookie = accepted.headers.get('set-cookie');
+  assertSessionCookie(setCookie, { expiresAt: NOW + SESSION_TTL_MS });
+  const sessionToken = readSessionToken(setCookie);
+  assert.ok(!JSON.stringify(accepted.body).includes(sessionToken));
+
+  const me = await request(fixture, 'GET', '/me', {
+    headers: cookieHeader(sessionToken),
+    origin: false,
+  });
+  assert.equal(me.status, 200);
+  assertPublicUser(me.body, member);
+});
+
+test('verify-email creates the first session for an unverified account', async (t) => {
+  const fixture = await createFixture(t);
+  const member = await addUser(fixture, { email: 'unverified@example.com', role: 'member', verifiedAt: null });
+  await request(fixture, 'POST', '/verification/request', { body: { email: member.email } });
   const verificationMessage = fixture.mailer.messages.find((message) => message.purpose === 'verification');
   assert.ok(verificationMessage);
 
@@ -352,15 +372,6 @@ test('accept-invite is sessionless and verify-email creates the first session', 
   assert.ok(!JSON.stringify(verified.body).includes(verificationMessage.code));
   const setCookie = verified.headers.get('set-cookie');
   assertSessionCookie(setCookie, { expiresAt: NOW + SESSION_TTL_MS });
-  const sessionToken = readSessionToken(setCookie);
-  assert.ok(!JSON.stringify(verified.body).includes(sessionToken));
-
-  const me = await request(fixture, 'GET', '/me', {
-    headers: cookieHeader(sessionToken),
-    origin: false,
-  });
-  assert.equal(me.status, 200);
-  assertPublicUser(me.body, verifiedUser);
 });
 
 test('recovery confirmation returns 204 without a session and revokes the old session', async (t) => {
@@ -1090,9 +1101,8 @@ test('I-2: verification/recovery requests answer the same empty 204 when the mai
 test('I-6: a sibling verification code cannot mint a session after verify-email over HTTP', async (t) => {
   const fixture = await createFixture(t);
   // Create an unverified member with two outstanding verification codes.
-  const inviteCode = 'raw-invite-code';
-  await fixture.repo.createCode({ purpose: 'invite', email: 'member@example.com', userId: null, codeHash: hashCode(inviteCode), expiresAt: NOW + 100000 });
-  await request(fixture, 'POST', '/accept-invite', { body: { code: inviteCode, password: VALID_PASSWORD } });
+  await addUser(fixture, { email: 'member@example.com', role: 'member', verifiedAt: null });
+  await request(fixture, 'POST', '/verification/request', { body: { email: 'member@example.com' } });
   const firstCode = fixture.mailer.messages.find((m) => m.purpose === 'verification').code;
   await request(fixture, 'POST', '/verification/request', { body: { email: 'member@example.com' } });
   const secondCode = fixture.mailer.messages.filter((m) => m.purpose === 'verification').at(-1).code;
@@ -1141,9 +1151,8 @@ test('M-2: two empty bootstrap tokens cannot create an owner or session over rea
 
 test('I-6: a successful recovery revokes same-user verification codes over HTTP', async (t) => {
   const fixture = await createFixture(t);
-  const inviteCode = 'raw-invite-code';
-  await fixture.repo.createCode({ purpose: 'invite', email: 'member@example.com', userId: null, codeHash: hashCode(inviteCode), expiresAt: NOW + 100000 });
-  await request(fixture, 'POST', '/accept-invite', { body: { code: inviteCode, password: VALID_PASSWORD } });
+  await addUser(fixture, { email: 'member@example.com', role: 'member', verifiedAt: null });
+  await request(fixture, 'POST', '/verification/request', { body: { email: 'member@example.com' } });
   const verificationCode = fixture.mailer.messages.find((m) => m.purpose === 'verification').code;
   await request(fixture, 'POST', '/recovery/request', { body: { email: 'member@example.com' } });
   const recoveryCode = fixture.mailer.messages.find((m) => m.purpose === 'recovery').code;

@@ -375,7 +375,46 @@ test('App показывает пустое состояние доски, ко�
   render(App);
   await waitFor(() => expect(screen.getByText(uiText.app.welcome.cloudLead)).toBeTruthy());
   expect(screen.getByRole('button', { name: uiText.app.welcome.writeAction })).toBeTruthy();
+  expect(screen.getByTestId('welcome-starter')).toBeTruthy();
   expect(screen.getByTestId('first-run-welcome')).toBeTruthy();
+});
+
+test('App: FirstRunWelcome создаёт 3 стартовых примера и обновляет доску', async () => {
+  let created = [];
+  installCloudFetch({
+    'GET /api/cloud/notes?limit=36&offset=0': () => cloudListPage(created),
+    'POST /api/cloud/notes': (init) => {
+      const body = JSON.parse(init.body || '{}');
+      const notePath = String(body.path || '');
+      const parts = notePath.split('/');
+      const name = (parts.pop() || '').replace(/\.md$/i, '');
+      const category = parts.join('/');
+      const note = cloudSummary({
+        id: `123e4567-e89b-42d3-a456-42661417401${created.length + 1}`,
+        path: notePath,
+        name,
+        category,
+      });
+      created = [...created, note];
+      return jsonResponse({ note }, true, 201);
+    },
+    'GET /api/cloud/notifications?limit=50': jsonResponse({ notifications: [], unreadCount: 0 }),
+    'GET /api/cloud/tags': jsonResponse([]),
+    'GET /api/cloud/tags/stats': jsonResponse([]),
+    'GET /api/cloud/preferences': jsonResponse({}),
+    'PUT /api/cloud/preferences': jsonResponse({}),
+    'GET /api/cloud/templates': jsonResponse({ customTemplates: [], hiddenLibraryTemplateIds: [] }),
+  });
+  homeRecentNotes.set([]);
+  homeRecentLoaded.set(false);
+  homeRecentError.set(null);
+  noteView.set('board');
+
+  render(App);
+  await waitFor(() => expect(screen.getByTestId('welcome-starter-action')).toBeTruthy());
+  await fireEvent.click(screen.getByTestId('welcome-starter-action'));
+  await waitFor(() => expect(created.length).toBe(3));
+  await waitFor(() => expect(screen.getByText('Welcome to Monos')).toBeTruthy());
 });
 
 test('App показывает ошибку загрузки доски с повтором вместо пустого состояния', async () => {

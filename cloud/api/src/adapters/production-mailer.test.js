@@ -98,3 +98,43 @@ test('webhook mailer POSTs JSON with bearer auth and fails cleanly on non-2xx', 
   status = 500;
   await assert.rejects(() => createWebhookMailer({ url }).sendRecovery({ email: 'bob@example.com', code: 'X' }), (err) => err.code === 'mail_delivery_failed');
 });
+
+test('SMTP and webhook mailers include clickable links when publicOrigin is set', async (t) => {
+  const smtp = await startMockSmtp(t);
+  const smtpMailer = createSmtpMailer({
+    host: '127.0.0.1',
+    port: smtp.port,
+    secure: false,
+    from: 'Monos Cloud <noreply@cloud.test>',
+    publicOrigin: 'https://monos.blinov.monster/',
+  });
+
+  await smtpMailer.sendInvite({ email: 'alice@example.com', code: 'INV+123' });
+  await smtpMailer.sendVerification({ email: 'alice@example.com', code: 'VER+456' });
+  await smtpMailer.sendRecovery({ email: 'alice@example.com', code: 'REC+789' });
+
+  assert.ok(smtp.received[0].raw.includes('https://monos.blinov.monster/invite?code=INV%2B123'));
+  assert.ok(smtp.received[1].raw.includes('https://monos.blinov.monster/verify?code=VER%2B456'));
+  assert.ok(smtp.received[2].raw.includes('https://monos.blinov.monster/recovery?code=REC%2B789'));
+
+  const calls = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      calls.push(JSON.parse(body));
+      res.writeHead(200);
+      res.end();
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const webhookMailer = createProductionMailer({
+    transport: 'webhook',
+    url: `http://127.0.0.1:${server.address().port}/send`,
+    from: 'noreply@cloud.test',
+    publicOrigin: 'https://monos.blinov.monster',
+  });
+  await webhookMailer.sendInvite({ email: 'bob@example.com', code: 'CODE-9' });
+  assert.equal(calls[0].link, 'https://monos.blinov.monster/invite?code=CODE-9');
+});

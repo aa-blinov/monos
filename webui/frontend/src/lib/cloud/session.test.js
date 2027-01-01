@@ -243,15 +243,20 @@ test('logout on a network failure rethrows, keeps the session, and never reloads
   assert.equal(getVaultRuntime().mode, 'cloud');
 });
 
-test('accept-invite, verification/recovery requests and confirm are 204 calls that change no session state', async () => {
+test('accept-invite creates a verified session; verification/recovery requests and confirm are 204 calls', async () => {
   cloudSession.set({ status: 'anonymous', user: null });
   const calls = installFetch({
-    '/api/cloud/auth/accept-invite': emptyResponse(204),
+    '/api/cloud/auth/accept-invite': jsonResponse(201, { user: verifiedUser }),
+    '/api/cloud/vault': jsonResponse(200, vaultAnswer),
     '/api/cloud/auth/verification/request': emptyResponse(204),
     '/api/cloud/auth/recovery/request': emptyResponse(204),
     '/api/cloud/auth/recovery/confirm': emptyResponse(204),
   });
-  await acceptInvite({ code: 'invite-code', password: 'secret' });
+  const accepted = await acceptInvite({ code: 'invite-code', password: 'secret' });
+  assert.equal(accepted.status, 'verified');
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser });
+  assert.equal(getVaultRuntime().mode, 'cloud');
+
   await requestVerification({ email: 'member@example.com' });
   await requestRecovery({ email: 'member@example.com' });
   await confirmRecovery({ code: 'recovery-code', password: 'new-secret' });
@@ -259,17 +264,18 @@ test('accept-invite, verification/recovery requests and confirm are 204 calls th
     calls.map((c) => [c.method, c.url]),
     [
       ['POST', '/api/cloud/auth/accept-invite'],
+      ['GET', '/api/cloud/vault'],
       ['POST', '/api/cloud/auth/verification/request'],
       ['POST', '/api/cloud/auth/recovery/request'],
       ['POST', '/api/cloud/auth/recovery/confirm'],
     ],
   );
   assert.deepEqual(JSON.parse(calls[0].init.body), { code: 'invite-code', password: 'secret' });
-  assert.deepEqual(JSON.parse(calls[1].init.body), { email: 'member@example.com' });
-  assert.deepEqual(JSON.parse(calls[3].init.body), { code: 'recovery-code', password: 'new-secret' });
+  assert.deepEqual(JSON.parse(calls[2].init.body), { email: 'member@example.com' });
+  assert.deepEqual(JSON.parse(calls[4].init.body), { code: 'recovery-code', password: 'new-secret' });
   for (const call of calls) assert.equal(call.init.credentials, 'same-origin');
-  assert.deepEqual(get(cloudSession), { status: 'anonymous', user: null }, 'none of these creates a session');
-  assert.throws(() => getVaultRuntime(), (err) => err.code === 'vault_runtime_missing');
+  assert.deepEqual(get(cloudSession), { status: 'verified', user: verifiedUser }, 'verification/recovery 204 calls keep the accepted session intact');
+  assert.equal(getVaultRuntime().mode, 'cloud');
 });
 
 test('invite posts to the owner route and surfaces owner_required', async () => {

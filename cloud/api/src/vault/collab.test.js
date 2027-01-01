@@ -81,17 +81,14 @@ async function createCollabTestRig(t) {
   const collabAccept = await req('POST', '/api/cloud/auth/accept-invite', {
     json: { code: inviteCode, password: 'collab-password-12345' },
   });
-  assert.equal(collabAccept.status, 204);
-  const collabVerifyCode = mailer.messages.findLast((m) => m.email === 'collab@example.com')?.code;
-  const collabVerified = await req('POST', '/api/cloud/auth/verify-email', { json: { code: collabVerifyCode } });
-  assert.equal(collabVerified.status, 200);
+  assert.equal(collabAccept.status, 201);
 
   return {
     base,
     wsBase,
     req,
     ownerCookie: ownerBoot.cookie,
-    collabCookie: collabVerified.cookie,
+    collabCookie: collabAccept.cookie,
     stop: srv.stop,
   };
 }

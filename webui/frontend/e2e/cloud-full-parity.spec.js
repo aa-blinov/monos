@@ -214,16 +214,11 @@ test('full Cloud parity: folders, rename+relink, search, tags, properties, favor
     return route.continue();
   });
 
-  await memberPage.request.post('/api/cloud/auth/accept-invite', {
+  const acceptRes = await memberPage.request.post('/api/cloud/auth/accept-invite', {
     headers: { origin: ORIGIN },
     data: { code: inviteCode, password: MEMBER.password },
   });
-  const verifyCode = await latestOutboxCode(request, MEMBER.email, 'verification');
-  const verifyRes = await memberPage.request.post('/api/cloud/auth/verify-email', {
-    headers: { origin: ORIGIN },
-    data: { code: verifyCode },
-  });
-  expect(verifyRes.ok()).toBeTruthy();
+  expect(acceptRes.status()).toBe(201);
 
   // Isolation: member cannot read owner note or attachment
   expect((await memberPage.request.get(`/api/cloud/notes/${shared.alphaId}`)).status()).toBe(404);

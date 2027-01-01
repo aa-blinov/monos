@@ -268,7 +268,10 @@ export async function main(env = process.env) {
       const instanceId = String(env.CLOUD_INSTANCE_ID || '').trim() || undefined;
       return await startServer({
         repo: createDrizzleAuthRepository(pgClient),
-        mailer: createProductionMailer(config.mail),
+        mailer: createProductionMailer({
+          ...config.mail,
+          publicOrigin: config.allowedOrigins[0] || '',
+        }),
         rateLimitStore,
         vaultRepo: createDrizzleVaultRepository(pgClient, { lockSessionStore }),
         noteObjects: s3Store,

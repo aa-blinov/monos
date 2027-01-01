@@ -167,20 +167,14 @@ test('production main() serves SPA with security headers, sends codes via SMTP, 
     const inviteCode = smtp.messages.find((m) => m.recipient === 'member@example.test').code;
     assert.ok(inviteCode);
 
-    // Accept invite -> verify code over real SMTP
-    assert.equal((await fetch(`${s1.base}/api/cloud/auth/accept-invite`, {
+    // Accept invite returns verified member + session cookie in one step
+    const accepted = await fetch(`${s1.base}/api/cloud/auth/accept-invite`, {
       method: 'POST',
       headers: { origin: ORIGIN, 'content-type': 'application/json' },
       body: JSON.stringify({ code: inviteCode, password: 'member-password-123' }),
-    })).status, 204);
-    const verifyCode = smtp.messages.filter((m) => m.recipient === 'member@example.test').at(-1).code;
-    const verify = await fetch(`${s1.base}/api/cloud/auth/verify-email`, {
-      method: 'POST',
-      headers: { origin: ORIGIN, 'content-type': 'application/json' },
-      body: JSON.stringify({ code: verifyCode }),
     });
-    assert.equal(verify.status, 200);
-    const memberCookie = verify.headers.get('set-cookie').split(';')[0];
+    assert.equal(accepted.status, 201);
+    const memberCookie = accepted.headers.get('set-cookie').split(';')[0];
 
     // Owner creates note, locks it, saves preference & template
     const created = await (await fetch(`${s1.base}/api/cloud/notes`, {

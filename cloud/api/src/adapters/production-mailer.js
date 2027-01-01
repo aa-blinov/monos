@@ -8,22 +8,33 @@ function mailFailure() {
   return new CloudError(502, 'mail_delivery_failed', 'Email delivery failed');
 }
 
-function messageFor(purpose, { code }) {
+function buildActionLink(purpose, code, publicOrigin) {
+  const origin = String(publicOrigin || '').trim().replace(/\/+$/, '');
+  if (!origin) return '';
+  const path = purpose === 'invite' ? '/invite' : purpose === 'verification' ? '/verify' : '/recovery';
+  return `${origin}${path}?code=${encodeURIComponent(code)}`;
+}
+
+function messageFor(purpose, { code, publicOrigin = '' }) {
+  const link = buildActionLink(purpose, code, publicOrigin);
   if (purpose === 'invite') {
+    const linkLine = link ? `Open this link to set your password and enter your workspace:\n${link}\n\n` : '';
     return {
       subject: 'Your Monos Cloud invitation',
-      text: `You have been invited to Monos Cloud.\n\nUse this one-time invite code to create your account (valid for 7 days):\n\n${code}\n`,
+      text: `You have been invited to Monos Cloud.\n\n${linkLine}One-time invite code (valid for 7 days):\n${code}\n`,
     };
   }
   if (purpose === 'verification') {
+    const linkLine = link ? `Open this link to verify your email:\n${link}\n\n` : '';
     return {
       subject: 'Verify your Monos Cloud email',
-      text: `Use this one-time verification code (valid for 15 minutes):\n\n${code}\n`,
+      text: `${linkLine}One-time verification code (valid for 15 minutes):\n${code}\n`,
     };
   }
+  const linkLine = link ? `Open this link to reset your password:\n${link}\n\n` : '';
   return {
     subject: 'Reset your Monos Cloud password',
-    text: `Use this one-time recovery code (valid for 15 minutes):\n\n${code}\n`,
+    text: `${linkLine}One-time recovery code (valid for 15 minutes):\n${code}\n`,
   };
 }
 
@@ -194,6 +205,7 @@ export function createSmtpMailer({
   user = '',
   pass = '',
   from,
+  publicOrigin = '',
   timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) {
   const cleanFrom = String(from || '').trim();
@@ -220,7 +232,7 @@ export function createSmtpMailer({
       await session.command(`MAIL FROM:<${envelopeFrom}>`, [250]);
       await session.command(`RCPT TO:<${email}>`, [250, 251]);
       await session.command('DATA', [354]);
-      const content = messageFor(purpose, { code });
+      const content = messageFor(purpose, { code, publicOrigin });
       const raw = formatMimeMessage({ from: cleanFrom, to: email, ...content });
       await session.command(`${raw}.`, [250]);
       try {
@@ -243,15 +255,17 @@ export function createSmtpMailer({
   };
 }
 
-export function createWebhookMailer({ url, token = '', from = '', timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+export function createWebhookMailer({ url, token = '', from = '', publicOrigin = '', timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   async function send(purpose, { email, code }) {
     try {
       const headers = { 'content-type': 'application/json' };
       if (token) headers.authorization = `Bearer ${token}`;
+      const link = buildActionLink(purpose, code, publicOrigin);
+      const payload = link ? { purpose, email, code, from, link } : { purpose, email, code, from };
       const res = await fetch(url, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ purpose, email, code, from }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw mailFailure();

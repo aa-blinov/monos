@@ -103,6 +103,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `trash-undo.js` | `announceTrashed`, `trashedNote`, `undoTrash`, `trashedNotice` — a note moved to the trash can be brought back (pinned again) from the app's notice for a few seconds |
 | `trash-undo.test.js` | Name and pin remembered, a newer notice wins, undo restores and re-pins |
 | `note-refresh.js` | `flushOpenNote` and `announceNoteLinksUpdated`: window events that save the open note before a rename and reload it when the server rewrote its links |
+| `starter-notes.js` | `buildStarterNotes(lang)` — three localized sample Cloud notes with frontmatter, tags, tasks, callouts, and `[[wiki links]]` for empty-board onboarding |
+| `starter-notes.test.js` | Checks EN/RU starter note shape, uniqueness, frontmatter, and cross-link integrity |
 | `note-refresh.test.js` | Flush waits for every listener's save; announce stays silent when no links changed |
 | `local-graph.js` | `layoutLocalGraph` places the note in the centre of a small canvas, its neighbours on a ring and the links between them; `truncateLabel` shortens titles to fit |
 | `local-graph.test.js` | Centre and ring positions, edges to notes outside the answer dropped, empty and partial graphs, label truncation by characters |

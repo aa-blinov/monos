@@ -273,11 +273,8 @@ test('threaded comments, @mention SSE, shared-folder notes/attachments, public s
   assert.equal(inv.status, 204);
   const invCode = f.mailer.messages.findLast((m) => m.email === 'bob@example.com')?.code;
   const acc = await f.req('POST', '/api/cloud/auth/accept-invite', { body: { code: invCode, password: 'BobPassword!12345' } });
-  assert.equal(acc.status, 204);
-  const verCode = f.mailer.messages.findLast((m) => m.email === 'bob@example.com')?.code;
-  const ver = await f.req('POST', '/api/cloud/auth/verify-email', { body: { code: verCode } });
-  assert.equal(ver.status, 200);
-  const bobHeaders = { Cookie: ver.headers.get('set-cookie').split(';')[0] };
+  assert.equal(acc.status, 201);
+  const bobHeaders = { Cookie: acc.headers.get('set-cookie').split(';')[0] };
 
   // Seed a folder with index, child page, locked page, and referenced/unreferenced assets.
   const idx = await f.req('POST', '/api/cloud/notes', {
@@ -438,11 +435,8 @@ test('inbox notifications, comment role, individual note shares, note attachment
   const acceptRes = await f.req('POST', '/api/cloud/auth/accept-invite', {
     body: { code: invCode, password: 'bob2-password-12345' },
   });
-  assert.equal(acceptRes.status, 204);
-  const verCode = f.mailer.messages.findLast((m) => m.email === 'bob2@example.com').code;
-  const bobLogin = await f.req('POST', '/api/cloud/auth/verify-email', { body: { code: verCode } });
-  assert.equal(bobLogin.status, 200);
-  const bobHeaders = { Cookie: bobLogin.headers.get('set-cookie').split(';')[0] };
+  assert.equal(acceptRes.status, 201);
+  const bobHeaders = { Cookie: acceptRes.headers.get('set-cookie').split(';')[0] };
 
   // Create verified third user Carol to verify notification isolation.
   const invC = await f.req('POST', '/api/cloud/auth/invitations', {
@@ -451,10 +445,9 @@ test('inbox notifications, comment role, individual note shares, note attachment
   });
   assert.equal(invC.status, 204);
   const invCCode = f.mailer.messages.findLast((m) => m.email === 'carol@example.com').code;
-  await f.req('POST', '/api/cloud/auth/accept-invite', { body: { code: invCCode, password: 'carol-password-12345' } });
-  const verCCode = f.mailer.messages.findLast((m) => m.email === 'carol@example.com').code;
-  const carolLogin = await f.req('POST', '/api/cloud/auth/verify-email', { body: { code: verCCode } });
-  const carolHeaders = { Cookie: carolLogin.headers.get('set-cookie').split(';')[0] };
+  const carolAccept = await f.req('POST', '/api/cloud/auth/accept-invite', { body: { code: invCCode, password: 'carol-password-12345' } });
+  assert.equal(carolAccept.status, 201);
+  const carolHeaders = { Cookie: carolAccept.headers.get('set-cookie').split(';')[0] };
 
   // Owner creates two notes in same folder + a locked note + attachments for each.
   const targetNote = await f.req('POST', '/api/cloud/notes', {

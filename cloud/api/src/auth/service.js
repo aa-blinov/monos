@@ -109,18 +109,6 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
     console.error(`monos-cloud-api operational failure [${code}]`);
   }
 
-  async function issueVerification(user, now) {
-    const { code, codeHash, expiresAt } = createCode({ purpose: 'verification', now });
-    await repo.createCode({
-      purpose: 'verification',
-      email: user.email,
-      userId: user.id,
-      codeHash,
-      expiresAt,
-    });
-    await mailer.sendVerification({ email: user.email, code });
-  }
-
   // Delivers a one-time code for the generic request routes (I-2). The caller
   // validates the clock before this helper's operational catch boundaries, and
   // createCode runs before them too so its own now/expiresAt validation fails
@@ -255,15 +243,16 @@ export function createAuthService({ repo, mailer, config, clock = () => Date.now
       }
       // The invite is consumed from here on: when user creation fails
       // (including a duplicate email), a new invite is required.
+      // The invite was delivered to invite.email, so accepting it verifies
+      // mailbox ownership in one step without a second verification email.
       const passwordHash = await hashPassword(password);
       const user = await repo.createUser({
         email: invite.email,
         passwordHash,
         role: 'member',
-        verifiedAt: null,
+        verifiedAt: now,
       });
-      await issueVerification(user, now);
-      return user;
+      return assertPublicUserShape(user);
     },
 
     async verifyEmail({ code } = {}) {

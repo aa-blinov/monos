@@ -177,38 +177,22 @@ test('invite → unverified denial → verification, with codes read only from t
 
   await logoutViaUi(page);
 
-  // Accept the invite: creates the unverified member and mails a verification
-  // code; deliberately no session.
-  await page.goto('/invite');
+  // Accept the invite via direct link: auto-fills the code, strips ?code= from
+  // the URL, verifies mailbox ownership, and creates the session in one step.
+  await page.goto(`/invite?code=${encodeURIComponent(inviteCode)}`);
   await expect(page.getByTestId('cloud-invite-form')).toBeVisible();
-  await page.locator('#cloud-invite-code').fill(inviteCode);
+  await expect(page.locator('#cloud-invite-code')).toHaveValue(inviteCode);
+  await expect(page).toHaveURL(/\/invite$/);
   await page.locator('#cloud-invite-password').fill(MEMBER.password);
   await page.locator('[data-testid="cloud-invite-form"] button[type="submit"]').click();
-  await expect(page.getByTestId('cloud-invite-form').getByText('The account was created', { exact: false })).toBeVisible();
-
-  // Unverified denial: login is refused with email_not_verified, no session is
-  // created, and the vault routes answer 401 without one.
-  await page.goto('/login');
-  await expect(page.getByTestId('cloud-login-form')).toBeVisible();
-  await page.locator('#cloud-login-email').fill(MEMBER.email);
-  await page.locator('#cloud-login-password').fill(MEMBER.password);
-  await page.locator('[data-testid="cloud-login-form"] button[type="submit"]').click();
-  await expect(page.getByTestId('cloud-login-form').getByRole('alert')).toBeVisible();
-  await expect(page.getByTestId('cloud-app-host')).toHaveCount(0);
-  const vaultDenied = await page.request.get('/api/cloud/vault');
-  expect(vaultDenied.status()).toBe(401);
-
-  // Verification with the code from the outbox creates the session.
-  const verifications = await readOutbox(page, { purpose: 'verification', email: MEMBER.email });
-  expect(verifications).toHaveLength(1);
-  await page.goto('/verify');
-  await expect(page.getByTestId('cloud-verify-form')).toBeVisible();
-  await page.locator('#cloud-verify-code').fill(verifications[0].code);
-  await page.locator('[data-testid="cloud-verify-form"] button[type="submit"]').click();
   await waitForDashboard(page);
   await page.getByTestId('cloud-account-menu-trigger').click();
   await expect(page.getByTestId('cloud-account-email')).toHaveText(MEMBER.email);
   await page.keyboard.press('Escape');
+
+  // No redundant second verification email was sent.
+  const verifications = await readOutbox(page, { purpose: 'verification', email: MEMBER.email });
+  expect(verifications).toHaveLength(0);
 
   // The verified member gets their own empty vault and creates a note there.
   const memberNoteId = await createNoteViaBoard(page, shared.memberNoteTitle);

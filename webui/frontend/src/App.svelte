@@ -42,7 +42,9 @@ import { pickAndImport } from './lib/backup.js';
   import { urlSearchQuery, searchUrlReady, restoredInitialUrlSearch, searchParamFromUrl, syncSearchUrl } from './lib/search-query.js';
   import { loadShellSettings } from './lib/shell-settings.js';
   import { runSearch, loadMoreSearch, clearSearchResults } from './lib/search-results.js';
-  import { renameItemRequest } from './lib/sidebar-api.js';
+  import { createNoteRequest, renameItemRequest } from './lib/sidebar-api.js';
+  import { isoDate } from './lib/date-format.js';
+  import { buildStarterNotes } from './lib/starter-notes.js';
   import { getVaultRuntime } from './lib/vault/runtime.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
   import { loadTemplateSettings } from './lib/template-settings.js';
@@ -746,6 +748,51 @@ import { pickAndImport } from './lib/backup.js';
   function openNewNoteFlow(event = null) {
     createNoteInitialCategory = event?.detail?.category || '';
     showCreateNoteModal = true;
+  }
+
+  let seedingStarter = false;
+
+  async function openTodayNote() {
+    if (!caps.create) return;
+    try {
+      const title = isoDate();
+      const data = await createNoteRequest({ title, category: 'Daily', tags: [], content: '', openIfExists: true });
+      const created = data?.note || data;
+      if (created?.id) {
+        promoteRecentNote(created);
+        handleNavigate({ detail: { id: created.id, path: created.path || `Daily/${title}.md`, name: created.name || title, isDir: false } });
+        if (sidebarComponent) void sidebarComponent.loadTree();
+      }
+    } catch (err) {
+      showNotice(err?.message || $localizedText.cloud.errors.network);
+    }
+  }
+
+  async function seedStarterNotes() {
+    if (!caps.create || seedingStarter) return;
+    seedingStarter = true;
+    let createdCount = 0;
+    try {
+      const samples = buildStarterNotes($locale);
+      for (const sample of samples) {
+        try {
+          await createNoteRequest(sample);
+          createdCount += 1;
+        } catch (err) {
+          if (err?.status !== 409) throw err;
+        }
+      }
+      await Promise.all([
+        loadHomeRecentNotes({ queueIfBusy: true }),
+        caps.tags ? loadHomeTags() : Promise.resolve(),
+      ]);
+      if (sidebarComponent) void sidebarComponent.loadTree();
+      if (createdCount > 0) showNotice($localizedText.app.welcome.starterDone(createdCount));
+    } catch {
+      showNotice($localizedText.app.welcome.starterFailed);
+    } finally {
+      seedingStarter = false;
+    }
   }
 
   // The notice after a note went to the trash. It stays while the pointer or focus is on it, so a slow
@@ -1497,7 +1544,7 @@ import { pickAndImport } from './lib/backup.js';
           sidebarOpen={$sidebarOpen}
           showCloudAccount={!sidebarShowsAccountMenu}
           newFolderInHeader={false}
-          newNoteInHeader={isDashboardRoute && isPhone && caps.create && $homeRecentLoaded && $homeRecentNotes.length === 0}
+          newNoteInHeader={false}
           on:newFolder={() => sidebarComponent?.openNewFolder?.()}
           on:newNote={openNewNoteFlow}
           on:saveSearch={openSavedSearchPanel}
@@ -1715,7 +1762,11 @@ import { pickAndImport } from './lib/backup.js';
                   <FirstRunWelcome
                     mobile={isMobile}
                     terminal={false}
+                    {seedingStarter}
                     on:newNote={openNewNoteFlow}
+                    on:todayNote={openTodayNote}
+                    on:importNotes={() => openSettingsAt('cloud-settings-data')}
+                    on:seedStarter={seedStarterNotes}
                     on:openHelp={openHelp}
                   />
                 {/if}

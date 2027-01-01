@@ -54,7 +54,7 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | GET | `/api/cloud/health` | none | `200 { "status": "ok" }` |
 | POST | `/api/cloud/auth/bootstrap` | `{ bootstrapToken, email, password }` + Origin + rate limit | `201 { user }` + session cookie |
 | POST | `/api/cloud/auth/invitations` | `{ email }` + owner session + Origin + rate limit | `204` empty |
-| POST | `/api/cloud/auth/accept-invite` | `{ code, password }` + Origin + rate limit | `204` empty (no session) |
+| POST | `/api/cloud/auth/accept-invite` | `{ code, password }` + Origin + rate limit | `201 { user }` + session cookie |
 | POST | `/api/cloud/auth/verify-email` | `{ code }` + Origin + rate limit | `200 { user }` + session cookie |
 | POST | `/api/cloud/auth/verification/request` | `{ email }` + Origin + rate limit | `204` empty, always generic |
 | POST | `/api/cloud/auth/login` | `{ email, password }` + Origin + rate limit | `200 { user }` + session cookie |
@@ -231,11 +231,12 @@ handler, not a guarantee that Origin is always evaluated first; the parsers are 
   transactional outbox remains later infrastructure. Server misconfiguration is **not** swallowed into a
   silent success: the service clock is validated before the operational catch boundary, so a malformed clock
   fails closed with `500 invalid_clock` rather than answering `204`.
-- `invitations`, `accept-invite`, `recovery/confirm`, and `logout` answer an empty `204` on success. Their
+- `invitations`, `recovery/confirm`, and `logout` answer an empty `204` on success. Their
   non-generic error behavior (for example `409 email_already_exists` on accept-invite) is unchanged and is
   not swallowed by the generic request handling.
-- `accept-invite` creates an unverified member and mails a verification code; it deliberately creates no
-  session. `recovery/confirm` issues no session either — the user must log in again.
+- `accept-invite` consumes the invite code, creates a verified member (mailbox ownership is proven by the
+  invite delivery), creates a session cookie, and answers `201 { user }`. `recovery/confirm` issues no
+  session — the user must log in again.
 
 **Timing residual (final-fix I-3, accepted).** Argon2id work-factor equalization on login and the generic
 `204` bodies do **not** eliminate timing side channels. A known unverified user's verification request and a
@@ -259,7 +260,8 @@ operational monitoring. It is not claimed that timing cannot reveal account exis
   configured. Success creates a session and answers `201 { user }` + cookie.
 - **invitations.** Owner-only. Creates a 7-day invite code record and sends it through the mailer; returns
   no code.
-- **accept-invite.** Consumes a valid invite code atomically, then creates the unverified member. Inputs
+- **accept-invite.** Consumes a valid invite code atomically, creates the verified member, issues a session
+  cookie, and returns `201 { user }`. Inputs
   are validated before consumption so a weak password never burns a valid invite; if user creation fails
   afterwards (for example a duplicate email, `409 email_already_exists`), the invite is consumed and a new
   one is required. Replayed, expired, or wrong-purpose codes fail `400 invalid_code`.

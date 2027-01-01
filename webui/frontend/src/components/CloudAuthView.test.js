@@ -80,6 +80,7 @@ test('the login view labels its fields and actions in the interface language', (
   installFetch({});
   mount({ path: '/login' });
   expect(screen.getByTestId('cloud-login-form')).toBeTruthy();
+  expect(screen.getByTestId('cloud-login-invite-hint').textContent.trim()).toBe(uiText.cloud.login.inviteOnlyHint);
   expect(screen.getByLabelText(uiText.cloud.login.email)).toBeTruthy();
   expect(screen.getByLabelText(uiText.cloud.login.password)).toBeTruthy();
   expect(screen.getByRole('button', { name: uiText.cloud.login.submit })).toBeTruthy();
@@ -133,18 +134,31 @@ test('a rate-limited login renders the mapped localized line, not the raw code',
   expect(screen.getByRole('alert').textContent).not.toContain('too_many_requests');
 });
 
-test('the invite view accepts a code and password and shows the check-your-email notice', async () => {
-  const calls = installFetch({ '/api/cloud/auth/accept-invite': emptyResponse(204) });
-  mount({ path: '/invite' });
+test('the invite view accepts a code and password and dispatches verified in one step', async () => {
+  const calls = installFetch({
+    '/api/cloud/auth/accept-invite': jsonResponse(201, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, vaultAnswer),
+  });
+  const { events } = mount({ path: '/invite' });
   expect(screen.getByTestId('cloud-invite-form')).toBeTruthy();
   await fireEvent.input(screen.getByLabelText(uiText.cloud.inviteView.code), { target: { value: 'invite-code' } });
   await fireEvent.input(screen.getByLabelText(uiText.cloud.inviteView.password), { target: { value: 'secret' } });
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.inviteView.submit }));
-  await waitFor(() => expect(screen.getByRole('status').textContent.trim()).toBe(uiText.cloud.inviteView.success));
+  await waitFor(() => expect(events.verified).toHaveLength(1));
+  expect(events.verified[0].status).toBe('verified');
   const call = calls.find((c) => c.url === '/api/cloud/auth/accept-invite');
   expect(call.method).toBe('POST');
   expect(call.init.credentials).toBe('same-origin');
   expect(JSON.parse(call.init.body)).toEqual({ code: 'invite-code', password: 'secret' });
+});
+
+test('the invite view pre-fills ?code= from URL and strips it from the address bar', () => {
+  window.history.pushState({}, '', '/invite?code=INV-PREFILL-42');
+  installFetch({});
+  mount({ path: '/invite' });
+  const codeInput = document.getElementById('cloud-invite-code');
+  expect(codeInput.value).toBe('INV-PREFILL-42');
+  expect(window.location.search).toBe('');
 });
 
 test('the verify view verifies a code into a verified dispatch and requests a new code generically', async () => {

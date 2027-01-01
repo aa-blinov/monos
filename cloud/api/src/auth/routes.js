@@ -184,10 +184,10 @@ export function createAuthRouter({ service, repo, config, rateLimitStore, clock 
     limiter(),
     validateBody(acceptInviteBody),
     asyncRoute(async (req, res) => {
-      await service.acceptInvite(req.body);
-      // Acceptance creates an unverified member and mails a verification code;
-      // it deliberately does not create an authenticated session.
-      res.status(204).end();
+      const user = await service.acceptInvite(req.body);
+      const session = await service.createSession(user.id, { userAgent: req.get('user-agent') || '' });
+      setSessionCookie(res, config, session);
+      sendUser(res, 201, user);
     }),
   );
 
