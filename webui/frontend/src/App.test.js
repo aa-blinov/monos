@@ -414,6 +414,7 @@ test('App: FirstRunWelcome создаёт 3 стартовых примера и
   await waitFor(() => expect(screen.getByTestId('welcome-starter-action')).toBeTruthy());
   await fireEvent.click(screen.getByTestId('welcome-starter-action'));
   await waitFor(() => expect(created.length).toBe(3));
+  expect(created.map((n) => n.name)).toEqual(['Weekly Plan', 'Editor Guide', 'Welcome to Monos']);
   await waitFor(() => expect(screen.getByText('Welcome to Monos')).toBeTruthy());
 });
 

@@ -116,3 +116,11 @@ test('дата на карточке выровнена по правому ни
   expect(mobileTime.classList.contains('ml-auto')).toBe(true);
   expect(mobileTime.classList.contains('text-right')).toBe(true);
 });
+
+test('длинная выдержка на десктопной карточке обрезается по предложению или целому слову', () => {
+  const excerpt = 'Это ваше личное облачное хранилище заметок. Всё сохраняется автоматически по мере ввода текста. И дальше идёт продолжение заметки.';
+  const { container } = render(NoteCard, { note: { ...note, excerpt, tags: ['start'] } });
+  const text = container.querySelector('.desktop-excerpt').textContent.trim();
+  expect(text).toBe('Это ваше личное облачное хранилище заметок. Всё сохраняется автоматически по мере ввода текста.');
+  expect(text.endsWith('…')).toBe(false);
+});

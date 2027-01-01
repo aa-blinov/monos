@@ -773,10 +773,11 @@ import { pickAndImport } from './lib/backup.js';
     seedingStarter = true;
     let createdCount = 0;
     try {
-      const samples = buildStarterNotes($locale);
-      for (const sample of samples) {
+      const samples = [...buildStarterNotes($locale)].reverse();
+      for (let i = 0; i < samples.length; i += 1) {
+        if (i > 0) await new Promise((resolve) => setTimeout(resolve, 2));
         try {
-          await createNoteRequest(sample);
+          await createNoteRequest(samples[i]);
           createdCount += 1;
         } catch (err) {
           if (err?.status !== 409) throw err;

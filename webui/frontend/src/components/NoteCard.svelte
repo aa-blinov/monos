@@ -3,7 +3,7 @@
   import { Pin } from 'lucide-svelte';
   import { Card as KitCard } from '@monos/ui';
   import { highlightExcerpt, searchSnippet } from '../lib/search.js';
-  import { cardExcerpt } from '../lib/card-excerpt.js';
+  import { cardExcerpt, trimCardExcerpt } from '../lib/card-excerpt.js';
   import { relativeDay } from '../lib/date-format.js';
   import { noteKey } from '../lib/dashboard.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
@@ -82,7 +82,9 @@
   $: visibleTags = compact ? compactTags : tags.slice(0, 3);
   $: hiddenTagCount = Math.max(0, tags.length - visibleTags.length);
   $: excerpt = excerptText(note?.excerpt, note?.name);
-  $: visibleExcerpt = highlight && query ? searchSnippet(excerpt, query, compact ? 56 : 180) : excerpt;
+  $: visibleExcerpt = highlight && query
+    ? searchSnippet(excerpt, query, compact ? 56 : 180)
+    : trimCardExcerpt(excerpt, compact ? 68 : 104);
   $: pathLabel = (visiblePath(note?.path) || '').replace(/^[^/]+/, (top) => displayFolderName(top, $localizedText));
   $: visibleName = String(note?.name || '');
   // A search that matched far into a long title shows the part of the title around the match: cut at the end,
@@ -102,7 +104,7 @@
     : `--note-accent: ${accent};`;
   $: cardClass = compact
     ? 'note-card group relative flex min-h-28 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-3 pb-3 pt-3 text-left [box-shadow:var(--monos-card-shadow)] transition'
-    : 'note-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay';
+    : 'note-card group relative flex h-52 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay';
 </script>
 
 <div
@@ -151,7 +153,7 @@
     </span>
   {/if}
 
-  <span class="relative mt-2 block shrink-0 font-note-body {compact ? 'compact-excerpt text-xs leading-relaxed' : `${visibleTags.length === 0 ? 'desktop-excerpt-expanded' : 'desktop-excerpt'} text-sm leading-relaxed`} text-[var(--text-secondary)] break-anywhere">
+  <span class="relative mt-2 block shrink-0 font-note-body {compact ? 'compact-excerpt text-xs leading-relaxed' : 'desktop-excerpt text-sm leading-normal'} text-[var(--text-secondary)] break-anywhere">
     {#if inConflict}
       <span data-testid="card-conflict-excerpt"><span class="font-bold uppercase text-[var(--red-text)] tracking-[0.12em]">{$localizedText.app.board.conflict}</span> {$localizedText.app.board.conflictHint}</span>
     {:else if note?.locked === true}
@@ -249,18 +251,9 @@
   .desktop-excerpt {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    max-height: 3.25em;
-    overflow: hidden;
-  }
-
-  .desktop-excerpt-expanded {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     line-clamp: 3;
-    max-height: 4.875em;
+    max-height: 4.5em;
     overflow: hidden;
   }
 </style>

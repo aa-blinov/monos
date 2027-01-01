@@ -9,6 +9,30 @@
 const CLOSED = /[.!?…:;]$/;
 const WRAPPED = /[»"”)]$/;
 
+function truncateAtWord(text, maxLength) {
+  if (text.length <= maxLength) return text;
+  let cut = text.slice(0, maxLength - 1);
+  if (!/\s/.test(text[maxLength - 1] || '')) {
+    const lastSpace = cut.search(/\s+\S*$/);
+    if (lastSpace > Math.floor(maxLength * 0.4)) cut = cut.slice(0, lastSpace);
+  }
+  return `${cut.trimEnd().replace(/[.,;:–-]+$/, '')}…`;
+}
+
+export function trimCardExcerpt(text, maxLength = 104) {
+  const clean = String(text || '').trim();
+  if (clean.length <= maxLength) return clean;
+  const minEnd = Math.floor(maxLength * 0.58);
+  let bestEnd = -1;
+  const sentenceEnd = /[.!?](?=\s)/g;
+  for (const match of clean.matchAll(sentenceEnd)) {
+    const end = match.index + 1;
+    if (end <= maxLength && end >= minEnd) bestEnd = end;
+  }
+  if (bestEnd > 0) return clean.slice(0, bestEnd);
+  return truncateAtWord(clean, maxLength);
+}
+
 export function cardExcerpt(markdown, maxLength = 240, title = '') {
   const text = String(markdown || '')
     .replace(/\r\n?/g, '\n')
@@ -80,5 +104,5 @@ export function cardExcerpt(markdown, maxLength = 240, title = '') {
       if (rest) out = rest;
     }
   }
-  return out.length > maxLength ? `${out.slice(0, maxLength - 1).trimEnd().replace(/[.,;:–-]+$/, '')}…` : out;
+  return truncateAtWord(out, maxLength);
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardExcerpt } from './card-excerpt.js';
+import { cardExcerpt, trimCardExcerpt } from './card-excerpt.js';
 
 test('cardExcerpt: заголовки и пункты списка разделены, предложения идут через пробел', () => {
   assert.equal(cardExcerpt('# Цель\n\nВыпустить версию 2.0.\n\n## Шаги\n\n- [x] Собрать отзывы\n- [ ] Починить'), 'Цель: Выпустить версию 2.0. Шаги: Собрать отзывы, Починить');
@@ -34,4 +34,25 @@ test('cardExcerpt: убирает первый заголовок, если он
   assert.equal(cardExcerpt('# Другой заголовок\n\nТекст.', 240, 'Запуск Monos Cloud'), 'Другой заголовок: Текст.');
   assert.equal(cardExcerpt('# Запуск Monos Cloud\n\nТекст.'), 'Запуск Monos Cloud: Текст.');
   assert.equal(cardExcerpt('Запуск Monos Cloud: Короткий план запуска.', 240, 'Запуск Monos Cloud'), 'Короткий план запуска.');
+});
+
+test('cardExcerpt: не режет слово пополам при обрезке', () => {
+  const ru = cardExcerpt('Это ваше личное облачное хранилище заметок и автоматического сохранения текста.', 42);
+  assert.equal(ru, 'Это ваше личное облачное хранилище…');
+  const en = cardExcerpt('This is a private cloud notebook that saves automatically every single time.', 38);
+  assert.equal(en, 'This is a private cloud notebook that…');
+  const longToken = cardExcerpt('оченьдлинноенеразрывноесловобезпробеловизнаков', 20);
+  assert.equal(longToken.length, 20);
+  assert.ok(longToken.endsWith('…'));
+});
+
+test('trimCardExcerpt: завершает по предложению или целому слову без обрыва', () => {
+  const sentence = 'Это ваше личное облачное хранилище заметок. Всё сохраняется автоматически по мере ввода текста.';
+  assert.equal(trimCardExcerpt(sentence, 104), sentence);
+  assert.equal(trimCardExcerpt(`${sentence} И ещё один длинный абзац в конце.`, 104), sentence);
+  const noPeriod = 'Редактор хранит чистый Markdown с YAML свойствами сверху чтобы заметки всегда оставались переносимыми и удобными';
+  const trimmed = trimCardExcerpt(noPeriod, 68);
+  assert.ok(trimmed.endsWith('…'));
+  assert.ok(!trimmed.endsWith('сво…'));
+  assert.ok(noPeriod.startsWith(trimmed.slice(0, -1)));
 });
