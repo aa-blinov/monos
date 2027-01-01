@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { CLOUD_WEB_MANIFEST, buildCloudServiceWorker } from '../../vite.config.js';
+import { CLOUD_WEB_MANIFEST, CONTENT_SECURITY_POLICY, buildCloudServiceWorker } from '../../vite.config.js';
 
 const publicDir = new URL('../../public/', import.meta.url);
 const cloudHtml = fs.readFileSync(new URL('../../cloud.html', import.meta.url), 'utf-8');
@@ -27,4 +27,5 @@ test('cloud.html ссылается на манифест и иконки, а SW
   const worker = buildCloudServiceWorker();
   assert.match(worker, /addEventListener\('fetch'/);
   assert.match(worker, /url\.pathname\.startsWith\('\/api\/'\)/);
+  assert.match(CONTENT_SECURITY_POLICY, /connect-src[^;]*\bwss:/);
 });

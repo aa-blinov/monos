@@ -103,7 +103,7 @@ test('icons use only the icon scale', () => {
 
 test('spacing utilities stay on the 4px grid', () => {
   const offenders = [];
-  const SPACING_PROP = /\b(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|space-y|space-x)-(\d+(?:\.\d+)?)\b/g;
+  const SPACING_PROP = /(?<![\w-])(p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|ms|me|gap|gap-x|gap-y|space-y|space-x)-(\d+(?:\.\d+)?)(?![\w.-])/g;
   for (const file of files) {
     for (const m of read(file).matchAll(SPACING_PROP)) {
       const px = TW_SPACING[Number(m[2])];
@@ -332,10 +332,10 @@ test('отступы — только роли из DESIGN.md, плюс поле
   // отступом оно не бывает и живёт только как px-12 на колонке.
   const ROLES = [0, 2, 4, 6, 8, 10, 12, 16, 24, 32, 64];
   const PAGE_GUTTER = 48;
-  const HORIZONTAL = ['px', 'pl', 'pr'];
+  const HORIZONTAL = ['px', 'pl', 'pr', 'ps', 'pe'];
   const map = { ...TW_SPACING, 5: 20, 7: 28, 9: 36, 10: 40, 12: 48, 14: 56, 16: 64, 20: 80, 24: 96 };
   const offenders = [];
-  const PROP = /(?<![\w-])(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|space-y|space-x)-(\d+(?:\.\d+)?)(?![\w.-])/g;
+  const PROP = /(?<![\w-])(p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|ms|me|gap|gap-x|gap-y|space-y|space-x)-(\d+(?:\.\d+)?)(?![\w.-])/g;
   for (const file of files) {
     // Note text is a document, not a surface: its heading margins follow a reading ramp (DESIGN.md → Reading rhythm).
     if (path.basename(file) === 'app.css') continue;
