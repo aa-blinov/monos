@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Monos Clipper",
-  "version": "0.2.0",
-  "description": "Clip web articles as Markdown, selections, bookmarks, or screenshots to Monos Local or Monos Cloud.",
+  "version": "0.3.0",
+  "description": "Clip web articles as Markdown, selections, bookmarks, or screenshots to Monos Cloud.",
   "permissions": ["activeTab", "storage", "scripting"],
-  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "host_permissions": ["https://monos.blinov.monster/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js",
@@ -12,6 +12,6 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Clip to Monos"
+    "default_title": "Clip to Monos Cloud"
   }
 }

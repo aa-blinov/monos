@@ -5,5 +5,5 @@
     max_size 55MB
   }
 
-  reverse_proxy monos-cloud:8001
+  reverse_proxy api:8001
 }

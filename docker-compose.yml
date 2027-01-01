@@ -1,5 +1,12 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
+    logging: *default-logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -14,8 +21,14 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
 
   redis:
+    logging: *default-logging
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
@@ -27,8 +40,14 @@ services:
       timeout: 5s
       retries: 10
       start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
 
   seaweedfs:
+    logging: *default-logging
     image: chrislusf/seaweedfs:latest
     restart: unless-stopped
     environment:
@@ -49,8 +68,14 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
 
   api:
+    logging: *default-logging
     build:
       context: .
       dockerfile: Dockerfile
@@ -58,6 +83,10 @@ services:
     restart: unless-stopped
     deploy:
       replicas: 2
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
     ports:
       - "8001:8001"
     depends_on:
@@ -99,6 +128,7 @@ services:
       start_period: 20s
 
   worker:
+    logging: *default-logging
     build:
       context: .
       dockerfile: Dockerfile
@@ -106,6 +136,10 @@ services:
     restart: unless-stopped
     deploy:
       replicas: 1
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
     depends_on:
       postgres:
         condition: service_healthy

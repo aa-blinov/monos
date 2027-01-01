@@ -3,23 +3,24 @@
  * One stylesheet, one set of tokens, one class vocabulary. A site that
  * invents its own names is a site the next person cannot restyle.
  *
- * The tokens are the ones in the house standard's DESIGN.md: warm ground,
- * warm ink, and three functional colours that only ever mean something.
+ * The tokens are Monos's own Washi editorial palette: warm paper ground,
+ * warm ink, and semantic accents that only ever mean something.
  */
 
 :root {
-  --bg: #1d2021;
-  --surface: #282828;
-  --surface-deep: #3c3836;
-  --fg: #ebdbb2;
-  --muted: #a89984;
-  --faint: #9d8e7f;
-  --rule: #504945;
-  --control: #928374;
-  --ring: #ebdbb2;
-  --ok: #b8bb26;
-  --danger: #ff8a7a;
-  --info: #83a598;
+  --bg: #1e1c1a;
+  --surface: #282522;
+  --surface-deep: #34302c;
+  --fg: #ebe4d6;
+  --muted: #c5bcac;
+  --faint: #aba191;
+  --rule: #453f39;
+  --control: #7f7568;
+  --ring: #ebe4d6;
+  --ok: #a6ba58;
+  --danger: #eb6c60;
+  --info: #83be8d;
+  --accent: #e09356;
 
   --radius: 6px;
   --gap-xs: 4px;
@@ -35,18 +36,19 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #fbf1c7;
-    --surface: #f2e5bc;
-    --surface-deep: #ebdbb2;
-    --fg: #3c3836;
-    --muted: #665c54;
-    --faint: #70635a;
-    --rule: #d5c4a1;
-    --control: #928374;
-    --ring: #3c3836;
-    --ok: #5f5f0e;
-    --danger: #cc241d;
-    --info: #076678;
+    --bg: #fbf8f1;
+    --surface: #f4efe3;
+    --surface-deep: #ebe4d4;
+    --fg: #2e2925;
+    --muted: #544b43;
+    --faint: #6b6057;
+    --rule: #d6ccbc;
+    --control: #968a7e;
+    --ring: #2e2925;
+    --ok: #495c19;
+    --danger: #9e251b;
+    --info: #315d41;
+    --accent: #a64d1b;
   }
 }
 

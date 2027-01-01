@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Monos: every note is a plain Markdown file</title>
-  <meta name="description" content="Monos keeps your notes as plain Markdown files on your own computer, with wiki links, search, optional Git sync, and local MCP tools for AI apps.">
+  <title>Monos Cloud: a calm, self-hosted cloud workspace for notes</title>
+  <meta name="description" content="Monos Cloud is a self-hosted notes workspace powered by PostgreSQL 16, S3 storage, Redis, and BullMQ with real-time collaboration, public publishing, OCR search, lockable notes, PWA, and MCP.">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#1d2021" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#fbf1c7" media="(prefers-color-scheme: light)">
-  <meta property="og:title" content="Monos">
-  <meta property="og:description" content="Every note is a plain Markdown file on your own computer.">
+  <meta name="theme-color" content="#1e1c1a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fbf8f1" media="(prefers-color-scheme: light)">
+  <meta property="og:title" content="Monos Cloud">
+  <meta property="og:description" content="A calm, self-hosted cloud workspace for notes that stay yours.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="media/monos-dashboard.png">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -27,13 +27,13 @@
         <span>Monos</span>
       </a>
       <nav class="site-nav" aria-label="Sections">
-        <a href="#files">Files</a>
         <a href="#writing">Writing</a>
         <a href="#find">Search</a>
-        <a href="#everywhere">Looks</a>
-        <a href="#recovery">Sync</a>
-        <a href="#agents">AI</a>
-        <a href="#install">Install</a>
+        <a href="#sharing">Sharing</a>
+        <a href="#security">Security</a>
+        <a href="#everywhere">PWA</a>
+        <a href="#integrations">Integrations</a>
+        <a href="#deploy">Deploy</a>
       </nav>
       <a class="header-github" href="https://github.com/aa-blinov/monos">GitHub</a>
     </div>
@@ -43,174 +43,184 @@
 
     <section class="hero wrap" id="top" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <h1 id="hero-title">Every note is a plain Markdown file on your own computer.</h1>
-        <p class="lede">Link notes with double brackets, search across titles, tags and bodies, and keep your place on a board that stays out of the way. Git sync is there when you want history, and it is never required. There is no account and no service in the middle: the folder of files is the product, and the index beside it can be deleted at any moment.</p>
+        <h1 id="hero-title">A calm, self-hosted cloud workspace for notes that stay yours.</h1>
+        <p class="lede">Write in a clean Markdown-backed editor, co-edit in real time across devices, publish notes or whole sections, search inside PDFs and screenshots with OCR, and run everything on your own PostgreSQL, Redis, and S3 stack. No telemetry, no tracking scripts, and full ZIP export whenever you want it.</p>
         <div class="actions">
-          <a class="button" href="https://github.com/aa-blinov/monos/releases/latest">Download the latest release</a>
-          <a class="button button-ghost" href="#install">How to install</a>
+          <a class="button" href="https://monos.blinov.monster">Open Monos Cloud</a>
+          <a class="button button-ghost" href="#deploy">Self-host with Docker</a>
         </div>
-        <p class="fine">Free and MIT licensed. Builds for macOS, Windows, and Linux. The macOS and Windows builds are not notarized or code-signed yet, so the first launch needs one extra confirmation.</p>
+        <p class="fine">Free and MIT licensed. Run it in the browser as an installable PWA, self-host with Docker Compose, or open it through the thin Electron client for macOS, Windows, and Linux.</p>
       </div>
 
       <figure class="shot">
-        <img src="media/monos-dashboard.png" width="1392" height="904" alt="The Monos board: folder and note creation in the top row, tags aligned below on the right, and recent notes as cards.">
-      </figure>
-    </section>
-
-    <section class="section wrap" id="files" aria-labelledby="files-title">
-      <h2 id="files-title">Your notes are plain files.</h2>
-      <p>Each note is a Markdown file in a folder on your computer. Open it in any editor, keep it under version control, or copy the whole folder somewhere else. Monos reads the same file you would.</p>
-      <ul class="rail">
-        <li>
-          <h3>The file is the only copy.</h3>
-          <p>The search index is a cache, and it can be rebuilt at any time.</p>
-        </li>
-        <li>
-          <h3>Attachments stay with your notes.</h3>
-          <p>Drop any file into a note (pictures, PDFs, recordings, archives) to copy it into <code>_attachments</code> beside the note, or hold <code>⌥</code> while dropping to link it in place. Local file paths written in a note are clickable.</p>
-        </li>
-        <li>
-          <h3>Everything can leave.</h3>
-          <p>Export a ZIP backup, or print the whole folder as one PDF.</p>
-        </li>
-      </ul>
-      <figure class="sample">
-        <figcaption>A note on disk, as Monos stores it. Sample content.</figcaption>
-        <pre><code>---
-title: Reading list
-tags: [books, 2026]
-category: Personal
----
-
-# Reading list
-
-- [x] The Pragmatic Programmer
-- [ ] Thinking, Fast and Slow, see [[Ideas]]</code></pre>
+        <img src="media/monos-dashboard.png" width="1440" height="960" alt="The Monos Cloud board showing folders, filter chips, creation buttons, and recent note cards in the warm Washi light theme.">
       </figure>
     </section>
 
     <section class="section wrap" id="writing" aria-labelledby="writing-title">
-      <h2 id="writing-title">Write in one place, and link as you go.</h2>
-      <p>A rich editor with Markdown underneath. Link another note with double brackets, and the note you link to lists the link back as a backlink. The outline shows the headings of the open note, and it folds away on desktop when you want the full width.</p>
+      <h2 id="writing-title">Write once, link freely, and reuse what works.</h2>
+      <p>A focused TipTap editor keeps clean Markdown with YAML frontmatter underneath. Connect ideas with <code>[[wiki links]]</code> and automatic backlinks, embed whole notes with <code>![[Note]]</code>, organize metadata in structured property tables, and fold the outline away when you want full width.</p>
       <figure class="shot">
-        <img src="media/monos-editor.png" width="1440" height="960" loading="lazy" alt="The editor open on a note called Launch Plan, with the folder in the top bar, a formatting toolbar, the note text, the Library and Settings footer in the sidebar, and note properties along the bottom.">
-        <figcaption>The editor with its formatting bar, quiet metadata line, and properties along the bottom.</figcaption>
+        <img src="media/monos-editor.png" width="1440" height="960" loading="lazy" alt="The Monos Cloud editor open on Launch Plan, showing the sidebar, formatting toolbar, task list, and note metadata.">
+        <figcaption>The editor with its calm formatting bar, task lists, wiki links, and structured properties.</figcaption>
       </figure>
-      <h3>Templates for the notes you write again and again.</h3>
-      <p>Start from a built-in template, hide the ones you never use, or save your own. Placeholders such as <code>{{title}}</code> and <code>{{date}}</code> are filled in when you create the note.</p>
+      <h3>Templates for recurring notes.</h3>
+      <p>Start from the built-in template library, hide the sheets you never need, or save custom templates with placeholders such as <code>{{title}}</code>, <code>{{date}}</code>, and <code>{{time}}</code>.</p>
       <figure class="shot">
-        <img src="media/monos-templates.png" width="1440" height="960" loading="lazy" alt="The templates manager showing the built-in knowledge work template library with search and Hide template actions.">
-        <figcaption>The built-in library first, then your own templates.</figcaption>
+        <img src="media/monos-templates.png" width="1440" height="960" loading="lazy" alt="The Monos Cloud templates screen displaying the built-in library and custom reusable templates.">
+        <figcaption>Built-in writing sheets followed by your own reusable templates.</figcaption>
       </figure>
     </section>
 
     <section class="section wrap" id="find" aria-labelledby="find-title">
-      <h2 id="find-title">Find a note by what you remember.</h2>
-      <p>Search titles, tags, and note bodies from the header. Open any note by its title with Cmd or Ctrl and O, and narrow the list with filters such as <code>tag:</code> and <code>path:</code>.</p>
+      <h2 id="find-title">Find a note by a word, a tag, or text inside a PDF.</h2>
+      <p>PostgreSQL <code>pg_trgm</code> trigram search matches substrings across titles, tags, bodies, and extracted text from uploaded PDFs and images processed asynchronously by the BullMQ worker. Jump straight to any note or template with <kbd>Cmd/Ctrl</kbd>+<kbd>O</kbd>, or save complex filters for later.</p>
       <div class="pair">
         <figure class="shot">
-          <img src="media/monos-search.png" width="1440" height="960" loading="lazy" alt="Search results for the word sync, with the matching word highlighted in each note.">
-          <figcaption>Search highlights the words that matched.</figcaption>
+          <img src="media/monos-search.png" width="1440" height="960" loading="lazy" alt="Search results for the word cloud, highlighting matches in titles and excerpts.">
+          <figcaption>Search highlights matching words across titles, tags, and bodies.</figcaption>
         </figure>
         <figure class="shot">
-          <img src="media/monos-quick-switcher.png" width="1440" height="960" loading="lazy" alt="The quick switcher with the word launch typed in, listing the Launch Plan note and matching templates.">
-          <figcaption>The quick switcher lists notes and templates as you type.</figcaption>
+          <img src="media/monos-quick-switcher.png" width="1440" height="960" loading="lazy" alt="The quick switcher listing matching notes and templates as you type launch.">
+          <figcaption>The quick switcher filters notes and templates instantaneously.</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="section wrap" id="everywhere" aria-labelledby="everywhere-title">
-      <h2 id="everywhere-title">Light or dark, English or Russian, and a layout for narrow windows.</h2>
-      <p>Six color palettes come in light and dark variants. Both languages are complete, with no fallback between them. On a narrow window the board becomes a compact list of cards that you can still search and create notes from.</p>
-      <div class="pair">
-        <figure class="shot">
-          <img src="media/monos-settings.png" width="1440" height="960" loading="lazy" alt="The settings screen with backup, language, and theme choices, including the six color themes.">
-          <figcaption>Theme, language, and typography live in Settings.</figcaption>
-        </figure>
-        <figure class="shot narrow">
-          <img src="media/monos-mobile.png" width="390" height="844" loading="lazy" alt="The board in a phone-sized window, with folder and note buttons in the header and a compact list of note cards.">
-          <figcaption>Folder and note creation stay in the phone header.</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section class="section wrap" id="recovery" aria-labelledby="recovery-title">
-      <h2 id="recovery-title">When two copies disagree, you choose.</h2>
-      <p>Git sync is optional. If the same note changes on two devices, Monos shows both versions and asks which one to keep. Deleted notes wait in the trash until you restore them, and an archive can be merged into your notes without overwriting what is already there.</p>
+    <section class="section wrap" id="sharing" aria-labelledby="sharing-title">
+      <h2 id="sharing-title">Co-edit in real time and publish whole sections.</h2>
+      <p>Invite a collaborator into a single note or an entire folder with explicit read or edit permissions. Live presence and co-editing run over Yjs and Redis pub/sub across API replicas, comments stay beside the text, and any note or section can be published to a clean public link when you are ready to share it outside your vault.</p>
       <figure class="shot">
-        <img src="media/monos-conflicts.png" width="1440" height="960" loading="lazy" alt="The conflict dialog comparing the local and the remote version of one note side by side, with a choice to keep each.">
-        <figcaption>Both versions side by side. You choose what to keep.</figcaption>
+        <img src="media/monos-sharing.png" width="1440" height="960" loading="lazy" alt="The Sharing view showing collaborative folders, role permissions, and published section links.">
+        <figcaption>Shared folders, collaborator roles, and published sections in one place.</figcaption>
       </figure>
     </section>
 
-    <section class="section wrap" id="agents" aria-labelledby="agents-title">
-      <h2 id="agents-title">Your notes, connected to your own AI tools.</h2>
-      <p>Run a coding agent in the built-in terminal, working in the folder of the note you are writing. Or connect an MCP client so it can search, read, create, update, and move notes to the recoverable trash without leaving its own app.</p>
+    <section class="section wrap" id="security" aria-labelledby="security-title">
+      <h2 id="security-title">Private by architecture, portable by format.</h2>
+      <p>Every byte stays inside your own PostgreSQL database and S3 object storage. Nothing is sent to third-party analytics, and your vault exports cleanly as a ZIP archive of plain Markdown files and attachments.</p>
       <ul class="rail">
         <li>
-          <h3>A terminal for your agent.</h3>
-          <p>Claude Code, Codex, Gemini, OpenCode, Cursor CLI, or your own command. The agent works on this computer, and its edits wait for your review.</p>
+          <h3>Hardened accounts.</h3>
+          <p>Invite-only email/password accounts with Argon2id hashing, email verification, HttpOnly sessions, strict Origin checks, and Redis-backed rate limiting.</p>
         </li>
         <li>
-          <h3>MCP, local by design.</h3>
-          <p>Streamable HTTP or stdio, with a separate token. MCP stays on this computer even when phone access is on, and it never exposes the terminal, Git credentials, settings, or permanent deletion.</p>
+          <h3>Lockable notes.</h3>
+          <p>Optional AES-256-GCM encryption unlocks in server memory only and re-seals automatically on logout, recovery, or restart. Locked notes never enter MCP or offline caches in plaintext.</p>
         </li>
         <li>
-          <h3>One complete guide.</h3>
-          <p>Client setup for Claude, Cursor, VS Code, Codex, and others, plus the full tool, resource, prompt, security, and troubleshooting reference.</p>
+          <h3>History and portability.</h3>
+          <p>Browse and restore note versions, pull deleted notes back from the recoverable trash, or export and merge versioned ZIP archives whenever you move.</p>
+        </li>
+      </ul>
+      <figure class="sample">
+        <figcaption>Exported Markdown format with standard YAML frontmatter.</figcaption>
+        <pre><code>---
+title: Launch Plan
+tags: [product, cloud, release]
+category: Product
+status: active
+---
+
+# Launch Plan
+
+- [x] Multi-replica API behind Traefik with Redis pub/sub
+- [x] Automated off-site backups to Backblaze B2
+- [ ] Publish updated landing page, see [[Design Principles]]</code></pre>
+      </figure>
+    </section>
+
+    <section class="section wrap" id="everywhere" aria-labelledby="everywhere-title">
+      <h2 id="everywhere-title">Six palettes, two languages, and an installable PWA.</h2>
+      <p>Choose from six editorial palettes owned by Monos — <strong>Washi</strong>, <strong>Canvas</strong>, <strong>Fjord</strong>, <strong>Grove</strong>, <strong>Indigo</strong>, and <strong>Clay</strong> — each in light and dark modes with WCAG AA contrast checks. English and Russian are complete key for key, and bundled fonts render crisp Cyrillic and Latin with zero CDN requests. Install the app on desktop or mobile for fast offline-capable reading via <code>cloud-sw.js</code> and an encrypted-safe IndexedDB cache.</p>
+      <div class="pair">
+        <figure class="shot">
+          <img src="media/monos-settings.png" width="1440" height="960" loading="lazy" alt="Monos Cloud Settings showing language, theme mode, and the six editorial palettes.">
+          <figcaption>Appearance, typography, language, and account controls live in Settings.</figcaption>
+        </figure>
+        <figure class="shot narrow">
+          <img src="media/monos-mobile.png" width="390" height="844" loading="lazy" alt="The Monos Cloud board on a 390 by 844 phone viewport with compact controls and note cards.">
+          <figcaption>Responsive single-column board and mobile controls for phones.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section wrap" id="integrations" aria-labelledby="integrations-title">
+      <h2 id="integrations-title">Connected to your browser, inbox, and AI clients.</h2>
+      <p>Capture information from anywhere without leaving the workflow you are already in.</p>
+      <ul class="rail">
+        <li>
+          <h3>Cloud MCP server.</h3>
+          <p>Stateless Streamable HTTP endpoint at <code>/mcp</code> with hashed per-account bearer tokens and audit logs. Assistants can search, read, create, update, and trash notes — never locked notes or permanent deletion.</p>
+        </li>
+        <li>
+          <h3>Browser Web Clipper.</h3>
+          <p>The Manifest V3 extension saves articles as Markdown, selected quotes, bookmarks, or visible-tab screenshots with inline images stored directly as S3 attachments via <code>/api/cloud/clip</code>.</p>
+        </li>
+        <li>
+          <h3>Email-to-Note.</h3>
+          <p>Secret inbound webhook URLs turn forwarded emails and their attachments into formatted Markdown notes in the folder you choose.</p>
         </li>
       </ul>
       <p><a href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md">Read the MCP guide</a></p>
     </section>
 
-    <section class="section wrap" id="install" aria-labelledby="install-title">
-      <h2 id="install-title">Install</h2>
-      <p class="lede">Download the installer for your system from the <a href="https://github.com/aa-blinov/monos/releases/latest">latest release</a>. The notes stay in the app data folder, and they are kept when a new version is installed over an older one.</p>
-      <div class="table-wrap" role="region" aria-label="Download artefacts" tabindex="0">
+    <section class="section wrap" id="deploy" aria-labelledby="deploy-title">
+      <h2 id="deploy-title">Self-host with Docker Compose.</h2>
+      <p class="lede">Copy <code>.env.example</code>, generate strong secrets, and launch the full scalable stack. Put Caddy, Traefik, or Nginx in front of port <code>8001</code>, or use <code>cloud/deploy/docker-compose.yml</code> for automatic Let's Encrypt TLS.</p>
+      <div class="command">
+        <pre><code>cp .env.example .env &amp;&amp; docker compose up -d --build</code></pre>
+        <button class="button button-ghost" type="button" data-copy="cp .env.example .env && docker compose up -d --build">Copy the command</button>
+      </div>
+      <div class="table-wrap" role="region" aria-label="Production stack components" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Service</th><th scope="col">Role</th><th scope="col">Scale / Port</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">api</th><td>Express API, Yjs collaboration hub, <code>/mcp</code>, SSE events, built Svelte 5 SPA</td><td>2 replicas, <code>8001</code></td></tr>
+            <tr><th scope="row">worker</th><td>BullMQ consumer for OCR (<code>tesseract-ocr</code> / <code>pdftoppm</code>), thumbnails, reminders, GC</td><td>1 replica, health <code>8002</code></td></tr>
+            <tr><th scope="row">postgres</th><td>PostgreSQL 16 with Drizzle ORM migrations and <code>pg_trgm</code> trigram search</td><td>Internal network only</td></tr>
+            <tr><th scope="row">redis</th><td>Pub/sub across API replicas, lock sessions, rate limits, BullMQ queues</td><td>Internal network only</td></tr>
+            <tr><th scope="row">seaweedfs</th><td>S3-compatible object storage for note bodies, versions, attachments, thumbnails</td><td>Internal network only</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><a href="https://github.com/aa-blinov/monos/blob/master/docs/CLOUD-DEPLOY.md">Read the full deployment guide</a></p>
+
+      <h3 id="apps">Thin desktop client</h3>
+      <p>Prefer a dedicated window? The Electron shell connects directly to your Monos Cloud server with native menus, system printing, and an offline fallback screen — storing no notes locally.</p>
+      <div class="table-wrap" role="region" aria-label="Desktop downloads" tabindex="0">
         <table>
           <thead>
             <tr><th scope="col">Platform</th><th scope="col">Artefact</th><th scope="col">First launch</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">macOS</th><td><code>.dmg</code>, Apple silicon and Intel</td><td>The app is not notarized, so macOS asks once.</td></tr>
+            <tr><th scope="row">macOS</th><td><code>.dmg</code>, Apple silicon and Intel</td><td>Not notarized yet; use System Settings → Privacy &amp; Security → Open Anyway once.</td></tr>
             <tr><th scope="row">Windows</th><td>NSIS installer, <code>.exe</code></td><td>SmartScreen asks once.</td></tr>
-            <tr><th scope="row">Linux</th><td><code>.AppImage</code> and <code>.deb</code></td><td>Nothing to confirm.</td></tr>
+            <tr><th scope="row">Linux</th><td><code>.AppImage</code> and <code>.deb</code></td><td>Ready to launch.</td></tr>
           </tbody>
         </table>
       </div>
-      <p>On macOS, try to open Monos, close the warning, then open System Settings, Privacy and Security, and click <strong>Open Anyway</strong> next to the message about Monos. Confirm with your password and later launches open normally. The same thing from a terminal:</p>
-      <div class="command">
+      <div class="command" style="margin-top: var(--gap-md);">
         <pre><code>xattr -dr com.apple.quarantine /Applications/Monos.app</code></pre>
         <button class="button button-ghost" type="button" data-copy="xattr -dr com.apple.quarantine /Applications/Monos.app">Copy the command</button>
       </div>
-      <p>On Windows, click <strong>More info</strong> and then <strong>Run anyway</strong>.</p>
-      <h3>What you get, and where it lives.</h3>
-      <div class="table-wrap" role="region" aria-label="What you get and where it lives" tabindex="0">
-        <table>
-          <tbody>
-            <tr><th scope="row">Platforms</th><td>macOS on Apple Silicon and Intel, Windows, and Linux as an AppImage or a <code>.deb</code> package.</td></tr>
-            <tr><th scope="row">Where notes live</th><td>A notes folder plus a rebuildable index, both inside your operating system's application data folder.</td></tr>
-            <tr><th scope="row">Git sync</th><td>Optional. It uses a repository you choose, and it never touches the Monos source code.</td></tr>
-            <tr><th scope="row">MCP</th><td>Off by default. Local AI clients connect over Streamable HTTP or stdio with a separate token; the endpoint remains on this computer.</td></tr>
-            <tr><th scope="row">Languages</th><td>English and Russian.</td></tr>
-            <tr><th scope="row">Licence</th><td>MIT. Read the source, report a problem, or build it yourself.</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <p><a href="https://github.com/aa-blinov/monos/releases/latest">Download the latest desktop release</a></p>
     </section>
 
   </main>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p>Monos is free and open source, MIT licensed. © 2026 aa-blinov. Your notes are files you can take with you.</p>
+      <p>Monos Cloud is free and open source, MIT licensed. © 2026 aa-blinov.</p>
       <nav class="footer-nav" aria-label="Project links">
+        <a href="https://monos.blinov.monster">App</a>
         <a href="https://github.com/aa-blinov/monos">Source</a>
         <a href="https://github.com/aa-blinov/monos#readme">README</a>
-        <a href="https://github.com/aa-blinov/monos/blob/master/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/aa-blinov/monos/blob/master/docs/CLOUD-DEPLOY.md">Deploy</a>
         <a href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md">MCP guide</a>
         <a href="https://github.com/aa-blinov/monos/releases">Releases</a>
-        <a href="https://github.com/aa-blinov/monos/issues">Issues</a>
       </nav>
     </div>
   </footer>

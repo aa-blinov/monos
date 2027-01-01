@@ -1,20 +1,11 @@
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = {
-  endpoint: 'http://127.0.0.1:8000',
+  endpoint: 'https://monos.blinov.monster',
   token: '',
   folder: 'clips',
   tags: '',
   captureImages: true,
 };
-
-function isLocalEndpoint(url) {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
-  } catch {
-    return false;
-  }
-}
 
 function setStatus(message, tone = '') {
   const el = $('status');
@@ -24,7 +15,7 @@ function setStatus(message, tone = '') {
 }
 
 async function ensureHostPermission(endpoint) {
-  if (isLocalEndpoint(endpoint) || !chrome.permissions?.request) return true;
+  if (!chrome.permissions?.request) return true;
   let u;
   try {
     u = new URL(endpoint);
@@ -64,7 +55,7 @@ async function saveSettings() {
 async function loadCloudFolders() {
   const endpoint = $('endpoint').value.trim().replace(/\/$/, '');
   const token = $('token').value.trim();
-  if (!endpoint || !token || isLocalEndpoint(endpoint)) return;
+  if (!endpoint || !token) return;
   try {
     const res = await fetch(`${endpoint}/api/cloud/clip/folders`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -184,10 +175,6 @@ async function clip(mode) {
       setStatus('Enter server URL and token first.', 'error');
       return;
     }
-    if (mode === 'screenshot' && isLocalEndpoint(endpoint)) {
-      setStatus('Screenshot capture requires a Cloud server URL.', 'error');
-      return;
-    }
     const allowed = await ensureHostPermission(endpoint);
     if (!allowed) {
       setStatus('Host permission denied for server URL.', 'error');
@@ -216,7 +203,7 @@ async function clip(mode) {
       const [result] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: extractPagePayload,
-        args: [!isLocalEndpoint(endpoint) && $('captureImages').checked],
+        args: [$('captureImages').checked],
       });
       if (result?.result) extracted = result.result;
     }
@@ -224,27 +211,18 @@ async function clip(mode) {
     const title = $('title').value.trim() || extracted.title || tab.title || 'Clip';
     const folder = $('folder').value.trim() || 'clips';
     const tags = $('tags').value.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
-    const local = isLocalEndpoint(endpoint);
 
-    const url = local ? `${endpoint}/api/clip/notes` : `${endpoint}/api/cloud/clip`;
-    const body = local
-      ? {
-          title,
-          folder,
-          sourceUrl: extracted.url,
-          selectedText: mode === 'selection' && extracted.selection ? [extracted.selection] : [],
-          content: mode === 'bookmark' ? `[${title}](${extracted.url})` : (mode === 'selection' ? '' : extracted.markdown),
-        }
-      : {
-          title,
-          folder,
-          tags,
-          sourceUrl: extracted.url,
-          selectedText: mode === 'selection' && extracted.selection ? [extracted.selection] : [],
-          markdown: mode === 'bookmark' ? `[${title}](${extracted.url})` : (mode === 'article' ? extracted.markdown : ''),
-          ...(screenshotDataUrl ? { screenshotDataUrl } : {}),
-          ...(mode === 'article' && extracted.images.length ? { images: extracted.images } : {}),
-        };
+    const url = `${endpoint}/api/cloud/clip`;
+    const body = {
+      title,
+      folder,
+      tags,
+      sourceUrl: extracted.url,
+      selectedText: mode === 'selection' && extracted.selection ? [extracted.selection] : [],
+      markdown: mode === 'bookmark' ? `[${title}](${extracted.url})` : (mode === 'article' ? extracted.markdown : ''),
+      ...(screenshotDataUrl ? { screenshotDataUrl } : {}),
+      ...(mode === 'article' && extracted.images.length ? { images: extracted.images } : {}),
+    };
 
     const res = await fetch(url, {
       method: 'POST',

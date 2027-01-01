@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Clip to Monos</title>
+  <title>Clip to Monos Cloud</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <main class="panel">
-    <h1 class="title">Clip to Monos</h1>
+    <h1 class="title">Clip to Monos Cloud</h1>
 
     <label class="field">
       <span class="label">Note title</span>
@@ -27,18 +27,18 @@
     </div>
 
     <label class="field">
-      <span class="label">Server URL <span class="hint">(Local or Cloud)</span></span>
+      <span class="label">Server URL</span>
       <input id="endpoint" type="text" placeholder="https://monos.blinov.monster">
     </label>
 
     <label class="field">
-      <span class="label">Token <span class="hint">(Settings → Integrations / MCP)</span></span>
-      <input id="token" type="password" placeholder="Paste API / Clipper token">
+      <span class="label">API Token <span class="hint">(Cloud Settings → MCP / Integrations)</span></span>
+      <input id="token" type="password" placeholder="Paste your Monos Cloud token">
     </label>
 
     <label class="check">
       <input id="captureImages" type="checkbox" checked>
-      <span>Save inline images to attachments (Cloud)</span>
+      <span>Save inline images to attachments</span>
     </label>
 
     <div class="actions grid-2">

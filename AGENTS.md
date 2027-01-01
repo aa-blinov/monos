@@ -69,64 +69,41 @@ cd webui/frontend && node_modules/.bin/vitest run src/components/Foo.test.js
 ## Структура
 
 ```
-electron/             # Главный процесс Electron: окно, меню, терминал
-webui/
-  backend/          # Node.js Express API
-    index.js        # Express API и роуты
-    database.js     # SQLite (better-sqlite3)
-    search.js       # Логика поиска и ранжирования
-    search.test.js  # Тесты поиска на node:test
-    trash.js        # Корзина: перенос в .trash/, восстановление, миграция из индекса
-    trash-store.js  # Пути корзины и sidecar (.trash.json)
-    folder-config.js # Иконки и цвета папок: файл .monos/folders.json
-    api-errors.js   # Ответ об ошибке {detail, code} без путей и стеков
-    html-safety.js  # Фильтр HTML из заметок (печать, сайт)
-    support/vault.js # Стенд для тестов: бэкенд на временной папке
-  frontend/         # Svelte SPA
-    src/
-      components/   # Svelte компоненты
-      lib/          # Общие модули (icons.js, search.js)
-        search.js   # Подсветка и разбор поискового запроса
-        search.test.js # Тесты клиентского поиска на node:test
-        vault/      # Контракт runtime и адаптеры Local/Cloud
-        cloud/      # Сессия и auth-запросы Cloud-веба
-        sidebar-tree-builder.js    # Сборка свежего дерева сайдбара по курсорам
-        sidebar-mutation-queue.js  # FIFO-очередь мутаций и обновлений дерева
-      stores.js     # Svelte stores (состояние редактора, persisted-настройки, тема)
-      app.css       # Gruvbox тема
-  .data/            # SQLite БД, настройки Git
+electron/             # Тонкая Cloud-обёртка Electron: окно, нативное меню, печать, offline-fallback
 cloud/
-  api/              # Независимый Cloud API (в разработке, loopback-only)
-    src/auth/       # Идентификация, сессии, коды, middleware, роуты
-    src/vault/      # Персональное хранилище заметок и маршруты /api/cloud/notes
-    support/        # In-memory адаптеры и dev-outbox для стенда и тестов
-scripts/
-  cloud-dev.mjs     # Запуск loopback dev-стенда Cloud (web + API + outbox)
-notes/              # Markdown заметки
+  api/                # Cloud API и BullMQ worker (PostgreSQL 16 + Drizzle, Redis 7, S3)
+    src/auth/         # Идентификация, сессии, коды, middleware, роуты
+    src/db/           # Drizzle-схема, миграции, репозитории PostgreSQL
+    src/adapters/     # S3, Redis (pub/sub, lock sessions, rate limits)
+    src/jobs/         # Очереди BullMQ (OCR, превью, напоминания, GC)
+    src/vault/        # Заметки, вложения, поиск, шаринг, Yjs-коллаборация, клиппер, inbound email
+    src/worker.js     # Выделенный фоновый процесс worker (health :8002)
+    support/          # In-memory адаптеры и dev-outbox для dev-стенда и тестов
+  deploy/             # Самостоятельный Docker Compose + Caddy TLS
+webui/
+  frontend/           # Svelte 5 SPA (cloud.html → dist-cloud/)
+    src/
+      components/     # Svelte компоненты
+      lib/            # Общие модули (themes.js, search.js, icons.js, vault/, cloud/)
+      stores.js       # Svelte stores (состояние редактора, persisted-настройки, тема)
+      themes.css      # 6 редакционных палитр Monos (Washi, Canvas, Fjord, Grove, Indigo, Clay)
+shared/               # Общие правила имён, Markdown и рендера
+clipper/              # Web Clipper (Manifest V3) для Monos Cloud
+site/                 # Лендинг (GitHub Pages) и 8 свежих скриншотов в site/media/
+scripts/              # cloud-dev.mjs, generate-app-icons.mjs, capture-site-screenshots.mjs
+docs/                 # Документация и docs-freshness.test.js
 ```
 
 ## API эндпоинты
 
-Полный список роутов (метод, путь, файл регистрации) — в [docs/API.md](docs/API.md). Он не пишется
-руками: генерируется из регистраций в `webui/backend/`, и `docs-freshness` падает, когда таблица и
-код расходятся. Карта файлов: `routes/tree.js` (дерево), `routes/files.js` (файлы и свойства),
-`routes/locks.js` (замки), `routes/notes.js` (заметки, теги, настройки), `routes/git.js` (git,
-устройство, конфликты), `routes/attachments.js` (вложения), `routes/backup.js` (экспорт/импорт
-ZIP), `routes/print.js` (печать и PDF), `routes/publish.js` (публикация сайта), `routes/agent.js`
-(ревью агента), `routes/mcp.js` и `mcp-runtime.js` (`/mcp`), `routes/clip.js` (клиппер),
-`routes/lan.js` (доступ с других устройств), `routes/storage.js` (папка заметок), `routes/templates.js`,
-`routes/saved-searches.js`, `routes/connections.js` (граф, обратные ссылки, обслуживание),
-`watcher.js` (`/api/events`), `index.js` (`/health`).
-
-Независимые маршруты Cloud (`/api/cloud/*`, в разработке) описаны в [docs/CLOUD-API.md](docs/CLOUD-API.md).
+Полный список роутов (метод, путь, файл регистрации) — в [docs/API.md](docs/API.md). Тест
+`docs/docs-freshness.test.js` проверяет, что таблица точно совпадает с регистрациями в `cloud/api/src/`.
+Контракт Cloud API (`/api/cloud/*`, `/mcp`, `/p/*`, `/s/*`) описан в [docs/CLOUD-API.md](docs/CLOUD-API.md).
 
 ## Git и версионирование
 
-1. Перед синхронизацией — нажать **Format** (иконка волшебной палочки в редакторе)
-2. **Sync** в футере сайдбара — commit + pull + push (сначала коммит: pull в грязное дерево git откажет, а это ровно тот случай, ради которого sync существует)
-3. Pre-commit хуки в репозитории: mdformat, ruff, pre-commit-hooks
-4. **Фоновая синхронизация не прерывает работу**: упавший раунд показывается в строке синхронизации сайдбара (значок,
-   подпись и причина в подсказке), а не окном поверх текста. Успешный раунд снимает отметку
+1. Pre-commit хуки в репозитории: mdformat, ruff, pre-commit-hooks
+2. Перед коммитом обязательно проверять `ci` и `House style` (`housecheck.py` по тому же пину, что в workflow)
 
 ## Интерфейс
 

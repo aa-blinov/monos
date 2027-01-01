@@ -195,23 +195,25 @@ in Cloud Settings → MCP (`cloud/api/src/mcp/`).
   two Cloud specs only, `workers: 1`, `retries: 0`, a fresh parent stand per spec file) against the real
   composition and fails on any Local API or Electron bridge attempt.
 - **Desktop Cloud client.** The Electron desktop app (`electron/main.cjs`, `electron/desktop-mode.cjs`)
-  defaults to Monos Cloud (`https://monos.blinov.monster`) and lets users switch between Cloud and Local
-  notes anytime. Cloud windows load a strictly isolated preload (`electron/cloud-preload.cjs` — only
-  `monosWindow` and `monosDesktop`, zero shell/terminal/filesystem/Local-menu IPC), fall back to
-  `electron/cloud-offline.html` on load failure, and keep native title bar, menus, and Cloud note printing.
-- **Status.** The identity foundation, full portable personal-vault parity (25 capabilities plus
-  `cloud.session`), Cloud MCP (`/mcp` with per-account Bearer tokens), explicit `monos-transfer.json` ZIP
-  export/preview/import, the single-node production runtime (SQLite, filesystem objects, SMTP/webhook mail,
-  static SPA serving with CSP/HSTS, `Dockerfile`, root `compose.yaml`, and `cloud/deploy/` Compose + Caddy
-  kit), and the switchable Electron desktop Cloud client are implemented and documented in
-  [CLOUD-API.md](CLOUD-API.md), [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md), and [MCP.md](MCP.md). Offline PWA
-  clients, the offline replica, and multi-node horizontal scaling are not shipped.
+  is a thin Cloud shell targeting Monos Cloud (`https://monos.blinov.monster`). Cloud windows load a
+  strictly isolated preload (`electron/cloud-preload.cjs` — only `monosWindow` and `monosDesktop`, zero
+  shell/terminal/filesystem IPC), fall back to `electron/cloud-offline.html` on load failure, and keep
+  native title bar, menus, and Cloud note printing.
+- **Status.** Monos runs exclusively on the Cloud architecture: PostgreSQL 16 (Drizzle ORM + `pg_trgm`),
+  Redis 7 (pub/sub, lock sessions, Lua rate limits, BullMQ queues), SeaweedFS S3 object storage, two
+  stateless `api` replicas (Express, Yjs collab hub, `/mcp`, SSE `/api/cloud/events`, static `dist-cloud/`),
+  a dedicated BullMQ `worker` (OCR, thumbnails, reminders, GC), `Dockerfile`, `docker-compose.yml`,
+  `docker-compose.dokploy.yml`, `cloud/deploy/` Compose + Caddy TLS kit, Cloud PWA (`cloud-sw.js`,
+  `cloud.webmanifest`, IndexedDB offline mirror), and the thin Electron desktop shell. See
+  [CLOUD-API.md](CLOUD-API.md), [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md), and [MCP.md](MCP.md).
 
 ## Data model
 
-Markdown files are the source of truth. SQLite is a cache and index used for fast UI queries.
+PostgreSQL 16 stores accounts, sessions, vault metadata, shares, comments, tasks, reminders, audit logs,
+and `pg_trgm` trigram search indexes; S3-compatible object storage (SeaweedFS) holds canonical Markdown
+note bodies, version snapshots, uploaded attachments, and generated thumbnails.
 
-The backend indexes:
+PostgreSQL indexes:
 
 - file path and display name
 - title, tags, and category from frontmatter

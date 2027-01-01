@@ -1,79 +1,51 @@
 # Deploying Monos Cloud
 
-Monos Cloud (`cloud/api/`) runs as a standalone Node.js 22+ service with zero external database or queue
-dependencies:
+Monos Cloud (`cloud/api/`) runs as a horizontally scalable Node.js 22+ stack with zero local-filesystem
+single-node lock-in:
 
-- **Metadata, accounts, sessions, codes, and rate limits:** SQLite (`node:sqlite`, WAL mode) stored at
-  `${CLOUD_DATA_DIR}/monos-cloud.sqlite`.
-- **Canonical Markdown note versions and attachment binaries:** filesystem object store under
-  `${CLOUD_DATA_DIR}/objects/` (atomic temp-file + rename writes).
-- **Email delivery:** SMTP (`node:net` / `node:tls` with implicit TLS or STARTTLS and optional `AUTH PLAIN`)
-  or HTTPS webhook.
-- **Unlocked note keys:** strictly ephemeral in-memory state (never written to disk; automatically cleared on
-  logout, password recovery, or process restart).
-- **Web client:** `cloud/api` serves the built Cloud SPA (`webui/frontend/dist-cloud/`) with a restrictive
-  Content-Security-Policy, immutable asset caching, `HSTS`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
-  and `X-Content-Type-Options: nosniff`.
+- **API replicas (`api`, port `8001`):** Express + Drizzle ORM + Yjs collaboration hub + stateless Streamable
+  HTTP MCP (`/mcp`) + SSE event stream (`/api/cloud/events`) + built Cloud SPA (`webui/frontend/dist-cloud/`).
+- **Background worker (`worker`, health port `8002`):** BullMQ consumer processing PDF/image OCR
+  (`poppler-utils` + `tesseract-ocr`), WebP/PDF thumbnails (`sharp` + `pdftoppm`), due-date Web Push reminders,
+  and periodic garbage collection.
+- **PostgreSQL 16 (`pg_trgm`):** accounts, sessions, vaults, metadata, shares, comments, tasks, reminders,
+  audit logs, and trigram search index.
+- **Redis 7:** cross-replica SSE/collaboration pub/sub, ephemeral note-lock session state, Lua rate limits,
+  and BullMQ queues.
+- **S3-compatible object storage (SeaweedFS):** canonical Markdown note bodies, version snapshots, uploaded
+  attachments, and thumbnails.
+- **Mail delivery:** SMTP (`node:net` / `node:tls`, implicit TLS or STARTTLS) or HTTPS webhook.
 
-## Option 1: Docker Compose from repo root (recommended)
+## Option 1: Production Compose (`docker-compose.dokploy.yml`)
 
-The root [compose.yaml](../compose.yaml) supports both reverse-proxy deployments (Portainer, Coolify, Dokploy,
-Nginx, Traefik, Cloudflare Tunnel, or host Caddy) and standalone VPS deployments with automatic TLS.
+Used on Dokploy with Traefik attached to the external `dokploy-network`. It deploys 2 `api` replicas, 1
+`worker`, `postgres`, `redis`, and `seaweedfs` with explicit CPU/RAM limits and JSON log rotation (`10m × 3`).
 
-1. Copy the environment template at the repository root and fill in your real domain, secret, and mailer settings:
+Required environment variables are listed in [.env.example](../.env.example). Attach the domain
+(`https://monos.example.com`) to service `api` on internal port `8001`.
 
-   ```bash
-   cp .env.example .env
-   openssl rand -base64 32  # paste into CLOUD_BOOTSTRAP_TOKEN
-   ```
-
-2. Choose one launch mode:
-
-   - **Behind your own reverse proxy** (binds `127.0.0.1:8001` by default, configurable via `CLOUD_BIND_HOST` and
-     `CLOUD_HTTP_PORT`):
-
-     ```bash
-     docker compose up -d --build
-     ```
-
-   - **Standalone VPS with automatic Let's Encrypt TLS via Caddy** (point DNS for `CLOUD_DOMAIN` to your server and
-     open ports `80` and `443`):
-
-     ```bash
-     docker compose --profile caddy up -d --build
-     ```
-
-Caddy provisions and renews TLS certificates automatically, enforces a 55 MB request body limit (matching the
-50 MB attachment/archive upload limit), waits until `monos-cloud` reports healthy, and proxies traffic to
-`monos-cloud:8001`.
-
-The alternative self-contained stack in `cloud/deploy/docker-compose.yml` always starts both `monos-cloud` and Caddy
-together (`cd cloud/deploy && cp .env.example .env && docker compose up -d --build`).
-
-## Option 2: Direct Node.js 22+ behind a reverse proxy
+## Option 2: Root Docker Compose (`docker-compose.yml`)
 
 ```bash
-npm --prefix webui/frontend ci
-npm run build:cloud
-npm --prefix cloud/api ci --omit=dev
-
-NODE_ENV=production \
-CLOUD_HOST=127.0.0.1 \
-CLOUD_PORT=8001 \
-CLOUD_TRUST_PROXY=1 \
-CLOUD_ALLOWED_ORIGINS=https://cloud.example.com \
-CLOUD_BOOTSTRAP_TOKEN="<random-32-byte-secret>" \
-CLOUD_DATA_DIR=/var/lib/monos-cloud \
-CLOUD_STATIC_DIR=/srv/monos/webui/frontend/dist-cloud \
-CLOUD_MAIL_FROM="Monos Cloud <noreply@cloud.example.com>" \
-CLOUD_SMTP_HOST=smtp.example.com \
-CLOUD_SMTP_PORT=587 \
-CLOUD_SMTP_USER=smtp-user \
-CLOUD_SMTP_PASS=smtp-password \
-node cloud/api/src/server.js
+cp .env.example .env
+# Edit .env with strong POSTGRES_PASSWORD, CLOUD_BOOTSTRAP_TOKEN, S3 keys, and mail settings
+docker compose up -d --build
 ```
 
-Terminate HTTPS in nginx/Caddy/Traefik and forward `X-Forwarded-For` and `X-Forwarded-Proto`.
+Exposes the load-balanced `api` on port `8001`. Place a TLS-terminating reverse proxy (Caddy, Nginx, Traefik,
+or Cloudflare Tunnel) in front of it and forward `X-Forwarded-For` and `X-Forwarded-Proto`.
+
+## Option 3: Self-contained Compose with Caddy TLS (`cloud/deploy/`)
+
+```bash
+cd cloud/deploy
+cp .env.example .env
+# Set CLOUD_DOMAIN, CLOUD_ALLOWED_ORIGINS, passwords, and S3 credentials
+docker compose up -d --build
+```
+
+Caddy automatically provisions Let's Encrypt TLS certificates, enforces a 55 MB request body limit, waits for
+`api` health, and proxies traffic to `api:8001`.
 
 ## Environment variables
 
@@ -81,22 +53,24 @@ Terminate HTTPS in nginx/Caddy/Traefik and forward `X-Forwarded-For` and `X-Forw
 | --- | --- | --- |
 | `NODE_ENV` | Yes | Must be `production`. |
 | `CLOUD_ALLOWED_ORIGINS` | Yes | Comma-separated exact `https://` origins (no wildcards or trailing slashes). |
-| `CLOUD_BOOTSTRAP_TOKEN` | Yes | Secret for one-time first-owner setup; closes permanently after the first owner is created. |
-| `CLOUD_DATA_DIR` | Yes | Persistent directory holding `monos-cloud.sqlite` and `objects/`. |
+| `CLOUD_BOOTSTRAP_TOKEN` | Yes | One-time secret for creating the first owner account (closes permanently after use). |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Yes | PostgreSQL 16 container credentials. |
+| `CLOUD_DATABASE_URL` | Yes | PostgreSQL connection URL (`postgres://user:pass@postgres:5432/db`). |
+| `CLOUD_REDIS_URL` | Yes | Redis 7 URL (`redis://redis:6379`). |
+| `CLOUD_S3_ENDPOINT` | Yes | S3 endpoint (`http://seaweedfs:8333` or external S3/R2/B2). |
+| `CLOUD_S3_REGION` | Yes | S3 region (e.g. `us-east-1`). |
+| `CLOUD_S3_BUCKET` | Yes | Bucket name (created automatically on startup if permitted). |
+| `CLOUD_S3_ACCESS_KEY_ID` / `CLOUD_S3_SECRET_ACCESS_KEY` | Yes | S3 credentials. |
+| `CLOUD_S3_FORCE_PATH_STYLE` | Yes for SeaweedFS | Set to `true` for path-style S3 endpoints. |
 | `CLOUD_MAIL_FROM` | Recommended | Sender address (`Monos Cloud <noreply@domain>`). |
-| `CLOUD_SMTP_HOST` | Option A | SMTP hostname (with `CLOUD_SMTP_PORT`, `CLOUD_SMTP_SECURE`, `CLOUD_SMTP_USER`, `CLOUD_SMTP_PASS`). |
-| `CLOUD_MAIL_WEBHOOK_URL` | Option B | HTTPS endpoint receiving `{ purpose, email, code, from }` JSON (optional `CLOUD_MAIL_WEBHOOK_TOKEN`). |
-| `CLOUD_HOST` | No | Bind host (default `127.0.0.1`; Dockerfile sets `0.0.0.0`). |
-| `CLOUD_PORT` | No | Bind port (default `0` ephemeral; Dockerfile sets `8001`). |
-| `CLOUD_STATIC_DIR` | No | Built `dist-cloud/` directory (auto-detected from `webui/frontend/dist-cloud` when present). |
-| `CLOUD_TRUST_PROXY` | No | `1`, `loopback`, or hop count `0..10` when running behind a reverse proxy. |
+| `CLOUD_SMTP_HOST` | Option A | SMTP hostname (plus `CLOUD_SMTP_PORT`, `CLOUD_SMTP_SECURE`, `CLOUD_SMTP_USER`, `CLOUD_SMTP_PASS`). |
+| `CLOUD_MAIL_WEBHOOK_URL` | Option B | HTTPS mailer webhook (optional `CLOUD_MAIL_WEBHOOK_TOKEN`). |
+| `CLOUD_TRUST_PROXY` | No | `1`, `loopback`, or hop count `0..10` behind a reverse proxy. |
 
-Note: `CLOUD_ALLOW_DEV_ADAPTERS=1` is ignored and refused in `NODE_ENV=production`. Missing
-`CLOUD_DATA_DIR` or mail configuration refuses startup before any listener opens (`production_entry_point_unavailable`).
+Note: `CLOUD_ALLOW_DEV_ADAPTERS=1` is refused in `NODE_ENV=production`. Missing database, Redis, S3, or mail
+configuration stops startup before opening any listener.
 
 ## First-owner bootstrap
-
-Once the server is live over HTTPS:
 
 ```bash
 curl -X POST https://cloud.example.com/api/cloud/auth/bootstrap \
@@ -105,25 +79,31 @@ curl -X POST https://cloud.example.com/api/cloud/auth/bootstrap \
   -d '{"bootstrapToken":"<token>","email":"owner@example.com","password":"<12-128-char-password>"}'
 ```
 
-After the owner account is created, bootstrap closes permanently (`403 bootstrap_closed`). You can invite
-additional members from **Cloud Settings → Account** inside the web app.
+After bootstrap succeeds, the endpoint closes permanently (`403 bootstrap_closed`). Additional members are
+invited from **Settings → Account**.
 
 ## Backups and restore
 
-Back up the entire `/data` directory (`monos-cloud.sqlite`, `monos-cloud.sqlite-wal` if present, and
-`objects/`). For a consistent hot SQLite backup:
+Back up both stateful stores regularly to off-site storage (for example Backblaze B2):
 
-```bash
-sqlite3 /data/monos-cloud.sqlite ".backup '/backup/monos-cloud.sqlite'"
-tar -czf /backup/objects.tar.gz -C /data objects
-```
+1. **PostgreSQL 16 (logical dump):**
+   ```bash
+   pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" | gzip > monos-pg.sql.gz
+   ```
+2. **SeaweedFS S3 volume (`monos_s3_data`):** schedule daily volume backups via Dokploy (or `rclone`/`aws s3 sync`
+   against the bucket).
 
-To restore, stop `monos-cloud`, replace `monos-cloud.sqlite` and `objects/` inside `/data`, remove stale
-`-wal`/`-shm` files if present, and start the service again.
+On Dokploy production (`monos-cloud-stack`), both schedules are active daily in Backblaze B2 (`dokploy-001`):
+- `monos/postgres/` — logical `pg_dump` (`03:00 UTC`, 14 kept).
+- `monos/s3/` — `monos_s3_data` volume tar (`03:15 UTC`, 14 kept).
+
+To restore, stop `api` and `worker`, restore the PostgreSQL dump into an empty database, restore `monos_s3_data`,
+and start `api` and `worker` again.
 
 ## Security checklist
 
-- Run strictly behind HTTPS; session cookies automatically set `Secure`, `HttpOnly`, and `SameSite=Lax`.
-- Keep `CLOUD_ALLOWED_ORIGINS` strictly scoped to your exact production origin(s).
-- Rotate `CLOUD_SMTP_PASS` / `CLOUD_MAIL_WEBHOOK_TOKEN` if exposed; never commit `.env`.
-- Monitor `/api/cloud/health` (`200 { "status": "ok" }`).
+- Serve strictly over HTTPS (`Secure`, `HttpOnly`, `SameSite=Lax` cookies).
+- Scope `CLOUD_ALLOWED_ORIGINS` to your exact origin(s).
+- Keep PostgreSQL, Redis, SeaweedFS, and `worker` on the internal Docker network only (no host ports).
+- Rotate SMTP/S3/API secrets if exposed; never commit `.env`.
+- Monitor `/api/cloud/health` (liveness), `/api/cloud/ready` (DB/Redis/S3 readiness), and worker port `8002/health`.
