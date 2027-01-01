@@ -371,16 +371,18 @@
       </IconButton>
     {/if}
     {#if isCloud && !focusMode && dictationAvailable && !mobileBottomActions}
-      <IconButton
-        bare
-        on:click={onToggleDictation}
-        class="{navButtonClass} {dictationActive ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : ''}"
-        label={dictationActive ? $localizedText.dictation.stop : $localizedText.dictation.start}
-        aria-pressed={dictationActive}
-        data-testid="voice-dictation-button"
-      >
-        <Mic class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-      </IconButton>
+      <span class="contents" role="presentation" on:mousedown|preventDefault>
+        <IconButton
+          bare
+          on:click={onToggleDictation}
+          class="{navButtonClass} {dictationActive ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : ''}"
+          label={dictationActive ? $localizedText.dictation.stop : $localizedText.dictation.start}
+          aria-pressed={dictationActive}
+          data-testid="voice-dictation-button"
+        >
+          <Mic class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+        </IconButton>
+      </span>
     {/if}
     {#if isCloud && !focusMode && (collabPeers.length > 0 || collabStatus === 'reconnecting' || collabStatus === 'disconnected')}
       <CollabPresenceBar peers={collabPeers} status={collabStatus} />

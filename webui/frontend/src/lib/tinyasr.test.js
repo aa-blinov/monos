@@ -102,10 +102,14 @@ test('createTinyAsrController downloads once into CacheStorage, streams events, 
   });
 
   let finalText = '';
+  const updates = [];
+  let canceled = 0;
   await controller.start({
     lang: 'ru',
     contextTitle: 'План проекта',
+    onChange: (snap) => updates.push(snap.fullText),
     onFinal: (text) => { finalText = text; },
+    onCancel: () => { canceled += 1; },
   });
   assert.equal(controller.getState().status, 'listening');
   assert.equal(fetched.length, 4);
@@ -115,18 +119,23 @@ test('createTinyAsrController downloads once into CacheStorage, streams events, 
   // Wait for partial event microtask.
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(controller.getState().partialText, 'Привет');
+  assert.ok(updates.includes('Привет'));
 
   const result = await controller.stop();
   assert.equal(result, 'Привет, мир!');
   assert.equal(finalText, 'Привет, мир!');
+  assert.ok(updates.includes('Привет, мир!'));
+  assert.equal(canceled, 0);
   assert.equal(controller.getState().status, 'idle');
   assert.equal(stoppedTracks, 1);
 
-  // Second run reuses loaded worker and CacheStorage (0 extra network fetches).
-  await controller.start({ lang: 'en' });
+  // Second run reuses loaded worker and CacheStorage (0 extra network fetches), and cancel fires onCancel.
+  let secondCanceled = 0;
+  await controller.start({ lang: 'en', onCancel: () => { secondCanceled += 1; } });
   assert.equal(fetched.length, 4);
   assert.equal(controller.getState().status, 'listening');
   controller.cancel();
+  assert.equal(secondCanceled, 1);
   assert.equal(controller.getState().status, 'idle');
 });
 

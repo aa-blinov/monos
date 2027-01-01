@@ -27,7 +27,11 @@
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
   import DictationBar from './DictationBar.svelte';
   import { asrState, isTinyAsrSupported, tinyAsr } from '../lib/tinyasr.js';
-  import { mergeInsertedDictation } from '../lib/tinyasr-transcript.js';
+  import {
+    applyInlineDictation,
+    createInlineDictationRange,
+    revertInlineDictation,
+  } from '../lib/tinyasr-transcript.js';
   import { createCollabSession } from '../lib/cloud/collab.js';
   import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -99,6 +103,7 @@
   let richEditor;
   let rawTextareaEl = null;
   let lastDictationPath = '';
+  let dictationTarget = null;
 
   const dispatch = createEventDispatcher();
 
@@ -217,17 +222,32 @@
     lastDictationPath = loadedFilePath || '';
   }
 
-  function handleDictationFinal(text, targetPath) {
-    const clean = String(text || '').trim();
-    if (!clean || !targetPath || (loadedFilePath || currentFile?.path) !== targetPath) return;
-    if (splitMode && splitEditor?.insertText) {
-      void splitEditor.insertText(clean);
+  function applyDictationChange(text, target) {
+    if (!target || (loadedFilePath || currentFile?.path) !== target.path) return;
+    if (target.mode === 'split') {
+      void splitEditor?.updateDictation?.(text);
       return;
     }
-    if (rawMode) {
-      const start = rawTextareaEl?.selectionStart ?? editedContent.length;
-      const end = rawTextareaEl?.selectionEnd ?? start;
-      const next = mergeInsertedDictation(editedContent, start, end, clean);
+    if (target.mode === 'raw' && target.rawRange) {
+      const next = applyInlineDictation(editedContent, target.rawRange, text);
+      target.rawRange = next.nextRange;
+      editedContent = next.value;
+      tick().then(() => rawTextareaEl?.setSelectionRange?.(next.cursor, next.cursor));
+      return;
+    }
+    richEditor?.updateDictation?.(text);
+  }
+
+  function handleDictationFinal(text, target) {
+    dictationTarget = null;
+    if (!target || (loadedFilePath || currentFile?.path) !== target.path) return;
+    if (target.mode === 'split') {
+      void splitEditor?.commitDictation?.(text);
+      return;
+    }
+    if (target.mode === 'raw' && target.rawRange) {
+      const next = applyInlineDictation(editedContent, target.rawRange, text);
+      target.rawRange = null;
       editedContent = next.value;
       tick().then(() => {
         rawTextareaEl?.focus?.();
@@ -235,14 +255,49 @@
       });
       return;
     }
-    richEditor?.insertText?.(clean);
+    richEditor?.commitDictation?.(text);
+  }
+
+  function handleDictationCancel(target) {
+    dictationTarget = null;
+    if (!target || (loadedFilePath || currentFile?.path) !== target.path) return;
+    if (target.mode === 'split') {
+      void splitEditor?.cancelDictation?.();
+      return;
+    }
+    if (target.mode === 'raw' && target.rawRange) {
+      const next = revertInlineDictation(editedContent, target.rawRange);
+      target.rawRange = null;
+      editedContent = next.value;
+      tick().then(() => {
+        rawTextareaEl?.focus?.();
+        rawTextareaEl?.setSelectionRange?.(next.cursor, next.cursor);
+      });
+      return;
+    }
+    richEditor?.cancelDictation?.();
   }
 
   function startDictation() {
     const targetPath = loadedFilePath || currentFile?.path;
+    const mode = splitMode ? 'split' : rawMode ? 'raw' : 'rich';
+    let rawRange = null;
+    if (mode === 'split') {
+      splitEditor?.beginDictation?.();
+    } else if (mode === 'raw') {
+      const start = rawTextareaEl?.selectionStart ?? editedContent.length;
+      const end = rawTextareaEl?.selectionEnd ?? start;
+      rawRange = createInlineDictationRange(editedContent, start, end);
+    } else {
+      richEditor?.beginDictation?.();
+    }
+    const target = { mode, path: targetPath, rawRange };
+    dictationTarget = target;
     void tinyAsr.start({
       contextTitle: editedTitle,
-      onFinal: (text) => handleDictationFinal(text, targetPath),
+      onChange: (snap) => applyDictationChange(snap?.fullText ?? '', target),
+      onFinal: (text) => handleDictationFinal(text, target),
+      onCancel: () => handleDictationCancel(target),
     });
   }
 
@@ -2695,18 +2750,20 @@
         </IconButton>
       {/if}
       {#if dictationAvailable}
-        <IconButton
-          bare
-          type="button"
-          data-testid="voice-dictation-button"
-          aria-pressed={$asrState.status !== 'idle'}
-          label={$asrState.status !== 'idle' ? $localizedText.dictation.stop : $localizedText.dictation.start}
-          class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui transition {$asrState.status !== 'idle' ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
-          on:click={toggleDictation}
-        >
-          <Mic size="16" strokeWidth="1.7" aria-hidden="true" />
-          <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$localizedText.dictation.mobileLabel}</span>
-        </IconButton>
+        <span class="contents" role="presentation" on:mousedown|preventDefault>
+          <IconButton
+            bare
+            type="button"
+            data-testid="voice-dictation-button"
+            aria-pressed={$asrState.status !== 'idle'}
+            label={$asrState.status !== 'idle' ? $localizedText.dictation.stop : $localizedText.dictation.start}
+            class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui transition {$asrState.status !== 'idle' ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
+            on:click={toggleDictation}
+          >
+            <Mic size="16" strokeWidth="1.7" aria-hidden="true" />
+            <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$localizedText.dictation.mobileLabel}</span>
+          </IconButton>
+        </span>
       {/if}
       {#if showCommentsButton}
         <IconButton

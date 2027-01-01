@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyInlineDictation,
+  createInlineDictationRange,
   createTranscriptAccumulator,
   defaultAsrLang,
   mergeInsertedDictation,
   pickDetectedLang,
   resampleLinear16k,
+  revertInlineDictation,
   selectSpeechFrames,
   wordsToText,
 } from './tinyasr-transcript.js';
@@ -101,4 +104,41 @@ test('pickDetectedLang validates probability threshold and allowed languages', (
     sure: false,
   });
   assert.equal(pickDetectedLang(null, ['ru']), null);
+});
+
+test('inline dictation range helpers insert, update, shrink, and revert cleanly', () => {
+  const initial = 'Начало конец';
+  const r0 = createInlineDictationRange(initial, 6, 7);
+  assert.deepEqual(r0, {
+    start: 6,
+    end: 7,
+    originalReplaced: ' ',
+    leadingSpace: ' ',
+    trailingSpace: ' ',
+  });
+
+  const step1 = applyInlineDictation(initial, r0, 'привет');
+  assert.equal(step1.value, 'Начало привет конец');
+  assert.equal(step1.cursor, 14);
+
+  const step2 = applyInlineDictation(step1.value, step1.nextRange, 'привет мир');
+  assert.equal(step2.value, 'Начало привет мир конец');
+
+  const step3 = applyInlineDictation(step2.value, step2.nextRange, 'ок');
+  assert.equal(step3.value, 'Начало ок конец');
+
+  const empty = applyInlineDictation(step3.value, step3.nextRange, '   ');
+  assert.equal(empty.value, 'Началоконец');
+
+  const reverted = revertInlineDictation(step2.value, step2.nextRange);
+  assert.equal(reverted.value, initial);
+  assert.equal(reverted.cursor, 7);
+
+  const replaceWord = createInlineDictationRange('Привет мир', 7, 10);
+  const replaced = applyInlineDictation('Привет мир', replaceWord, 'всем');
+  assert.equal(replaced.value, 'Привет всем');
+  assert.deepEqual(revertInlineDictation(replaced.value, replaced.nextRange), {
+    value: 'Привет мир',
+    cursor: 10,
+  });
 });

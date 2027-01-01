@@ -16,7 +16,12 @@
     wrapSelection,
   } from '../lib/markdown-edit.js';
   import { locale, localizedText } from '../lib/strings.js';
-  import { mergeInsertedDictation } from '../lib/tinyasr-transcript.js';
+  import {
+    applyInlineDictation,
+    createInlineDictationRange,
+    mergeInsertedDictation,
+    revertInlineDictation,
+  } from '../lib/tinyasr-transcript.js';
 
   export let body = '';
   export let readonly = false;
@@ -36,6 +41,7 @@
   let scrollLock = null;
   let scrollRaf = null;
   let dragging = false;
+  let dictationRange = null;
 
   $: mobileTabs = [
     { id: 'edit', label: 'Markdown', testid: 'split-tab-edit' },
@@ -184,6 +190,56 @@
 
   export function focus() {
     textareaEl?.focus?.();
+  }
+
+  export function beginDictation() {
+    const current = textareaEl?.value ?? body;
+    const start = textareaEl?.selectionStart ?? current.length;
+    const end = textareaEl?.selectionEnd ?? start;
+    dictationRange = createInlineDictationRange(current, start, end);
+    textareaEl?.focus?.();
+    return true;
+  }
+
+  export async function updateDictation(text) {
+    if (!dictationRange) return false;
+    const current = textareaEl?.value ?? body;
+    const next = applyInlineDictation(current, dictationRange, text);
+    dictationRange = next.nextRange;
+    if (next.value === current) return true;
+    body = next.value;
+    dispatch('change', next.value);
+    await tick();
+    if (textareaEl) {
+      textareaEl.setSelectionRange(next.cursor, next.cursor);
+    }
+    return true;
+  }
+
+  export async function commitDictation(finalText) {
+    if (dictationRange) {
+      if (typeof finalText === 'string') {
+        await updateDictation(finalText);
+      }
+      dictationRange = null;
+      return true;
+    }
+    return insertText(finalText);
+  }
+
+  export async function cancelDictation() {
+    if (!dictationRange) return false;
+    const current = textareaEl?.value ?? body;
+    const next = revertInlineDictation(current, dictationRange);
+    dictationRange = null;
+    body = next.value;
+    dispatch('change', next.value);
+    await tick();
+    if (textareaEl) {
+      textareaEl.focus();
+      textareaEl.setSelectionRange(next.cursor, next.cursor);
+    }
+    return true;
   }
 
   export async function insertText(text) {

@@ -107,6 +107,51 @@ export function mergeInsertedDictation(existingText, selectionStart, selectionEn
   };
 }
 
+export function createInlineDictationRange(existingText, selectionStart, selectionEnd) {
+  const source = String(existingText ?? '');
+  const start = Math.max(0, Math.min(source.length, Number.isFinite(selectionStart) ? selectionStart : source.length));
+  const end = Math.max(start, Math.min(source.length, Number.isFinite(selectionEnd) ? selectionEnd : start));
+  const before = source.slice(0, start);
+  const after = source.slice(end);
+  return {
+    start,
+    end,
+    originalReplaced: source.slice(start, end),
+    leadingSpace: before.length > 0 && !/\s$/.test(before) ? ' ' : '',
+    trailingSpace: after.length > 0 && /^[\p{L}\p{N}]/u.test(after) ? ' ' : '',
+  };
+}
+
+export function applyInlineDictation(currentText, range, dictatedText) {
+  const source = String(currentText ?? '');
+  const start = Math.max(0, Math.min(source.length, range?.start ?? source.length));
+  const end = Math.max(start, Math.min(source.length, range?.end ?? start));
+  const clean = String(dictatedText ?? '').trim();
+  const inserted = clean ? `${range?.leadingSpace || ''}${clean}${range?.trailingSpace || ''}` : '';
+  return {
+    value: `${source.slice(0, start)}${inserted}${source.slice(end)}`,
+    cursor: start + inserted.length,
+    nextRange: {
+      start,
+      end: start + inserted.length,
+      originalReplaced: range?.originalReplaced ?? '',
+      leadingSpace: range?.leadingSpace ?? '',
+      trailingSpace: range?.trailingSpace ?? '',
+    },
+  };
+}
+
+export function revertInlineDictation(currentText, range) {
+  const source = String(currentText ?? '');
+  const start = Math.max(0, Math.min(source.length, range?.start ?? source.length));
+  const end = Math.max(start, Math.min(source.length, range?.end ?? start));
+  const original = String(range?.originalReplaced ?? '');
+  return {
+    value: `${source.slice(0, start)}${original}${source.slice(end)}`,
+    cursor: start + original.length,
+  };
+}
+
 export function resampleLinear16k(input, inputRate, state = { t: 0, prevRaw: 0, prevFiltered: 0 }) {
   const samples = input instanceof Float32Array ? input : Float32Array.from(input || []);
   const n = samples.length;

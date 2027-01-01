@@ -29,7 +29,7 @@ test('downloading state shows progress bar, MB counter, and cancel action', asyn
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
 
-test('listening state renders live committed and partial text, language switch, insert and cancel', async () => {
+test('listening state shows compact single row without preview box, language menu, done and cancel', async () => {
   locale.set('ru');
   const onStop = vi.fn();
   const onCancel = vi.fn();
@@ -47,11 +47,14 @@ test('listening state renders live committed and partial text, language switch, 
     onCancel,
     onChangeLang,
   });
-  expect(screen.getByTestId('dictation-detected-lang').textContent.trim()).toBe('RU');
-  expect(screen.getByTestId('dictation-preview').textContent).toContain('Первое предложение. второе');
-  await fireEvent.change(screen.getByTestId('dictation-lang-select'), { target: { value: 'en' } });
+  expect(screen.queryByTestId('dictation-preview')).toBeNull();
+  const langBtn = screen.getByTestId('dictation-lang-button');
+  expect(langBtn.textContent).toContain('Авто (RU)');
+  await fireEvent.click(langBtn);
+  const enItem = await screen.findByText('English');
+  await fireEvent.click(enItem);
   expect(onChangeLang).toHaveBeenCalledWith('en');
-  await fireEvent.click(screen.getByTestId('dictation-insert'));
+  await fireEvent.click(screen.getByTestId('dictation-done'));
   expect(onStop).toHaveBeenCalledTimes(1);
   await fireEvent.click(screen.getByTestId('dictation-cancel'));
   expect(onCancel).toHaveBeenCalledTimes(1);

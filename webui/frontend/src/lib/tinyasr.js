@@ -124,7 +124,9 @@ export function createTinyAsrController({
   let activeCtx = null;
   let activeNode = null;
   let activeSource = null;
+  let activeOnChange = null;
   let activeOnFinal = null;
+  let activeOnCancel = null;
   let activeContextTitle = '';
   let activeLang = '';
   let recChunks = [];
@@ -163,6 +165,7 @@ export function createTinyAsrController({
         const snap = acc.applyEvents(msg.ev, { reset: Boolean(msg.reset) });
         if (state.status === 'listening' || state.status === 'finalizing') {
           setState(snap);
+          activeOnChange?.(snap);
         }
       } else if (msg.type === 'stopped') {
         stoppedWaiter?.resolve();
@@ -522,7 +525,7 @@ export function createTinyAsrController({
     activeNode = processor;
   }
 
-  async function start({ lang, contextTitle = '', onFinal = null } = {}) {
+  async function start({ lang, contextTitle = '', onChange = null, onFinal = null, onCancel = null } = {}) {
     if (!AudioContextCtor || typeof getUserMedia !== 'function') {
       setState({ status: 'error', errorCode: 'unsupported' });
       return;
@@ -532,7 +535,9 @@ export function createTinyAsrController({
     const token = ++runToken;
     activeAbort?.abort();
     activeAbort = new AbortController();
+    activeOnChange = onChange;
     activeOnFinal = onFinal;
+    activeOnCancel = onCancel;
     activeContextTitle = String(contextTitle || '');
     recChunks = [];
     lidStep = 0;
@@ -590,7 +595,6 @@ export function createTinyAsrController({
     if (state.status !== 'listening') return '';
     const token = runToken;
     const onFinal = activeOnFinal;
-    activeOnFinal = null;
     setState({ status: 'finalizing' });
     await releaseMic();
     if (token !== runToken) return '';
@@ -616,10 +620,13 @@ export function createTinyAsrController({
           await replayDone;
           clearTimeout(timer);
           const finalText = acc.snapshot().fullText;
+          activeOnChange = null;
+          activeOnFinal = null;
+          activeOnCancel = null;
           recChunks = [];
           acc.reset();
           setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '' });
-          if (finalText && onFinal) onFinal(finalText);
+          if (onFinal) onFinal(finalText);
           return finalText;
         }
       }
@@ -633,16 +640,22 @@ export function createTinyAsrController({
       clearTimeout(timer);
     }
     const finalText = acc.snapshot().fullText;
+    activeOnChange = null;
+    activeOnFinal = null;
+    activeOnCancel = null;
     recChunks = [];
     acc.reset();
     setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '' });
-    if (finalText && onFinal) onFinal(finalText);
+    if (onFinal) onFinal(finalText);
     return finalText;
   }
 
   function cancel() {
     runToken += 1;
+    const onCancel = activeOnCancel;
+    activeOnChange = null;
     activeOnFinal = null;
+    activeOnCancel = null;
     activeAbort?.abort();
     activeAbort = null;
     if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
@@ -661,6 +674,7 @@ export function createTinyAsrController({
       detectedLang: '',
       errorCode: '',
     });
+    onCancel?.();
   }
 
   async function setLang(nextLang) {

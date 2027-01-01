@@ -4,6 +4,8 @@
   import { Button } from '@monos/ui';
   import { createEventDispatcher } from 'svelte';
   import { Editor } from '@tiptap/core';
+  import { Fragment, Slice } from '@tiptap/pm/model';
+  import { TextSelection } from '@tiptap/pm/state';
   import FindInNotePanel from './FindInNotePanel.svelte';
   import EditorToolbar from './EditorToolbar.svelte';
   import SlashMenu from './SlashMenu.svelte';
@@ -369,7 +371,15 @@
       collab,
       onUpdate: editorCallbacks.onUpdate,
       onSelectionUpdate: (...args) => { editorCallbacks.onSelectionUpdate?.(...args); updateBubbleBar(); },
-      onTransaction: (...args) => { editorCallbacks.onTransaction?.(...args); updateBubbleBar(); },
+      onTransaction: (...args) => {
+        const tx = args[0]?.transaction;
+        if (!applyingDictation && dictationSession && tx?.docChanged) {
+          dictationSession.anchorFrom = tx.mapping.map(dictationSession.anchorFrom, -1);
+          dictationSession.currentTo = tx.mapping.map(dictationSession.currentTo, 1);
+        }
+        editorCallbacks.onTransaction?.(...args);
+        updateBubbleBar();
+      },
       onFocus: (...args) => { editorFocused = true; editorCallbacks.onFocus?.(...args); updateBubbleBar(); },
       onBlur: (...args) => { editorFocused = false; bubbleVisible = false; slashMenu.close(); wikiSuggestionsCtl.close(); editorCallbacks.onBlur?.(...args); },
     });
@@ -858,6 +868,103 @@
     return editor.state.doc.textBetween(from, to, ' ').trim();
   }
 
+  let dictationSession = null;
+  let applyingDictation = false;
+
+  export function beginDictation() {
+    if (!editor || editor.isDestroyed) return false;
+    const { from, to, $from, $to } = editor.state.selection;
+    const prevChar = $from.parentOffset > 0 ? editor.state.doc.textBetween(from - 1, from, '') : '';
+    const nextChar = $to.parentOffset < $to.parent.content.size ? editor.state.doc.textBetween(to, to + 1, '') : '';
+    dictationSession = {
+      anchorFrom: from,
+      currentTo: to,
+      leadingSpace: prevChar && !/\s/.test(prevChar) ? ' ' : '',
+      trailingSpace: nextChar && /^[\p{L}\p{N}]/u.test(nextChar) ? ' ' : '',
+      originalSlice: editor.state.doc.slice(from, to),
+      lastAppliedText: null,
+    };
+    editor.commands.focus();
+    return true;
+  }
+
+  export function updateDictation(text) {
+    if (!editor || editor.isDestroyed || !dictationSession) return false;
+    const clean = String(text ?? '').trim();
+    if (clean === dictationSession.lastAppliedText) return true;
+    const maxPos = editor.state.doc.content.size;
+    const rangeFrom = Math.max(1, Math.min(maxPos, dictationSession.anchorFrom));
+    const rangeTo = Math.max(rangeFrom, Math.min(maxPos, dictationSession.currentTo));
+    const tr = editor.state.tr;
+    let newTo = rangeFrom;
+    if (!clean) {
+      if (rangeTo > rangeFrom) tr.delete(rangeFrom, rangeTo);
+      newTo = rangeFrom;
+    } else {
+      const paragraphs = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+      if (paragraphs.length <= 1) {
+        const out = `${dictationSession.leadingSpace}${paragraphs[0] || clean}${dictationSession.trailingSpace}`;
+        tr.insertText(out, rangeFrom, rangeTo);
+        newTo = rangeFrom + out.length;
+      } else {
+        const nodes = paragraphs.map((p, idx) => {
+          const piece = `${idx === 0 ? dictationSession.leadingSpace : ''}${p}${idx === paragraphs.length - 1 ? dictationSession.trailingSpace : ''}`;
+          return editor.state.schema.nodes.paragraph.create(null, piece ? [editor.state.schema.text(piece)] : []);
+        });
+        const slice = new Slice(Fragment.from(nodes), 1, 1);
+        tr.replaceRange(rangeFrom, rangeTo, slice);
+        newTo = rangeFrom + slice.size;
+      }
+    }
+    const clampedSel = Math.max(1, Math.min(tr.doc.content.size, newTo));
+    tr.setSelection(TextSelection.near(tr.doc.resolve(clampedSel)));
+    tr.scrollIntoView();
+    applyingDictation = true;
+    try {
+      editor.view.dispatch(tr);
+    } finally {
+      applyingDictation = false;
+    }
+    dictationSession.currentTo = newTo;
+    dictationSession.lastAppliedText = clean;
+    return true;
+  }
+
+  export function commitDictation(finalText) {
+    if (dictationSession) {
+      if (typeof finalText === 'string') {
+        updateDictation(finalText);
+      }
+      dictationSession = null;
+      flushMarkdown();
+      return true;
+    }
+    return insertText(finalText);
+  }
+
+  export function cancelDictation() {
+    if (!dictationSession || !editor || editor.isDestroyed) {
+      dictationSession = null;
+      return false;
+    }
+    const maxPos = editor.state.doc.content.size;
+    const rangeFrom = Math.max(1, Math.min(maxPos, dictationSession.anchorFrom));
+    const rangeTo = Math.max(rangeFrom, Math.min(maxPos, dictationSession.currentTo));
+    const tr = editor.state.tr;
+    tr.replaceRange(rangeFrom, rangeTo, dictationSession.originalSlice);
+    const restorePos = Math.max(1, Math.min(tr.doc.content.size, rangeFrom + dictationSession.originalSlice.size));
+    tr.setSelection(TextSelection.near(tr.doc.resolve(restorePos)));
+    applyingDictation = true;
+    try {
+      editor.view.dispatch(tr);
+    } finally {
+      applyingDictation = false;
+    }
+    dictationSession = null;
+    flushMarkdown();
+    return true;
+  }
+
   export function insertText(text) {
     const clean = String(text ?? '').trim();
     if (!clean || !editor || editor.isDestroyed) return false;
@@ -884,6 +991,7 @@
   $: if (editor) {
     const nextKey = collab?.roomKey || null;
     if (nextKey !== mountedCollabKey) {
+      dictationSession = null;
       mountedCollabKey = nextKey;
       editor.destroy();
       editor = null;
@@ -936,6 +1044,7 @@
     }
     return () => {
       destroyed = true;
+      dictationSession = null;
       if (codeCopiedTimer) clearTimeout(codeCopiedTimer);
       editor?.destroy();
     };
