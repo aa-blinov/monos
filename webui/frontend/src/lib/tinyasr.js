@@ -190,6 +190,7 @@ export function createTinyAsrController({
   let activeAbort = null;
   let activeStream = null;
   let activeCtx = null;
+  let prewarmedCtx = null;
   let activeNode = null;
   let activeSource = null;
   let activeOnChange = null;
@@ -476,6 +477,13 @@ export function createTinyAsrController({
     setState({ downloadingLang: '' });
   }
 
+  function dropPrewarmedCtx() {
+    if (!prewarmedCtx) return;
+    const stale = prewarmedCtx;
+    prewarmedCtx = null;
+    try { stale.close?.().catch?.(() => {}); } catch { /* ignore */ }
+  }
+
   async function releaseMic() {
     if (activeNode) {
       try { activeNode.port && (activeNode.port.onmessage = null); } catch { /* ignore */ }
@@ -696,7 +704,8 @@ export function createTinyAsrController({
         // ignore fake stream tracks
       }
     });
-    const ctx = new AudioContextCtor();
+    const ctx = (raw && prewarmedCtx) ? prewarmedCtx : new AudioContextCtor();
+    if (ctx === prewarmedCtx) prewarmedCtx = null;
     ctx.onstatechange = () => {
       if (token === runToken && state.status === 'listening' && ctx.state === 'suspended') {
         void ctx.resume?.().catch(() => {});
@@ -756,6 +765,15 @@ export function createTinyAsrController({
     const token = ++runToken;
     activeAbort?.abort();
     activeAbort = new AbortController();
+    dropPrewarmedCtx();
+    // Unlock AudioContext synchronously during the tap gesture for iOS Safari / standalone PWA.
+    try {
+      const warmed = new AudioContextCtor();
+      prewarmedCtx = warmed;
+      void warmed.resume?.().catch?.(() => {});
+    } catch {
+      prewarmedCtx = null;
+    }
     activeOnChange = onChange;
     activeOnFinal = onFinal;
     activeOnCancel = onCancel;
@@ -805,6 +823,7 @@ export function createTinyAsrController({
       });
       await openMic(true, token);
       if (token !== runToken) {
+        dropPrewarmedCtx();
         await releaseMic();
         return;
       }
@@ -821,6 +840,7 @@ export function createTinyAsrController({
         detectedLang: chosenLang === 'auto' ? activeLang : '',
       });
     } catch (err) {
+      dropPrewarmedCtx();
       await releaseMic();
       if (err?.name === 'AbortError' || token !== runToken) {
         if (token === runToken) setState({ status: 'idle', downloadingLang: '', audioLevel: 0, micSilent: false, errorCode: '' });
@@ -917,6 +937,7 @@ export function createTinyAsrController({
     switchingModel = false;
     if (switchedWaiter) { switchedWaiter.resolve(); switchedWaiter = null; }
     if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
+    dropPrewarmedCtx();
     void releaseMic();
     worker?.postMessage({ type: 'cancel' });
     clearUtteranceBuffer();

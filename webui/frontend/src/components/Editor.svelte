@@ -25,6 +25,7 @@
   import CommentsPanel from './CommentsPanel.svelte';
   import SplitMarkdownEditor from './SplitMarkdownEditor.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
+  import DictationBar from './DictationBar.svelte';
   import { nextDictationLang, resolveEditorShortcut } from '../lib/keyboard-shortcuts.js';
   import { asrState, isTinyAsrSupported, tinyAsr } from '../lib/tinyasr.js';
   import {
@@ -2769,6 +2770,17 @@
       data-testid="cloud-mobile-footer"
       inert={isLoading}
     >
+      {#if $asrState.status !== 'idle'}
+        <DictationBar
+          layout="bar"
+          menuPlacement="top"
+          state={$asrState}
+          onStop={() => { void tinyAsr.stop(); }}
+          onCancel={() => tinyAsr.cancel()}
+          onRetry={startDictation}
+          onChangeLang={(lang) => { void tinyAsr.setLang(lang); }}
+        />
+      {:else}
       {#if !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
         <IconButton
           bare
@@ -2913,6 +2925,7 @@
             />
           {/if}
         </div>
+      {/if}
       {/if}
     </footer>
   {/if}

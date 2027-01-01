@@ -83,3 +83,19 @@ test('split-toggle доступен в Cloud-режиме; в splitMode заго
   expect(propsToggle.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByTestId('note-properties')).toBeTruthy();
 });
+
+test('на мобильном (mobileBottomActions) в шапке нет пилюли диктовки и аватара аккаунта', () => {
+  render(EditorHeader, {
+    editedTitle: 'Длинное название заметки',
+    currentFile: { path: 'notes/Рабочие проекты/План.md', name: 'План' },
+    folderAvailable: true,
+    folderLabel: 'Рабочие проекты',
+    mobileBottomActions: true,
+    showCloudAccount: true,
+    dictationAvailable: true,
+    dictationState: { status: 'listening', lang: 'ru' },
+  });
+  expect(screen.queryByTestId('dictation-bar')).toBeNull();
+  expect(screen.queryByTestId('cloud-session-bar')).toBeNull();
+  expect(screen.getByTestId('property-category-button').textContent).toContain('Рабочие проекты');
+});

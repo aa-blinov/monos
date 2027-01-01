@@ -219,7 +219,7 @@
       {/if}
     </IconButton>
     {#if folded}
-      <p class="ml-2 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)]" data-testid="header-compact-title">{editedTitle}</p>
+      <p class="ml-1 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)] sm:ml-2" data-testid="header-compact-title">{editedTitle}</p>
     {:else if splitMode && isCloud && currentFile && !inConflict}
       <h1 class="sr-only">{editedTitle}</h1>
       {#if folderAvailable}
@@ -254,7 +254,7 @@
         class="ml-1 h-8 min-w-0 flex-1 rounded-ui !border-none bg-transparent px-1.5 font-serif font-note-heading text-base font-bold tracking-tight text-[var(--text-primary)] outline-none transition focus:bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)]"
       />
     {:else if isCloud && folderAvailable && currentFile && !inConflict}
-      <div class="relative ml-2 flex min-w-0 flex-1 items-center" data-panel-anchor="category" inert={loading || undefined}>
+      <div class="relative ml-1 flex min-w-0 flex-1 items-center sm:ml-2" data-panel-anchor="category" inert={loading || undefined}>
         <button
           type="button"
           bind:this={triggers.category}
@@ -276,7 +276,7 @@
               {#if index > 0}
                 <span aria-hidden="true" class="max-sm:hidden">/</span>
               {/if}
-              <span class="max-w-[12rem] truncate {index < breadcrumbParts.length - 1 ? 'max-sm:hidden' : ''}">{part.name}</span>
+              <span class="{index === breadcrumbParts.length - 1 ? 'max-w-full sm:max-w-[12rem]' : 'max-w-[12rem] max-sm:hidden'} truncate">{part.name}</span>
             {/each}
           {/if}
           <ChevronDown size="14" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
@@ -286,7 +286,7 @@
         {/if}
       </div>
     {:else}
-      <div class="ml-2 flex min-w-0 flex-1 items-center gap-1 text-xs normal-case tracking-normal text-[var(--text-tertiary)]">
+      <div class="ml-1 flex min-w-0 flex-1 items-center gap-1 text-xs normal-case tracking-normal text-[var(--text-tertiary)] sm:ml-2">
         <!-- On a phone only the folder the note lies in stays: three parts cut at both ends ("BA… / DIGITAL NOMAD RESID…")
              said nothing, and a single "…" says that the path is longer. -->
         {#if breadcrumbParts.length > 1}
@@ -296,7 +296,7 @@
           {#if index > 0}
             <span aria-hidden="true" class="max-sm:hidden">/</span>
           {/if}
-          <span class="max-w-[12rem] truncate {index < breadcrumbParts.length - 1 ? 'max-sm:hidden' : ''}">{part.name}</span>
+          <span class="{index === breadcrumbParts.length - 1 ? 'max-w-full sm:max-w-[12rem]' : 'max-w-[12rem] max-sm:hidden'} truncate">{part.name}</span>
         {/each}
       </div>
     {/if}
@@ -476,7 +476,7 @@
         {/if}
       </div>
     {/if}
-    {#if isCloud && (mobileBottomActions || focusMode) && dictationRunning}
+    {#if isCloud && focusMode && dictationRunning}
       <DictationBar
         state={dictationState}
         onStop={onStopDictation}
@@ -485,7 +485,7 @@
         onChangeLang={onChangeDictationLang}
       />
     {/if}
-    {#if isCloud && showCloudAccount && !focusMode && $cloudSession.user}
+    {#if isCloud && showCloudAccount && !focusMode && !mobileBottomActions && $cloudSession.user}
       <CloudSessionBar
         user={$cloudSession.user}
         verified={$cloudSession.status === 'verified'}

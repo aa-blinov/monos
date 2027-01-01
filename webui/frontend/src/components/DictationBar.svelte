@@ -21,6 +21,8 @@
     fullText: '',
     errorCode: '',
   };
+  export let layout = 'header'; // 'header' | 'bar'
+  export let menuPlacement = 'bottom'; // 'bottom' | 'top'
   export let onStop = () => {};
   export let onCancel = () => {};
   export let onRetry = () => {};
@@ -37,6 +39,7 @@
     return String(code || '').toUpperCase();
   }
 
+  $: isBar = layout === 'bar';
   $: active = Boolean(state && state.status !== 'idle');
   $: loadedMb = ((state.downloadedBytes || 0) / 1e6).toFixed(1);
   $: totalMb = ((state.totalBytes || 0) / 1e6).toFixed(1);
@@ -93,6 +96,13 @@
   $: langHint = `${$localizedText.dictation.langLabel} (${shortcutLabel('Alt+L')})`;
   $: doneHint = `${$localizedText.dictation.done} (${shortcutLabel('Alt+M')})`;
   $: cancelHint = `${$localizedText.dictation.cancel} (Esc)`;
+  $: iconBtnSize = isBar ? 'h-9 w-9' : 'h-8 w-8';
+  $: langBtnClass = isBar
+    ? 'inline-flex h-9 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]'
+    : 'inline-flex h-8 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]';
+  $: doneBtnClass = isBar
+    ? 'inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-3 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90'
+    : 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-2 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90 sm:px-2.5';
 
   function handleWindowKeydown(event) {
     if (!active || event.key !== 'Escape' || event.defaultPrevented || langMenuOpen) return;
@@ -105,29 +115,40 @@
 
 {#if active}
   <div
-    class="inline-flex h-8 shrink-0 items-center gap-1"
+    class={isBar
+      ? 'flex h-11 w-full min-w-0 items-center justify-between gap-2 px-1'
+      : 'inline-flex h-8 shrink-0 items-center gap-1'}
     data-testid="dictation-bar"
+    data-layout={layout}
     data-status={state.status}
     role="region"
     aria-label={$localizedText.dictation.start}
   >
     {#if state.status === 'downloading'}
-      <span class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]" role="status" title={downloadStatus} aria-label={downloadStatus}>
-        <Download size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-        <span class="tabular-nums max-sm:hidden">{downloadShortLabel}</span>
-        <span class="tabular-nums sm:hidden">{state.progress || 0}%</span>
-      </span>
-      <div
-        class="h-1.5 w-12 overflow-hidden rounded-ui bg-[var(--bg-secondary)] sm:w-16"
-        role="progressbar"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={state.progress || 0}
-      >
+      <div class={isBar ? 'flex min-w-0 flex-1 items-center gap-2' : 'inline-flex items-center gap-1'}>
+        <span class="inline-flex min-w-0 items-center gap-1 text-xs text-[var(--text-secondary)]" role="status" title={downloadStatus} aria-label={downloadStatus}>
+          <Download size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+          {#if isBar}
+            <span class="truncate tabular-nums">{downloadShortLabel}</span>
+          {:else}
+            <span class="tabular-nums max-sm:hidden">{downloadShortLabel}</span>
+            <span class="tabular-nums sm:hidden">{state.progress || 0}%</span>
+          {/if}
+        </span>
         <div
-          class="h-full rounded-ui bg-[var(--monos-cta)] transition-[width] duration-150"
-          style={`width: ${Math.max(0, Math.min(100, state.progress || 0))}%`}
-        ></div>
+          class={isBar
+            ? 'h-1.5 w-16 shrink-0 overflow-hidden rounded-ui bg-[var(--bg-secondary)]'
+            : 'h-1.5 w-12 overflow-hidden rounded-ui bg-[var(--bg-secondary)] sm:w-16'}
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow={state.progress || 0}
+        >
+          <div
+            class="h-full rounded-ui bg-[var(--monos-cta)] transition-[width] duration-150"
+            style={`width: ${Math.max(0, Math.min(100, state.progress || 0))}%`}
+          ></div>
+        </div>
       </div>
       <button
         type="button"
@@ -136,14 +157,14 @@
         title={cancelHint}
         on:mousedown|preventDefault
         on:click={onCancel}
-        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+        class="inline-flex {iconBtnSize} shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
       >
         <X size="14" strokeWidth="1.7" aria-hidden="true" />
       </button>
     {:else if state.status === 'loading' || state.status === 'finalizing'}
-      <span class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]" role="status" title={statusText} aria-label={statusText}>
+      <span class="{isBar ? 'flex min-w-0 flex-1 items-center gap-2' : 'inline-flex items-center gap-1'} text-xs text-[var(--text-secondary)]" role="status" title={statusText} aria-label={statusText}>
         <Loader2 size="14" strokeWidth="1.7" class="shrink-0 animate-spin text-[var(--text-secondary)]" aria-hidden="true" />
-        <span class="max-sm:hidden">{state.status === 'loading' ? $localizedText.dictation.startingShort : $localizedText.dictation.finalizingShort}</span>
+        <span class={isBar ? 'truncate' : 'max-sm:hidden'}>{state.status === 'loading' ? $localizedText.dictation.startingShort : $localizedText.dictation.finalizingShort}</span>
         <span class="sr-only">{statusText}</span>
       </span>
       {#if state.status === 'loading'}
@@ -154,100 +175,119 @@
           title={cancelHint}
           on:mousedown|preventDefault
           on:click={onCancel}
-          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+          class="inline-flex {iconBtnSize} shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
         >
           <X size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
       {/if}
     {:else if state.status === 'listening'}
-      <span class="inline-flex items-center gap-1 px-0.5" role="status" title={state.micSilent ? $localizedText.dictation.micSilentHint : statusText} aria-label={state.micSilent ? $localizedText.dictation.micSilentHint : statusText}>
+      <span
+        class={isBar ? 'flex min-w-0 flex-1 items-center gap-2 px-0.5' : 'inline-flex items-center gap-1 px-0.5'}
+        role="status"
+        title={state.micSilent ? $localizedText.dictation.micSilentHint : statusText}
+        aria-label={state.micSilent ? $localizedText.dictation.micSilentHint : statusText}
+      >
         {#if state.micSilent}
           <MicOff size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
-          <span class="text-xs text-[var(--text-tertiary)] max-md:hidden">{$localizedText.dictation.micSilent}</span>
+          <span class={isBar ? 'truncate text-xs text-[var(--text-tertiary)]' : 'text-xs text-[var(--text-tertiary)] max-md:hidden'}>{$localizedText.dictation.micSilent}</span>
         {:else}
           <span
             class="h-2 w-2 shrink-0 rounded-full bg-[var(--red)] transition-transform duration-75"
             style={`transform: scale(${dotScale.toFixed(2)})`}
             aria-hidden="true"
           ></span>
-          <span class="sr-only">{$localizedText.dictation.listeningShort}</span>
+          {#if isBar}
+            <span class="truncate text-xs font-medium text-[var(--text-primary)]">{$localizedText.dictation.listeningShort}</span>
+          {:else}
+            <span class="sr-only">{$localizedText.dictation.listeningShort}</span>
+          {/if}
         {/if}
       </span>
-      <DropdownMenu
-        bind:open={langMenuOpen}
-        items={langItems}
-        label={langHint}
-        placement="bottom"
-        align="end"
-        width="auto"
-        class="!inline-flex items-center"
-        menuTestid="dictation-lang-menu"
-        on:select={(event) => onChangeLang(event.detail.value)}
-      >
-        <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
-          <button
-            {...triggerProps}
-            type="button"
-            data-testid="dictation-lang-button"
-            title={langHint}
-            on:mousedown|preventDefault
-            on:click={toggle}
-            class="inline-flex h-8 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)] {open ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
-          >
-            <span class="max-sm:hidden">{currentLangLabel}</span>
-            <span class="sm:hidden">{compactLangLabel}</span>
-            <ChevronDown size="12" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
-          </button>
-        </svelte:fragment>
-      </DropdownMenu>
-      <button
-        type="button"
-        data-testid="dictation-cancel"
-        aria-label={$localizedText.dictation.cancel}
-        title={cancelHint}
-        on:mousedown|preventDefault
-        on:click={onCancel}
-        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
-      >
-        <X size="14" strokeWidth="1.7" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        data-testid="dictation-done"
-        aria-label={$localizedText.dictation.done}
-        title={doneHint}
-        on:mousedown|preventDefault
-        on:click={onStop}
-        class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-2 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90 sm:px-2.5"
-      >
-        <Check size="14" strokeWidth="1.7" aria-hidden="true" />
-        <span class="max-sm:hidden">{$localizedText.dictation.done}</span>
-      </button>
+      <div class={isBar ? 'flex shrink-0 items-center gap-1' : 'contents'}>
+        <DropdownMenu
+          bind:open={langMenuOpen}
+          items={langItems}
+          label={langHint}
+          placement={menuPlacement}
+          align="end"
+          width="auto"
+          class="!inline-flex items-center"
+          menuTestid="dictation-lang-menu"
+          on:select={(event) => onChangeLang(event.detail.value)}
+        >
+          <svelte:fragment slot="trigger" let:open let:toggle let:triggerProps>
+            <button
+              {...triggerProps}
+              type="button"
+              data-testid="dictation-lang-button"
+              title={langHint}
+              on:mousedown|preventDefault
+              on:click={toggle}
+              class="{langBtnClass} {open ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+            >
+              {#if isBar}
+                <span>{currentLangLabel}</span>
+              {:else}
+                <span class="max-sm:hidden">{currentLangLabel}</span>
+                <span class="sm:hidden">{compactLangLabel}</span>
+              {/if}
+              <ChevronDown size="12" strokeWidth="1.7" class="shrink-0 opacity-70" aria-hidden="true" />
+            </button>
+          </svelte:fragment>
+        </DropdownMenu>
+        <button
+          type="button"
+          data-testid="dictation-cancel"
+          aria-label={$localizedText.dictation.cancel}
+          title={cancelHint}
+          on:mousedown|preventDefault
+          on:click={onCancel}
+          class="inline-flex {iconBtnSize} shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+        >
+          <X size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="dictation-done"
+          aria-label={$localizedText.dictation.done}
+          title={doneHint}
+          on:mousedown|preventDefault
+          on:click={onStop}
+          class={doneBtnClass}
+        >
+          <Check size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span class={isBar ? '' : 'max-sm:hidden'}>{$localizedText.dictation.done}</span>
+        </button>
+      </div>
     {:else if state.status === 'error'}
-      <AlertCircle size="14" strokeWidth="1.7" class="shrink-0 text-[var(--red-text)]" aria-hidden="true" />
-      <span class="max-w-[7rem] truncate text-xs text-[var(--red-text)] sm:max-w-[11rem]" role="status" title={errorMessage}>{errorMessage}</span>
-      <button
-        type="button"
-        data-testid="dictation-retry"
-        aria-label={$localizedText.dictation.retry}
-        title={$localizedText.dictation.retry}
-        on:mousedown|preventDefault
-        on:click={onRetry}
-        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui bg-[var(--monos-cta)] text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90"
-      >
-        <RotateCcw size="14" strokeWidth="1.7" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        data-testid="dictation-close"
-        aria-label={$localizedText.dictation.close}
-        title={$localizedText.dictation.close}
-        on:mousedown|preventDefault
-        on:click={onCancel}
-        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
-      >
-        <X size="14" strokeWidth="1.7" aria-hidden="true" />
-      </button>
+      <div class={isBar ? 'flex min-w-0 flex-1 items-center gap-2' : 'contents'}>
+        <AlertCircle size="14" strokeWidth="1.7" class="shrink-0 text-[var(--red-text)]" aria-hidden="true" />
+        <span class={isBar ? 'min-w-0 flex-1 truncate text-xs text-[var(--red-text)]' : 'max-w-[7rem] truncate text-xs text-[var(--red-text)] sm:max-w-[11rem]'} role="status" title={errorMessage}>{errorMessage}</span>
+      </div>
+      <div class={isBar ? 'flex shrink-0 items-center gap-1' : 'contents'}>
+        <button
+          type="button"
+          data-testid="dictation-retry"
+          aria-label={$localizedText.dictation.retry}
+          title={$localizedText.dictation.retry}
+          on:mousedown|preventDefault
+          on:click={onRetry}
+          class="inline-flex {iconBtnSize} shrink-0 items-center justify-center rounded-ui bg-[var(--monos-cta)] text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90"
+        >
+          <RotateCcw size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="dictation-close"
+          aria-label={$localizedText.dictation.close}
+          title={$localizedText.dictation.close}
+          on:mousedown|preventDefault
+          on:click={onCancel}
+          class="inline-flex {iconBtnSize} shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+        >
+          <X size="14" strokeWidth="1.7" aria-hidden="true" />
+        </button>
+      </div>
     {/if}
   </div>
 {/if}

@@ -128,3 +128,36 @@ test('error state maps mic_denied, mic_missing, and mic_busy with retry and clos
   await fireEvent.click(screen.getByTestId('dictation-close'));
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
+
+test('bar layout renders visible status, full done text, and upward menu placement', async () => {
+  locale.set('ru');
+  const { rerender } = render(DictationBar, {
+    layout: 'bar',
+    menuPlacement: 'top',
+    state: {
+      status: 'downloading',
+      lang: 'auto',
+      progress: 42,
+      downloadedBytes: 15_000_000,
+      totalBytes: 36_000_000,
+    },
+  });
+  expect(screen.getByTestId('dictation-bar').getAttribute('data-layout')).toBe('bar');
+  expect(screen.getByText('Модель 42%')).toBeTruthy();
+
+  await rerender({
+    layout: 'bar',
+    menuPlacement: 'top',
+    state: {
+      status: 'listening',
+      lang: 'ru',
+      audioLevel: 0.4,
+      micSilent: false,
+    },
+  });
+  expect(screen.getByText('Слушаю')).toBeTruthy();
+  expect(screen.getByText('Готово')).toBeTruthy();
+  await fireEvent.click(screen.getByTestId('dictation-lang-button'));
+  const menu = await screen.findByTestId('dictation-lang-menu');
+  expect(menu.className).toContain('bottom-full');
+});
