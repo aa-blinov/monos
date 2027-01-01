@@ -309,7 +309,7 @@ test('MCP settings lists/revokes connected OAuth apps and creates scoped named t
     const method = init.method || 'GET';
     const body = init.body ? JSON.parse(init.body) : null;
     calls.push({ url: u, method, body });
-    if (u === '/api/cloud/mcp') return mcpJson({ enabled: true, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
+    if (u === '/api/cloud/mcp') return mcpJson({ enabled: false, hasToken: false, tokenPrefix: null, url: 'https://monos.example/mcp', updatedAt: null });
     if (u === '/api/cloud/mcp/oauth/grants' && method === 'GET') return mcpJson({ grants });
     if (u === '/api/cloud/mcp/oauth/grants/g-1' && method === 'DELETE') {
       grants = [];
@@ -326,6 +326,12 @@ test('MCP settings lists/revokes connected OAuth apps and creates scoped named t
   });
 
   render(CloudSettings);
+  const connection = await screen.findByTestId('cloud-mcp-connection');
+  expect(connection.querySelector('input')?.value).toBe('https://monos.example/mcp');
+  await fireEvent.click(screen.getByTestId('cloud-disclosure-mcp-snippet'));
+  expect(connection.textContent).toContain('claude mcp add --transport http monos https://monos.example/mcp');
+  expect(connection.textContent).toContain('codex mcp add monos --url https://monos.example/mcp');
+
   await fireEvent.click(await screen.findByTestId('cloud-disclosure-mcp-oauth'));
   await waitFor(() => expect(screen.getByTestId('cloud-mcp-oauth-grants').textContent).toContain('Claude Code'));
   await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.mcp.oauthRevoke }));
@@ -342,4 +348,5 @@ test('MCP settings lists/revokes connected OAuth apps and creates scoped named t
   });
   const secretBox = await screen.findByTestId('cloud-mcp-named-secret');
   expect(secretBox.querySelector('input')?.value).toBe('mcp_ro123456_secret');
+  expect(connection.textContent).toContain('mcp_ro123456_secret');
 });

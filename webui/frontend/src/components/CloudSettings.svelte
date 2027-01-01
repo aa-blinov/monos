@@ -190,7 +190,7 @@
       'monos-cloud': {
         url: mcpUrlResolved,
         headers: {
-          Authorization: `Bearer ${mcpIssuedToken || '<YOUR_MCP_TOKEN>'}`,
+          Authorization: `Bearer ${mcpIssuedToken || mcpNewTokenSecret || '<YOUR_MCP_TOKEN>'}`,
         },
       },
     },
@@ -1591,20 +1591,48 @@
                 </Checkbox>
               {/key}
 
-              {#if mcp.hasToken || mcp.enabled}
-                <div class="space-y-3" data-testid="cloud-mcp-connection">
-                  <CopyField
-                    boxed={true}
-                    label={$localizedText.cloud.mcp.endpoint}
-                    labelClass="text-xs text-ink-soft"
-                    buttonClass="shrink-0 normal-case tracking-normal font-medium"
-                    value={mcp.url}
-                    copyLabel={$localizedText.cloud.mcp.copy}
-                    copiedLabel={$localizedText.cloud.mcp.copied}
-                    copied={mcpCopied === 'url'}
-                    on:copy={() => copyMcp(mcp.url, 'url')}
-                  />
+              <div class="space-y-3" data-testid="cloud-mcp-connection">
+                <CopyField
+                  boxed={true}
+                  label={$localizedText.cloud.mcp.endpoint}
+                  labelClass="text-xs text-ink-soft"
+                  buttonClass="shrink-0 normal-case tracking-normal font-medium"
+                  value={mcpUrlResolved}
+                  copyLabel={$localizedText.cloud.mcp.copy}
+                  copiedLabel={$localizedText.cloud.mcp.copied}
+                  copied={mcpCopied === 'url'}
+                  on:copy={() => copyMcp(mcpUrlResolved, 'url')}
+                />
 
+                <SettingsDisclosure
+                  bind:open={mcpSnippetOpen}
+                  testid="cloud-disclosure-mcp-snippet"
+                  title={$localizedText.cloud.mcp.snippetLabel}
+                  titleClass="text-xs font-medium text-ink-soft"
+                >
+                    <div class="space-y-3 pb-1 pt-2">
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetOAuthLabel}</span>
+                          <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpOAuthSnippet, 'oauth-snippet')}>
+                            {mcpCopied === 'oauth-snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                          </Button>
+                        </div>
+                        <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpOAuthSnippet}</pre>
+                      </div>
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetTokenLabel}</span>
+                          <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
+                            {mcpCopied === 'snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
+                          </Button>
+                        </div>
+                        <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
+                      </div>
+                    </div>
+                </SettingsDisclosure>
+
+                {#if mcp.hasToken || mcp.enabled}
                   <div class="space-y-1">
                     {#if mcpIssuedToken}
                       <CopyField
@@ -1637,41 +1665,13 @@
                     {/if}
                   </div>
 
-                  <SettingsDisclosure
-                    bind:open={mcpSnippetOpen}
-                    testid="cloud-disclosure-mcp-snippet"
-                    title={$localizedText.cloud.mcp.snippetLabel}
-                    titleClass="text-xs font-medium text-ink-soft"
-                  >
-                      <div class="space-y-3 pb-1 pt-2">
-                        <div class="space-y-1.5">
-                          <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetOAuthLabel}</span>
-                            <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpOAuthSnippet, 'oauth-snippet')}>
-                              {mcpCopied === 'oauth-snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                            </Button>
-                          </div>
-                          <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpOAuthSnippet}</pre>
-                        </div>
-                        <div class="space-y-1.5">
-                          <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-medium text-ink-soft">{$localizedText.cloud.mcp.snippetTokenLabel}</span>
-                            <Button variant="text" size="sm" class="normal-case tracking-normal font-medium" on:click={() => copyMcp(mcpSnippet, 'snippet')}>
-                              {mcpCopied === 'snippet' ? $localizedText.cloud.mcp.copied : $localizedText.cloud.mcp.copy}
-                            </Button>
-                          </div>
-                          <pre class="overflow-x-auto rounded-ui border border-[var(--monos-hairline)] bg-surface p-3 font-mono text-xs text-ink-soft">{mcpSnippet}</pre>
-                        </div>
-                      </div>
-                  </SettingsDisclosure>
-
                   <div class="flex justify-end">
                     <Button variant="secondary" size="sm" class="normal-case tracking-normal font-medium" disabled={mcpBusy} data-testid="cloud-mcp-renew" on:click={() => { confirmingMcpRenew = true; }}>
                       {$localizedText.cloud.mcp.renew}
                     </Button>
                   </div>
-                </div>
-              {/if}
+                {/if}
+              </div>
 
               {#if mcpError}
                 <Notice tone="danger">{mcpError}</Notice>
