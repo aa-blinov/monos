@@ -2,8 +2,9 @@
 
 The eight pictures of the Monos Cloud interface, and where each one comes from.
 
-The files themselves sit one folder up in `site/media/`. Both `README.md` and
-`site/index.html` reference them directly from there.
+The files themselves sit one folder up in `site/media/`. `README.md` embeds them
+directly from there, and `site/index.html` uses `monos-dashboard.png` for Open
+Graph metadata.
 
 | Picture | What it shows |
 | --- | --- |
