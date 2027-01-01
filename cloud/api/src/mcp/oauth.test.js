@@ -444,7 +444,7 @@ test('full OAuth 2.1 DCR + PKCE + consent + MCP execution + refresh rotation + r
 });
 
 test('OAuth authorize CSRF mismatch fails closed and client_secret_post works', async (t) => {
-  const { server, owner, password, registerClient } = await startOAuthCloud(t);
+  const { server, repo, owner, password, registerClient } = await startOAuthCloud(t);
   const reg = await registerClient({
     client_name: 'PostClient',
     redirect_uris: ['https://app.example.com/callback'],
@@ -459,7 +459,17 @@ test('OAuth authorize CSRF mismatch fails closed and client_secret_post works', 
     code_challenge_method: 'S256',
   });
   const getRes = await fetch(`${server.base}/oauth/authorize?${query}`);
+  const csp = String(getRes.headers.get('content-security-policy') || '');
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.doesNotMatch(csp, /form-action/);
   const csrfCookie = extractCookie(getRes.headers.getSetCookie(), 'monos_oauth_csrf');
+  // Re-opening /oauth/authorize in another tab reuses the existing valid CSRF cookie.
+  const getRes2 = await fetch(`${server.base}/oauth/authorize?${query}`, {
+    headers: { cookie: csrfCookie },
+  });
+  assert.equal(extractCookie(getRes2.headers.getSetCookie(), 'monos_oauth_csrf'), csrfCookie);
+
   const badCsrf = await fetch(`${server.base}/oauth/authorize`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: csrfCookie },
@@ -472,6 +482,23 @@ test('OAuth authorize CSRF mismatch fails closed and client_secret_post works', 
     }),
   });
   assert.equal(badCsrf.status, 401);
+
+  // Authenticated user with bad CSRF re-renders the consent screen (still 401), not the login screen.
+  const rawSess = 'oauth-csrf-test-session';
+  await repo.createSession({ userId: owner.id, tokenHash: hashCode(rawSess), expiresAt: NOW + SESSION_TTL_MS });
+  const sessionCookie = `monos_cloud_session=${rawSess}`;
+  const badCsrfAuthed = await fetch(`${server.base}/oauth/authorize`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: `${csrfCookie}; ${sessionCookie}` },
+    body: new URLSearchParams({
+      ...Object.fromEntries(query),
+      _csrf: 'wrong-csrf-token',
+      action: 'approve',
+    }),
+  });
+  assert.equal(badCsrfAuthed.status, 401);
+  const badCsrfHtml = await badCsrfAuthed.text();
+  assert.match(badCsrfHtml, /value="approve"/);
   assert.equal((await fetch(`${server.base}/oauth/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },

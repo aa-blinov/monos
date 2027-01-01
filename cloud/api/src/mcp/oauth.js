@@ -239,7 +239,7 @@ function setHtmlSecurityHeaders(res) {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
   );
   res.setHeader('X-Frame-Options', 'DENY');
 }
@@ -564,12 +564,12 @@ function renderLoginScreen(res, { locale, client, params, csrfToken, error = '' 
   }));
 }
 
-function renderConsentScreen(res, { locale, client, user, params, requestedScope, csrfToken, error = '' }) {
+function renderConsentScreen(res, { locale, client, user, params, requestedScope, csrfToken, error = '', status = 200 }) {
   const t = oauthCopy(locale);
   const allowWrite = hasScope(requestedScope, 'mcp:write');
   const allowAdmin = hasScope(requestedScope, 'mcp:admin');
   setHtmlSecurityHeaders(res);
-  res.status(200).send(renderOAuthPage({
+  res.status(status).send(renderOAuthPage({
     locale,
     title: t.consentTitle,
     bodyHtml: `
@@ -884,7 +884,10 @@ export function createMcpOAuthRouter({
           state: params.state,
         });
       }
-      const csrfToken = randomBytes(24).toString('base64url');
+      const existingCsrf = readCookieValue(req.headers?.cookie, CSRF_COOKIE_NAME);
+      const csrfToken = existingCsrf && /^[A-Za-z0-9_-]{24,64}$/.test(existingCsrf)
+        ? existingCsrf
+        : randomBytes(24).toString('base64url');
       setCsrfCookie(res, csrfToken, config.isProduction);
       try {
         const auth = await authenticateSessionCookie({
@@ -931,13 +934,32 @@ export function createMcpOAuthRouter({
       if (!csrfCookie || !csrfField || !safeEqualText(csrfCookie, csrfField)) {
         const nextCsrf = randomBytes(24).toString('base64url');
         setCsrfCookie(res, nextCsrf, config.isProduction);
-        return renderLoginScreen(res, {
-          locale,
-          client: check.client,
-          params,
-          csrfToken: nextCsrf,
-          error: t.csrfError,
-        });
+        try {
+          const auth = await authenticateSessionCookie({
+            cookieHeader: req.headers?.cookie,
+            repo,
+            clock,
+            requireVerifiedUser: true,
+          });
+          return renderConsentScreen(res, {
+            locale,
+            client: check.client,
+            user: auth.user,
+            params,
+            requestedScope: normalizeScopeString(params.scope),
+            csrfToken: nextCsrf,
+            error: t.csrfError,
+            status: 401,
+          });
+        } catch {
+          return renderLoginScreen(res, {
+            locale,
+            client: check.client,
+            params,
+            csrfToken: nextCsrf,
+            error: t.csrfError,
+          });
+        }
       }
 
       const action = typeof req.body?.action === 'string' ? req.body.action : '';

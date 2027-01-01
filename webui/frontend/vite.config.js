@@ -235,7 +235,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp' || url.pathname.startsWith('/s/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp' || url.pathname.startsWith('/oauth/') || url.pathname === '/oauth' || url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/s/') || url.pathname.startsWith('/f/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(
