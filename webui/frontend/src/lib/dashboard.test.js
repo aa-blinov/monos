@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
 import {
+  boardFolder,
+  boardFolderBrowseMode,
+  boardFolderSwitching,
+  boardTree,
+  boardTreeLoaded,
   homeRecentNotes,
   homeRecentHasMore,
   homeRecentLoading,
@@ -11,8 +16,11 @@ import {
   homeRecentTotal,
   boardSort,
   boardTag,
+  invalidateBoardFolderCache,
   loadHomeRecentNotes,
   loadHomeTags,
+  openBoardFolderAtomic,
+  prefetchBoardFolder,
   homeTags,
   noteKey,
   fittingColumnCounts,
@@ -73,6 +81,12 @@ test.beforeEach(() => {
   homeTags.set([]);
   boardSort.set('modified');
   boardTag.set('');
+  boardFolder.set('');
+  boardFolderSwitching.set(false);
+  boardTree.set(null);
+  boardTreeLoaded.set(false);
+  boardFolderBrowseMode.set(false);
+  invalidateBoardFolderCache();
 });
 
 test.afterEach(() => configureVaultRuntime(null));
@@ -201,4 +215,74 @@ test('колонки доски: предлагаются только те, ч�
   assert.equal(boardColumnCount('4', [2, 3, 4]), 4);
   assert.equal(boardColumnCount('2', [2, 3]), 2);
   assert.equal(boardColumnCount('3', []), 1);
+});
+
+test('openBoardFolderAtomic меняет папку и заметки атомарно, кэширует и дедуплицирует prefetch', async () => {
+  boardFolderBrowseMode.set(true);
+  boardTreeLoaded.set(true);
+  boardTree.set({ path: 'notes', name: 'notes', is_dir: true, children: [{ path: 'notes/Work', name: 'Work', is_dir: true, children: [] }] });
+  homeRecentNotes.set([cloudSummary({ id: UUID_1, name: 'Root Note', path: 'Root Note.md' })]);
+
+  let resolveWork;
+  let calls = 0;
+  installFetch((url) => {
+    calls += 1;
+    if (url.includes('folder=Work')) {
+      return new Promise((resolve) => {
+        resolveWork = () => resolve(jsonResponse(200, { notes: [cloudSummary({ id: UUID_2, name: 'Work Note', path: 'Work/Work Note.md' })], total: 1, hasMore: false }));
+      });
+    }
+    return jsonResponse(200, { notes: [cloudSummary({ id: UUID_3, name: 'Other Note', path: 'Other/Other Note.md' })], total: 1, hasMore: false });
+  });
+
+  prefetchBoardFolder('Work');
+  const pending = openBoardFolderAtomic('Work');
+  // Cold switch keeps previous folder and notes untouched until the response lands.
+  assert.equal(calls, 1);
+  assert.equal(get(boardFolder), '');
+  assert.equal(get(homeRecentNotes)[0].name, 'Root Note');
+  assert.equal(get(boardFolderSwitching), true);
+
+  resolveWork();
+  const result = await pending;
+  assert.equal(result.switched, true);
+  assert.equal(result.fromCache, false);
+  assert.equal(get(boardFolder), 'Work');
+  assert.equal(get(homeRecentNotes)[0].name, 'Work Note');
+  assert.equal(get(boardFolderSwitching), false);
+
+  // Returning to a cached folder switches synchronously with no extra HTTP call.
+  const cachedResult = await openBoardFolderAtomic('Work');
+  assert.equal(cachedResult.fromCache, true);
+  assert.equal(calls, 1);
+});
+
+test('openBoardFolderAtomic отбрасывает устаревший ответ при быстром переключении папок', async () => {
+  boardFolderBrowseMode.set(true);
+  boardTreeLoaded.set(true);
+  boardTree.set({ path: 'notes', name: 'notes', is_dir: true, children: [] });
+
+  let resolveA;
+  let resolveB;
+  installFetch((url) => {
+    if (url.includes('folder=A')) {
+      return new Promise((resolve) => {
+        resolveA = () => resolve(jsonResponse(200, { notes: [cloudSummary({ id: UUID_1, name: 'Note A', path: 'A/Note A.md' })], total: 1, hasMore: false }));
+      });
+    }
+    return new Promise((resolve) => {
+      resolveB = () => resolve(jsonResponse(200, { notes: [cloudSummary({ id: UUID_2, name: 'Note B', path: 'B/Note B.md' })], total: 1, hasMore: false }));
+    });
+  });
+
+  const pA = openBoardFolderAtomic('A');
+  const pB = openBoardFolderAtomic('B');
+  resolveB();
+  await pB;
+  resolveA();
+  const resA = await pA;
+
+  assert.equal(resA.stale, true);
+  assert.equal(get(boardFolder), 'B');
+  assert.equal(get(homeRecentNotes)[0].name, 'Note B');
 });

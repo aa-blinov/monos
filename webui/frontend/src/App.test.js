@@ -770,3 +770,35 @@ test('without #boot-splash, one single spinner SVG node persists across cloud-lo
   await waitFor(() => expect(screen.queryByTestId('app-boot-loader')).toBeNull());
   expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy();
 });
+
+test('NoteTabBar скрывается на телефоне (max-width: 639px) даже при двух открытых вкладках', async () => {
+  const original = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query) => ({
+      matches: query === '(max-width: 639px)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+  const { openTab, clearTabs } = await import('./lib/open-tabs.js');
+  clearTabs();
+  openTab({ id: CLOUD_UUID_1, path: 'notes/Work/Alpha.md', title: 'Alpha' });
+  openTab({ id: CLOUD_UUID_2, path: 'notes/Work/Beta.md', title: 'Beta' });
+  navigate(`/notes/${CLOUD_UUID_1}`, { replace: true });
+  try {
+    render(App);
+    await waitFor(() => expect(screen.getByTestId('note-page-stub')).toBeTruthy());
+    expect(screen.queryByTestId('note-tab-bar')).toBeNull();
+    expect(document.querySelector('#main-content')?.getAttribute('data-has-tabs')).toBeNull();
+  } finally {
+    clearTabs();
+    if (original) Object.defineProperty(window, 'matchMedia', original);
+    else delete window.matchMedia;
+  }
+});

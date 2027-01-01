@@ -96,6 +96,8 @@
     class="{cardClass} {dragOver ? 'ring-2 ring-[var(--ui-accent)]' : ''}"
     style={cardStyle}
     on:click={() => dispatch('open', folder)}
+    on:pointerdown={() => dispatch('prefetch', folder)}
+    on:mouseenter={() => dispatch('prefetch', folder)}
     on:contextmenu={handleContextMenu}
     on:dragover={handleDragOver}
     on:dragleave={handleDragLeave}

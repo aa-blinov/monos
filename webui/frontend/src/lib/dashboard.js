@@ -26,6 +26,8 @@ export const homeRecentError = writable(null);
 export const boardTag = writable('');
 /** Currently open folder path on the board ('' for root). */
 export const boardFolder = writable('');
+/** True while a cold (uncached) folder switch is loading its target contents. */
+export const boardFolderSwitching = writable(false);
 /** Cached vault tree used to render folder tiles and counts on the board. */
 export const boardTree = writable(null);
 export const boardTreeLoaded = writable(false);
@@ -36,8 +38,177 @@ export const boardSort = persisted('boardSort', 'modified', { server: true });
 export const homeRecentTotal = writable(null);
 export const homeTags = writable([]);
 
+const FOLDER_CACHE_FRESH_MS = 10_000;
+const folderPageCache = new Map();
+const folderPrefetchInFlight = new Map();
 let tagsRequestId = 0;
 let boardTreeRequestId = 0;
+let folderNavSeq = 0;
+
+function boardCacheKey({ folder = '', sort = 'modified', tag = '', direct = false } = {}) {
+  return `${direct ? 'd' : 'a'}|${sort}|${tag}|${normalizeBoardFolder(folder)}`;
+}
+
+export function invalidateBoardFolderCache() {
+  folderPageCache.clear();
+  folderPrefetchInFlight.clear();
+}
+
+async function fetchBoardPage({ folder = '', sort = 'modified', tag = '', direct = false, offset = 0 } = {}) {
+  const cleanFolder = normalizeBoardFolder(folder);
+  const page = await getVaultRuntime().adapter.listNotes({
+    limit: BOARD_PAGE_SIZE,
+    offset,
+    sort,
+    tag: tag || undefined,
+    ...(direct ? { folder: cleanFolder || undefined, direct: true } : {}),
+  });
+  const normalized = {
+    notes: Array.isArray(page?.notes) ? page.notes : [],
+    total: typeof page?.total === 'number' ? page.total : null,
+    hasMore: Boolean(page?.hasMore),
+  };
+  if (offset === 0) {
+    folderPageCache.set(
+      boardCacheKey({ folder: cleanFolder, sort, tag, direct }),
+      { ...normalized, cachedAt: Date.now() },
+    );
+  }
+  return normalized;
+}
+
+export function prefetchBoardFolder(targetFolder) {
+  if (!hasCapability('tree.read') || !get(boardFolderBrowseMode) || get(boardTag)) return;
+  const clean = normalizeBoardFolder(targetFolder);
+  const sort = get(boardSort);
+  const key = boardCacheKey({ folder: clean, sort, tag: '', direct: true });
+  const cached = folderPageCache.get(key);
+  if (cached && Date.now() - cached.cachedAt <= FOLDER_CACHE_FRESH_MS) return;
+  if (folderPrefetchInFlight.has(key)) return;
+  const promise = fetchBoardPage({ folder: clean, sort, tag: '', direct: true })
+    .catch(() => null)
+    .finally(() => {
+      if (folderPrefetchInFlight.get(key) === promise) folderPrefetchInFlight.delete(key);
+    });
+  folderPrefetchInFlight.set(key, promise);
+}
+
+let warmQueueRunning = false;
+let warmPending = [];
+
+export function warmVisibleBoardFolders(folderPaths, { limit = 6 } = {}) {
+  if (!hasCapability('tree.read') || !get(boardFolderBrowseMode) || get(boardTag)) return;
+  const sort = get(boardSort);
+  const unique = [];
+  const seen = new Set();
+  for (const raw of folderPaths || []) {
+    const clean = normalizeBoardFolder(raw);
+    if (seen.has(clean)) continue;
+    seen.add(clean);
+    const key = boardCacheKey({ folder: clean, sort, tag: '', direct: true });
+    const cached = folderPageCache.get(key);
+    if (cached && Date.now() - cached.cachedAt <= FOLDER_CACHE_FRESH_MS) continue;
+    if (folderPrefetchInFlight.has(key)) continue;
+    unique.push(clean);
+    if (unique.length >= limit) break;
+  }
+  if (!unique.length) return;
+  warmPending = unique;
+  if (warmQueueRunning) return;
+  warmQueueRunning = true;
+  const run = async () => {
+    try {
+      while (warmPending.length > 0) {
+        const batch = warmPending.splice(0, 2);
+        await Promise.all(batch.map((folderPath) => {
+          const batchSort = get(boardSort);
+          const batchKey = boardCacheKey({ folder: folderPath, sort: batchSort, tag: '', direct: true });
+          const cached = folderPageCache.get(batchKey);
+          if (cached && Date.now() - cached.cachedAt <= FOLDER_CACHE_FRESH_MS) return null;
+          if (folderPrefetchInFlight.has(batchKey)) return folderPrefetchInFlight.get(batchKey);
+          if (!hasCapability('tree.read') || !get(boardFolderBrowseMode) || get(boardTag)) return null;
+          const p = fetchBoardPage({ folder: folderPath, sort: batchSort, tag: '', direct: true })
+            .catch(() => null)
+            .finally(() => {
+              if (folderPrefetchInFlight.get(batchKey) === p) folderPrefetchInFlight.delete(batchKey);
+            });
+          folderPrefetchInFlight.set(batchKey, p);
+          return p;
+        }));
+      }
+    } finally {
+      warmQueueRunning = false;
+    }
+  };
+  void run();
+}
+
+export async function openBoardFolderAtomic(targetFolder, { onCommit } = {}) {
+  const seq = ++folderNavSeq;
+  const clean = normalizeBoardFolder(targetFolder);
+  const sort = get(boardSort);
+  const tag = get(boardTag);
+  const direct = hasCapability('tree.read') && !tag && get(boardFolderBrowseMode);
+  const key = boardCacheKey({ folder: clean, sort, tag, direct });
+
+  const commitPage = (page) => {
+    boardFolder.set(clean);
+    homeRecentNotes.set(page.notes);
+    homeRecentTotal.set(typeof page.total === 'number' ? page.total : null);
+    homeRecentHasMore.set(Boolean(page.hasMore));
+    homeRecentError.set(null);
+    homeRecentLoaded.set(true);
+    onCommit?.(clean);
+  };
+
+  const cached = folderPageCache.get(key);
+  if (cached) {
+    boardFolderSwitching.set(false);
+    commitPage(cached);
+    if (Date.now() - cached.cachedAt > FOLDER_CACHE_FRESH_MS) {
+      const existing = folderPrefetchInFlight.get(key);
+      const revalidate = existing || fetchBoardPage({ folder: clean, sort, tag, direct })
+        .catch(() => null)
+        .finally(() => {
+          if (folderPrefetchInFlight.get(key) === revalidate) folderPrefetchInFlight.delete(key);
+        });
+      if (!existing) folderPrefetchInFlight.set(key, revalidate);
+      void revalidate.then((fresh) => {
+        if (!fresh || seq !== folderNavSeq) return;
+        if (normalizeBoardFolder(get(boardFolder)) !== clean) return;
+        homeRecentNotes.set(fresh.notes);
+        homeRecentTotal.set(typeof fresh.total === 'number' ? fresh.total : null);
+        homeRecentHasMore.set(Boolean(fresh.hasMore));
+      });
+    }
+    return { switched: true, fromCache: true };
+  }
+
+  boardFolderSwitching.set(true);
+  try {
+    const needsTree = !get(boardTreeLoaded) && hasCapability('tree.read');
+    const existing = folderPrefetchInFlight.get(key);
+    const pagePromise = existing || fetchBoardPage({ folder: clean, sort, tag, direct })
+      .finally(() => {
+        if (folderPrefetchInFlight.get(key) === pagePromise) folderPrefetchInFlight.delete(key);
+      });
+    if (!existing) folderPrefetchInFlight.set(key, pagePromise);
+    const [, page] = await Promise.all([needsTree ? loadBoardTree() : null, pagePromise]);
+    if (seq !== folderNavSeq || !page) return { switched: false, stale: seq !== folderNavSeq };
+    commitPage(page);
+    return { switched: true, fromCache: false };
+  } catch (err) {
+    if (seq !== folderNavSeq) return { switched: false, stale: true };
+    if (err instanceof ApiError) {
+      homeRecentError.set(err.message || `HTTP ${err.status}`);
+    } else {
+      homeRecentError.set(err?.message || String(err));
+    }
+    return { switched: false, error: err };
+  } finally {
+    if (seq === folderNavSeq) boardFolderSwitching.set(false);
+  }
+}
 
 export function isBoardFolderBrowseActive() {
   return hasCapability('tree.read')
@@ -100,20 +271,21 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
   homeRecentLoading.set(true);
   if (append) homeRecentAppending.set(true);
   try {
-    if (!append && hasCapability('tree.read') && get(boardFolderBrowseMode) && !get(boardTreeLoaded)) {
+    const wantsTree = !append && hasCapability('tree.read') && get(boardFolderBrowseMode) && !get(boardTreeLoaded);
+    if (wantsTree && !reqFolder) {
       await loadBoardTree();
     }
-    const reqDirect = isBoardFolderBrowseActive();
-    // The runtime adapter owns the request and its semantics. Local keeps the
-    // recent+count pair with the persisted sort/tag; Cloud forwards sort/tag/folder/direct
-    // only when full parity tags.list is granted and omits default 'recent'.
-    const page = await getVaultRuntime().adapter.listNotes({
+    const reqDirect = wantsTree && reqFolder ? true : isBoardFolderBrowseActive();
+    const listPromise = getVaultRuntime().adapter.listNotes({
       limit: BOARD_PAGE_SIZE,
       offset,
       sort: reqSort,
       tag: reqTag || undefined,
       ...(reqDirect ? { folder: reqFolder || undefined, direct: true } : {}),
     });
+    const page = wantsTree && reqFolder
+      ? (await Promise.all([loadBoardTree(), listPromise]))[1]
+      : await listPromise;
     // A sort/tag/folder change arrived while this page was in flight: discard the stale
     // answer and let the queued reload fetch the current filter.
     if (
@@ -126,6 +298,14 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
       return;
     }
     const nextNotes = Array.isArray(page?.notes) ? page.notes : [];
+    const nextTotal = typeof page?.total === 'number' ? page.total : null;
+    const nextHasMore = Boolean(page?.hasMore);
+    if (!append) {
+      folderPageCache.set(
+        boardCacheKey({ folder: reqFolder, sort: reqSort, tag: reqTag, direct: reqDirect }),
+        { notes: nextNotes, total: nextTotal, hasMore: nextHasMore, cachedAt: Date.now() },
+      );
+    }
     if (append) {
       // Read the live store after await so deletes, pins, and recolors during pagination survive.
       const live = get(homeRecentNotes);
@@ -137,9 +317,9 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
       if (typeof page?.total === 'number') homeRecentTotal.set(page.total);
     } else {
       homeRecentNotes.set(nextNotes);
-      homeRecentTotal.set(typeof page?.total === 'number' ? page.total : null);
+      homeRecentTotal.set(nextTotal);
     }
-    homeRecentHasMore.set(Boolean(page?.hasMore));
+    homeRecentHasMore.set(nextHasMore);
     homeRecentError.set(null);
   } catch (err) {
     if (get(boardSort) !== reqSort || get(boardTag) !== reqTag) {

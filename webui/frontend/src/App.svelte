@@ -31,8 +31,9 @@ import { get } from 'svelte/store';
   import { displayFolderName, isSupportedLocale, localizedText, locale } from './lib/strings.js';
   import { activeTheme, boardBrowseFolders, boardGroupByColor, boardGroupByFolder, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
-  import { boardFolder, boardFolderBrowseMode, boardTree, homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, loadBoardTree, loadHomeRecentNotes, loadHomeTags, noteKey } from './lib/dashboard.js';
-  import { boardFoldersAt, hasAnyFolders, normalizeBoardFolder } from './lib/board-groups.js';
+  import { boardFolder, boardFolderBrowseMode, boardFolderSwitching, boardTree, homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, invalidateBoardFolderCache, loadBoardTree, loadHomeRecentNotes, loadHomeTags, noteKey, openBoardFolderAtomic, warmVisibleBoardFolders } from './lib/dashboard.js';
+  import { boardFoldersAt, hasAnyFolders, normalizeBoardFolder, parentBoardFolder } from './lib/board-groups.js';
+  import { createIsPhoneStore } from './lib/viewport.js';
   import { invalidateViewCache } from './lib/cloud/view-cache.js';
   import { getCloudClientId } from './lib/vault/cloud-adapter.js';
   import { isChunkLoadError, tryChunkReloadOnce } from './lib/chunk-reload.js';
@@ -176,6 +177,8 @@ import { pickAndImport } from './lib/backup.js';
   $: matchedRouteSpec = matchRouteSpec(routePath);
   $: isNoteOpen = routePath.startsWith('/notes/');
   $: isSharedNoteOpen = /^\/shared\/(?:note\/[^/]+|[^/]+\/[^/]+)\/?$/.test(routePath.split(/[?#]/)[0]);
+  const phoneViewport = createIsPhoneStore();
+  $: showNoteTabs = !$phoneViewport && !activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2 && !$menuState.focus;
   $: showHeaderBack = !isDashboardRoute && (isMobile || !$sidebarOpen || routePath.startsWith('/shared/'));
   $: headerSectionTitle = (isDashboardRoute || !matchedRouteSpec) ? '' : matchedRouteSpec.title($localizedText);
   $: sidebarShowsAccountMenu = caps.tree && !isMobile && $sidebarOpen;
@@ -212,20 +215,39 @@ import { pickAndImport } from './lib/backup.js';
     return clean ? `/?folder=${encodeURIComponent(clean)}` : '/';
   }
 
-  function openBoardFolder(targetPath, { replace = false } = {}) {
+  async function openBoardFolder(targetPath, { replace = false } = {}) {
     const next = normalizeBoardFolder(targetPath);
-    const changed = next !== $boardFolder;
-    boardFolder.set(next);
-    if (typeof window !== 'undefined' && routePath === '/') {
-      const targetUrl = boardUrlForFolder(next);
-      if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
-        navigate(targetUrl, { replace });
+    if (next === $boardFolder) return;
+    await openBoardFolderAtomic(next, {
+      onCommit: (committed) => {
+        if (typeof window !== 'undefined' && routePath === '/') {
+          const targetUrl = boardUrlForFolder(committed);
+          if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
+            navigate(targetUrl, { replace });
+          }
+        }
+        boardScrollTop = 0;
+        if (boardScrollContainer) boardScrollContainer.scrollTop = 0;
+      },
+    });
+  }
+
+  let showFolderSwitchBar = false;
+  let folderSwitchBarTimer = null;
+  $: {
+    if ($boardFolderSwitching) {
+      if (!folderSwitchBarTimer && !showFolderSwitchBar) {
+        folderSwitchBarTimer = setTimeout(() => {
+          folderSwitchBarTimer = null;
+          if ($boardFolderSwitching) showFolderSwitchBar = true;
+        }, 120);
       }
-    }
-    if (changed) {
-      boardScrollTop = 0;
-      if (boardScrollContainer) boardScrollContainer.scrollTop = 0;
-      void loadHomeRecentNotes({ queueIfBusy: true });
+    } else {
+      if (folderSwitchBarTimer) {
+        clearTimeout(folderSwitchBarTimer);
+        folderSwitchBarTimer = null;
+      }
+      showFolderSwitchBar = false;
     }
   }
 
@@ -239,6 +261,11 @@ import { pickAndImport } from './lib/backup.js';
   $: boardFolderSlice = boardFoldersAt($boardTree, $boardFolder, (top) => displayFolderName(top, $localizedText));
   $: visibleBoardFolders = isFolderBrowseUiActive ? boardFolderSlice.folders : [];
   $: hasBoardContent = $homeRecentNotes.length > 0 || visibleBoardFolders.length > 0 || Boolean($boardFolder);
+  $: if (isDashboardRoute && $homeRecentLoaded && isFolderBrowseUiActive && !$boardFolderSwitching) {
+    const targets = visibleBoardFolders.slice(0, 6).map((f) => f.path);
+    if ($boardFolder) targets.push(parentBoardFolder($boardFolder));
+    if (targets.length > 0) warmVisibleBoardFolders(targets);
+  }
 
   boardFolderBrowseMode.set(get(boardBrowseFolders) && !get(boardGroupByColor) && !get(boardGroupByFolder));
   if (routePath === '/') {
@@ -706,6 +733,7 @@ import { pickAndImport } from './lib/backup.js';
           return;
         }
         invalidateViewCache();
+        invalidateBoardFolderCache();
         void loadBoardTree();
         void loadHomeRecentNotes({ queueIfBusy: true });
         void sidebarComponent?.loadTree?.();
@@ -727,13 +755,14 @@ import { pickAndImport } from './lib/backup.js';
       }
       if (routePath === '/') {
         const nextFolder = folderParamFromUrl();
-        const folderChanged = nextFolder !== $boardFolder;
-        boardFolder.set(nextFolder);
         $noteView = 'board';
-        if (folderChanged) {
-          boardScrollTop = 0;
-          if (boardScrollContainer) boardScrollContainer.scrollTop = 0;
-          void loadHomeRecentNotes({ queueIfBusy: true });
+        if (nextFolder !== $boardFolder) {
+          void openBoardFolderAtomic(nextFolder, {
+            onCommit: () => {
+              boardScrollTop = 0;
+              if (boardScrollContainer) boardScrollContainer.scrollTop = 0;
+            },
+          });
         } else {
           enterDashboardFromNote();
         }
@@ -838,6 +867,7 @@ import { pickAndImport } from './lib/backup.js';
           if (err?.status !== 409) throw err;
         }
       }
+      invalidateBoardFolderCache();
       await Promise.all([
         loadBoardTree(),
         loadHomeRecentNotes({ queueIfBusy: true }),
@@ -865,6 +895,7 @@ import { pickAndImport } from './lib/backup.js';
   // `paths` may name folders: their notes go with them.
   function dropFromBoard(paths) {
     const gone = (path) => paths.some((item) => path === item || path.startsWith(`${item}/`));
+    invalidateBoardFolderCache();
     homeRecentNotes.update((current) => (current.some((note) => gone(note.path)) ? current.filter((note) => !gone(note.path)) : current));
     void loadBoardTree();
   }
@@ -881,6 +912,7 @@ import { pickAndImport } from './lib/backup.js';
     undoTrashError = '';
     try {
       const restored = await undoTrash(notice);
+      invalidateBoardFolderCache();
       await loadBoardTree();
       void loadHomeRecentNotes({ queueIfBusy: true });
       if (sidebarComponent) await sidebarComponent.loadTree();
@@ -905,6 +937,7 @@ import { pickAndImport } from './lib/backup.js';
   async function handleNoteCreated(data, title) {
     if (data?.path) focusNoteBody.set(data.path);
     if (isMobile) setSidebarOpen(false);
+    invalidateBoardFolderCache();
     await Promise.all([
       sidebarComponent ? sidebarComponent.loadTree() : Promise.resolve(),
       loadBoardTree(),
@@ -1377,6 +1410,7 @@ import { pickAndImport } from './lib/backup.js';
     if ((detail.id || detail.path) && detail.title) updateTabTitle(detail.id || detail.path, detail.title);
     dashboardNeedsRefresh = true;
     invalidateViewCache();
+    invalidateBoardFolderCache();
     if (isDashboardRoute) refreshDashboardAfterNoteSave();
   }
 
@@ -1565,7 +1599,7 @@ import { pickAndImport } from './lib/backup.js';
           on:toggleSidebar={toggleSidebar}
           on:openCreateNote={openNewNoteFlow}
           on:goHome={() => void showDashboard({ resetFolder: true, closeSidebar: false })}
-          on:treeMutated={() => void loadBoardTree()}
+          on:treeMutated={() => { invalidateBoardFolderCache(); void loadBoardTree(); }}
           on:quickNoteSaved={(e) => { savedQuickNote = e.detail; promoteRecentNote(e.detail); if (isMobile) setSidebarOpen(false); }}
           on:quickNoteIssue={(e) => { infoModal = { title: $localizedText.sidebar.modals.quickNoteNotCreated, message: e.detail }; if (isMobile) setSidebarOpen(false); }}
           on:syncError={(e) => { infoModal = { title: $localizedText.sidebar.errors.syncFailed, message: e.detail }; if (isMobile) setSidebarOpen(false); }}
@@ -1621,8 +1655,8 @@ import { pickAndImport } from './lib/backup.js';
           on:openInbox={openInbox}
         />
         {/if}
-      <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none" data-has-tabs={!activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2 && !$menuState.focus ? 'true' : undefined}>
-        {#if !activeSearchQuery && noteRouteParam(routePath) !== null && $openTabs.length >= 2 && !$menuState.focus}
+      <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none" data-has-tabs={showNoteTabs ? 'true' : undefined}>
+        {#if showNoteTabs}
           <NoteTabBar
             activeId={noteRouteParam(routePath) || ''}
             activePath={noteRouteParam(routePath) || ''}
@@ -1793,9 +1827,14 @@ import { pickAndImport } from './lib/backup.js';
             <PageLoader />
           {/if}
         {:else if routePath === '/'}
-          <div bind:this={boardScrollContainer} class="safe-bottom-scroll {hasBoardContent && isMobile && caps.create ? 'safe-bottom-scroll-fab' : ''} h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
+          <div bind:this={boardScrollContainer} class="safe-bottom-scroll {hasBoardContent && isMobile && caps.create ? 'safe-bottom-scroll-fab' : ''} relative h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
+            {#if showFolderSwitchBar}
+              <div class="monos-loader-fade pointer-events-none fixed inset-x-0 top-0 z-40 h-0.5 bg-[var(--monos-cta)] opacity-75" data-testid="board-folder-switch-bar" aria-hidden="true"></div>
+            {/if}
             <div class="mx-auto max-w-6xl">
-              {#if !hasBoardContent}
+              {#if !$homeRecentLoaded && !$homeRecentError}
+                <PageLoader label={$localizedText.sidebar.loading} />
+              {:else if !hasBoardContent}
                 {#if $homeRecentError}
                   <div class="flex min-h-[60vh] flex-col items-center justify-center text-center">
                     <h1 class="text-3xl font-bold tracking-tight text-[var(--text-primary)]">
@@ -1849,7 +1888,7 @@ import { pickAndImport } from './lib/backup.js';
                   mobile={isMobile}
                   showCreateCard={false}
                   on:openFolder={(e) => openBoardFolder(e.detail)}
-                  on:folderMutated={() => { void loadBoardTree(); void sidebarComponent?.loadTree?.(); }}
+                  on:folderMutated={() => { invalidateBoardFolderCache(); void loadBoardTree(); void sidebarComponent?.loadTree?.(); }}
                   on:createFolder={(e) => sidebarComponent?.openNewFolder?.(e.detail?.parent || '')}
                   on:createNote={openNewNoteFlow}
                   on:openFull={(e) => openRecentNote(e.detail)}

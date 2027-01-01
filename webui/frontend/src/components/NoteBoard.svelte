@@ -4,7 +4,7 @@
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { hasConflictMarkers } from '../lib/conflict-markers.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
-  import { boardColumnCount, boardFolderBrowseMode, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags, noteKey } from '../lib/dashboard.js';
+  import { boardColumnCount, boardFolderBrowseMode, boardFolderSwitching, boardSort, boardTag, fittingColumnCounts, homeRecentLoading, homeRecentTotal, invalidateBoardFolderCache, loadHomeRecentNotes, loadHomeTags, noteKey, prefetchBoardFolder } from '../lib/dashboard.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
@@ -269,6 +269,7 @@
         await moveItemRequest(notePath, folder.fullPath);
       }
       dispatch('folderMutated');
+      invalidateBoardFolderCache();
       void loadHomeRecentNotes({ queueIfBusy: true });
     } catch (error) {
       console.error('Failed to move note to folder:', error);
@@ -353,6 +354,7 @@
       await setItemColorRequest(note, color);
       const nextNote = { ...note, color };
       orderedNotes = orderedNotes.map((item) => noteKey(item) === noteKey(note) ? nextNote : item);
+      invalidateBoardFolderCache();
       closeContextMenu();
       dispatch('noteTouched', nextNote);
     } catch (error) {
@@ -378,6 +380,7 @@
     try {
       if (pinning) await pinNote(note.path, note.title || note.name);
       else await unpinNote(note.path, note.title || note.name);
+      invalidateBoardFolderCache();
     } catch (error) {
       console.error('Failed to change the pin:', error);
     }
@@ -616,6 +619,8 @@
       type="button"
       data-testid="board-folder-up"
       class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+      on:pointerdown={() => prefetchBoardFolder(parentBoardFolder(currentFolder))}
+      on:mouseenter={() => prefetchBoardFolder(parentBoardFolder(currentFolder))}
       on:click={() => openFolder(parentBoardFolder(currentFolder))}
     >
       <ArrowLeft size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -628,6 +633,8 @@
       type="button"
       data-testid="board-breadcrumb-root"
       class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+      on:pointerdown={() => prefetchBoardFolder('')}
+      on:mouseenter={() => prefetchBoardFolder('')}
       on:click={() => openFolder('')}
     >
       <span>{$localizedText.app.board.allFolders}</span>
@@ -642,6 +649,8 @@
           size="sm"
           type="button"
           class="inline-flex h-9 max-sm:min-h-11 max-w-[12rem] shrink-0 items-center truncate rounded-ui px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+          on:pointerdown={() => prefetchBoardFolder(crumb.path)}
+          on:mouseenter={() => prefetchBoardFolder(crumb.path)}
           on:click={() => openFolder(crumb.path)}
         >
           <span class="truncate">{crumb.name}</span>
@@ -652,7 +661,7 @@
 {/if}
 
 <div class="space-y-8" role="presentation" bind:clientWidth={boardWidth}>
-  {#if currentFolder && !showFolderTiles && visibleNotes.length === 0 && !query.trim()}
+  {#if currentFolder && !showFolderTiles && visibleNotes.length === 0 && !query.trim() && !$homeRecentLoading && !$boardFolderSwitching}
     <div class="flex min-h-48 flex-col items-center justify-center gap-3 rounded-ui border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center" data-testid="board-folder-empty">
       <p class="font-serif text-lg font-bold tracking-tight text-[var(--text-primary)]">{$localizedText.app.board.emptyFolder}</p>
       <p class="max-w-sm text-sm text-[var(--text-secondary)]">{$localizedText.app.board.emptyFolderHint}</p>
@@ -693,6 +702,7 @@
               compact={mobile}
               acceptDrop={caps.move}
               on:open={(event) => openFolder(event.detail.path)}
+              on:prefetch={(event) => prefetchBoardFolder(event.detail?.path)}
               on:context={handleFolderContext}
               on:dropNotes={handleDropNotesOnFolder}
             />
