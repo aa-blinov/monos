@@ -3,7 +3,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import NoteBoard from './NoteBoard.svelte';
 import { locale, uiText } from '../lib/strings.js';
-import { boardSort } from '../lib/dashboard.js';
+import { boardSort, boardTag, homeTags } from '../lib/dashboard.js';
 import { boardColumns, boardBrowseFolders, boardGroupByColor, boardGroupByFolder } from '../stores.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../lib/vault/runtime.js';
 import { CLOUD_PARITY_CAPABILITIES } from '../lib/vault/contract.js';
@@ -482,4 +482,81 @@ test('NoteBoard рисует плитки папок перед заметкам
   await fireEvent.click(screen.getByTestId('board-browse-folders'));
   expect(get(boardBrowseFolders)).toBe(false);
   expect(openFolder).toHaveBeenCalledWith(expect.objectContaining({ detail: '' }));
+});
+
+test('NoteBoard на телефоне держит полный путь и фильтры в одной строке с BottomSheet', async () => {
+  const originalMatchMedia = window.matchMedia;
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query) => ({
+      matches: query === '(max-width: 639px)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  });
+
+  try {
+    locale.set('ru');
+    homeTags.set([
+      { tag: 'книга', count: 5 },
+      { tag: 'мысли', count: 2 },
+    ]);
+    boardTag.set('');
+    boardSort.set('modified');
+    boardBrowseFolders.set(true);
+    boardGroupByColor.set(false);
+    boardGroupByFolder.set(false);
+
+    render(NoteBoard, {
+      props: {
+        notes,
+        folders: [],
+        currentFolder: 'Обо мне/Книга',
+        canBrowseFolders: true,
+        mobile: true,
+      },
+    });
+
+    const toolbar = screen.getByTestId('board-toolbar');
+    const breadcrumbs = within(toolbar).getByTestId('board-folder-breadcrumbs');
+    expect(breadcrumbs.textContent).toContain('Все разделы');
+    expect(breadcrumbs.textContent).toContain('Обо мне');
+    expect(breadcrumbs.textContent).toContain('Книга');
+    expect(breadcrumbs.querySelector('.truncate')).toBeNull();
+
+    const trigger = within(toolbar).getByTestId('board-filters-trigger');
+    expect(trigger.textContent).toContain('Фильтры');
+    expect(screen.queryByTestId('board-view-toggle')).toBeNull();
+
+    await fireEvent.click(trigger);
+    const sheet = screen.getByTestId('board-filter-sheet');
+    expect(sheet).toBeTruthy();
+
+    await fireEvent.click(within(sheet).getByTestId('board-sort-title'));
+    expect(get(boardSort)).toBe('title');
+    expect(trigger.textContent).toContain('(1)');
+
+    await fireEvent.click(within(sheet).getByText('#книга'));
+    expect(get(boardTag)).toBe('книга');
+    expect(trigger.textContent).toContain('(2)');
+
+    await fireEvent.click(screen.getByTestId('board-filter-sheet-reset'));
+    expect(get(boardSort)).toBe('modified');
+    expect(get(boardTag)).toBe('');
+    expect(get(boardBrowseFolders)).toBe(true);
+    expect(trigger.textContent?.trim()).toBe('Фильтры');
+
+    await fireEvent.click(screen.getByTestId('board-filter-sheet-done'));
+    await waitFor(() => expect(screen.queryByTestId('board-filter-sheet')).toBeNull());
+  } finally {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
+    homeTags.set([]);
+    boardTag.set('');
+  }
 });

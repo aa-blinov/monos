@@ -1827,7 +1827,7 @@ import { pickAndImport } from './lib/backup.js';
             <PageLoader />
           {/if}
         {:else if routePath === '/'}
-          <div bind:this={boardScrollContainer} class="safe-bottom-scroll {hasBoardContent && isMobile && caps.create ? 'safe-bottom-scroll-fab' : ''} relative h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
+          <div bind:this={boardScrollContainer} class="safe-bottom-scroll {hasBoardContent && isMobile && caps.create ? 'safe-bottom-scroll-fab' : ''} relative h-full overflow-y-auto px-4 pt-2 pb-4 sm:py-6 lg:px-12 lg:py-8" data-board-scroll on:scroll={handleBoardScroll}>
             {#if showFolderSwitchBar}
               <div class="monos-loader-fade pointer-events-none fixed inset-x-0 top-0 z-40 h-0.5 bg-[var(--monos-cta)] opacity-75" data-testid="board-folder-switch-bar" aria-hidden="true"></div>
             {/if}

@@ -1,20 +1,24 @@
 <script>
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button } from '@monos/ui';
+  import FilterSheet from './FilterSheet.svelte';
   import PageLoader from './PageLoader.svelte';
-  import { CheckSquare, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
+  import { Check, CheckSquare, SlidersHorizontal, Square, CalendarDays, AlertCircle } from 'lucide-svelte';
+  import { createIsPhoneStore } from '../lib/viewport.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { displayFolderName, localizedText, locale } from '../lib/strings.js';
   import { dueLabel } from '../lib/frontmatter.js';
 
   const dispatch = createEventDispatcher();
+  const phoneViewport = createIsPhoneStore();
   const cachedTasks = getViewCache('tasks');
   let loading = !cachedTasks;
   let error = '';
   let items = Array.isArray(cachedTasks?.items) ? cachedTasks.items : [];
   let counts = cachedTasks?.counts || { overdue: 0, today: 0, upcoming: 0, openChecklists: 0, completed: 0 };
   let filter = 'all'; // 'all' | 'overdue' | 'today' | 'upcoming' | 'completed'
+  let filterSheetOpen = false;
   let loadSeq = 0;
 
   $: isRu = $locale === 'ru';
@@ -35,6 +39,7 @@
         today: 'Сегодня',
         upcoming: 'Скоро',
         completed: 'Готово',
+        filterTitle: 'Фильтр задач',
         openNote: 'Открыть',
         todoBadge: 'Задача',
         openItems: (n) => `${n} ${pluralRu(n, 'открытый пункт', 'открытых пункта', 'открытых пунктов')}`,
@@ -54,6 +59,7 @@
         today: 'Today',
         upcoming: 'Upcoming',
         completed: 'Completed',
+        filterTitle: 'Filter tasks',
         openNote: 'Open',
         todoBadge: 'To-Do',
         openItems: (n) => `${n} ${n === 1 ? 'open item' : 'open items'}`,
@@ -168,6 +174,15 @@
   });
 
   const TASK_TABS = ['all', 'overdue', 'today', 'upcoming', 'completed'];
+  $: taskTabs = [
+    { id: 'all', label: labels.all, count: items.length },
+    { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
+    { id: 'today', label: labels.today, count: todayItemsCount },
+    { id: 'upcoming', label: labels.upcoming, count: upcomingItemsCount },
+    { id: 'completed', label: labels.completed, count: completedItemsCount },
+  ];
+  $: activeTaskTab = taskTabs.find((tab) => tab.id === filter) || taskTabs[0];
+
   function handleTabKeydown(event) {
     const idx = TASK_TABS.indexOf(filter);
     if (idx < 0) return;
@@ -185,23 +200,60 @@
   onMount(() => { void loadTasks(); });
 </script>
 
-<div class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="tasks-view">
+<div class="h-full overflow-y-auto px-4 pt-2 pb-4 sm:py-6 lg:px-12 lg:py-8" data-testid="tasks-view">
 <div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div>
+  <div class="flex items-center justify-between gap-2 sm:flex-wrap sm:gap-3">
+    <div class="min-w-0">
       <h1 class="font-serif text-3xl font-bold tracking-tight text-[var(--text-primary)]">{labels.title}</h1>
       <p class="mt-0.5 min-h-4 text-xs text-[var(--text-tertiary)]">
         {#if !loading || items.length > 0}{labels.openItems(counts.openChecklists)}{/if}
       </p>
     </div>
+    {#if $phoneViewport}
+      <button
+        type="button"
+        data-testid="tasks-filters-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={filterSheetOpen}
+        class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {filter !== 'all' ? 'monos-pill-active text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        on:click={() => { filterSheetOpen = true; }}
+      >
+        <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
+        <span>{activeTaskTab.label}{#if !loading || items.length > 0} ({activeTaskTab.count}){/if}</span>
+      </button>
+      <FilterSheet
+        bind:open={filterSheetOpen}
+        title={labels.filterTitle}
+        testId="tasks-filter-sheet"
+        canReset={filter !== 'all'}
+        on:reset={() => { filter = 'all'; filterSheetOpen = false; }}
+      >
+        <div class="space-y-1.5" role="radiogroup" aria-label={labels.title}>
+          {#each taskTabs as tab (tab.id)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={filter === tab.id}
+              data-testid={`tasks-filter-option-${tab.id}`}
+              class="flex h-10 w-full items-center justify-between gap-2 rounded-ui px-3 text-left text-xs font-medium transition {filter === tab.id ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+              on:click={() => { filter = tab.id; filterSheetOpen = false; }}
+            >
+              <span>{tab.label}</span>
+              <span class="flex items-center gap-2">
+                {#if !loading || items.length > 0}
+                  <span class="tabular-nums text-[var(--text-tertiary)]">{tab.count}</span>
+                {/if}
+                {#if filter === tab.id}
+                  <Check size="14" strokeWidth="1.7" class="shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />
+                {/if}
+              </span>
+            </button>
+          {/each}
+        </div>
+      </FilterSheet>
+    {:else}
     <div class="flex max-w-full flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1 sm:flex-nowrap" role="tablist" aria-label={labels.title} tabindex="-1" on:keydown={handleTabKeydown}>
-      {#each [
-        { id: 'all', label: labels.all, count: items.length },
-        { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
-        { id: 'today', label: labels.today, count: todayItemsCount },
-        { id: 'upcoming', label: labels.upcoming, count: upcomingItemsCount },
-        { id: 'completed', label: labels.completed, count: completedItemsCount },
-      ] as tab (tab.id)}
+      {#each taskTabs as tab (tab.id)}
         <button
           type="button"
           role="tab"
@@ -216,6 +268,7 @@
         </button>
       {/each}
     </div>
+    {/if}
   </div>
 
   {#if error}

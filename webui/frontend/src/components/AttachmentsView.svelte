@@ -6,7 +6,7 @@
 
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
-  import { Check, ChevronLeft, ChevronRight, FileText, ImageOff, Music, Trash2, Video } from 'lucide-svelte';
+  import { Check, ChevronLeft, ChevronRight, FileText, ImageOff, Music, SlidersHorizontal, Trash2, Video } from 'lucide-svelte';
   import { localizedText, locale } from '../lib/strings.js';
   import {
     attachmentEmbed, attachmentFolders, attachmentRawUrl, attachmentThumbUrl, deleteAttachmentsRequest, duplicateNames, fetchAllAttachments, fetchAttachmentTrash,
@@ -17,7 +17,9 @@
   import { attachmentExtension } from '../lib/attachments.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
+  import { createIsPhoneStore } from '../lib/viewport.js';
   import EmptyState from './EmptyState.svelte';
+  import FilterSheet from './FilterSheet.svelte';
   import PageLoader from './PageLoader.svelte';
   import { Button, FieldControl, FilterChip, IconButton, SearchField, Modal, Portal } from '@monos/ui';
 
@@ -25,6 +27,7 @@
   // use, drawn in pages of 60. A click on a picture shows it large with its notes; unused files can be moved to a
   // local trash (30 days, with an undo) in one go.
   const dispatch = createEventDispatcher();
+  const phoneViewport = createIsPhoneStore();
   const PAGE = 60;
 
   const cachedAtt = getViewCache('attachments');
@@ -119,6 +122,15 @@
   $: folderChoices = folders.filter((entry) => !folderQuery.trim() || entry.folder.toLowerCase().includes(folderQuery.trim().toLowerCase()));
   // How many choices narrow the list now, for the phone's "Filters" button.
   $: activeFilters = (filter === 'duplicates' ? 1 : 0) + ($attachmentsKind !== 'all' ? 1 : 0) + (folder ? 1 : 0) + ($attachmentsSort !== 'new' ? 1 : 0);
+  $: mobileActiveFilters = (filter !== 'all' ? 1 : 0) + ($attachmentsKind !== 'all' ? 1 : 0) + (folder ? 1 : 0) + ($attachmentsSort !== 'new' ? 1 : 0);
+
+  function resetAttachmentsFilters() {
+    filter = 'all';
+    $attachmentsKind = 'all';
+    folder = '';
+    $attachmentsSort = 'new';
+    narrowed();
+  }
   // The cleanup in one step: only the unused files, all of them chosen, ready to be looked through and moved.
   function reviewUnused() {
     filter = 'unused';
@@ -319,10 +331,10 @@
   $: viewing, viewerAspect = 1;
 </script>
 
-<section bind:this={scroller} class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="attachments-view">
-  <div class="mx-auto max-w-6xl space-y-6">
+<section bind:this={scroller} class="h-full overflow-y-auto px-4 pt-2 pb-4 sm:py-6 lg:px-12 lg:py-8" data-testid="attachments-view">
+  <div class="mx-auto max-w-6xl space-y-4 sm:space-y-6">
     <div class="space-y-2">
-      <div class="mb-6">
+      <div class="mb-3 sm:mb-6">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.attachments.title}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.attachments.cloudHint || $localizedText.attachments.hint}</p>
       </div>
@@ -346,12 +358,119 @@
     {:else if items.length === 0}
       <EmptyState title={$localizedText.attachments.emptyTitle} hint={$localizedText.attachments.empty} />
     {:else}
+      {#if $phoneViewport}
+        <div class="flex items-center justify-between gap-2" role="group" aria-label={$localizedText.attachments.title}>
+          <span class="min-w-0 flex-1 truncate text-xs text-[var(--text-tertiary)]" data-testid="attachments-count">{$localizedText.attachments.count(filtered.length, items.length)}</span>
+          <button
+            type="button"
+            data-testid="attachments-filters-toggle"
+            aria-haspopup="dialog"
+            aria-expanded={filtersOpen}
+            class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {mobileActiveFilters > 0 ? 'monos-pill-active text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            on:click={() => { filtersOpen = true; }}
+          >
+            <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.attachments.filters(mobileActiveFilters)}</span>
+          </button>
+        </div>
+
+        <FilterSheet
+          bind:open={filtersOpen}
+          title={$localizedText.attachments.filters(0)}
+          testId="attachments-filter-sheet"
+          canReset={mobileActiveFilters > 0}
+          on:reset={resetAttachmentsFilters}
+        >
+          <div class="space-y-2">
+            <div class="flex flex-wrap gap-1.5" role="group" aria-label={$localizedText.attachments.title}>
+              <button
+                type="button"
+                data-testid="attachments-filter-all"
+                aria-pressed={filter === 'all'}
+                class="inline-flex h-9 items-center rounded-ui px-3 text-xs font-medium transition {filter === 'all' ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                on:click={() => { filter = 'all'; narrowed(); }}
+              >{$localizedText.attachments.filterAll} ({items.length})</button>
+              <button
+                type="button"
+                data-testid="attachments-filter-unused"
+                aria-pressed={filter === 'unused'}
+                class="inline-flex h-9 items-center rounded-ui px-3 text-xs font-medium transition {filter === 'unused' ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                on:click={() => { filter = 'unused'; narrowed(); }}
+              >{$localizedText.attachments.filterUnused} ({unusedItems.length})</button>
+              {#if names.size > 0}
+                <button
+                  type="button"
+                  data-testid="attachments-filter-duplicates"
+                  aria-pressed={filter === 'duplicates'}
+                  class="inline-flex h-9 items-center rounded-ui px-3 text-xs font-medium transition {filter === 'duplicates' ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                  on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}
+                >{$localizedText.attachments.filterDuplicates}</button>
+              {/if}
+            </div>
+          </div>
+
+          <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
+            <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.attachments.kindLabel}</div>
+            <div class="flex flex-wrap gap-1.5" role="group" aria-label={$localizedText.attachments.kindLabel}>
+              {#each [
+                { value: 'all', label: $localizedText.attachments.kindAll },
+                { value: 'image', label: $localizedText.attachments.kindImage },
+                { value: 'pdf', label: $localizedText.attachments.kindPdf },
+                { value: 'video', label: $localizedText.attachments.kindVideo },
+                { value: 'audio', label: $localizedText.attachments.kindAudio },
+                { value: 'file', label: $localizedText.attachments.kindFile },
+              ] as opt (opt.value)}
+                <button
+                  type="button"
+                  aria-pressed={$attachmentsKind === opt.value}
+                  class="inline-flex h-8 items-center rounded-ui px-2.5 text-xs font-medium transition {$attachmentsKind === opt.value ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                  on:click={() => { $attachmentsKind = opt.value; narrowed(); }}
+                >{opt.label}</button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
+            <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.attachments.folderLabel}</div>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="attachments-folder"
+              aria-haspopup="dialog"
+              aria-label={$localizedText.attachments.folderLabel}
+              class="min-h-10 w-full justify-between px-3 font-medium normal-case tracking-normal"
+              on:click={() => { folderPickerOpen = true; }}
+            >
+              <span class="truncate">{folder ? folderTail(folder) : $localizedText.attachments.folderAll}</span>
+              <ChevronRight size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+            </Button>
+          </div>
+
+          <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
+            <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.attachments.sortLabel}</div>
+            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label={$localizedText.attachments.sortLabel}>
+              {#each [
+                { value: 'new', label: $localizedText.attachments.sortNew },
+                { value: 'size', label: $localizedText.attachments.sortSize },
+                { value: 'name', label: $localizedText.attachments.sortName },
+                { value: 'notes', label: $localizedText.attachments.sortNotes },
+              ] as opt (opt.value)}
+                <button
+                  type="button"
+                  aria-pressed={$attachmentsSort === opt.value}
+                  class="inline-flex min-h-9 items-center justify-center rounded-ui px-2 py-1.5 text-center text-xs font-medium leading-tight transition {$attachmentsSort === opt.value ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                  on:click={() => { $attachmentsSort = opt.value; narrowed(); }}
+                >{opt.label}</button>
+              {/each}
+            </div>
+          </div>
+        </FilterSheet>
+      {:else}
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label={$localizedText.attachments.title}>
         <FilterChip class="max-sm:min-h-9 font-normal normal-case tracking-normal {filter === 'all' ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}" active={filter === 'all'} data-testid="attachments-filter-all" on:click={() => { filter = 'all'; narrowed(); }}>{$localizedText.attachments.filterAll} ({items.length})</FilterChip>
         <FilterChip class="max-sm:min-h-9 font-normal normal-case tracking-normal {filter === 'unused' ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}" active={filter === 'unused'} data-testid="attachments-filter-unused" on:click={() => { filter = 'unused'; narrowed(); }}>{$localizedText.attachments.filterUnused} ({unusedItems.length})</FilterChip>
 
-        <Button variant="secondary" size="sm" data-testid="attachments-filters-toggle" aria-expanded={filtersOpen} class="sm:hidden normal-case tracking-normal font-medium" on:click={() => { filtersOpen = !filtersOpen; }}>{$localizedText.attachments.filters(activeFilters)}</Button>
-        <div class="contents {filtersOpen ? '' : 'max-sm:hidden'}" data-testid="attachments-filter-row">
+        <div class="contents" data-testid="attachments-filter-row">
         {#if names.size > 0}
           <FilterChip class="max-sm:min-h-9 font-normal normal-case tracking-normal {filter === 'duplicates' ? 'ui-selected' : '!border-transparent bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'}" active={filter === 'duplicates'} data-testid="attachments-filter-duplicates" on:click={() => { filter = filter === 'duplicates' ? 'all' : 'duplicates'; narrowed(); }}>{$localizedText.attachments.filterDuplicates}</FilterChip>
         {/if}
@@ -376,6 +495,7 @@
         </div>
         <span class="ml-auto text-xs text-[var(--text-tertiary)]" data-testid="attachments-count">{$localizedText.attachments.count(filtered.length, items.length)}</span>
       </div>
+      {/if}
 
       {#if lockedNotes > 0}
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.lockedHint}</p>

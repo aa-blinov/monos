@@ -15,8 +15,10 @@
 <script>
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, SearchField } from '@monos/ui';
+  import FilterSheet from './FilterSheet.svelte';
   import PageLoader from './PageLoader.svelte';
   import { ArrowDown, ArrowUp, Check, SlidersHorizontal } from 'lucide-svelte';
+  import { createIsPhoneStore } from '../lib/viewport.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { localizedText, locale } from '../lib/strings.js';
@@ -27,6 +29,7 @@
   // The notes as a table of their custom properties. The query uses the search syntax, so
   // `prop:status=done` filters the rows; a click on a row opens its note.
   const dispatch = createEventDispatcher();
+  const phoneViewport = createIsPhoneStore();
   const isCloud = (() => {
     try {
       return getVaultRuntime().mode === 'cloud';
@@ -142,12 +145,14 @@
   $: popoverKeys = chosenFirst.filter((item) => !keyQuery.trim() || String(item.key).toLowerCase().includes(keyQuery.trim().toLowerCase()));
 
   function handleWindowClick(event) {
+    if ($phoneViewport) return;
     if (columnsMenuOpen && columnsMenuRoot && !columnsMenuRoot.contains(event.target)) {
       columnsMenuOpen = false;
     }
   }
 
   function handleWindowKeydown(event) {
+    if ($phoneViewport) return;
     if (columnsMenuOpen && event.key === 'Escape') {
       event.stopPropagation();
       columnsMenuOpen = false;
@@ -306,10 +311,10 @@
 
 <svelte:window on:click={handleWindowClick} on:keydown={handleWindowKeydown} />
 
-<section class="h-full overflow-y-auto px-4 py-4 sm:py-6 lg:px-12 lg:py-8" data-testid="properties-view">
-  <div class="mx-auto max-w-6xl space-y-6">
+<section class="h-full overflow-y-auto px-4 pt-2 pb-4 sm:py-6 lg:px-12 lg:py-8" data-testid="properties-view">
+  <div class="mx-auto max-w-6xl space-y-4 sm:space-y-6">
     <div class="space-y-2">
-      <div class="mb-6">
+      <div class="mb-3 sm:mb-6">
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.properties.tableTitle}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.properties.tableHint}</p>
       </div>
@@ -357,7 +362,7 @@
                 <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
                 <span>{$localizedText.properties.columns} ({columns?.length || 0})</span>
               </Button>
-              {#if columnsMenuOpen}
+              {#if columnsMenuOpen && !$phoneViewport}
                 <div class="rounded-ui absolute right-0 top-full z-30 mt-1.5 w-64 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-2xl" role="dialog" aria-label={$localizedText.properties.columns}>
                   {#if keys.length > 6}
                     <div class="mb-2">
@@ -394,6 +399,74 @@
                     {/each}
                   </ul>
                 </div>
+              {/if}
+              {#if $phoneViewport}
+                <FilterSheet
+                  bind:open={columnsMenuOpen}
+                  title={$localizedText.properties.columns}
+                  testId="properties-columns-sheet"
+                  canReset={sort !== 'modified' || dir !== 'desc'}
+                  on:reset={() => {
+                    sort = 'modified';
+                    dir = 'desc';
+                    rememberView();
+                    void load();
+                  }}
+                >
+                  <div class="space-y-2">
+                    <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.properties.sortLabel}</div>
+                    <div class="flex flex-wrap gap-1.5" role="group" aria-label={$localizedText.properties.sortLabel}>
+                      {#each ['modified', 'title', ...(columns || [])] as sortKey (sortKey)}
+                        {@const label = sortKey === 'modified' ? $localizedText.properties.modified : sortKey === 'title' ? $localizedText.properties.noteColumn : columnLabel(sortKey)}
+                        <button
+                          type="button"
+                          aria-pressed={sort === sortKey}
+                          class="inline-flex h-8 items-center gap-1 rounded-ui px-2.5 text-xs font-medium transition {sort === sortKey ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                          on:click={() => sortBy(sortKey)}
+                        >
+                          <span>{label}</span>
+                          {#if sort === sortKey}
+                            {#if dir === 'asc'}<ArrowUp size="12" strokeWidth="1.7" aria-hidden="true" />{:else}<ArrowDown size="12" strokeWidth="1.7" aria-hidden="true" />{/if}
+                          {/if}
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+
+                  <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
+                    <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.properties.columns}</div>
+                    {#if keys.length > 6}
+                      <SearchField
+                        data-testid="properties-column-search"
+                        bind:value={keyQuery}
+                        label={$localizedText.properties.findColumn}
+                        placeholder={$localizedText.properties.findColumn}
+                        clearLabel={$localizedText.header.closeSearch}
+                        size="sm"
+                        class="w-full monos-search-field"
+                      />
+                    {/if}
+                    <ul class="max-h-56 space-y-1 overflow-y-auto">
+                      {#each popoverKeys as item (item.key)}
+                        {@const selected = columns?.includes(item.key)}
+                        <li>
+                          <button
+                            type="button"
+                            aria-pressed={selected}
+                            class="flex h-10 w-full items-center gap-2 rounded-ui px-3 text-left text-xs transition {selected ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                            on:click={() => toggleColumn(item.key)}
+                          >
+                            <span class="min-w-0 flex-1 truncate">{columnLabel(item.key)}</span>
+                            <span class="shrink-0 tabular-nums text-[var(--text-tertiary)]">{item.count}</span>
+                            {#if selected}
+                              <Check size="14" strokeWidth="1.7" class="shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />
+                            {/if}
+                          </button>
+                        </li>
+                      {/each}
+                    </ul>
+                  </div>
+                </FilterSheet>
               {/if}
             </div>
           {/if}

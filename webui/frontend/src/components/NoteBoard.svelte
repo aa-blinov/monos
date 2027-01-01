@@ -4,12 +4,14 @@
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { hasConflictMarkers } from '../lib/conflict-markers.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
-  import { boardColumnCount, boardFolderBrowseMode, boardFolderSwitching, boardSort, boardTag, fittingColumnCounts, homeRecentLoading, homeRecentTotal, invalidateBoardFolderCache, loadHomeRecentNotes, loadHomeTags, noteKey, prefetchBoardFolder } from '../lib/dashboard.js';
+  import { boardColumnCount, boardFolderBrowseMode, boardFolderSwitching, boardSort, boardTag, fittingColumnCounts, homeRecentLoading, homeRecentTotal, homeTags, invalidateBoardFolderCache, loadHomeRecentNotes, loadHomeTags, noteKey, prefetchBoardFolder } from '../lib/dashboard.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal } from 'lucide-svelte';
+  import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal, X } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
+  import { createIsPhoneStore } from '../lib/viewport.js';
   import BoardTags from './BoardTags.svelte';
+  import FilterSheet from './FilterSheet.svelte';
   import FolderCard from './FolderCard.svelte';
   import NoteCard from './NoteCard.svelte';
   import { loadFileContent, setItemColorRequest } from '../lib/editor-api.js';
@@ -18,7 +20,7 @@
   import { boardBrowseFolders, boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { Button, IconButton, Menu, pop } from '@monos/ui';
+  import { Button, IconButton, Menu, SearchField, pop } from '@monos/ui';
   import { get as getStore } from 'svelte/store';
   import { sidebarOpen, sidebarWidth } from '../lib/sidebar.js';
 
@@ -50,6 +52,9 @@
   };
 
   const dispatch = createEventDispatcher();
+  const phoneViewport = createIsPhoneStore();
+  let filterSheetOpen = false;
+  let mobileTagQuery = '';
 
   let orderedNotes = [];
   let notesSignature = '';
@@ -194,6 +199,27 @@
   $: showViewMenu = caps.color || caps.tree || (!mobile && availableColumnCounts.length > 1);
   $: breadcrumbs = currentFolder ? folderBreadcrumbs(currentFolder, (top) => displayFolderName(top, $localizedText)) : [];
   $: showFolderTiles = Array.isArray(folders) && folders.length > 0 && !query.trim() && !shouldGroupByColor && !shouldGroupByFolder;
+  $: mobileFilterCount = (caps.sort && $boardSort !== 'modified' ? 1 : 0)
+    + (hasActiveViewGrouping ? 1 : 0)
+    + (canBrowseFolders && caps.tree && !$boardBrowseFolders && !hasActiveViewGrouping ? 1 : 0)
+    + (caps.tags && $boardTag ? 1 : 0);
+  $: filteredMobileTags = (() => {
+    const needle = mobileTagQuery.trim().toLowerCase();
+    const list = $homeTags || [];
+    if (!needle) return list;
+    return list.filter((entry) => String(entry?.tag || '').toLowerCase().includes(needle));
+  })();
+
+  function resetMobileFilters() {
+    $boardSort = 'modified';
+    $boardGroupByColor = false;
+    $boardGroupByFolder = false;
+    if (canBrowseFolders && caps.tree) $boardBrowseFolders = true;
+    boardFolderBrowseMode.set($boardBrowseFolders);
+    $boardTag = '';
+    mobileTagQuery = '';
+    void loadHomeRecentNotes({ queueIfBusy: true });
+  }
 
   function handleWindowClick(event) {
     closeContextMenu();
@@ -409,6 +435,244 @@
 <svelte:window on:click={handleWindowClick} on:keydown={handleWindowKeydown} />
 
 {#if !query.trim()}
+{#if $phoneViewport}
+<!-- Compact phone bar: full visible path (or context) on the left, single Filters BottomSheet trigger on the right. -->
+<div class="sticky top-0 z-30 mb-2 bg-[var(--bg-primary)] pb-2 before:absolute before:inset-x-0 before:bottom-full before:h-2 before:bg-[var(--bg-primary)] before:content-['']">
+  <div data-testid="board-toolbar" class="flex items-start justify-between gap-2">
+    <div class="min-w-0 flex-1">
+      {#if currentFolder}
+        <nav
+          class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-xs leading-5 text-[var(--text-secondary)]"
+          aria-label={$localizedText.app.board.foldersHeading}
+          data-testid="board-folder-breadcrumbs"
+        >
+          <button
+            type="button"
+            data-testid="board-folder-up"
+            aria-label={$localizedText.app.board.folderBack}
+            class="-ml-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+            on:pointerdown={() => prefetchBoardFolder(parentBoardFolder(currentFolder))}
+            on:click={() => openFolder(parentBoardFolder(currentFolder))}
+          >
+            <ArrowLeft size="16" strokeWidth="1.7" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="board-breadcrumb-root"
+            class="min-h-8 rounded-ui px-1 text-left text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+            on:pointerdown={() => prefetchBoardFolder('')}
+            on:click={() => openFolder('')}
+          >
+            {$localizedText.app.board.allFolders}
+          </button>
+          {#each breadcrumbs as crumb, index (crumb.path)}
+            <ChevronRight size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+            {#if index === breadcrumbs.length - 1}
+              <span class="break-words px-1 text-xs font-semibold text-[var(--text-primary)]" aria-current="location">{crumb.name}</span>
+            {:else}
+              <button
+                type="button"
+                class="min-h-8 rounded-ui px-1 text-left text-xs font-medium break-words text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+                on:pointerdown={() => prefetchBoardFolder(crumb.path)}
+                on:click={() => openFolder(crumb.path)}
+              >
+                {crumb.name}
+              </button>
+            {/if}
+          {/each}
+        </nav>
+      {:else}
+        <div class="flex min-h-9 min-w-0 flex-wrap items-center gap-1.5">
+          <span class="text-xs font-semibold text-[var(--text-primary)]">
+            {canBrowseFolders && $boardBrowseFolders && !hasActiveViewGrouping ? $localizedText.app.board.allFolders : currentSortLabelShort}
+          </span>
+          {#if $boardTag}
+            <button
+              type="button"
+              data-testid="board-active-tag-chip"
+              aria-label={$localizedText.app.board.clearTag}
+              class="monos-pill-active inline-flex h-7 items-center gap-1 rounded-ui px-2 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-secondary)]"
+              on:click={() => chooseTag('')}
+            >
+              <span>#{$boardTag}</span>
+              <X size="12" strokeWidth="1.7" aria-hidden="true" />
+            </button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+    {#if caps.sort || showViewMenu || caps.tags}
+      <button
+        type="button"
+        data-testid="board-filters-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={filterSheetOpen}
+        class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {mobileFilterCount > 0 ? 'monos-pill-active text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        on:click={() => {
+          filterSheetOpen = true;
+          mobileTagQuery = '';
+          if (caps.tags && $homeTags.length === 0) void loadHomeTags();
+        }}
+      >
+        <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
+        <span>{$localizedText.app.board.filtersButton(mobileFilterCount)}</span>
+      </button>
+    {/if}
+  </div>
+  {#if currentFolder && $boardTag}
+    <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        data-testid="board-active-tag-chip"
+        aria-label={$localizedText.app.board.clearTag}
+        class="monos-pill-active inline-flex h-7 items-center gap-1 rounded-ui px-2 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-secondary)]"
+        on:click={() => chooseTag('')}
+      >
+        <span>#{$boardTag}</span>
+        <X size="12" strokeWidth="1.7" aria-hidden="true" />
+      </button>
+    </div>
+  {/if}
+</div>
+
+<FilterSheet
+  bind:open={filterSheetOpen}
+  title={$localizedText.app.board.filtersTitle}
+  testId="board-filter-sheet"
+  canReset={mobileFilterCount > 0}
+  on:reset={resetMobileFilters}
+>
+  {#if caps.sort}
+    <div class="space-y-2">
+      <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.app.board.sortLabel}</div>
+      <div class="grid grid-cols-3 gap-1.5" role="group" aria-label={$localizedText.app.board.sortLabel}>
+        {#each sortOptions as [value] (value)}
+          {@const shortLabel = value === 'title' ? $localizedText.app.board.sortTitleShort : value === 'opened' ? $localizedText.app.board.sortOpenedShort : $localizedText.app.board.sortModifiedShort}
+          <button
+            type="button"
+            data-testid={`board-sort-${value}`}
+            aria-pressed={$boardSort === value}
+            class="inline-flex h-9 items-center justify-center rounded-ui px-2 text-xs font-medium transition {$boardSort === value ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            on:click={() => chooseSort(value)}
+          >{shortLabel}</button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
+  {#if showViewMenu}
+    <div class="space-y-2 {caps.sort ? 'border-t border-[var(--monos-hairline)] pt-3' : ''}">
+      {#if canBrowseFolders && caps.tree}
+        <button
+          type="button"
+          data-testid="board-browse-folders"
+          aria-pressed={$boardBrowseFolders}
+          class="flex min-h-10 w-full items-center gap-2 rounded-ui px-3 text-left text-xs font-medium transition {$boardBrowseFolders && !hasActiveViewGrouping ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          on:click={() => {
+            const next = !$boardBrowseFolders;
+            $boardBrowseFolders = next;
+            if (next) {
+              $boardGroupByColor = false;
+              $boardGroupByFolder = false;
+            }
+            boardFolderBrowseMode.set(next && !$boardGroupByColor && !$boardGroupByFolder);
+            if (!next && currentFolder) {
+              filterSheetOpen = false;
+              openFolder('');
+              return;
+            }
+            void loadHomeRecentNotes({ queueIfBusy: true });
+          }}
+        >
+          <Folder size="14" strokeWidth="1.7" aria-hidden="true" />
+          <span>{$localizedText.app.board.browseFolders}</span>
+          {#if $boardBrowseFolders}
+            <Check size="14" strokeWidth="1.7" class="ml-auto shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />
+          {/if}
+        </button>
+      {/if}
+      {#if caps.color || caps.tree}
+        <div class="space-y-1.5">
+          <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.app.board.groupLabel}</div>
+          <div class="grid grid-cols-3 gap-1.5" role="group" aria-label={$localizedText.app.board.groupLabel}>
+            <button
+              type="button"
+              data-testid="board-group-none"
+              aria-pressed={!$boardGroupByColor && !$boardGroupByFolder}
+              class="inline-flex h-9 items-center justify-center rounded-ui px-2 text-xs font-medium transition {!$boardGroupByColor && !$boardGroupByFolder ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+              on:click={() => { $boardGroupByColor = false; $boardGroupByFolder = false; boardFolderBrowseMode.set($boardBrowseFolders); void loadHomeRecentNotes({ queueIfBusy: true }); }}
+            >{$localizedText.app.board.groupNone}</button>
+            {#if caps.color}
+              <button
+                type="button"
+                data-testid="board-group-color"
+                aria-pressed={$boardGroupByColor}
+                class="inline-flex h-9 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium transition {$boardGroupByColor ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; boardFolderBrowseMode.set($boardBrowseFolders && !$boardGroupByColor && !$boardGroupByFolder); void loadHomeRecentNotes({ queueIfBusy: true }); }}
+              >
+                <Palette size="12" strokeWidth="1.7" aria-hidden="true" />
+                <span>{$localizedText.app.board.groupByColorShort}</span>
+              </button>
+            {/if}
+            {#if caps.tree}
+              <button
+                type="button"
+                data-testid="board-group-folder"
+                aria-pressed={$boardGroupByFolder}
+                class="inline-flex h-9 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium transition {$boardGroupByFolder ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+                on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; boardFolderBrowseMode.set($boardBrowseFolders && !$boardGroupByColor && !$boardGroupByFolder); void loadHomeRecentNotes({ queueIfBusy: true }); }}
+              >
+                <FolderTree size="12" strokeWidth="1.7" aria-hidden="true" />
+                <span>{$localizedText.app.board.groupByFolderShort}</span>
+              </button>
+            {/if}
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if caps.tags && $homeTags.length > 0}
+    <div class="space-y-2 border-t border-[var(--monos-hairline)] pt-3">
+      <div class="text-xs font-medium text-[var(--text-secondary)]">{$localizedText.app.board.tagsLabel}</div>
+      {#if $homeTags.length > 8}
+        <SearchField
+          data-testid="board-mobile-tags-filter"
+          bind:value={mobileTagQuery}
+          placeholder={$localizedText.tags.filter}
+          label={$localizedText.tags.filter}
+          clearLabel={$localizedText.header.closeSearch}
+          size="sm"
+          class="w-full monos-search-field"
+        />
+      {/if}
+      <div class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto" role="group" aria-label={$localizedText.app.board.tagsLabel}>
+        <button
+          type="button"
+          data-testid="board-mobile-tag-all"
+          aria-pressed={!$boardTag}
+          class="inline-flex h-8 items-center rounded-ui px-2.5 text-xs font-medium transition {!$boardTag ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+          on:click={() => chooseTag('')}
+        >{$localizedText.app.board.allTags}</button>
+        {#each filteredMobileTags as entry (entry.tag)}
+          <button
+            type="button"
+            data-testid="board-tag-option"
+            aria-pressed={$boardTag === entry.tag}
+            class="inline-flex h-8 items-center gap-1 rounded-ui px-2.5 text-xs font-medium transition {$boardTag === entry.tag ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+            on:click={() => chooseTag($boardTag === entry.tag ? '' : entry.tag)}
+          >
+            <span>#{entry.tag}</span>
+            <span class="tabular-nums text-[var(--text-tertiary)]">{entry.count}</span>
+          </button>
+        {:else}
+          <span class="py-2 text-xs text-[var(--text-tertiary)]">{$localizedText.tags.emptyFiltered}</span>
+        {/each}
+      </div>
+    </div>
+  {/if}
+</FilterSheet>
+{:else}
 <!-- Single calm sticky bar: sort, view popover (grouping + columns), and inline tags on the left; creation on the right. -->
 <div class="sticky top-0 z-30 mb-3 flex items-center gap-2 bg-[var(--bg-primary)] pb-3 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-[var(--bg-primary)] before:content-[''] sm:-top-2 sm:-mt-2 lg:-top-4 lg:-mt-4">
   <div data-testid="board-toolbar" class="relative z-30 flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
@@ -606,8 +870,9 @@
   </div>
 </div>
 {/if}
+{/if}
 
-{#if currentFolder && !query.trim()}
+{#if !$phoneViewport && currentFolder && !query.trim()}
   <nav
     class="mb-4 flex min-w-0 flex-wrap items-center gap-1 text-sm text-[var(--text-secondary)]"
     aria-label={$localizedText.app.board.foldersHeading}
