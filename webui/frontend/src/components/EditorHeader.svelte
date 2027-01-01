@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
+  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { cloudSession } from '../lib/cloud/session.js';
@@ -290,6 +290,18 @@
         on:click={onToggleSource}
       >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
     {/if}
+    {#if isCloud && sourceAvailable && !focusMode && !mobileBottomActions}
+      <IconButton
+        bare
+        on:click={onToggleSplit}
+        class="max-md:hidden {navButtonClass} {splitMode ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+        label={$localizedText.editor.splitMode}
+        aria-pressed={splitMode}
+        data-testid="split-toggle"
+      >
+        <Columns2 class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+      </IconButton>
+    {/if}
     {#if isCloud && !focusMode && showFormatToolbarToggle && !mobileBottomActions}
       <IconButton
         bare
@@ -386,7 +398,7 @@
     {/if}
   </div>
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->
-  <div class="ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))] flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8" class:hidden={folded}>
+  <div class="{splitMode ? 'ml-0 max-w-none' : 'ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))]'} flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8" class:hidden={folded}>
     <div class="flex-1 min-w-0" bind:this={titleWrap}>
       <!-- The note's title is the page's heading; the field below is how it is edited. -->
       <h1 class="sr-only">{editedTitle}</h1>

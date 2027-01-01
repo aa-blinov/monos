@@ -65,7 +65,9 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `favorites.test.js` | Which property lists mark a favourite |
 | `tabs.js` | `replaceTabs` (tabs to spaces outside fenced code) and the saved `tabsToSpaces` setting; used by `editor-api.js` saves |
 | `tabs.test.js` | Tab stops, fences kept, the save path |
-| `note-mode.js` | `noteMode` — the mode a note opens in, `rich` or `source`, kept as a setting; `modeForNote` makes a note with raw HTML open as source whatever was chosen |
+| `note-mode.js` | `noteMode` — the mode a note opens in, `rich`, `split`, or `source`, kept as a setting; `modeForNote` makes a note with raw HTML open as source whatever was chosen |
+| `markdown-edit.js` | Pure Markdown textarea transforms for split mode (`wrapSelection`, `toggleLinePrefix`, `insertLink`, `insertBlock`, `indentLines`, `continueListOnEnter`) |
+| `markdown-edit.test.js` | Unit tests for wrapping, heading/list/task/quote toggles, blocks, indentation, and list continuation |
 | `note-mode.test.js` | The two modes, the fallback, and raw HTML forcing source |
 | `writing-preset.js` | `WRITING_PRESET` and `applyWritingPreset(stores)` — serif, a measure of about 65 characters, ordinary leading; one press from Settings and from the row over the text |
 | `writing-preset.test.js` | The preset's parts, one write per part, and a missing store not breaking the press |

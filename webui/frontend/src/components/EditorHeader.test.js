@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/svelte';
-import { beforeEach, expect, test } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { beforeEach, expect, test, vi } from 'vitest';
 import EditorHeader from './EditorHeader.svelte';
 import { locale } from '../lib/strings.js';
 import { configureVaultRuntime, createCloudRuntime } from '../lib/vault/runtime.js';
@@ -45,4 +45,34 @@ test('в Cloud-режиме срок стоит сразу под статусо
   const tagsRow = screen.getByTestId('property-tags-row');
   expect(statusRow.nextElementSibling).toBe(dueRow);
   expect(dueRow.nextElementSibling).toBe(tagsRow);
+});
+
+test('split-toggle доступен в Cloud-режиме и выравнивает заголовок на всю ширину при splitMode', async () => {
+  const onToggleSplit = vi.fn();
+  const { rerender } = render(EditorHeader, {
+    editedTitle: 'Описание идеи',
+    currentFile: { path: 'notes/Idea.md', name: 'Idea' },
+    sourceAvailable: true,
+    splitMode: false,
+    onToggleSplit,
+  });
+
+  const btn = screen.getByTestId('split-toggle');
+  expect(btn.getAttribute('aria-pressed')).toBe('false');
+  await fireEvent.click(btn);
+  expect(onToggleSplit).toHaveBeenCalledTimes(1);
+
+  const centeredWrap = screen.getByRole('heading', { level: 1 }).closest('div.w-full');
+  expect(centeredWrap.className).toContain('48rem');
+
+  await rerender({
+    editedTitle: 'Описание идеи',
+    currentFile: { path: 'notes/Idea.md', name: 'Idea' },
+    sourceAvailable: true,
+    splitMode: true,
+    onToggleSplit,
+  });
+  expect(screen.getByTestId('split-toggle').getAttribute('aria-pressed')).toBe('true');
+  const fullWrap = screen.getByRole('heading', { level: 1 }).closest('div.w-full');
+  expect(fullWrap.className).toContain('max-w-none');
 });

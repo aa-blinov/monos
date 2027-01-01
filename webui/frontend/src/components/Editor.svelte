@@ -23,7 +23,7 @@
   import ExportPanel from './ExportPanel.svelte';
   import SharePanel from './SharePanel.svelte';
   import CommentsPanel from './CommentsPanel.svelte';
-  import SplitMarkdownPreview from './SplitMarkdownPreview.svelte';
+  import SplitMarkdownEditor from './SplitMarkdownEditor.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
   import { createCollabSession } from '../lib/cloud/collab.js';
   import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
@@ -153,7 +153,8 @@
   // that will be committed matters — not only what the rich editor rebuilds.
   let rawMode = $noteMode === 'source';
   let splitMode = $noteMode === 'split';
-  let splitPreviewEl = null;
+  let splitEditor = null;
+  $: splitBody = splitFrontmatter(editedContent).body;
   let formatToolbarOpen = false;
   // A note with raw HTML opens as source text: the visual editor would save its tags as `&lt;div&gt;`. The mode the
   // person had chosen comes back when the next note has no HTML; choosing a mode by hand ends the automatic one.
@@ -171,12 +172,6 @@
     if (next) rawMode = false;
     rawForHtml = false;
     noteMode.set(next ? 'split' : 'rich');
-  }
-  function handleSplitScroll(event) {
-    const src = event.currentTarget;
-    if (!src || !splitPreviewEl) return;
-    const ratio = src.scrollHeight > src.clientHeight ? src.scrollTop / (src.scrollHeight - src.clientHeight) : 0;
-    splitPreviewEl.scrollTop = ratio * Math.max(0, splitPreviewEl.scrollHeight - splitPreviewEl.clientHeight);
   }
   function toggleNthTaskCheckbox({ index, checked }) {
     const lines = editedContent.split(/\r?\n/);
@@ -1752,7 +1747,12 @@
   function handleOutlineNavigate(event) {
     const { text, occurrence = 0 } = event.detail || {};
     outlineOpen = false;
-    if (!text || !richEditor) return;
+    if (!text) return;
+    if (splitMode && splitEditor) {
+      splitEditor.scrollToHeadingText?.(text, occurrence);
+      return;
+    }
+    if (!richEditor) return;
     if (!richEditor.scrollToHeadingText?.(text, occurrence)) {
       // fallback: попробуем найти по anchor id, если рендерер когда-то добавит
       const target = document.getElementById(event.detail.anchor || '');
@@ -2380,36 +2380,19 @@
     <div class="flex-1 flex min-w-0 min-h-0">
       <div class="flex-1 flex flex-col min-w-0 min-h-0">
         {#if splitMode}
-          <div class="grid h-full min-h-0 grid-cols-1 md:grid-cols-2 md:divide-x md:divide-[var(--border-subtle)]">
-            <div class="flex h-full min-h-0 flex-col">
-              <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1 text-xs text-[var(--text-tertiary)]">
-                <span>Markdown</span>
-                {#if can('attachments') && !lockedFilePath}
-                  {#key loadedFilePath}
-                    <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
-                  {/key}
-                {/if}
-              </div>
-              <textarea
-                data-testid="raw-source"
-                readonly={cloudCopyHandoff ? true : null}
-                on:scroll={handleSplitScroll}
-                class="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-4 font-mono text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] outline-none lg:px-8 lg:py-6"
-                placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
-                spellcheck="false"
-                bind:value={editedContent}
-              ></textarea>
-            </div>
-            <div class="hidden h-full min-h-0 md:flex md:flex-col">
-              <SplitMarkdownPreview
-                bind:scrollEl={splitPreviewEl}
-                content={editedContent}
-                resolveImageSrc={resolveEditorImageSrc}
-                on:openNote={(e) => openLinkedNote(e.detail)}
-                on:toggleCheckbox={(e) => toggleNthTaskCheckbox(e.detail)}
-              />
-            </div>
-          </div>
+          <SplitMarkdownEditor
+            bind:this={splitEditor}
+            body={splitBody}
+            readonly={cloudCopyHandoff}
+            placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
+            resolveImageSrc={resolveEditorImageSrc}
+            canRecordVoice={can('attachments') && !lockedFilePath}
+            voiceKey={loadedFilePath}
+            on:change={(e) => { editedContent = replaceFrontmatterBody(editedContent, e.detail); }}
+            on:openNote={(e) => openLinkedNote(e.detail)}
+            on:toggleCheckbox={(e) => toggleNthTaskCheckbox(e.detail)}
+            on:recorded={(e) => handleVoiceRecorded(e.detail)}
+          />
         {:else if rawMode}
           <div class="flex h-full min-h-0 flex-col">
           {#if can('attachments') && !lockedFilePath}
@@ -2782,7 +2765,7 @@
         const rawEl = document.querySelector('[data-testid="raw-source"]');
         const needle = String(e.detail || '').trim();
         if (rawEl && needle) {
-          const idx = editedContent.toLowerCase().indexOf(needle.toLowerCase());
+          const idx = String(rawEl.value ?? '').toLowerCase().indexOf(needle.toLowerCase());
           if (idx >= 0) {
             rawEl.focus();
             rawEl.setSelectionRange(idx, idx + needle.length);

@@ -5,10 +5,26 @@
   import { splitFrontmatter } from '../lib/frontmatter.js';
 
   export let content = '';
+  export let placeholder = '';
   export let resolveImageSrc = (src) => src;
   export let scrollEl = null;
 
   const dispatch = createEventDispatcher();
+
+  const CALLOUT_TONES = {
+    tip: 'green',
+    success: 'green',
+    check: 'green',
+    done: 'green',
+    warning: 'yellow',
+    caution: 'yellow',
+    attention: 'yellow',
+    danger: 'red',
+    error: 'red',
+    bug: 'red',
+    note: 'neutral',
+    info: 'neutral',
+  };
 
   function escapeHtml(text) {
     return String(text ?? '')
@@ -33,7 +49,7 @@
       },
       renderer(token) {
         try {
-          return `<div class="math-block my-3">${katex.renderToString(token.text, { displayMode: true, throwOnError: false })}</div>`;
+          return `<div class="math-block">${katex.renderToString(token.text, { displayMode: true, throwOnError: false })}</div>`;
         } catch {
           return `<pre>${escapeHtml(token.text)}</pre>`;
         }
@@ -59,6 +75,20 @@
       },
     };
 
+    const highlight = {
+      name: 'highlight',
+      level: 'inline',
+      start(src) { return src.indexOf('=='); },
+      tokenizer(src) {
+        const match = /^==([^\n=]+?)==/.exec(src);
+        if (!match) return undefined;
+        return { type: 'highlight', raw: match[0], text: match[1] };
+      },
+      renderer(token) {
+        return `<mark>${escapeHtml(token.text)}</mark>`;
+      },
+    };
+
     const wikiLink = {
       name: 'wikiLink',
       level: 'inline',
@@ -69,21 +99,35 @@
         return { type: 'wikiLink', raw: match[0], target: match[1].trim(), label: (match[2] || match[1]).trim() };
       },
       renderer(token) {
-        return `<a href="#" data-wiki-target="${escapeHtml(token.target)}" class="wiki-link underline decoration-dotted">${escapeHtml(token.label)}</a>`;
+        return `<a href="#" data-wiki-target="${escapeHtml(token.target)}" class="wiki-link">${escapeHtml(token.label)}</a>`;
       },
     };
 
     instance.use({
-      extensions: [blockMath, inlineMath, wikiLink],
+      extensions: [blockMath, inlineMath, highlight, wikiLink],
       renderer: {
         html(token) {
           return escapeHtml(typeof token === 'string' ? token : token.text);
+        },
+        blockquote(token) {
+          const inner = token.tokens ? this.parser.parse(token.tokens) : String(token.text || '');
+          const calloutMatch = /^\s*<p>\s*\[!([a-zA-Z]+)\][ \t]*([^\n<]*)(?:<br\s*\/?>|\n|(?=<\/p>))([\s\S]*?)<\/p>/.exec(inner);
+          if (calloutMatch) {
+            const rawType = calloutMatch[1].toLowerCase();
+            const tone = CALLOUT_TONES[rawType] || 'neutral';
+            const title = (calloutMatch[2] || rawType).trim();
+            const firstBody = calloutMatch[3].trim();
+            const rest = inner.slice(calloutMatch[0].length);
+            const toneClass = tone === 'neutral' ? '' : ` callout-${tone}`;
+            return `<blockquote class="callout${toneClass}"><p class="callout-title">${escapeHtml(title)}</p>${firstBody ? `<p>${firstBody}</p>` : ''}${rest}</blockquote>\n`;
+          }
+          return `<blockquote>${inner}</blockquote>\n`;
         },
         image(token) {
           const href = typeof token === 'string' ? token : token.href;
           const text = typeof token === 'string' ? '' : (token.text || '');
           const resolved = resolveImageSrc(href);
-          return `<img src="${escapeHtml(resolved)}" alt="${escapeHtml(text)}" loading="lazy" class="max-w-full rounded-ui my-3" />`;
+          return `<img src="${escapeHtml(resolved)}" alt="${escapeHtml(text)}" loading="lazy" />`;
         },
         link(token) {
           const href = String((typeof token === 'string' ? token : token.href) || '').trim();
@@ -100,19 +144,31 @@
         checkbox(token) {
           const checked = typeof token === 'boolean' ? token : Boolean(token.checked);
           const idx = taskCounter++;
-          return `<input type="checkbox" data-preview-task="${idx}"${checked ? ' checked' : ''} class="mr-2 align-middle" />`;
+          return `<input type="checkbox" data-preview-task="${idx}"${checked ? ' checked' : ''} />`;
+        },
+        table(token) {
+          const header = token.header.map((cell) => `<th>${this.parser.parseInline(cell.tokens)}</th>`).join('');
+          const rows = token.rows.map((row) => `<tr>${row.map((cell) => `<td>${this.parser.parseInline(cell.tokens)}</td>`).join('')}</tr>`).join('');
+          return `<div class="tableWrapper"><table><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table></div>\n`;
         },
       },
     });
     return instance;
   }
 
-  function renderMarkdown(raw) {
-    const body = splitFrontmatter(String(raw ?? '')).body;
-    return createPreviewMarked().parse(body);
-  }
+  $: body = splitFrontmatter(String(content ?? '')).body;
+  $: renderedHtml = body.trim() ? createPreviewMarked().parse(body) : '';
 
-  $: renderedHtml = renderMarkdown(content);
+  export function scrollToHeadingText(text, occurrence = 0) {
+    const target = String(text || '').trim();
+    if (!scrollEl || !target) return false;
+    const matches = [...scrollEl.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+      .filter((el) => (el.textContent || '').trim() === target);
+    const el = matches[occurrence] || matches[0];
+    if (!el) return false;
+    el.scrollIntoView({ block: 'start' });
+    return true;
+  }
 
   function onClick(event) {
     const wiki = event.target?.closest?.('[data-wiki-target]');
@@ -133,8 +189,196 @@
 <div
   bind:this={scrollEl}
   data-testid="split-preview"
-  class="prose max-w-none h-full min-h-0 flex-1 overflow-y-auto px-6 py-4 text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] lg:px-8 lg:py-8"
+  class="monos-split-preview font-note-body h-full min-h-0 flex-1 overflow-y-auto px-4 py-4 text-[length:var(--editor-font-size,16px)] leading-[var(--line-height,1.625)] text-[var(--text-primary)] md:px-6 md:py-6 lg:pl-6 lg:pr-12"
+  on:scroll
   on:click={onClick}
 >
-  {@html renderedHtml}
+  {#if renderedHtml}
+    {@html renderedHtml}
+  {:else if placeholder}
+    <p class="m-0 text-[var(--text-tertiary)] opacity-60">{placeholder}</p>
+  {/if}
 </div>
+
+<style>
+  :global(.monos-split-preview > :first-child) { margin-top: 0; }
+  :global(.monos-split-preview > :last-child) { margin-bottom: 0; }
+  :global(.monos-split-preview h1),
+  :global(.monos-split-preview h2),
+  :global(.monos-split-preview h3),
+  :global(.monos-split-preview h4),
+  :global(.monos-split-preview h5),
+  :global(.monos-split-preview h6) {
+    font-family: var(--font-note-heading, var(--font-heading));
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  :global(.monos-split-preview h1) { font-size: 1.5rem; margin: 1rem 0 0.75rem; }
+  :global(.monos-split-preview h2) { font-size: 1.25rem; margin: 1rem 0 0.5rem; }
+  :global(.monos-split-preview h3) { font-size: 1.125rem; margin: 0.75rem 0 0.5rem; }
+  :global(.monos-split-preview h4) { font-size: 1rem; margin: 0.5rem 0 0.25rem; }
+  :global(.monos-split-preview h5) { font-size: 0.875rem; margin: 0.5rem 0 0.25rem; }
+  :global(.monos-split-preview h6) { font-size: 0.875rem; margin: 0.5rem 0 0.25rem; color: var(--text-secondary); }
+  :global(.monos-split-preview p) { margin: 0.5rem 0; }
+  :global(.monos-split-preview ul) { list-style: disc; margin: 0.5rem 0; padding-left: 1.5rem; }
+  :global(.monos-split-preview ol) { list-style: decimal; margin: 0.5rem 0; padding-left: 1.5rem; }
+  :global(.monos-split-preview li) { margin: 0.25rem 0; }
+  :global(.monos-split-preview li:has(> input[type='checkbox'])) {
+    list-style: none;
+    margin-left: -1.5rem;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ui-space-snug);
+  }
+  :global(.monos-split-preview input[type='checkbox']) {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    flex: 0 0 auto;
+    width: 1rem;
+    height: 1rem;
+    margin: 0.25rem 0 0;
+    border: 1px solid color-mix(in srgb, var(--text-secondary) 45%, var(--border-subtle));
+    border-radius: var(--radius);
+    background: var(--note-page-panel, var(--bg-primary));
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  :global(.monos-split-preview input[type='checkbox']:hover) {
+    border-color: var(--note-accent, var(--monos-cta));
+  }
+  :global(.monos-split-preview input[type='checkbox']:checked) {
+    border-color: var(--note-accent, var(--monos-cta));
+    background: var(--note-accent, var(--monos-cta));
+  }
+  :global(.monos-split-preview input[type='checkbox']:checked::after) {
+    content: '';
+    position: absolute;
+    left: 0.31rem;
+    top: 0.12rem;
+    width: 0.28rem;
+    height: 0.55rem;
+    border: solid var(--monos-cta-ink);
+    border-width: 0 0.12rem 0.12rem 0;
+    transform: rotate(45deg);
+  }
+  :global(.monos-split-preview blockquote) {
+    border-left: 2px solid var(--text-primary);
+    margin: 1rem 0;
+    padding-left: 1rem;
+    font-style: italic;
+    color: var(--text-secondary);
+  }
+  :global(.monos-split-preview blockquote.callout) {
+    --callout-tone: var(--text-secondary);
+    border: 1px solid color-mix(in srgb, var(--callout-tone) 24%, transparent);
+    border-left: 3px solid var(--callout-tone);
+    background: color-mix(in srgb, var(--callout-tone) 7%, transparent);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin: 1rem 0;
+    font-style: normal;
+    color: var(--text-primary);
+  }
+  :global(.monos-split-preview blockquote.callout .callout-title) {
+    font-weight: 700;
+    margin: 0 0 0.25rem;
+    color: var(--callout-text, var(--callout-tone));
+  }
+  :global(.monos-split-preview blockquote.callout > :last-child) { margin-bottom: 0; }
+  :global(.monos-split-preview blockquote.callout-green) { --callout-tone: var(--green); --callout-text: var(--green-text); }
+  :global(.monos-split-preview blockquote.callout-yellow) { --callout-tone: var(--yellow); --callout-text: var(--yellow-text); }
+  :global(.monos-split-preview blockquote.callout-red) { --callout-tone: var(--red); --callout-text: var(--red-text); }
+  :global(.monos-split-preview code) {
+    background: var(--bg-secondary);
+    border: 1px solid color-mix(in srgb, var(--border-subtle) 75%, transparent);
+    border-radius: var(--radius);
+    padding: 0.125rem 0.375rem;
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+  :global(.monos-split-preview pre) {
+    background: var(--bg-secondary);
+    border-radius: var(--radius);
+    padding: 1rem;
+    margin: 1rem 0;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+  }
+  :global(.monos-split-preview pre code) {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    border-radius: 0;
+    font-size: var(--editor-font-size, 16px);
+  }
+  :global(.monos-split-preview mark) {
+    background: color-mix(in srgb, var(--yellow) 20%, transparent);
+    color: color-mix(in srgb, var(--text-primary) 70%, black);
+    border-radius: var(--radius);
+    padding: 0 0.125rem;
+  }
+  :global(:root[data-mode='dark'] .monos-split-preview mark) {
+    color: color-mix(in srgb, var(--text-primary) 70%, white);
+  }
+  :global(.monos-split-preview a) {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--text-primary) 40%, transparent);
+    text-underline-offset: 3px;
+  }
+  :global(.monos-split-preview .wiki-link) {
+    color: var(--ui-accent-text);
+    text-decoration-color: color-mix(in srgb, var(--ui-accent) 65%, transparent);
+    text-decoration-thickness: 1.5px;
+    border-radius: var(--radius);
+  }
+  :global(.monos-split-preview hr) {
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    margin: 1.5rem 0;
+  }
+  :global(.monos-split-preview del),
+  :global(.monos-split-preview s) { text-decoration: line-through; }
+  :global(.monos-split-preview img) {
+    max-width: 100%;
+    height: auto;
+    margin: 1rem 0;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-secondary);
+  }
+  :global(.monos-split-preview .tableWrapper) {
+    overflow-x: auto;
+    max-width: 100%;
+    margin: 1rem 0;
+  }
+  :global(.monos-split-preview table) {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  :global(.monos-split-preview th),
+  :global(.monos-split-preview td) {
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    border-right: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  :global(.monos-split-preview th) {
+    font-weight: 600;
+    background: var(--bg-secondary);
+  }
+  :global(.monos-split-preview tr > :last-child) { border-right: 0; }
+  :global(.monos-split-preview tbody > tr:last-child > *) { border-bottom: 0; }
+  :global(.monos-split-preview .math-block) {
+    display: flex;
+    justify-content: center;
+    margin: 1rem 0;
+    padding: 0.5rem 0;
+    overflow-x: auto;
+  }
+  :global(.monos-split-preview .math-block .katex-display) { margin: 0; }
+</style>
