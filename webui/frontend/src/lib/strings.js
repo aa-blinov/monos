@@ -655,6 +655,23 @@ const enText = {
       groupLabel: 'Group the board',
       groupNone: 'No groups',
       groupByFolderShort: 'By folder',
+      browseFolders: 'Show folders',
+      allFolders: 'All sections',
+      folderBack: 'Back',
+      emptyFolder: 'This folder is empty',
+      emptyFolderHint: 'Create a note or subfolder inside it',
+      emptyFolderCard: 'Empty folder',
+      openFolder: 'Open folder',
+      newNoteHere: 'New note here',
+      newSubfolder: 'New subfolder',
+      folderCount(count) {
+        return count === 1 ? '1 folder' : `${count} folders`;
+      },
+      noteCount(count) {
+        return count === 1 ? '1 note' : `${count} notes`;
+      },
+      foldersHeading: 'Sections',
+      notesHeading: 'Notes',
       noFolderGroup: 'No folder',
       homeHeading: 'Home',
       sortLabel: 'Order',
@@ -2409,6 +2426,31 @@ const ruText = {
       groupLabel: 'Группировка доски',
       groupNone: 'Без групп',
       groupByFolderShort: 'По папкам',
+      browseFolders: 'Показывать папки',
+      allFolders: 'Все разделы',
+      folderBack: 'Назад',
+      emptyFolder: 'В папке пока пусто',
+      emptyFolderHint: 'Создайте заметку или вложенную папку',
+      emptyFolderCard: 'Пустая папка',
+      openFolder: 'Открыть папку',
+      newNoteHere: 'Новая заметка здесь',
+      newSubfolder: 'Новая подпапка',
+      folderCount(count) {
+        const mod10 = count % 10;
+        const mod100 = count % 100;
+        if (mod10 === 1 && mod100 !== 11) return `${count} папка`;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} папки`;
+        return `${count} папок`;
+      },
+      noteCount(count) {
+        const mod10 = count % 10;
+        const mod100 = count % 100;
+        if (mod10 === 1 && mod100 !== 11) return `${count} заметка`;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} заметки`;
+        return `${count} заметок`;
+      },
+      foldersHeading: 'Разделы',
+      notesHeading: 'Заметки',
       noFolderGroup: 'Без папки',
       homeHeading: 'Главная',
       sortLabel: 'Порядок',

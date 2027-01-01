@@ -100,7 +100,7 @@ test('на мобильном (mobileBottomActions) в шапке нет пил�
   expect(screen.getByTestId('property-category-button').textContent).toContain('Рабочие проекты');
 });
 
-test('compact плавно сворачивает шапку через grid-rows и не показывает конфликтную подсказку при titleLocked без конфликта', () => {
+test('compact плавно сворачивает шапку через grid-rows и не показывает конфликтную подсказку при titleLocked без конфликта', async () => {
   render(EditorHeader, {
     editedTitle: 'Длинная заметка',
     currentFile: { path: 'notes/Long.md', name: 'Long' },
@@ -118,4 +118,8 @@ test('compact плавно сворачивает шапку через grid-row
   const titleField = screen.getByDisplayValue('Длинная заметка');
   expect(titleField.readOnly).toBe(true);
   expect(titleField.getAttribute('title')).toBeNull();
+  expect(titleField.getAttribute('tabindex')).toBe('-1');
+
+  await fireEvent.focus(titleField);
+  expect(foldShell.getAttribute('data-folded')).toBe('true');
 });

@@ -1146,12 +1146,15 @@
   // Hysteresis: folding makes the text area taller, which can pull the scroll back a little; unfolding
   // only near the very top keeps the header from flickering at the threshold. A note that barely
   // scrolls is never folded.
-  const HEADER_FOLD_AFTER = 64;
-  const HEADER_UNFOLD_BEFORE = 12;
-  const HEADER_FOLD_MIN_ROOM = 440;
-  const HEADER_FOLD_COOLDOWN_MS = 320;
+  const HEADER_FOLD_AFTER = 28;
+  const HEADER_UNFOLD_BEFORE = 16;
+  const HEADER_FOLD_MIN_BUFFER = 32;
+  const HEADER_FOLD_COOLDOWN_MS = 380;
+  const HEADER_UNFOLD_UPWARD_TRAVEL = 44;
   let headerCompact = false;
+  let headerFoldHeight = 110;
   let lastScrollTop = 0;
+  let upwardScrollTravel = 0;
   let headerFoldLockedUntil = 0;
   let headerFoldSettleTimer = null;
   let lastHeaderFoldPath = '';
@@ -1159,6 +1162,7 @@
   function resetHeaderFold() {
     headerCompact = false;
     lastScrollTop = 0;
+    upwardScrollTravel = 0;
     headerFoldLockedUntil = 0;
     if (headerFoldSettleTimer) {
       clearTimeout(headerFoldSettleTimer);
@@ -1170,6 +1174,9 @@
     const now = Date.now();
     const delta = top - lastScrollTop;
     lastScrollTop = top;
+    if (delta < 0) upwardScrollTravel += -delta;
+    else if (delta > 0) upwardScrollTravel = 0;
+
     if (now < headerFoldLockedUntil) {
       // If the user flicks all the way back to the top during the fold animation,
       // unfold once the transition finishes so the header never stays stuck folded at top=0.
@@ -1178,17 +1185,26 @@
           headerFoldSettleTimer = null;
           if (headerCompact && lastScrollTop <= HEADER_UNFOLD_BEFORE) {
             headerCompact = false;
+            upwardScrollTravel = 0;
             headerFoldLockedUntil = Date.now() + HEADER_FOLD_COOLDOWN_MS;
           }
         }, Math.max(20, headerFoldLockedUntil - now));
       }
       return;
     }
-    if (!headerCompact && delta > 0 && top > HEADER_FOLD_AFTER && room > HEADER_FOLD_MIN_ROOM) {
+
+    const minRoom = Math.max(120, Math.round(headerFoldHeight || 110) + HEADER_FOLD_MIN_BUFFER);
+    if (!headerCompact && delta > 0 && top > HEADER_FOLD_AFTER && room > minRoom) {
       headerCompact = true;
+      upwardScrollTravel = 0;
       headerFoldLockedUntil = now + HEADER_FOLD_COOLDOWN_MS;
-    } else if (headerCompact && top <= HEADER_UNFOLD_BEFORE && (delta < 0 || top <= 2)) {
+    } else if (
+      headerCompact
+      && (top <= HEADER_UNFOLD_BEFORE || (top <= 120 && upwardScrollTravel >= HEADER_UNFOLD_UPWARD_TRAVEL))
+      && (delta < 0 || top <= 2)
+    ) {
       headerCompact = false;
+      upwardScrollTravel = 0;
       headerFoldLockedUntil = now + HEADER_FOLD_COOLDOWN_MS;
     }
   }
@@ -2380,6 +2396,8 @@
     onToggleSplit={() => { flushEditorMarkdown(); chooseSplitMode(!splitMode); }}
     titleLocked={inConflict || mobileReadMode}
     compact={headerCompact || focusMode}
+    bind:foldHeight={headerFoldHeight}
+    onExpandHeader={() => richEditor?.scrollToTop?.()}
     {focusMode}
     onExitFocus={() => setFocusMode(false)}
     onEnterFocus={() => setFocusMode(true)}

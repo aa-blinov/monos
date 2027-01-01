@@ -1,19 +1,21 @@
 <script>
   import { cardExcerpt } from '../lib/card-excerpt.js';
-  import { groupNotesByFolder } from '../lib/board-groups.js';
+  import { folderBreadcrumbs, groupNotesByFolder, parentBoardFolder } from '../lib/board-groups.js';
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { hasConflictMarkers } from '../lib/conflict-markers.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
-  import { boardColumnCount, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags, noteKey } from '../lib/dashboard.js';
+  import { boardColumnCount, boardFolderBrowseMode, boardSort, boardTag, fittingColumnCounts, homeRecentTotal, loadHomeRecentNotes, loadHomeTags, noteKey } from '../lib/dashboard.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { Check, ChevronDown, Copy, ExternalLink, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal } from 'lucide-svelte';
+  import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import BoardTags from './BoardTags.svelte';
+  import FolderCard from './FolderCard.svelte';
   import NoteCard from './NoteCard.svelte';
   import { loadFileContent, setItemColorRequest } from '../lib/editor-api.js';
-  import { localizedText } from '../lib/strings.js';
-  import { boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
+  import { moveItemRequest } from '../lib/sidebar-api.js';
+  import { displayFolderName, localizedText } from '../lib/strings.js';
+  import { boardBrowseFolders, boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
   import { Button, IconButton, Menu, pop } from '@monos/ui';
@@ -21,6 +23,9 @@
   import { sidebarOpen, sidebarWidth } from '../lib/sidebar.js';
 
   export let notes = [];
+  export let folders = [];
+  export let currentFolder = '';
+  export let canBrowseFolders = false;
   export let query = '';
   export let highlight = false;
   export let mobile = false;
@@ -49,6 +54,9 @@
   let orderedNotes = [];
   let notesSignature = '';
   let contextMenu = { show: false, x: 0, y: 0, note: null };
+  let folderContextMenu = { show: false, x: 0, y: 0, folder: null };
+  let folderContextMenuEl = null;
+  let folderContextMenuPos = { x: 0, y: 0 };
   let contextMenuEl = null;
   let contextMenuPos = { x: 0, y: 0 };
   const CONTEXT_MENU_MARGIN = 4;
@@ -184,9 +192,12 @@
   $: sortMenuItems = sortOptions.map(([value, label]) => ({ value, label, checked: $boardSort === value, testid: `board-sort-${value}` }));
   $: hasActiveViewGrouping = $boardGroupByColor || $boardGroupByFolder;
   $: showViewMenu = caps.color || caps.tree || (!mobile && availableColumnCounts.length > 1);
+  $: breadcrumbs = currentFolder ? folderBreadcrumbs(currentFolder, (top) => displayFolderName(top, $localizedText)) : [];
+  $: showFolderTiles = Array.isArray(folders) && folders.length > 0 && !query.trim() && !shouldGroupByColor && !shouldGroupByFolder;
 
   function handleWindowClick(event) {
     closeContextMenu();
+    closeFolderContextMenu();
     if (viewMenuOpen && viewMenuRoot && !viewMenuRoot.contains(event.target)) {
       viewMenuOpen = false;
     }
@@ -209,12 +220,59 @@
     if (restoreFocus === true && opener?.isConnected) opener.focus();
   }
 
-  function createFolder() {
-    dispatch('createFolder');
+  function closeFolderContextMenu() {
+    folderContextMenu = { show: false, x: 0, y: 0, folder: null };
   }
 
-  function createNote() {
-    dispatch('createNote');
+  function createFolder(parent = currentFolder) {
+    closeFolderContextMenu();
+    dispatch('createFolder', parent ? { parent } : undefined);
+  }
+
+  function createNote(category = currentFolder) {
+    closeFolderContextMenu();
+    dispatch('createNote', category ? { category } : undefined);
+  }
+
+  function openFolder(path) {
+    closeFolderContextMenu();
+    dispatch('openFolder', path || '');
+  }
+
+  async function handleFolderContext(event) {
+    if (!caps.tree) return;
+    closeContextMenu();
+    const { folder, x, y } = event.detail;
+    if (typeof window !== 'undefined') {
+      folderContextMenuPos = computeContextMenuPosition({
+        x,
+        y,
+        menuWidth: 220,
+        menuHeight: 160,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        margin: CONTEXT_MENU_MARGIN,
+      });
+    }
+    folderContextMenu = { show: true, folder, x, y };
+    await tick();
+    folderContextMenuEl?.focus?.({ preventScroll: true });
+  }
+
+  async function handleDropNotesOnFolder(event) {
+    if (!caps.move) return;
+    const { folder, paths } = event.detail || {};
+    if (!folder?.fullPath || !Array.isArray(paths) || paths.length === 0) return;
+    try {
+      for (const notePath of paths) {
+        if (!notePath) continue;
+        await moveItemRequest(notePath, folder.fullPath);
+      }
+      dispatch('folderMutated');
+      void loadHomeRecentNotes({ queueIfBusy: true });
+    } catch (error) {
+      console.error('Failed to move note to folder:', error);
+    }
   }
 
   function cardExcerptFromContent(content) {
@@ -403,6 +461,38 @@
             aria-label={$localizedText.app.board.viewLabel}
             class="absolute left-0 top-full z-40 mt-2 w-[min(15rem,calc(100vw-2rem))] max-sm:inset-x-0 max-sm:w-auto space-y-3 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-3 shadow-overlay"
           >
+            {#if canBrowseFolders && caps.tree}
+              <div class="space-y-1 border-b border-[var(--monos-hairline)] pb-3">
+                <Button
+                  variant="text"
+                  size="sm"
+                  type="button"
+                  data-testid="board-browse-folders"
+                  aria-pressed={$boardBrowseFolders}
+                  class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardBrowseFolders && !hasActiveViewGrouping ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
+                  on:click={() => {
+                    const next = !$boardBrowseFolders;
+                    $boardBrowseFolders = next;
+                    if (next) {
+                      $boardGroupByColor = false;
+                      $boardGroupByFolder = false;
+                    }
+                    boardFolderBrowseMode.set(next && !$boardGroupByColor && !$boardGroupByFolder);
+                    if (!next && currentFolder) {
+                      openFolder('');
+                      return;
+                    }
+                    void loadHomeRecentNotes({ queueIfBusy: true });
+                  }}
+                >
+                  <Folder size="14" strokeWidth="1.7" aria-hidden="true" />
+                  <span>{$localizedText.app.board.browseFolders}</span>
+                  {#if $boardBrowseFolders}
+                    <Check size="14" strokeWidth="1.7" class="ml-auto shrink-0 text-[var(--ui-accent-text)]" aria-hidden="true" />
+                  {/if}
+                </Button>
+              </div>
+            {/if}
             {#if caps.color || caps.tree}
               <div class="space-y-1">
                 <div class="px-2 pb-1 text-[length:var(--text-whisper)] font-medium text-[var(--text-tertiary)]">{$localizedText.app.board.groupLabel}</div>
@@ -413,7 +503,7 @@
                   data-testid="board-group-none"
                   aria-pressed={!$boardGroupByColor && !$boardGroupByFolder}
                   class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {!$boardGroupByColor && !$boardGroupByFolder ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-                  on:click={() => { $boardGroupByColor = false; $boardGroupByFolder = false; }}
+                  on:click={() => { $boardGroupByColor = false; $boardGroupByFolder = false; boardFolderBrowseMode.set($boardBrowseFolders); void loadHomeRecentNotes({ queueIfBusy: true }); }}
                 >
                   <span>{$localizedText.app.board.groupNone}</span>
                   {#if !$boardGroupByColor && !$boardGroupByFolder}
@@ -428,7 +518,7 @@
                     data-testid="board-group-color"
                     aria-pressed={$boardGroupByColor}
                     class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByColor ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-                    on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; }}
+                    on:click={() => { $boardGroupByColor = !$boardGroupByColor; if ($boardGroupByColor) $boardGroupByFolder = false; boardFolderBrowseMode.set($boardBrowseFolders && !$boardGroupByColor && !$boardGroupByFolder); void loadHomeRecentNotes({ queueIfBusy: true }); }}
                   >
                     <Palette size="14" strokeWidth="1.7" aria-hidden="true" />
                     <span>{$localizedText.app.board.groupByColorShort}</span>
@@ -445,7 +535,7 @@
                     data-testid="board-group-folder"
                     aria-pressed={$boardGroupByFolder}
                     class="min-h-9 max-sm:min-h-11 w-full justify-start gap-2 rounded-ui px-2 text-xs font-medium normal-case tracking-normal {$boardGroupByFolder ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'}"
-                    on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; }}
+                    on:click={() => { $boardGroupByFolder = !$boardGroupByFolder; if ($boardGroupByFolder) $boardGroupByColor = false; boardFolderBrowseMode.set($boardBrowseFolders && !$boardGroupByColor && !$boardGroupByFolder); void loadHomeRecentNotes({ queueIfBusy: true }); }}
                   >
                     <FolderTree size="14" strokeWidth="1.7" aria-hidden="true" />
                     <span>{$localizedText.app.board.groupByFolderShort}</span>
@@ -491,7 +581,7 @@
       type="button"
       data-testid="board-new-folder"
       class="h-9 shrink-0 items-center gap-1.5 px-3 font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-      on:click={createFolder}
+      on:click={() => createFolder()}
     >
       <FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" />
       <span>{$localizedText.app.board.newFolderShort}</span>
@@ -504,7 +594,7 @@
       type="button"
       data-testid="board-new-note"
       class="monos-cta h-9 shrink-0 items-center gap-1.5 px-3 font-semibold normal-case tracking-normal"
-      on:click={createNote}
+      on:click={() => createNote()}
     >
       <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
       <span>{$localizedText.app.board.newNoteShort}</span>
@@ -514,8 +604,75 @@
 </div>
 {/if}
 
+{#if currentFolder && !query.trim()}
+  <nav
+    class="mb-4 flex min-w-0 flex-wrap items-center gap-1 text-sm text-[var(--text-secondary)]"
+    aria-label={$localizedText.app.board.foldersHeading}
+    data-testid="board-folder-breadcrumbs"
+  >
+    <Button
+      variant="text"
+      size="sm"
+      type="button"
+      data-testid="board-folder-up"
+      class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+      on:click={() => openFolder(parentBoardFolder(currentFolder))}
+    >
+      <ArrowLeft size="14" strokeWidth="1.7" aria-hidden="true" />
+      <span>{$localizedText.app.board.folderBack}</span>
+    </Button>
+    <span class="text-[var(--text-tertiary)]" aria-hidden="true">/</span>
+    <Button
+      variant="text"
+      size="sm"
+      type="button"
+      data-testid="board-breadcrumb-root"
+      class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center rounded-ui px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+      on:click={() => openFolder('')}
+    >
+      <span>{$localizedText.app.board.allFolders}</span>
+    </Button>
+    {#each breadcrumbs as crumb, index (crumb.path)}
+      <ChevronRight size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+      {#if index === breadcrumbs.length - 1}
+        <span class="max-w-[14rem] truncate px-1 text-xs font-semibold text-[var(--text-primary)]" aria-current="location">{crumb.name}</span>
+      {:else}
+        <Button
+          variant="text"
+          size="sm"
+          type="button"
+          class="inline-flex h-9 max-sm:min-h-11 max-w-[12rem] shrink-0 items-center truncate rounded-ui px-2 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+          on:click={() => openFolder(crumb.path)}
+        >
+          <span class="truncate">{crumb.name}</span>
+        </Button>
+      {/if}
+    {/each}
+  </nav>
+{/if}
+
 <div class="space-y-8" role="presentation" bind:clientWidth={boardWidth}>
-  {#each displayGroups as group (group.id)}
+  {#if currentFolder && !showFolderTiles && visibleNotes.length === 0 && !query.trim()}
+    <div class="flex min-h-48 flex-col items-center justify-center gap-3 rounded-ui border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center" data-testid="board-folder-empty">
+      <p class="font-serif text-lg font-bold tracking-tight text-[var(--text-primary)]">{$localizedText.app.board.emptyFolder}</p>
+      <p class="max-w-sm text-sm text-[var(--text-secondary)]">{$localizedText.app.board.emptyFolderHint}</p>
+      <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+        {#if caps.tree}
+          <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => createFolder(currentFolder)}>
+            <FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.app.board.newSubfolder}</span>
+          </Button>
+        {/if}
+        {#if caps.create}
+          <Button variant="primary" size="sm" type="button" class="monos-cta normal-case tracking-normal font-semibold" on:click={() => createNote(currentFolder)}>
+            <Plus size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.app.board.newNoteHere}</span>
+          </Button>
+        {/if}
+      </div>
+    </div>
+  {:else}
+  {#each displayGroups as group, groupIndex (group.id)}
     <section class="space-y-3">
       {#if group.showHeading}
         <div class="flex items-center gap-2.5 text-xs font-semibold tracking-normal text-[var(--text-secondary)]">
@@ -529,6 +686,18 @@
         </div>
       {/if}
       <div class={gridClass} style={gridStyle} role="list">
+        {#if showFolderTiles && groupIndex === 0}
+          {#each folders as folder (folder.path)}
+            <FolderCard
+              {folder}
+              compact={mobile}
+              acceptDrop={caps.move}
+              on:open={(event) => openFolder(event.detail.path)}
+              on:context={handleFolderContext}
+              on:dropNotes={handleDropNotesOnFolder}
+            />
+          {/each}
+        {/if}
         {#if showCreateCard && !mobile && !shouldGroupByFolder && group.id === createGroupId && !query.trim() && caps.create}
           <!-- An invitation, not a note: a dashed outline that steps forward on hover, so the first slot
                does not weigh like a blank card. Inside a folder group it looked as if that folder were already chosen. -->
@@ -536,7 +705,7 @@
             type="button"
             data-testid="board-create-card"
             class="{mobile ? 'h-14 flex-row gap-2 px-3' : 'h-52 flex-col gap-2 px-4 py-4 sm:px-4'} group flex w-full items-center justify-center overflow-hidden rounded-ui border border-dashed border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_18%,transparent)] text-center text-[var(--text-secondary)] transition hover:border-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)] hover:text-[var(--text-primary)] focus-visible:border-[var(--text-tertiary)] focus-visible:text-[var(--text-primary)]"
-            on:click={createNote}
+            on:click={() => createNote()}
           >
             <span class="flex {mobile ? 'flex-row' : 'flex-col'} items-center justify-center gap-2">
               <span class="flex h-8 w-8 items-center justify-center rounded-ui border border-current">
@@ -563,7 +732,34 @@
       </div>
     </section>
   {/each}
+  {/if}
 </div>
+
+{#if folderContextMenu.show && folderContextMenu.folder}
+  <div
+    bind:this={folderContextMenuEl}
+    class="fixed z-[130] w-56 max-sm:w-72 max-h-[70dvh] overflow-y-auto {menuPanelClass}"
+    style="left: {folderContextMenuPos.x}px; top: {folderContextMenuPos.y}px;"
+    role="menu"
+    tabindex="-1"
+    on:click|stopPropagation
+    on:keydown={(event) => { if (event.key === 'Escape') closeFolderContextMenu(); }}
+  >
+    <Button variant="quiet" size="md" role="menuitem" on:click={() => openFolder(folderContextMenu.folder.path)} class={menuItemClass}>
+      <FolderOpen size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.openFolder}
+    </Button>
+    {#if caps.create}
+      <Button variant="quiet" size="md" role="menuitem" on:click={() => createNote(folderContextMenu.folder.path)} class={menuItemClass}>
+        <Plus size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.newNoteHere}
+      </Button>
+    {/if}
+    {#if caps.tree}
+      <Button variant="quiet" size="md" role="menuitem" on:click={() => createFolder(folderContextMenu.folder.path)} class={menuItemClass}>
+        <FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.newSubfolder}
+      </Button>
+    {/if}
+  </div>
+{/if}
 
 {#if !query.trim() && $homeRecentTotal !== null && orderedNotes.length > 0 && (Boolean($boardTag) || orderedNotes.length < $homeRecentTotal || $homeRecentTotal > 12)}
   <p class="mt-6 text-center text-xs normal-case tracking-normal text-[var(--text-tertiary)]" data-testid="board-count">

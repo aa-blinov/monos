@@ -888,6 +888,13 @@
     if (editorEl) editorEl.scrollTop = 0;
   }
 
+  export function scrollToTop() {
+    const behavior = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+      ? 'auto'
+      : 'smooth';
+    editorEl?.scrollTo?.({ top: 0, behavior });
+  }
+
   export function getSelectedText() {
     if (!editor || editor.isDestroyed) return '';
     const { from, to } = editor.state.selection;

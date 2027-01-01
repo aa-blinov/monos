@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import NoteBoard from './NoteBoard.svelte';
 import { locale, uiText } from '../lib/strings.js';
 import { boardSort } from '../lib/dashboard.js';
-import { boardColumns, boardGroupByColor, boardGroupByFolder } from '../stores.js';
+import { boardColumns, boardBrowseFolders, boardGroupByColor, boardGroupByFolder } from '../stores.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../lib/vault/runtime.js';
 import { CLOUD_PARITY_CAPABILITIES } from '../lib/vault/contract.js';
 
@@ -46,6 +46,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 });
   locale.set('en');
   boardColumns.set('3');
+  boardBrowseFolders.set(true);
   boardGroupByColor.set(false);
   boardGroupByFolder.set(false);
   boardSort.set('modified');
@@ -425,4 +426,60 @@ test('Cloud full parity: доска показывает сортировку, �
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ color: '#4d8f75' }) }),
   ));
   expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/api/cloud/'))).toBe(true);
+});
+
+test('NoteBoard рисует плитки папок перед заметками, хлебные крошки, пустую папку и переключатель папок', async () => {
+  locale.set('ru');
+  const openFolder = vi.fn();
+  const sampleFolders = [{
+    path: 'Обо мне',
+    fullPath: 'notes/Обо мне',
+    name: 'Обо мне',
+    icon: 'briefcase',
+    color: '#4d8f75',
+    subfolderCount: 1,
+    noteCount: 4,
+    previewItems: ['Книга', 'Саша Блинов'],
+  }];
+
+  const { rerender } = render(NoteBoard, {
+    props: {
+      notes: [notes[0]],
+      folders: sampleFolders,
+      currentFolder: '',
+      canBrowseFolders: true,
+      mobile: true,
+    },
+    events: { openFolder },
+  });
+
+  const folderCard = screen.getByTestId('folder-card');
+  const noteCard = screen.getByRole('button', { name: /Alpha/ });
+  expect(folderCard.classList.contains('h-48')).toBe(true);
+  expect(folderCard.compareDocumentPosition(noteCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  await fireEvent.click(folderCard);
+  expect(openFolder).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Обо мне' }));
+
+  await rerender({
+    notes: [],
+    folders: [],
+    currentFolder: 'Обо мне/Книга',
+    canBrowseFolders: true,
+    mobile: true,
+  });
+
+  const breadcrumbs = screen.getByTestId('board-folder-breadcrumbs');
+  expect(breadcrumbs.textContent).toContain('Все разделы');
+  expect(breadcrumbs.textContent).toContain('Обо мне');
+  expect(breadcrumbs.textContent).toContain('Книга');
+  expect(screen.getByTestId('board-folder-empty')).toBeTruthy();
+
+  await fireEvent.click(screen.getByTestId('board-folder-up'));
+  expect(openFolder).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Обо мне' }));
+
+  await fireEvent.click(screen.getByTestId('board-view-toggle'));
+  await fireEvent.click(screen.getByTestId('board-browse-folders'));
+  expect(get(boardBrowseFolders)).toBe(false);
+  expect(openFolder).toHaveBeenCalledWith(expect.objectContaining({ detail: '' }));
 });

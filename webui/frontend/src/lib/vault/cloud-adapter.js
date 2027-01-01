@@ -260,17 +260,19 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     }
   }
 
-  async function listNotes({ limit, offset = 0, sort, tag, favorite } = {}) {
+  async function listNotes({ limit, offset = 0, sort, tag, favorite, folder, direct } = {}) {
     requireCapability('notes.list');
     return call(async () => {
       const query = { limit, offset };
-      // Only forward sort/tag/favorite when full parity tags.list is granted;
+      // Only forward sort/tag/favorite/folder/direct when full parity tags.list is granted;
       // the minimal 4-capability slice keeps exact limit/offset requests.
       if (granted.has('tags.list')) {
         const cloudSort = sort === 'modified' ? 'recent' : sort;
         if (cloudSort && cloudSort !== 'recent') query.sort = cloudSort;
         if (tag) query.tag = tag;
         if (favorite) query.favorite = '1';
+        if (folder) query.folder = folder;
+        if (direct) query.direct = '1';
       }
       const cacheKey = JSON.stringify(query);
       const cacheStamp = getCacheEpoch();

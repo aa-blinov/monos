@@ -166,15 +166,15 @@ export function createNotesService(ctx) {
       return { id: await ensureVaultId(userId) };
     },
 
-    async listNotes({ userId, limit, offset, sort = 'recent', tag = '', favorite = false, sessionKey = '' }) {
+    async listNotes({ userId, limit, offset, sort = 'recent', tag = '', favorite = false, folder = '', direct = false, sessionKey = '' }) {
       assertPagination(limit, offset);
       const vaultId = await ensureVaultId(userId);
       if (hasIndex) {
         const all = await loadIndexedNotesForSession(vaultId, sessionKey);
-        const items = filterAndSortSummaries(all.map(presentNoteSummaryFromIndex), { tag, favorite, sort });
+        const items = filterAndSortSummaries(all.map(presentNoteSummaryFromIndex), { tag, favorite, sort, folder, direct });
         return { notes: items.slice(offset, offset + limit), total: items.length };
       }
-      if (!tag && !favorite && sort === 'recent') {
+      if (!tag && !favorite && !folder && !direct && sort === 'recent') {
         const page = await repo.listNotes({ vaultId, limit, offset });
         const notes = await Promise.all(page.notes.map(async (record) => {
           const r = await readReadableContent(vaultId, record, sessionKey);
@@ -188,7 +188,7 @@ export function createNotesService(ctx) {
         const meta = await repo.getNoteExtras?.({ vaultId, noteId: n.id });
         return presentNoteSummary({ ...n, ...(meta || {}) }, n.content, { locked: n.locked, unlocked: n.unlocked });
       }));
-      const items = filterAndSortSummaries(rawItems, { tag, favorite, sort });
+      const items = filterAndSortSummaries(rawItems, { tag, favorite, sort, folder, direct });
       return { notes: items.slice(offset, offset + limit), total: items.length };
     },
 

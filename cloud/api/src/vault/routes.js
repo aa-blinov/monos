@@ -58,7 +58,7 @@ function parseDecimalQueryValue(raw) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-const ALLOWED_LIST_QUERY_KEYS = new Set(['limit', 'offset', 'sort', 'tag', 'favorite']);
+const ALLOWED_LIST_QUERY_KEYS = new Set(['limit', 'offset', 'sort', 'tag', 'favorite', 'folder', 'direct']);
 const ALLOWED_SORTS = new Set(['recent', 'modified', 'opened', 'title', 'name', 'created']);
 
 function validateListQuery(req, res, next) {
@@ -97,7 +97,9 @@ function validateListQuery(req, res, next) {
   }
   const tag = typeof query.tag === 'string' ? query.tag : '';
   const favorite = query.favorite === '1' || query.favorite === 'true';
-  req.listQuery = { limit, offset, sort, tag, favorite };
+  const folder = typeof query.folder === 'string' ? query.folder : '';
+  const direct = query.direct === '1' || query.direct === 'true';
+  req.listQuery = { limit, offset, sort, tag, favorite, folder, direct };
   next();
 }
 
@@ -130,7 +132,7 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     verified,
     validateListQuery,
     asyncRoute(async (req, res) => {
-      const { limit, offset, sort, tag, favorite } = req.listQuery;
+      const { limit, offset, sort, tag, favorite, folder, direct } = req.listQuery;
       const { notes, total } = await service.listNotes({
         userId: req.auth.user.id,
         limit,
@@ -138,6 +140,8 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
         sort,
         tag,
         favorite,
+        folder,
+        direct,
         sessionKey: sessionKeyOf(req),
       });
       res.json({ notes, total, limit, offset, hasMore: offset + notes.length < total });

@@ -570,3 +570,26 @@ test('a missing current object answers the fixed 500 note_object_missing over HT
   assert.equal(list.status, 500);
   assert.deepEqual(list.body, { detail: 'Note content object is missing', code: 'note_object_missing' });
 });
+
+test('GET /notes supports folder and direct filtering', async (t) => {
+  const fixture = await createFixture(t);
+  const { headers } = await createVerifiedSession(fixture);
+  await createNote(fixture, headers, 'root.md', 'Root');
+  await createNote(fixture, headers, 'Work/direct.md', 'Direct');
+  await createNote(fixture, headers, 'Work/Sub/nested.md', 'Nested');
+
+  const rootDirect = await call(fixture, 'GET', '/notes?direct=1', { headers });
+  assert.equal(rootDirect.status, 200);
+  assert.deepEqual(rootDirect.body.notes.map((n) => n.path), ['root.md']);
+  assert.equal(rootDirect.body.total, 1);
+
+  const workDirect = await call(fixture, 'GET', '/notes?folder=Work&direct=1', { headers });
+  assert.equal(workDirect.status, 200);
+  assert.deepEqual(workDirect.body.notes.map((n) => n.path), ['Work/direct.md']);
+  assert.equal(workDirect.body.total, 1);
+
+  const workRecursive = await call(fixture, 'GET', '/notes?folder=Work', { headers });
+  assert.equal(workRecursive.status, 200);
+  assert.deepEqual(workRecursive.body.notes.map((n) => n.path).sort(), ['Work/Sub/nested.md', 'Work/direct.md']);
+  assert.equal(workRecursive.body.total, 2);
+});

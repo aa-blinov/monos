@@ -119,13 +119,23 @@ export function normalizeCustomDomain(raw, reservedHosts = new Set()) {
   return value;
 }
 
-export function filterAndSortSummaries(items, { tag = '', favorite = false, sort = 'recent' } = {}) {
+export function filterAndSortSummaries(items, { tag = '', favorite = false, sort = 'recent', folder = '', direct = false } = {}) {
   let out = items;
   if (tag) {
     const needle = String(tag).toLowerCase();
     out = out.filter((item) => item.tags.some((t) => t.toLowerCase() === needle));
   }
   if (favorite) out = out.filter((item) => item.favorite);
+  if (direct) {
+    const target = stripNotesPrefix(folder).replace(/\/+$/, '');
+    out = out.filter((item) => noteFolderOf(item.path) === target);
+  } else if (folder) {
+    const target = stripNotesPrefix(folder).replace(/\/+$/, '');
+    out = out.filter((item) => {
+      const dir = noteFolderOf(item.path);
+      return dir === target || dir.startsWith(`${target}/`);
+    });
+  }
   if (sort === 'title' || sort === 'name') out.sort((a, b) => a.name.localeCompare(b.name));
   else if (sort === 'opened') out.sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0) || b.updatedAt - a.updatedAt);
   else if (sort === 'created') out.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));

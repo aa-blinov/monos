@@ -52,6 +52,8 @@
   export let onBack = () => {};
   /** The text below is scrolled: the title rides in the top row and the rest folds away. */
   export let compact = false;
+  export let foldHeight = 0;
+  export let onExpandHeader = null;
   export let focusMode = false;
   export let onExitFocus = () => {};
   /** The way into text mode, beside it: the mode is worth nothing when only the menu knows it exists. */
@@ -149,11 +151,14 @@
       }
       onTitleInput();
     };
-    titleInput.onfocus = () => { titleFocused = true; };
+    titleInput.onfocus = () => { if (!titleLocked) titleFocused = true; };
     titleInput.onblur = () => { titleFocused = false; onCommitTitle(); };
     titleInput.onkeydown = titleKeydown;
   }
+  $: if (titleLocked && titleFocused) titleFocused = false;
+  let foldContentHeight = 0;
   $: folded = compact && !titleFocused && !openPanel;
+  $: if (!folded && foldContentHeight > 0) foldHeight = foldContentHeight;
   let foldAnimating = false;
   let prevFolded = false;
   let foldTimer = null;
@@ -161,7 +166,7 @@
     prevFolded = folded;
     foldAnimating = true;
     if (foldTimer) clearTimeout(foldTimer);
-    foldTimer = setTimeout(() => { foldAnimating = false; foldTimer = null; }, 240);
+    foldTimer = setTimeout(() => { foldAnimating = false; foldTimer = null; }, 360);
   }
   onMount(() => {
     return () => {
@@ -202,7 +207,7 @@
 
 <!-- The note's own header is the only bar above it: back, the sidebar and the trash share a row with the
      folder path, so the text starts high and the note's colour covers one block, not two. -->
-<header class="relative isolate z-[35] px-4 lg:px-12 short:pb-0 transition-[padding] duration-200 ease-out motion-reduce:transition-none {(splitMode && !splitPropsOpen) || folded ? 'pb-0' : 'pb-1.5 sm:pb-2 lg:pb-3'}">
+<header class="header-root relative isolate z-[35] border-b px-4 lg:px-12 short:pb-0 {(splitMode && !splitPropsOpen) ? 'border-transparent pb-0' : folded ? 'border-[color-mix(in_srgb,var(--border-subtle)_70%,transparent)] pb-0' : 'border-transparent pb-1.5 sm:pb-2 lg:pb-3'}">
   <!-- The note's colour, set by the editor: the same tint and glow its card has on the board. `!mt-0`: the
        header's vertical spacing must not push these layers down from its top edge. The tint wrapper keeps
        overflow-hidden so downward dropdown panels can escape the header bounds. -->
@@ -230,7 +235,16 @@
       {/if}
     </IconButton>
     {#if folded}
-      <p class="header-compact-title ml-1 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)] sm:ml-2" data-testid="header-compact-title">{editedTitle}</p>
+      {#if onExpandHeader}
+        <button
+          type="button"
+          class="header-compact-title ml-1 min-w-0 flex-1 cursor-pointer truncate text-left font-serif text-sm font-medium tracking-tight text-[var(--text-primary)] sm:ml-2"
+          data-testid="header-compact-title"
+          on:click={() => onExpandHeader?.()}
+        >{editedTitle}</button>
+      {:else}
+        <p class="header-compact-title ml-1 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)] sm:ml-2" data-testid="header-compact-title">{editedTitle}</p>
+      {/if}
     {:else if splitMode && isCloud && currentFile && !inConflict}
       <h1 class="sr-only">{editedTitle}</h1>
       {#if folderAvailable}
@@ -508,7 +522,7 @@
   {#if !splitMode || splitPropsOpen}
   <!-- The header does not follow the text width: it is a column of fixed width centred on the same axis as the text below (the Structure column's room is left out). -->
   <div
-    class="header-fold-shell grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none {folded ? 'grid-rows-[0fr] opacity-0 pointer-events-none' : 'grid-rows-[1fr] opacity-100'}"
+    class="header-fold-shell {folded ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}"
     data-testid="header-fold-shell"
     data-folded={folded ? 'true' : 'false'}
     aria-hidden={folded || undefined}
@@ -524,7 +538,7 @@
     }}
   >
   <div class="min-h-0 {folded || foldAnimating ? 'overflow-hidden' : 'overflow-visible'}">
-  <div class="{splitMode ? 'ml-0 max-w-none pt-1 pb-2' : 'ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))] pt-1 lg:pt-2'} flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8 transition-transform duration-200 ease-out motion-reduce:transition-none {folded ? '-translate-y-2' : 'translate-y-0'}">
+  <div bind:clientHeight={foldContentHeight} class="header-fold-content {splitMode ? 'ml-0 max-w-none pt-1 pb-2' : 'ml-[max(0px,calc((100%-var(--outline-inset,0px)-48rem)/2))] max-w-[min(48rem,calc(100%-var(--outline-inset,0px)))] pt-1 lg:pt-2'} flex w-full flex-col lg:flex-row lg:items-start justify-between gap-4 lg:gap-8">
     <div class="flex-1 min-w-0" bind:this={titleWrap}>
       {#if !splitMode}
       <!-- The note's title is the page's heading; the field below is how it is edited. -->
@@ -542,6 +556,7 @@
             bind:value={editedTitle}
             bind:inputEl={titleInput}
             readonly={titleLocked || undefined}
+            tabindex={titleLocked ? -1 : undefined}
             inputmode={titleLocked ? 'none' : undefined}
             title={inConflict ? $localizedText.editor.conflictPropertiesLocked : undefined}
             aria-label={$localizedText.editorHeader.noteTitle}
@@ -939,10 +954,33 @@
 </header>
 
 <style>
+  .header-root {
+    transition: padding-bottom 320ms cubic-bezier(0.4, 0, 0.2, 1), border-color 260ms ease;
+  }
+  .header-fold-shell {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    will-change: grid-template-rows, opacity;
+    transition: grid-template-rows 320ms cubic-bezier(0.4, 0, 0.2, 1), opacity 240ms ease;
+  }
+  .header-fold-shell[data-folded='true'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .header-fold-content {
+    transform: translateY(0);
+    will-change: transform;
+    transition: transform 320ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .header-fold-shell[data-folded='true'] .header-fold-content {
+    transform: translateY(-24px);
+  }
   @keyframes compact-title-in {
     from {
       opacity: 0;
-      transform: translateY(4px);
+      transform: translateY(8px);
     }
     to {
       opacity: 1;
@@ -950,9 +988,14 @@
     }
   }
   .header-compact-title {
-    animation: compact-title-in 180ms ease-out;
+    animation: compact-title-in 280ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   @media (prefers-reduced-motion: reduce) {
+    .header-root,
+    .header-fold-shell,
+    .header-fold-content {
+      transition: none;
+    }
     .header-compact-title {
       animation: none;
     }

@@ -36,6 +36,7 @@ Current persisted stores:
 | `editorFontSize` | `'md'` | editor-only override |
 | `noteView` | `'board'` | `board` / `list` |
 | `boardColumns` | `'3'` | |
+| `boardBrowseFolders` | `true` | boolean via `serialize`/`deserialize`; show navigable folder tiles on the board |
 | `boardGroupByFolder` | `false` | boolean via `serialize`/`deserialize` |
 | `boardGroupByColor` | `false` | boolean via `serialize`/`deserialize` |
 | `pinnedCollapsed` | `false` | boolean via `serialize`/`deserialize` |

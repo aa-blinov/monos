@@ -514,6 +514,7 @@
     // A partial tree cannot reconstruct pins inside unopened folders. The root list is the authoritative source.
     if (Array.isArray(result.pinned)) setPinnedFromList(result.pinned, snapshot.pinMark);
     isLoading = false;
+    dispatch('treeMutated');
     void loadTags();
     void loadPropertyPresence();
   }
@@ -559,8 +560,11 @@
     void handleSync();
   }
 
-  export function openNewFolder() {
-    newFolderName = '';
+  export function openNewFolder(parentDir = '') {
+    const cleanParent = typeof parentDir === 'string'
+      ? parentDir.replace(/^notes\/?/, '').replace(/^\/+|\/+$/g, '')
+      : '';
+    newFolderName = cleanParent;
     newFolderNameInput = '';
     folderError = '';
     showCreateFolderModal = true;

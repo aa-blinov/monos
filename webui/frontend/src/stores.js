@@ -59,6 +59,12 @@ export function updateMenuState(patch) {
   menuState.update((state) => ({ ...state, ...patch }));
 }
 export const boardColumns = persisted('boardColumns', '3', { server: true });
+// Show navigable folder tiles at the root and inside folders on the board.
+export const boardBrowseFolders = persisted('boardBrowseFolders', true, {
+  server: true,
+  serialize: (v) => String(Boolean(v)),
+  deserialize: (s) => s !== 'false',
+});
 // Two ways to read the same board: by colour, or by folder. One at a time, so a card never belongs to two headings.
 export const boardGroupByFolder = persisted('boardGroupByFolder', false, {
   server: true,

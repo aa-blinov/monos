@@ -1,6 +1,8 @@
 import { writable, get } from 'svelte/store';
 import { ApiError } from './api/client.js';
 import { persisted } from './stores/persisted.js';
+import { hasAnyFolders, normalizeBoardFolder } from './board-groups.js';
+import { loadTreeData } from './sidebar-api.js';
 import { getVaultRuntime, hasCapability } from './vault/runtime.js';
 
 export const BOARD_PAGE_SIZE = 36;
@@ -22,12 +24,47 @@ export const homeRecentLoaded = writable(false);
 export const homeRecentError = writable(null);
 /** The tag the board is narrowed to ('' for all notes) and how many notes it holds in all. */
 export const boardTag = writable('');
+/** Currently open folder path on the board ('' for root). */
+export const boardFolder = writable('');
+/** Cached vault tree used to render folder tiles and counts on the board. */
+export const boardTree = writable(null);
+export const boardTreeLoaded = writable(false);
+/** Synced from persisted UI stores (boardBrowseFolders && !boardGroupByColor && !boardGroupByFolder). */
+export const boardFolderBrowseMode = writable(false);
 // The board's order: 'modified' | 'opened' | 'title'. The tag is not kept: it is a look at one topic, not a setting.
 export const boardSort = persisted('boardSort', 'modified', { server: true });
 export const homeRecentTotal = writable(null);
 export const homeTags = writable([]);
 
 let tagsRequestId = 0;
+let boardTreeRequestId = 0;
+
+export function isBoardFolderBrowseActive() {
+  return hasCapability('tree.read')
+    && !get(boardTag)
+    && get(boardFolderBrowseMode)
+    && (Boolean(normalizeBoardFolder(get(boardFolder))) || hasAnyFolders(get(boardTree)));
+}
+
+export async function loadBoardTree() {
+  if (!hasCapability('tree.read')) {
+    boardTree.set(null);
+    boardTreeLoaded.set(true);
+    return null;
+  }
+  const reqId = ++boardTreeRequestId;
+  try {
+    const data = await loadTreeData();
+    if (reqId !== boardTreeRequestId) return get(boardTree);
+    boardTree.set(data && typeof data === 'object' ? data : null);
+    return data;
+  } catch {
+    // Keep existing folder tiles on transient error.
+    return get(boardTree);
+  } finally {
+    if (reqId === boardTreeRequestId) boardTreeLoaded.set(true);
+  }
+}
 
 /** Every tag with its count, busiest first: the strip shows the top few and the list behind "more" all of them. Failing to load them keeps the prior list instead of wiping the strip. */
 export async function loadHomeTags() {
@@ -58,22 +95,33 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
   }
   const reqSort = get(boardSort);
   const reqTag = get(boardTag);
+  const reqFolder = normalizeBoardFolder(get(boardFolder));
   const offset = append ? get(homeRecentNotes).length : 0;
   homeRecentLoading.set(true);
   if (append) homeRecentAppending.set(true);
   try {
+    if (!append && hasCapability('tree.read') && get(boardFolderBrowseMode) && !get(boardTreeLoaded)) {
+      await loadBoardTree();
+    }
+    const reqDirect = isBoardFolderBrowseActive();
     // The runtime adapter owns the request and its semantics. Local keeps the
-    // recent+count pair with the persisted sort/tag; Cloud forwards sort/tag
+    // recent+count pair with the persisted sort/tag; Cloud forwards sort/tag/folder/direct
     // only when full parity tags.list is granted and omits default 'recent'.
     const page = await getVaultRuntime().adapter.listNotes({
       limit: BOARD_PAGE_SIZE,
       offset,
       sort: reqSort,
       tag: reqTag || undefined,
+      ...(reqDirect ? { folder: reqFolder || undefined, direct: true } : {}),
     });
-    // A sort/tag change arrived while this page was in flight: discard the stale
+    // A sort/tag/folder change arrived while this page was in flight: discard the stale
     // answer and let the queued reload fetch the current filter.
-    if (get(boardSort) !== reqSort || get(boardTag) !== reqTag) {
+    if (
+      get(boardSort) !== reqSort
+      || get(boardTag) !== reqTag
+      || normalizeBoardFolder(get(boardFolder)) !== reqFolder
+      || isBoardFolderBrowseActive() !== reqDirect
+    ) {
       reloadQueued = true;
       return;
     }
