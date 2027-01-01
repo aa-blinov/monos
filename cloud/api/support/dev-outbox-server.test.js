@@ -280,14 +280,14 @@ test('invite/verification/recovery/session codes never appear in normal API resp
     const accept = await call('POST', '/api/cloud/auth/accept-invite', {
       body: { code: inviteCode, password: 'member-password-123' },
     });
-    assert.equal(accept.status, 204);
-    const verificationCode = mailer.messages.find((m) => m.purpose === 'verification')?.code;
-    assert.ok(verificationCode, 'the outbox recorded the verification code');
-
-    const verify = await call('POST', '/api/cloud/auth/verify-email', { body: { code: verificationCode } });
-    assert.equal(verify.status, 200);
-    const memberCookie = sessionCookieOf(verify);
+    assert.equal(accept.status, 201);
+    const memberCookie = sessionCookieOf(accept);
     const memberToken = memberCookie.split('=')[1];
+    assert.equal(
+      mailer.messages.some((m) => m.purpose === 'verification'),
+      false,
+      'accepting an invite verifies the email in one step without sending a verification code',
+    );
 
     const login = await call('POST', '/api/cloud/auth/login', {
       body: { email: 'member@example.test', password: 'member-password-123' },
@@ -347,7 +347,7 @@ test('invite/verification/recovery/session codes never appear in normal API resp
       await outbox.stop();
     }
 
-    const secrets = [inviteCode, verificationCode, recoveryCode, ownerToken, memberToken, loginToken, BOOTSTRAP_TOKEN];
+    const secrets = [inviteCode, recoveryCode, ownerToken, memberToken, loginToken, BOOTSTRAP_TOKEN];
     for (const secret of secrets) {
       for (const body of apiBodies) {
         assert.ok(!body.includes(secret), `a normal API response leaked a secret: ${body.slice(0, 120)}`);

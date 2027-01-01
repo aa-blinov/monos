@@ -21,7 +21,7 @@ function startMockSmtp(t) {
         dataBuf += text;
         if (dataBuf.includes('\r\n.\r\n')) {
           const raw = dataBuf.split('\r\n.\r\n')[0];
-          const codeMatch = raw.match(/\r\n\r\n([A-Za-z0-9_-]{20,})\r\n/);
+          const codeMatch = raw.match(/code[^:\r\n]*:\r\n([A-Za-z0-9_-]{20,})\r\n/i);
           messages.push({ recipient, raw, code: codeMatch ? codeMatch[1] : null });
           inData = false;
           dataBuf = '';
