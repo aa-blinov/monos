@@ -109,6 +109,27 @@ export async function authenticateSessionCookie({ cookieHeader, repo, clock = ()
   const token = readSessionToken(cookieHeader);
   const tokenHash = hashCode(token);
   const now = readValidClock(clock, 'invalid_session_clock', 'Session clock must return a nonnegative safe-integer epoch');
+  if (typeof repo.findActiveSessionWithUser === 'function') {
+    const resolved = await repo.findActiveSessionWithUser({ tokenHash, now });
+    if (!resolved?.session || !resolved?.user || resolved.disabled) {
+      throw unauthorizedError();
+    }
+    const { session, user } = resolved;
+    if (!isValidEpochMs(session.expiresAt) || typeof session.userId !== 'string') {
+      throw unauthorizedError();
+    }
+    assertPublicUserShape(user);
+    if (typeof repo.touchSession === 'function' && (!session.lastSeenAt || now - session.lastSeenAt > 5 * 60 * 1000)) {
+      Promise.resolve(repo.touchSession({ tokenHash, now, minIntervalMs: 5 * 60 * 1000 })).catch(() => {});
+    }
+    if (requireVerifiedUser && !Number.isInteger(user.verifiedAt)) {
+      throw emailNotVerifiedError();
+    }
+    return {
+      session: { userId: session.userId, tokenHash: session.tokenHash, expiresAt: session.expiresAt },
+      user,
+    };
+  }
   const session = await repo.findSession({ tokenHash, now });
   if (!session || !isValidEpochMs(session.expiresAt) || typeof session.userId !== 'string') {
     throw unauthorizedError();

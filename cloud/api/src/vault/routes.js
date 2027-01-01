@@ -122,6 +122,20 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
     }),
   );
 
+  router.get(
+    '/bootstrap',
+    session,
+    verified,
+    asyncRoute(async (req, res) => {
+      const data = await service.getBootstrap({
+        userId: req.auth.user.id,
+        sessionKey: sessionKeyOf(req),
+        capabilities: [...CLOUD_PARITY_CAPABILITIES],
+      });
+      res.json(data);
+    }),
+  );
+
   // Register parity routes BEFORE /notes/:id so static paths like
   // /notes/count, /notes/table, /notes/suggest, /notes/broken-links win.
   registerParityVaultRoutes(router, { service, session, verified, origin, eventBus });

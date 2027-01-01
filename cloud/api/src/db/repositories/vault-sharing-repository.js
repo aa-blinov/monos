@@ -149,12 +149,16 @@ export function createVaultSharingRepository(db) {
     deleteFolderShare: (args) => folderShareStore.delete(args),
     async listFolderSharesCoveringPath({ ownerVaultId, notePath }) {
       const p = String(notePath || '');
+      if (!p) return [];
       const rows = await db
         .select()
         .from(folderShares)
-        .where(eq(folderShares.ownerVaultId, ownerVaultId))
+        .where(and(
+          eq(folderShares.ownerVaultId, ownerVaultId),
+          sql`left(${p}, length(${folderShares.folderPath}) + 1) = (${folderShares.folderPath} || '/')`,
+        ))
         .orderBy(desc(folderShares.createdAt));
-      return rows.filter((r) => p.startsWith(`${r.folderPath}/`)).map((r) => mapUserShare(r, 'folderPath'));
+      return rows.map((r) => mapUserShare(r, 'folderPath'));
     },
 
     // Shared Individual Notes Between Users

@@ -31,7 +31,7 @@ import { get } from 'svelte/store';
   import { displayFolderName, isSupportedLocale, localizedText, locale } from './lib/strings.js';
   import { activeTheme, boardBrowseFolders, boardGroupByColor, boardGroupByFolder, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
-  import { boardFolder, boardFolderBrowseMode, boardFolderSwitching, boardTree, homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, invalidateBoardFolderCache, loadBoardTree, loadHomeRecentNotes, loadHomeTags, noteKey, openBoardFolderAtomic, warmVisibleBoardFolders } from './lib/dashboard.js';
+  import { boardFolder, boardFolderBrowseMode, boardFolderSwitching, boardTree, homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, invalidateBoardFolderCache, loadBoardTree, loadHomeRecentNotes, loadHomeTags, noteKey, openBoardFolderAtomic, seedBoardTree, seedHomeTags, warmVisibleBoardFolders } from './lib/dashboard.js';
   import { boardFoldersAt, hasAnyFolders, normalizeBoardFolder, parentBoardFolder } from './lib/board-groups.js';
   import { createIsPhoneStore } from './lib/viewport.js';
   import { invalidateViewCache } from './lib/cloud/view-cache.js';
@@ -43,19 +43,21 @@ import { pickAndImport } from './lib/backup.js';
   import { commandPaletteOpen, commandPaletteMode, openCommandPalette, closeCommandPalette } from './lib/command-palette.js';
   import { hasAltMod, hasPrimaryMod, matchesCodeOrKey } from './lib/keyboard-shortcuts.js';
   import { urlSearchQuery, searchUrlReady, restoredInitialUrlSearch, searchParamFromUrl, syncSearchUrl } from './lib/search-query.js';
-  import { loadShellSettings } from './lib/shell-settings.js';
+  import { loadShellSettings, parseShellSettings } from './lib/shell-settings.js';
   import { runSearch, loadMoreSearch, clearSearchResults } from './lib/search-results.js';
   import { createNoteRequest, renameItemRequest } from './lib/sidebar-api.js';
   import { isoDate } from './lib/date-format.js';
   import { buildStarterNotes } from './lib/starter-notes.js';
   import { getVaultRuntime } from './lib/vault/runtime.js';
   import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
-  import { loadTemplateSettings } from './lib/template-settings.js';
+  import { loadTemplateSettings, seedTemplateSettings } from './lib/template-settings.js';
+  import { seedSavedSearches } from './lib/saved-searches.js';
+  import { loadCloudBootstrap } from './lib/cloud/bootstrap.js';
   import { dismissTrashedNotice, trashedNotice, undoTrash, UNDO_TRASH_MS } from './lib/trash-undo.js';
   import FirstRunWelcome from './components/FirstRunWelcome.svelte';
   import NotFound from './components/NotFound.svelte';
   import { listenForCloudEvents } from './lib/notes-events.js';
-  import { refreshCloudNotifications } from './lib/cloud/notifications.js';
+  import { refreshCloudNotifications, seedCloudUnreadCount } from './lib/cloud/notifications.js';
   import NoteTabBar from './components/NoteTabBar.svelte';
   import { applyUserCss, userCss } from './lib/user-css.js';
   import { closeTab, openTab, openTabs, renameTab, updateTabTitle } from './lib/open-tabs.js';
@@ -671,9 +673,28 @@ import { pickAndImport } from './lib/backup.js';
     // remembered view is still the board.
     if (routePath.startsWith('/notes/')) $noteView = 'list';
     // The note list is the one load every vault supports; the runtime adapter owns the request.
-    void loadHomeRecentNotes();
-    if (caps.tags && routePath === '/') void loadHomeTags();
-    void refreshCloudNotifications();
+    if (vault.mode === 'cloud' && (caps.tree || caps.tags || caps.settings || caps.templates)) {
+      void loadCloudBootstrap().then((boot) => {
+        if (boot) {
+          seedBoardTree(boot.tree);
+          if (caps.tags) seedHomeTags(boot.tags);
+          if (caps.templates && boot.templates) seedTemplateSettings(boot.templates);
+          if (boot.savedSearches) seedSavedSearches(boot.savedSearches);
+          seedCloudUnreadCount(boot.unreadNotifications);
+          if (caps.settings) applyParsedShellSettings(parseShellSettings(boot.preferences, themes));
+        } else {
+          if (caps.tags && routePath === '/') void loadHomeTags();
+          void refreshCloudNotifications();
+          if (caps.settings) void applyShellSettings();
+          if (caps.templates) void loadTemplateSettings();
+        }
+        void loadHomeRecentNotes();
+      });
+    } else {
+      void loadHomeRecentNotes();
+      if (caps.tags && routePath === '/') void loadHomeTags();
+      void refreshCloudNotifications();
+    }
     stopNoteChanges = listenForCloudEvents({
       selfClientId: getCloudClientId(),
       focusThrottleMs: 10000,
@@ -743,8 +764,10 @@ import { pickAndImport } from './lib/backup.js';
       applyUserCss(css);
     });
     stopDesktopMenuCommands = desktopCloudBridge ? (desktopCloudBridge.onMenuCommand?.(runMenuCommand) || (() => {})) : (() => {});
-    if (caps.settings) void applyShellSettings();
-    if (caps.templates) void loadTemplateSettings();
+    if (vault.mode !== 'cloud') {
+      if (caps.settings) void applyShellSettings();
+      if (caps.templates) void loadTemplateSettings();
+    }
     if (caps.search) restoreSearchFromUrl();
     searchUrlReady.set(true);
     const handlePopState = () => {
@@ -792,8 +815,7 @@ import { pickAndImport } from './lib/backup.js';
     return vault.adapter.cloudPut('/api/cloud/preferences', payload, { keepalive: true });
   }
 
-  async function applyShellSettings() {
-    const settings = await loadShellSettings(themes);
+  function applyParsedShellSettings(settings) {
     if (settings) startPreferenceSync(settings.all, sendPreferences);
     if (settings?.theme) $activeTheme = settings.theme;
     if (settings?.themeMode) $themeMode = settings.themeMode;
@@ -807,6 +829,10 @@ import { pickAndImport } from './lib/backup.js';
       } catch { /* ignore */ }
     }
     applyTheme($activeTheme, isDarkMode);
+  }
+
+  async function applyShellSettings() {
+    applyParsedShellSettings(await loadShellSettings(themes));
   }
 
   function clearSearch() {

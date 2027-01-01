@@ -79,7 +79,31 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
   return {
     // --- Tasks, To-Do & Web Push ---
     async getTasks({ userId, sessionKey = '' }) {
-      const all = await loadAllReadableNotes(await ensureVaultId(userId), sessionKey);
+      const vaultId = await ensureVaultId(userId);
+      let all;
+      if (hasIndex && typeof repo.listTaskCandidateNotes === 'function') {
+        await ensureVaultIndexed(vaultId);
+        const candidates = await repo.listTaskCandidateNotes({ vaultId });
+        const activeLocks = sessionKey && typeof repo.listActiveLockSessionsForVault === 'function'
+          ? (await repo.listActiveLockSessionsForVault({ sessionKey, vaultId })) || []
+          : [];
+        const seenIds = new Set(candidates.map((c) => c.id));
+        const unlockedExtra = [];
+        for (const entry of activeLocks) {
+          if (seenIds.has(entry.noteId)) continue;
+          const rec = await repo.findNote({ vaultId, noteId: entry.noteId });
+          if (rec) {
+            seenIds.add(rec.id);
+            unlockedExtra.push(rec);
+          }
+        }
+        all = await Promise.all([...candidates, ...unlockedExtra].map(async (record) => {
+          const r = await readReadableContent(vaultId, record, sessionKey);
+          return { ...record, raw: r.raw, content: r.content, locked: r.locked, unlocked: r.unlocked, lockSession: r.lockSession };
+        }));
+      } else {
+        all = await loadAllReadableNotes(vaultId, sessionKey);
+      }
       const nowDate = new Date(readNow());
       const items = [];
       const counts = { overdue: 0, today: 0, upcoming: 0, openChecklists: 0, completed: 0 };
@@ -203,15 +227,24 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       for (const v of (await repo.listAllVaults()) || []) {
         if (typeof authRepo?.isUserDisabled === 'function' && await authRepo.isUserDisabled(v.userId)) continue;
         await ensureVaultIndexed(v.id);
-        const list = hasIndex ? ((await repo.listIndexedNotes({ vaultId: v.id })) || []) : [];
-        const prefs = (await repo.getPreferences?.({ vaultId: v.id })) || {};
+        let list;
+        const fastDue = hasIndex && typeof repo.listDueNotesForReminders === 'function';
+        if (fastDue) {
+          list = (await repo.listDueNotesForReminders({ vaultId: v.id })) || [];
+        } else {
+          list = hasIndex ? ((await repo.listIndexedNotes({ vaultId: v.id })) || []) : [];
+        }
+        if (list.length === 0) continue;
+        const [prefs, subs] = await Promise.all([
+          Promise.resolve(repo.getPreferences?.({ vaultId: v.id })).then((p) => p || {}),
+          Promise.resolve(repo.listPushSubscriptionsForUser?.(v.userId)).then((s) => s || []),
+        ]);
         const tz = typeof prefs.timeZone === 'string' && prefs.timeZone ? prefs.timeZone : 'UTC';
-        const subs = (await repo.listPushSubscriptionsForUser?.(v.userId)) || [];
         for (const n of list) {
-          if (n.locked || n.todoCompleted || !n.due) continue;
+          if (!fastDue && (n.locked || n.todoCompleted || !n.due)) continue;
           const triggerAt = zonedToUtcMs(n.due, tz);
           if (!Number.isFinite(triggerAt) || triggerAt > nowMs || nowMs - triggerAt > 30 * 24 * 60 * 60 * 1000) continue;
-          if (await repo.hasSentReminder?.({ vaultId: v.id, noteId: n.id, dueValue: n.due })) continue;
+          if (!fastDue && await repo.hasSentReminder?.({ vaultId: v.id, noteId: n.id, dueValue: n.due })) continue;
           await repo.markReminderSent?.({ vaultId: v.id, noteId: n.id, dueValue: n.due, now: nowMs });
           publishChange(v.userId, { kind: 'due_reminder', noteId: n.id, path: displayPathOf(n.path), title: n.title, due: n.due });
           notified += 1;

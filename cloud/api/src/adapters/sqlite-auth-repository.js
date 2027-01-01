@@ -177,6 +177,23 @@ export function createSqliteAuthRepository(handle) {
     'INSERT OR REPLACE INTO sessions (id, token_hash, user_id, expires_at, created_at, last_seen_at, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   const stmtFindSession = db.prepare('SELECT * FROM sessions WHERE token_hash = ?');
+  const stmtFindActiveSessionWithUser = db.prepare(`
+    SELECT
+      s.user_id AS session_user_id,
+      s.token_hash AS session_token_hash,
+      s.expires_at AS session_expires_at,
+      s.last_seen_at AS session_last_seen_at,
+      u.id AS user_id,
+      u.email AS user_email,
+      u.password_hash AS user_password_hash,
+      u.role AS user_role,
+      u.verified_at AS user_verified_at,
+      u.disabled_at AS user_disabled_at
+    FROM sessions s
+    INNER JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ? AND s.expires_at > ?
+    LIMIT 1
+  `);
   const stmtListUserSessions = db.prepare('SELECT * FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY COALESCE(last_seen_at, created_at, 0) DESC');
   const stmtFindSessionById = db.prepare('SELECT * FROM sessions WHERE user_id = ? AND id = ?');
   const stmtRevokeSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
@@ -494,6 +511,31 @@ export function createSqliteAuthRepository(handle) {
       const expiresAt = validStoredExpiry(record);
       if (!record || expiresAt === null || expiresAt <= now) return null;
       return record;
+    },
+
+    findActiveSessionWithUser({ tokenHash, now }) {
+      assertEpoch(now, 'now');
+      const row = stmtFindActiveSessionWithUser.get(tokenHash, now);
+      if (!row) return null;
+      const session = {
+        userId: row.session_user_id,
+        tokenHash: row.session_token_hash,
+        expiresAt: row.session_expires_at,
+        lastSeenAt: row.session_last_seen_at ?? null,
+      };
+      const expiresAt = validStoredExpiry(session);
+      if (expiresAt === null || expiresAt <= now) return null;
+      return {
+        session,
+        user: {
+          id: row.user_id,
+          email: row.user_email,
+          passwordHash: row.user_password_hash,
+          role: row.user_role,
+          verifiedAt: row.user_verified_at === undefined ? null : row.user_verified_at,
+        },
+        disabled: Boolean(row.user_disabled_at !== null && row.user_disabled_at !== undefined),
+      };
     },
 
     revokeSession(tokenHash) {

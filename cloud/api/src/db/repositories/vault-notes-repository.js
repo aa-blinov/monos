@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, like, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, notInArray, or, sql } from 'drizzle-orm';
 import { CloudError } from '../../errors.js';
 import {
   attachments,
@@ -16,7 +16,16 @@ import {
   trashedNotes,
   vaults,
 } from '../schema.js';
-import { assertNow, mapAttachment, mapNote, mapTrashedNote } from './helpers.js';
+import { assertNow, escapeLike, mapAttachment, mapNote, mapTrashedNote } from './helpers.js';
+
+function mapNoteWithExtras(row) {
+  if (!row) return null;
+  return {
+    ...mapNote(row),
+    color: row.color ?? null,
+    lastOpened: row.lastOpened === null || row.lastOpened === undefined ? null : Number(row.lastOpened),
+  };
+}
 
 const MAX_NOTE_VERSIONS = 200;
 
@@ -113,9 +122,11 @@ export function createVaultNotesRepository(db) {
 
   return {
     async ensureVault({ userId, vaultId }) {
+      const [existing] = await db.select().from(vaults).where(eq(vaults.userId, userId)).limit(1);
+      if (existing) return { id: existing.id, userId: existing.userId };
       return db.transaction(async (tx) => {
-        const [existing] = await tx.select().from(vaults).where(eq(vaults.userId, userId)).limit(1);
-        if (existing) return { id: existing.id, userId: existing.userId };
+        const [racedExisting] = await tx.select().from(vaults).where(eq(vaults.userId, userId)).limit(1);
+        if (racedExisting) return { id: racedExisting.id, userId: racedExisting.userId };
         const [idTaken] = await tx.select().from(vaults).where(eq(vaults.id, vaultId)).limit(1);
         if (idTaken) throw new CloudError(409, 'vault_id_conflict', 'Vault id already belongs to another user');
         const [inserted] = await tx
@@ -130,6 +141,11 @@ export function createVaultNotesRepository(db) {
       });
     },
 
+    async countNotes({ vaultId }) {
+      const [row] = await db.select({ cnt: sql`count(*)::int` }).from(notes).where(eq(notes.vaultId, vaultId));
+      return Number(row?.cnt ?? 0);
+    },
+
     async listNotes({ vaultId, limit, offset }) {
       const [rows, [countRow]] = await Promise.all([
         db
@@ -141,12 +157,12 @@ export function createVaultNotesRepository(db) {
           .offset(offset),
         db.select({ cnt: sql`count(*)::int` }).from(notes).where(eq(notes.vaultId, vaultId)),
       ]);
-      return { notes: rows.map(mapNote), total: Number(countRow?.cnt ?? 0) };
+      return { notes: rows.map(mapNoteWithExtras), total: Number(countRow?.cnt ?? 0) };
     },
 
     async listAllNotes({ vaultId }) {
       const rows = await db.select().from(notes).where(eq(notes.vaultId, vaultId));
-      return rows.map(mapNote);
+      return rows.map(mapNoteWithExtras);
     },
 
     async findNote({ vaultId, noteId }) {
@@ -155,7 +171,7 @@ export function createVaultNotesRepository(db) {
         .from(notes)
         .where(and(eq(notes.vaultId, vaultId), eq(notes.id, noteId)))
         .limit(1);
-      return mapNote(row);
+      return mapNoteWithExtras(row);
     },
 
     async findNoteByPath({ vaultId, path }) {
@@ -164,7 +180,7 @@ export function createVaultNotesRepository(db) {
         .from(notes)
         .where(and(eq(notes.vaultId, vaultId), eq(notes.path, path)))
         .limit(1);
-      return mapNote(row);
+      return mapNoteWithExtras(row);
     },
 
     async insertNote({ vaultId, noteId, path, currentVersion, now, summary = 'created' }) {
@@ -455,62 +471,66 @@ export function createVaultNotesRepository(db) {
       assertNow(now);
       const prefix = `${oldPath}/`;
       const newPrefix = `${newPath}/`;
+      const likePrefix = `${escapeLike(prefix)}%`;
+      const likeNewPrefix = `${escapeLike(newPrefix)}%`;
       return db.transaction(async (tx) => {
-        const allNotes = await tx.select().from(notes).where(eq(notes.vaultId, vaultId));
-        const byPath = new Map(allNotes.map((n) => [n.path, n]));
+        const [affectedNotes, destNotes] = await Promise.all([
+          tx.select({ id: notes.id, path: notes.path }).from(notes)
+            .where(and(eq(notes.vaultId, vaultId), sql`${notes.path} LIKE ${likePrefix} ESCAPE '\\'`)),
+          tx.select({ id: notes.id, path: notes.path }).from(notes)
+            .where(and(eq(notes.vaultId, vaultId), sql`${notes.path} LIKE ${likeNewPrefix} ESCAPE '\\'`)),
+        ]);
+        const destByPath = new Map(destNotes.map((n) => [n.path, n.id]));
         const renames = [];
-        for (const note of allNotes) {
-          if (note.path.startsWith(prefix)) {
-            const target = `${newPrefix}${note.path.slice(prefix.length)}`;
-            const conflict = byPath.get(target);
-            if (conflict && conflict.id !== note.id) {
-              throw new CloudError(409, 'note_exists', 'A note already exists at the destination path');
-            }
-            renames.push({ id: note.id, oldPath: note.path, newPath: target });
+        for (const note of affectedNotes) {
+          const target = `${newPrefix}${note.path.slice(prefix.length)}`;
+          const conflictId = destByPath.get(target);
+          if (conflictId && conflictId !== note.id) {
+            throw new CloudError(409, 'note_exists', 'A note already exists at the destination path');
           }
+          renames.push({ id: note.id, oldPath: note.path, newPath: target });
         }
-        for (const r of renames) {
-          await tx
-            .update(notes)
-            .set({ path: `__renaming__/${r.id}`, updatedAt: now })
-            .where(and(eq(notes.vaultId, vaultId), eq(notes.id, r.id)));
-        }
-        for (const r of renames) {
-          await tx
-            .update(notes)
-            .set({ path: r.newPath, updatedAt: now })
-            .where(and(eq(notes.vaultId, vaultId), eq(notes.id, r.id)));
-          await tx
-            .update(noteIndex)
-            .set({ path: r.newPath })
-            .where(and(eq(noteIndex.vaultId, vaultId), eq(noteIndex.noteId, r.id)));
-        }
-
-        const existingFolders = (await tx.select({ path: folders.path }).from(folders).where(eq(folders.vaultId, vaultId))).map((f) => f.path);
-        const nextFolders = new Set();
-        for (const f of existingFolders) {
-          if (f === oldPath) nextFolders.add(newPath);
-          else if (f.startsWith(prefix)) nextFolders.add(`${newPrefix}${f.slice(prefix.length)}`);
-          else nextFolders.add(f);
-        }
-        nextFolders.add(newPath);
-        await tx.delete(folders).where(eq(folders.vaultId, vaultId));
-        await tx.insert(folders).values([...nextFolders].map((p) => ({ vaultId, path: p }))).onConflictDoNothing();
-
-        const configs = await tx.select().from(folderConfigs).where(eq(folderConfigs.vaultId, vaultId));
-        for (const cfg of configs) {
-          if (cfg.path === oldPath || cfg.path.startsWith(prefix)) {
-            await tx.delete(folderConfigs).where(and(eq(folderConfigs.vaultId, vaultId), eq(folderConfigs.path, cfg.path)));
-          }
-        }
-        for (const cfg of configs) {
-          if (cfg.path === oldPath) {
+        if (renames.length > 0) {
+          for (const r of renames) {
             await tx
-              .insert(folderConfigs)
-              .values({ vaultId, path: newPath, icon: cfg.icon ?? null, color: cfg.color ?? null })
-              .onConflictDoUpdate({ target: [folderConfigs.vaultId, folderConfigs.path], set: { icon: cfg.icon ?? null, color: cfg.color ?? null } });
-          } else if (cfg.path.startsWith(prefix)) {
-            const targetCfg = `${newPrefix}${cfg.path.slice(prefix.length)}`;
+              .update(notes)
+              .set({ path: `__renaming__/${r.id}`, updatedAt: now })
+              .where(and(eq(notes.vaultId, vaultId), eq(notes.id, r.id)));
+          }
+          for (const r of renames) {
+            await tx
+              .update(notes)
+              .set({ path: r.newPath, updatedAt: now })
+              .where(and(eq(notes.vaultId, vaultId), eq(notes.id, r.id)));
+            await tx
+              .update(noteIndex)
+              .set({ path: r.newPath })
+              .where(and(eq(noteIndex.vaultId, vaultId), eq(noteIndex.noteId, r.id)));
+          }
+        }
+
+        const matchedFolders = await tx
+          .select({ path: folders.path })
+          .from(folders)
+          .where(and(eq(folders.vaultId, vaultId), or(eq(folders.path, oldPath), sql`${folders.path} LIKE ${likePrefix} ESCAPE '\\'`)));
+        const folderDeletes = matchedFolders.map((f) => f.path);
+        const folderInserts = new Set([newPath]);
+        for (const f of folderDeletes) {
+          folderInserts.add(f === oldPath ? newPath : `${newPrefix}${f.slice(prefix.length)}`);
+        }
+        if (folderDeletes.length > 0) {
+          await tx.delete(folders).where(and(eq(folders.vaultId, vaultId), inArray(folders.path, folderDeletes)));
+        }
+        await tx.insert(folders).values([...folderInserts].map((p) => ({ vaultId, path: p }))).onConflictDoNothing();
+
+        const configs = await tx
+          .select()
+          .from(folderConfigs)
+          .where(and(eq(folderConfigs.vaultId, vaultId), or(eq(folderConfigs.path, oldPath), sql`${folderConfigs.path} LIKE ${likePrefix} ESCAPE '\\'`)));
+        if (configs.length > 0) {
+          await tx.delete(folderConfigs).where(and(eq(folderConfigs.vaultId, vaultId), inArray(folderConfigs.path, configs.map((c) => c.path))));
+          for (const cfg of configs) {
+            const targetCfg = cfg.path === oldPath ? newPath : `${newPrefix}${cfg.path.slice(prefix.length)}`;
             await tx
               .insert(folderConfigs)
               .values({ vaultId, path: targetCfg, icon: cfg.icon ?? null, color: cfg.color ?? null })
@@ -518,34 +538,35 @@ export function createVaultNotesRepository(db) {
           }
         }
 
-        const fShares = await tx.select().from(folderShares).where(eq(folderShares.ownerVaultId, vaultId));
+        const fShares = await tx
+          .select({ id: folderShares.id, folderPath: folderShares.folderPath })
+          .from(folderShares)
+          .where(and(eq(folderShares.ownerVaultId, vaultId), or(eq(folderShares.folderPath, oldPath), sql`${folderShares.folderPath} LIKE ${likePrefix} ESCAPE '\\'`)));
         for (const s of fShares) {
-          if (s.folderPath === oldPath) {
-            await tx.update(folderShares).set({ folderPath: newPath }).where(eq(folderShares.id, s.id));
-          } else if (s.folderPath.startsWith(prefix)) {
-            await tx.update(folderShares).set({ folderPath: `${newPrefix}${s.folderPath.slice(prefix.length)}` }).where(eq(folderShares.id, s.id));
-          }
+          const nextSharePath = s.folderPath === oldPath ? newPath : `${newPrefix}${s.folderPath.slice(prefix.length)}`;
+          await tx.update(folderShares).set({ folderPath: nextSharePath }).where(eq(folderShares.id, s.id));
         }
 
-        const pShares = await tx.select().from(folderPublicShares).where(eq(folderPublicShares.vaultId, vaultId));
+        const pShares = await tx
+          .select({ token: folderPublicShares.token, folderPath: folderPublicShares.folderPath })
+          .from(folderPublicShares)
+          .where(and(eq(folderPublicShares.vaultId, vaultId), or(eq(folderPublicShares.folderPath, oldPath), sql`${folderPublicShares.folderPath} LIKE ${likePrefix} ESCAPE '\\'`)));
         for (const ps of pShares) {
-          if (ps.folderPath === oldPath) {
-            await tx.update(folderPublicShares).set({ folderPath: newPath }).where(eq(folderPublicShares.token, ps.token));
-          } else if (ps.folderPath.startsWith(prefix)) {
-            await tx.update(folderPublicShares).set({ folderPath: `${newPrefix}${ps.folderPath.slice(prefix.length)}` }).where(eq(folderPublicShares.token, ps.token));
-          }
+          const nextSharePath = ps.folderPath === oldPath ? newPath : `${newPrefix}${ps.folderPath.slice(prefix.length)}`;
+          await tx.update(folderPublicShares).set({ folderPath: nextSharePath }).where(eq(folderPublicShares.token, ps.token));
         }
 
-        const allAtts = await tx.select().from(attachments).where(eq(attachments.vaultId, vaultId));
-        for (const att of allAtts) {
-          if (att.path.startsWith(prefix)) {
-            const nextAttPath = `${newPrefix}${att.path.slice(prefix.length)}`;
-            const nextMeta = { ...mapAttachment(att), path: nextAttPath, modified: now };
-            await tx
-              .update(attachments)
-              .set({ path: nextAttPath, updatedAt: now, metaJson: JSON.stringify(nextMeta) })
-              .where(and(eq(attachments.vaultId, vaultId), eq(attachments.id, att.id)));
-          }
+        const affectedAtts = await tx
+          .select()
+          .from(attachments)
+          .where(and(eq(attachments.vaultId, vaultId), sql`${attachments.path} LIKE ${likePrefix} ESCAPE '\\'`));
+        for (const att of affectedAtts) {
+          const nextAttPath = `${newPrefix}${att.path.slice(prefix.length)}`;
+          const nextMeta = { ...mapAttachment(att), path: nextAttPath, modified: now };
+          await tx
+            .update(attachments)
+            .set({ path: nextAttPath, updatedAt: now, metaJson: JSON.stringify(nextMeta) })
+            .where(and(eq(attachments.vaultId, vaultId), eq(attachments.id, att.id)));
         }
         return renames;
       });
@@ -554,43 +575,36 @@ export function createVaultNotesRepository(db) {
     async deleteFolder({ vaultId, path, now }) {
       assertNow(now);
       const prefix = `${path}/`;
+      const likePrefix = `${escapeLike(prefix)}%`;
       return db.transaction(async (tx) => {
         const trashed = [];
-        const allNotes = await tx.select().from(notes).where(eq(notes.vaultId, vaultId));
-        for (const note of allNotes) {
-          if (note.path.startsWith(prefix)) {
-            const t = await trashNoteInsideTx(tx, vaultId, note.id, now);
-            if (t) trashed.push(t);
-          }
+        const matchedNotes = await tx
+          .select({ id: notes.id })
+          .from(notes)
+          .where(and(eq(notes.vaultId, vaultId), sql`${notes.path} LIKE ${likePrefix} ESCAPE '\\'`));
+        for (const note of matchedNotes) {
+          const t = await trashNoteInsideTx(tx, vaultId, note.id, now);
+          if (t) trashed.push(t);
         }
-        const allFolders = await tx.select({ path: folders.path }).from(folders).where(eq(folders.vaultId, vaultId));
-        for (const f of allFolders) {
-          if (f.path === path || f.path.startsWith(prefix)) {
-            await tx.delete(folders).where(and(eq(folders.vaultId, vaultId), eq(folders.path, f.path)));
-          }
-        }
-        const allCfgs = await tx.select({ path: folderConfigs.path }).from(folderConfigs).where(eq(folderConfigs.vaultId, vaultId));
-        for (const cfg of allCfgs) {
-          if (cfg.path === path || cfg.path.startsWith(prefix)) {
-            await tx.delete(folderConfigs).where(and(eq(folderConfigs.vaultId, vaultId), eq(folderConfigs.path, cfg.path)));
-          }
-        }
+        await tx
+          .delete(folders)
+          .where(and(eq(folders.vaultId, vaultId), or(eq(folders.path, path), sql`${folders.path} LIKE ${likePrefix} ESCAPE '\\'`)));
+        await tx
+          .delete(folderConfigs)
+          .where(and(eq(folderConfigs.vaultId, vaultId), or(eq(folderConfigs.path, path), sql`${folderConfigs.path} LIKE ${likePrefix} ESCAPE '\\'`)));
         await tx
           .delete(folderShares)
-          .where(and(eq(folderShares.ownerVaultId, vaultId), or(eq(folderShares.folderPath, path), like(folderShares.folderPath, `${prefix}%`))));
+          .where(and(eq(folderShares.ownerVaultId, vaultId), or(eq(folderShares.folderPath, path), sql`${folderShares.folderPath} LIKE ${likePrefix} ESCAPE '\\'`)));
         await tx
           .delete(folderPublicShares)
-          .where(and(eq(folderPublicShares.vaultId, vaultId), or(eq(folderPublicShares.folderPath, path), like(folderPublicShares.folderPath, `${prefix}%`))));
+          .where(and(eq(folderPublicShares.vaultId, vaultId), or(eq(folderPublicShares.folderPath, path), sql`${folderPublicShares.folderPath} LIKE ${likePrefix} ESCAPE '\\'`)));
 
-        const movedAtts = [];
-        const allAtts = await tx.select().from(attachments).where(eq(attachments.vaultId, vaultId));
-        for (const att of allAtts) {
-          if (att.path.startsWith(prefix)) {
-            await tx.delete(attachments).where(and(eq(attachments.vaultId, vaultId), eq(attachments.id, att.id)));
-            movedAtts.push({ ...mapAttachment(att), deletedAt: now });
-          }
-        }
-        if (movedAtts.length > 0) {
+        const removedAtts = await tx
+          .delete(attachments)
+          .where(and(eq(attachments.vaultId, vaultId), sql`${attachments.path} LIKE ${likePrefix} ESCAPE '\\'`))
+          .returning();
+        if (removedAtts.length > 0) {
+          const movedAtts = removedAtts.map((att) => ({ ...mapAttachment(att), deletedAt: now }));
           await tx.insert(attachmentTrash).values({
             vaultId,
             batchId: `folder-${now}-${Math.random().toString(36).slice(2, 8)}`,

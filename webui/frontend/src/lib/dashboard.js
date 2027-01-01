@@ -39,9 +39,12 @@ export const homeRecentTotal = writable(null);
 export const homeTags = writable([]);
 
 const FOLDER_CACHE_FRESH_MS = 10_000;
+const TAGS_CACHE_FRESH_MS = 15_000;
 const folderPageCache = new Map();
 const folderPrefetchInFlight = new Map();
 let tagsRequestId = 0;
+let tagsInFlight = null;
+let tagsLoadedAt = 0;
 let boardTreeRequestId = 0;
 let folderNavSeq = 0;
 
@@ -217,6 +220,18 @@ export function isBoardFolderBrowseActive() {
     && (Boolean(normalizeBoardFolder(get(boardFolder))) || hasAnyFolders(get(boardTree)));
 }
 
+export function seedBoardTree(tree) {
+  if (!tree || typeof tree !== 'object') return;
+  boardTree.set(tree);
+  boardTreeLoaded.set(true);
+}
+
+export function seedHomeTags(tags) {
+  if (!Array.isArray(tags)) return;
+  homeTags.set(tags);
+  tagsLoadedAt = Date.now();
+}
+
 export async function loadBoardTree() {
   if (!hasCapability('tree.read')) {
     boardTree.set(null);
@@ -238,22 +253,31 @@ export async function loadBoardTree() {
 }
 
 /** Every tag with its count, busiest first: the strip shows the top few and the list behind "more" all of them. Failing to load them keeps the prior list instead of wiping the strip. */
-export async function loadHomeTags() {
+export async function loadHomeTags({ force = false } = {}) {
   if (!hasCapability('tags.list')) {
     homeTags.set([]);
     return;
   }
+  if (!force && tagsInFlight) return tagsInFlight;
+  if (!force && tagsLoadedAt > 0 && Date.now() - tagsLoadedAt < TAGS_CACHE_FRESH_MS) return;
   const reqId = ++tagsRequestId;
-  try {
-    const runtime = getVaultRuntime();
-    if (runtime.mode !== 'cloud') return;
-    const stats = await runtime.adapter.cloudGet('/api/cloud/tags/stats');
-    if (reqId !== tagsRequestId) return;
-    const list = Array.isArray(stats) ? stats : stats?.tags;
-    homeTags.set(Array.isArray(list) ? list : []);
-  } catch {
-    // keep existing tags on transient error
-  }
+  const flight = (async () => {
+    try {
+      const runtime = getVaultRuntime();
+      if (runtime.mode !== 'cloud') return;
+      const stats = await runtime.adapter.cloudGet('/api/cloud/tags/stats');
+      if (reqId !== tagsRequestId) return;
+      const list = Array.isArray(stats) ? stats : stats?.tags;
+      homeTags.set(Array.isArray(list) ? list : []);
+      tagsLoadedAt = Date.now();
+    } catch {
+      // keep existing tags on transient error
+    } finally {
+      if (tagsInFlight === flight) tagsInFlight = null;
+    }
+  })();
+  tagsInFlight = flight;
+  return flight;
 }
 
 // A new order or tag chosen while a page is still loading is not dropped: it loads once that page is done.

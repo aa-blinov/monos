@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
 import { attachments, attachmentTrash, notes, noteVersions, trashedNotes } from '../schema.js';
 import { assertNow, mapAttachment, safeJsonParse } from './helpers.js';
 
@@ -76,18 +76,14 @@ export function createVaultAttachmentsRepository(db) {
 
     async trashAttachments({ vaultId, paths, batchId, now }) {
       assertNow(now);
+      if (!Array.isArray(paths) || paths.length === 0) return [];
+      const uniquePaths = [...new Set(paths)];
       return db.transaction(async (tx) => {
-        const moved = [];
-        for (const p of paths) {
-          const [row] = await tx
-            .select()
-            .from(attachments)
-            .where(and(eq(attachments.vaultId, vaultId), eq(attachments.path, p)))
-            .limit(1);
-          if (!row) continue;
-          await tx.delete(attachments).where(and(eq(attachments.vaultId, vaultId), eq(attachments.id, row.id)));
-          moved.push({ ...mapAttachment(row), deletedAt: now });
-        }
+        const removedRows = await tx
+          .delete(attachments)
+          .where(and(eq(attachments.vaultId, vaultId), inArray(attachments.path, uniquePaths)))
+          .returning();
+        const moved = removedRows.map((row) => ({ ...mapAttachment(row), deletedAt: now }));
         if (moved.length > 0) {
           await tx
             .insert(attachmentTrash)

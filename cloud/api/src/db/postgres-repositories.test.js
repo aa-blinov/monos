@@ -172,4 +172,113 @@ test('drizzle postgres repositories enforce constraints, CAS, Cyrillic pg_trgm s
   assert.equal(pruned.removedOAuthClients, 2); // pg-cli (token pruned) + pg-stale-cli (unreferenced)
   assert.equal(await authRepo.findOAuthClient('pg-stale-cli'), null);
   assert.ok(await authRepo.findOAuthClient('pg-active-cli'));
+
+  // Consolidated session+user lookup, touchSession minIntervalMs, and countNotes.
+  await authRepo.createSession({ userId: owner.id, tokenHash: 'sess-join', expiresAt: now + 86_400_000, createdAt: now, lastSeenAt: now, userAgent: 'JoinTest' });
+  const joined = await authRepo.findActiveSessionWithUser({ tokenHash: 'sess-join', now });
+  assert.equal(joined.user.id, owner.id);
+  assert.equal(joined.disabled, false);
+  assert.equal(joined.session.tokenHash, 'sess-join');
+  assert.equal(await authRepo.findActiveSessionWithUser({ tokenHash: 'sess-join', now: now + 90_000_000 }), null);
+  await authRepo.touchSession({ tokenHash: 'sess-join', now: now + 1000, minIntervalMs: 300_000 });
+  assert.equal((await authRepo.getSessionMeta('sess-join')).lastSeenAt, now);
+  await authRepo.touchSession({ tokenHash: 'sess-join', now: now + 400_000, minIntervalMs: 300_000 });
+  assert.equal((await authRepo.getSessionMeta('sess-join')).lastSeenAt, now + 400_000);
+
+  // SQL-pushed queryIndexedNotes, task candidates, due reminders, tag stats, properties check, and KV batch.
+  const rootNoteId = randomUUID();
+  const rootIns = await vaultRepo.insertNote({ vaultId: v1.id, noteId: rootNoteId, path: 'Root.md', currentVersion: 'rv-1', now: now + 50 });
+  const taskNoteId = randomUUID();
+  const taskIns = await vaultRepo.insertNote({ vaultId: v1.id, noteId: taskNoteId, path: 'Projects/Tasks.md', currentVersion: 'tv-1', now: now + 60 });
+  await vaultRepo.upsertNoteIndex({
+    vaultId: v1.id,
+    entry: extractNoteIndexEntry(rootIns.note, '---\ntitle: Альфа\ntags: [работа, идеи]\nstatus: active\n---\n\nТекст корня.\n'),
+  });
+  await vaultRepo.upsertNoteIndex({
+    vaultId: v1.id,
+    entry: extractNoteIndexEntry(taskIns.note, '---\ntitle: Бета\ntags: [работа]\ndue: 2026-10-01\ntodo: true\n---\n\n- [ ] Сделать индекс\n'),
+  });
+  await vaultRepo.upsertNoteIndex({
+    vaultId: v1.id,
+    entry: extractNoteIndexEntry(restored.note, '---\ntitle: Квартальный план\ntags: [работа]\n---\n\nПодготовить архитектуру репликации.\n'),
+  });
+
+  assert.equal(await vaultRepo.countNotes({ vaultId: v1.id }), 3);
+  const directRoot = await vaultRepo.queryIndexedNotes({ vaultId: v1.id, folder: '', direct: true, sort: 'recent', limit: 10, offset: 0 });
+  assert.deepEqual(directRoot.notes.map((n) => n.id), [rootNoteId]);
+  assert.equal(directRoot.total, 1);
+
+  const directProj = await vaultRepo.queryIndexedNotes({ vaultId: v1.id, folder: 'Projects', direct: true, tag: 'РАБОТА', sort: 'title', limit: 10, offset: 0 });
+  assert.equal(directProj.total, 2);
+  assert.deepEqual(directProj.notes.map((n) => n.id), [taskNoteId, noteId]);
+
+  const beyondEnd = await vaultRepo.queryIndexedNotes({ vaultId: v1.id, folder: 'Projects', direct: true, sort: 'recent', limit: 10, offset: 50 });
+  assert.equal(beyondEnd.notes.length, 0);
+  assert.equal(beyondEnd.total, 2);
+
+  const listedMeta = await vaultRepo.listIndexedNotes({ vaultId: v1.id });
+  assert.equal(listedMeta.length, 3);
+  assert.equal('bodyText' in listedMeta[0], false);
+
+  const taskCands = await vaultRepo.listTaskCandidateNotes({ vaultId: v1.id });
+  assert.deepEqual(taskCands.map((n) => n.id), [taskNoteId]);
+
+  const duePending = await vaultRepo.listDueNotesForReminders({ vaultId: v1.id });
+  assert.deepEqual(duePending.map((n) => n.id), [taskNoteId]);
+  await vaultRepo.markReminderSent({ vaultId: v1.id, noteId: taskNoteId, dueValue: '2026-10-01', now: now + 70 });
+  assert.equal((await vaultRepo.listDueNotesForReminders({ vaultId: v1.id })).length, 0);
+
+  const tagStats = await vaultRepo.getTagStatsAggregated({ vaultId: v1.id });
+  assert.deepEqual(tagStats, [{ tag: 'работа', count: 3 }, { tag: 'идеи', count: 1 }]);
+  assert.equal(await vaultRepo.hasAnyCustomProperties({ vaultId: v1.id }), true);
+
+  await vaultRepo.setPreferences({ vaultId: v1.id, data: { theme: 'washi' } });
+  await vaultRepo.setSavedSearches({ vaultId: v1.id, data: [{ id: 's1', name: 'Work', query: 'tag:работа' }] });
+  const kvBatch = await vaultRepo.getVaultKvBatch({ vaultId: v1.id, keys: ['preferences', 'templates', 'savedSearches'] });
+  assert.equal(kvBatch.preferences.theme, 'washi');
+  assert.equal(kvBatch.savedSearches.length, 1);
+
+  // Batch attachment trash & SQL-filtered folder share cover.
+  await vaultRepo.insertAttachment({
+    vaultId: v1.id,
+    attachment: { id: randomUUID(), path: '_attachments/a.png', name: 'a.png', blobId: 'b1', size: 10, mime: 'image/png', modified: now },
+  });
+  await vaultRepo.insertAttachment({
+    vaultId: v1.id,
+    attachment: { id: randomUUID(), path: '_attachments/b.png', name: 'b.png', blobId: 'b2', size: 20, mime: 'image/png', modified: now },
+  });
+  const trashedAtts = await vaultRepo.trashAttachments({ vaultId: v1.id, paths: ['_attachments/a.png', '_attachments/b.png'], batchId: 'batch-1', now: now + 80 });
+  assert.equal(trashedAtts.length, 2);
+  assert.equal((await vaultRepo.listAttachments({ vaultId: v1.id })).length, 0);
+
+  // Verify migration 0003 indexes exist and redundant indexes were dropped.
+  const idxRows = (await client.pool.query(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`)).rows;
+  const idxNames = new Set(idxRows.map((r) => r.indexname));
+  assert.equal(idxNames.has('idx_attachments_vault'), false);
+  assert.equal(idxNames.has('idx_folder_public_shares_vault'), false);
+  for (const expectedIdx of [
+    'idx_attachments_vault_blob',
+    'idx_attachments_vault_updated',
+    'idx_folder_public_shares_vault_created',
+    'idx_notes_vault_last_opened',
+    'idx_notes_vault_created',
+    'idx_notes_vault_path_pattern',
+    'idx_note_index_vault_path_pattern',
+    'idx_note_index_vault_category',
+    'idx_note_index_vault_favorite',
+    'idx_note_index_vault_pinned',
+    'idx_note_index_vault_due',
+    'idx_note_index_vault_tasks',
+    'idx_notifications_user_unread',
+    'idx_note_comments_open',
+    'idx_note_comments_parent',
+    'idx_attachment_text_vault_ok',
+    'idx_sessions_expires',
+    'idx_codes_expires',
+    'idx_codes_active_invites',
+    'idx_oauth_codes_expires',
+    'idx_oauth_tokens_refresh_expires',
+  ]) {
+    assert.equal(idxNames.has(expectedIdx), true, `missing index ${expectedIdx}`);
+  }
 });

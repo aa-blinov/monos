@@ -3,7 +3,8 @@
   import { Button, IconButton, Sidebar as KitSidebar, SidebarItem } from '@monos/ui';
   import { announceTrashed, trashedNote } from '../lib/trash-undo.js';
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
-  import { loadSavedSearches, savedSearches } from '../lib/saved-searches.js';
+  import { loadSavedSearches, savedSearches, seedSavedSearches } from '../lib/saved-searches.js';
+  import { loadCloudBootstrap } from '../lib/cloud/bootstrap.js';
   import { loadPropertyTableRequest } from '../lib/editor-api.js';
   import RenameModal from './RenameModal.svelte';
   import IconPickerModal from './IconPickerModal.svelte';
@@ -217,6 +218,15 @@
   let sharedFolders = new Set();
   let publishedFolders = new Set();
 
+  function applySharesPayload(shares, noteShares, pub) {
+    const outgoing = Array.isArray(shares?.outgoing) ? shares.outgoing : [];
+    incomingShares = Array.isArray(shares?.incoming) ? shares.incoming : [];
+    incomingNoteShares = Array.isArray(noteShares?.incoming) ? noteShares.incoming : [];
+    const pubList = Array.isArray(pub?.shares) ? pub.shares : [];
+    sharedFolders = new Set(outgoing.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
+    publishedFolders = new Set(pubList.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
+  }
+
   export async function refreshShares() {
     if (!isCloudSidebar) return;
     try {
@@ -227,15 +237,29 @@
         runtime.adapter.cloudGet('/api/cloud/shares/notes').catch(() => ({ incoming: [], outgoing: [] })),
         runtime.adapter.cloudGet('/api/cloud/shares/public-folders'),
       ]);
-      const outgoing = Array.isArray(shares?.outgoing) ? shares.outgoing : [];
-      incomingShares = Array.isArray(shares?.incoming) ? shares.incoming : [];
-      incomingNoteShares = Array.isArray(noteShares?.incoming) ? noteShares.incoming : [];
-      const pubList = Array.isArray(pub?.shares) ? pub.shares : [];
-      sharedFolders = new Set(outgoing.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
-      publishedFolders = new Set(pubList.map((s) => `notes/${String(s.folderPath || '').replace(/^notes\/?/, '')}`));
+      applySharesPayload(shares, noteShares, pub);
     } catch {
       /* leave existing share badges intact on transient error */
     }
+  }
+
+  function collectPinsFromTree(root) {
+    const pinned = [];
+    const visit = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (!node.is_dir && !node.metadata?.locked && node.metadata?.pinned && node.path) {
+        pinned.push({
+          id: node.id,
+          path: node.path,
+          name: node.metadata?.title || displayNoteName(node.name || ''),
+        });
+      }
+      if (Array.isArray(node.children)) {
+        for (const child of node.children) visit(child);
+      }
+    };
+    visit(root);
+    return pinned;
   }
   // A favourite is a property of the note, not part of the tree: the note's own properties are read when the
   // menu opens, so the item says whether it will add the mark or take it off.
@@ -1227,18 +1251,52 @@
   $: treeSelectedPath = (currentPlace || isDashboard || settingsOpen) ? null : selectedPath;
 
   onMount(() => {
-    const treePromise = loadTree();
-    loadDirectories();
-    if (!isCloudSidebar) loadTags();
-    void loadSavedSearches();
+    let cancelled = false;
     if (isCloudSidebar) {
-      void Promise.allSettled([treePromise, refreshShares()]).then(emitSidebarReady);
+      void loadCloudBootstrap().then((boot) => {
+        if (cancelled) return;
+        if (boot && boot.tree) {
+          const pinMark = pinSyncMark();
+          tree = boot.tree;
+          isLoading = false;
+          setPinnedFromList(collectPinsFromTree(boot.tree), pinMark);
+          if (Array.isArray(boot.directories)) {
+            const normalized = boot.directories
+              .map((d) => String(d ?? '').replace(/^notes\/?/, '').replace(/\/+$/, ''))
+              .filter(Boolean);
+            directoryList = ['', ...Array.from(new Set(normalized))];
+          }
+          if (Array.isArray(boot.tags)) {
+            allTags = boot.tags.map((item) => (typeof item === 'string' ? item : item?.tag)).filter(Boolean);
+          }
+          if (typeof boot.hasProperties === 'boolean') {
+            hasProperties = boot.hasProperties;
+          }
+          if (Array.isArray(boot.savedSearches)) {
+            seedSavedSearches(boot.savedSearches);
+          }
+          if (boot.shares) {
+            applySharesPayload(boot.shares.folders, boot.shares.notes, boot.shares.publicFolders);
+          }
+          emitSidebarReady();
+          return;
+        }
+        const treePromise = loadTree();
+        loadDirectories();
+        void loadSavedSearches();
+        void Promise.allSettled([treePromise, refreshShares()]).then(emitSidebarReady);
+      });
     } else {
+      const treePromise = loadTree();
+      loadDirectories();
+      loadTags();
+      void loadSavedSearches();
       void Promise.resolve(treePromise).finally(emitSidebarReady);
     }
     window.addEventListener('click', closeContextMenu);
     window.addEventListener('dragend', resetDragOver);
     return () => {
+      cancelled = true;
       treeQueue.destroy();
       tagsLoadId += 1;
       propertyPresenceLoadId += 1;

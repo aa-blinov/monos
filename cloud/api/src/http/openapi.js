@@ -305,6 +305,18 @@ export function buildOpenApiDocument({
           responses: { 201: { description: 'Invitation issued' }, 403: errResp('Owner role required') },
         },
       },
+      '/api/cloud/bootstrap': {
+        get: {
+          tags: ['Vault'],
+          summary: 'Fetch consolidated shell bootstrap payload in a single roundtrip',
+          security: [{ sessionCookie: [] }],
+          responses: {
+            200: { description: 'Vault capabilities, preferences, templates, saved searches, tags, tree, directories, unread count, and shares' },
+            401: errResp('Authentication required'),
+            403: errResp('Email not verified'),
+          },
+        },
+      },
       '/api/cloud/vault': {
         get: {
           tags: ['Vault'],

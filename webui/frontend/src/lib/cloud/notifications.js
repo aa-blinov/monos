@@ -53,6 +53,11 @@ export async function markAllCloudNotificationsRead() {
   return data;
 }
 
+export function seedCloudUnreadCount(count) {
+  if (typeof count !== 'number' || !Number.isFinite(count)) return;
+  cloudUnreadCount.set(Math.max(0, count));
+}
+
 export function clearCloudNotifications() {
   refreshSeq += 1;
   cloudNotifications.set([]);

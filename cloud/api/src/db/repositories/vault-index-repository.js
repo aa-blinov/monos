@@ -1,7 +1,65 @@
-import { and, eq, ne, or, sql } from 'drizzle-orm';
-import { attachmentText, noteIndex, notes } from '../schema.js';
+import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { attachmentText, noteIndex, notes, sentReminders } from '../schema.js';
+import { stripNotesPrefix } from '../../vault/path.js';
 import { hydrateNoteFromIndexRow } from '../../vault/indexer.js';
-import { assertNow, escapeLike, mapNote } from './helpers.js';
+import { assertNow, escapeLike, mapNote, safeJsonParse } from './helpers.js';
+
+function hydrateJoinedRow(r) {
+  return hydrateNoteFromIndexRow(
+    {
+      tags_json: r.tagsJson,
+      props_json: r.propsJson,
+      links_json: r.linksJson,
+      attachment_refs_json: r.attachmentRefsJson,
+      locked: r.locked,
+      date: r.date,
+      due: r.due,
+      todo: r.todo,
+      todo_completed: r.todoCompleted,
+      tasks_open: r.tasksOpen,
+      tasks_done: r.tasksDone,
+      source_url: r.sourceUrl,
+      title: r.title,
+      category: r.category,
+      pinned: r.pinned,
+      favorite: r.favorite,
+      excerpt: r.excerpt,
+    },
+    {
+      id: r.id,
+      vaultId: r.vaultId,
+      path: r.path,
+      currentVersion: r.currentVersion,
+      createdAt: Number(r.createdAt),
+      updatedAt: Number(r.updatedAt),
+      color: r.color ?? null,
+      lastOpened: r.lastOpened === null || r.lastOpened === undefined ? null : Number(r.lastOpened),
+    },
+  );
+}
+
+function buildIndexedFilterClauses({ vaultId, folder = '', direct = false, tag = '', favorite = false }) {
+  const clauses = [eq(notes.vaultId, vaultId)];
+  if (favorite) clauses.push(eq(noteIndex.favorite, true));
+  const cleanFolder = stripNotesPrefix(folder).replace(/\/+$/, '');
+  if (direct) {
+    if (!cleanFolder) {
+      clauses.push(sql`${notes.path} NOT LIKE '%/%'`);
+    } else {
+      const escapedPrefix = `${escapeLike(cleanFolder)}/`;
+      clauses.push(sql`${notes.path} LIKE ${`${escapedPrefix}%`} ESCAPE '\\'`);
+      clauses.push(sql`${notes.path} NOT LIKE ${`${escapedPrefix}%/%`} ESCAPE '\\'`);
+    }
+  } else if (cleanFolder) {
+    const escapedPrefix = `${escapeLike(cleanFolder)}/`;
+    clauses.push(sql`${notes.path} LIKE ${`${escapedPrefix}%`} ESCAPE '\\'`);
+  }
+  if (tag) {
+    const needle = String(tag);
+    clauses.push(sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(${noteIndex.tagsJson}::jsonb) AS t(val) WHERE lower(t.val) = lower(${needle}))`);
+  }
+  return clauses;
+}
 
 export function createVaultIndexRepository(db) {
   return {
@@ -105,43 +163,211 @@ export function createVaultIndexRepository(db) {
     },
 
     async listIndexedNotes({ vaultId }) {
-      const [indexRows, noteRows] = await Promise.all([
-        db.select().from(noteIndex).where(eq(noteIndex.vaultId, vaultId)),
-        db.select().from(notes).where(eq(notes.vaultId, vaultId)),
-      ]);
-      const byNoteId = new Map(indexRows.map((r) => [r.noteId, r]));
-      const out = [];
-      for (const n of noteRows) {
-        const idx = byNoteId.get(n.id);
-        if (!idx) continue;
-        out.push(hydrateNoteFromIndexRow(
-          {
-            tags_json: idx.tagsJson,
-            props_json: idx.propsJson,
-            links_json: idx.linksJson,
-            attachment_refs_json: idx.attachmentRefsJson,
-            locked: idx.locked,
-            date: idx.date,
-            due: idx.due,
-            todo: idx.todo,
-            todo_completed: idx.todoCompleted,
-            tasks_open: idx.tasksOpen,
-            tasks_done: idx.tasksDone,
-            source_url: idx.sourceUrl,
-            title: idx.title,
-            category: idx.category,
-            pinned: idx.pinned,
-            favorite: idx.favorite,
-            excerpt: idx.excerpt,
-          },
-          {
-            ...mapNote(n),
-            color: n.color ?? null,
-            lastOpened: n.lastOpened === null || n.lastOpened === undefined ? null : Number(n.lastOpened),
-          },
-        ));
+      const rows = await db
+        .select({
+          id: notes.id,
+          vaultId: notes.vaultId,
+          path: notes.path,
+          currentVersion: notes.currentVersion,
+          createdAt: notes.createdAt,
+          updatedAt: notes.updatedAt,
+          color: notes.color,
+          lastOpened: notes.lastOpened,
+          title: noteIndex.title,
+          category: noteIndex.category,
+          tagsJson: noteIndex.tagsJson,
+          propsJson: noteIndex.propsJson,
+          pinned: noteIndex.pinned,
+          favorite: noteIndex.favorite,
+          locked: noteIndex.locked,
+          date: noteIndex.date,
+          due: noteIndex.due,
+          todo: noteIndex.todo,
+          todoCompleted: noteIndex.todoCompleted,
+          tasksOpen: noteIndex.tasksOpen,
+          tasksDone: noteIndex.tasksDone,
+          sourceUrl: noteIndex.sourceUrl,
+          excerpt: noteIndex.excerpt,
+          linksJson: noteIndex.linksJson,
+          attachmentRefsJson: noteIndex.attachmentRefsJson,
+        })
+        .from(notes)
+        .innerJoin(noteIndex, eq(noteIndex.noteId, notes.id))
+        .where(eq(notes.vaultId, vaultId));
+      return rows.map(hydrateJoinedRow);
+    },
+
+    async queryIndexedNotes({ vaultId, folder = '', direct = false, tag = '', favorite = false, sort = 'recent', limit = 36, offset = 0 }) {
+      const whereClause = and(...buildIndexedFilterClauses({ vaultId, folder, direct, tag, favorite }));
+      const orderBy = sort === 'title' || sort === 'name'
+        ? [asc(sql`lower(${noteIndex.title})`), asc(notes.id)]
+        : sort === 'opened'
+          ? [desc(sql`COALESCE(${notes.lastOpened}, 0)`), desc(notes.updatedAt), asc(notes.id)]
+          : sort === 'created'
+            ? [desc(notes.createdAt), asc(notes.id)]
+            : [desc(notes.updatedAt), asc(notes.id)];
+      const rows = await db
+        .select({
+          id: notes.id,
+          vaultId: notes.vaultId,
+          path: notes.path,
+          currentVersion: notes.currentVersion,
+          createdAt: notes.createdAt,
+          updatedAt: notes.updatedAt,
+          color: notes.color,
+          lastOpened: notes.lastOpened,
+          title: noteIndex.title,
+          category: noteIndex.category,
+          tagsJson: noteIndex.tagsJson,
+          pinned: noteIndex.pinned,
+          favorite: noteIndex.favorite,
+          locked: noteIndex.locked,
+          due: noteIndex.due,
+          todo: noteIndex.todo,
+          todoCompleted: noteIndex.todoCompleted,
+          tasksOpen: noteIndex.tasksOpen,
+          tasksDone: noteIndex.tasksDone,
+          excerpt: noteIndex.excerpt,
+          totalCount: sql`count(*) OVER()::int`,
+        })
+        .from(notes)
+        .innerJoin(noteIndex, eq(noteIndex.noteId, notes.id))
+        .where(whereClause)
+        .orderBy(...orderBy)
+        .limit(limit)
+        .offset(offset);
+      let total = rows.length > 0 ? Number(rows[0].totalCount ?? 0) : 0;
+      if (rows.length === 0 && offset > 0) {
+        const [countRow] = await db
+          .select({ cnt: sql`count(*)::int` })
+          .from(notes)
+          .innerJoin(noteIndex, eq(noteIndex.noteId, notes.id))
+          .where(whereClause);
+        total = Number(countRow?.cnt ?? 0);
       }
-      return out;
+      return {
+        notes: rows.map((r) => hydrateJoinedRow({ ...r, propsJson: '[]', linksJson: '[]', attachmentRefsJson: '[]', date: null, sourceUrl: null })),
+        total,
+      };
+    },
+
+    async listTaskCandidateNotes({ vaultId }) {
+      const rows = await db
+        .select({
+          id: notes.id,
+          vaultId: notes.vaultId,
+          path: notes.path,
+          currentVersion: notes.currentVersion,
+          createdAt: notes.createdAt,
+          updatedAt: notes.updatedAt,
+          color: notes.color,
+          lastOpened: notes.lastOpened,
+        })
+        .from(notes)
+        .innerJoin(noteIndex, eq(noteIndex.noteId, notes.id))
+        .where(and(
+          eq(noteIndex.vaultId, vaultId),
+          eq(noteIndex.locked, false),
+          or(
+            isNotNull(noteIndex.due),
+            eq(noteIndex.todo, true),
+            sql`${noteIndex.tasksOpen} > 0`,
+            sql`${noteIndex.tasksDone} > 0`,
+          ),
+        ));
+      return rows.map((r) => ({
+        ...mapNote(r),
+        color: r.color ?? null,
+        lastOpened: r.lastOpened === null || r.lastOpened === undefined ? null : Number(r.lastOpened),
+      }));
+    },
+
+    async listDueNotesForReminders({ vaultId }) {
+      const rows = await db
+        .select({
+          id: notes.id,
+          path: notes.path,
+          title: noteIndex.title,
+          due: noteIndex.due,
+        })
+        .from(noteIndex)
+        .innerJoin(notes, eq(notes.id, noteIndex.noteId))
+        .leftJoin(
+          sentReminders,
+          and(
+            eq(sentReminders.vaultId, noteIndex.vaultId),
+            eq(sentReminders.noteId, noteIndex.noteId),
+            eq(sentReminders.dueValue, noteIndex.due),
+          ),
+        )
+        .where(and(
+          eq(noteIndex.vaultId, vaultId),
+          eq(noteIndex.locked, false),
+          eq(noteIndex.todoCompleted, false),
+          isNotNull(noteIndex.due),
+          isNull(sentReminders.noteId),
+        ));
+      return rows;
+    },
+
+    async getTagStatsAggregated({ vaultId }) {
+      const result = await db.execute(sql`
+        SELECT t.tag AS tag, count(DISTINCT ni.note_id)::int AS count
+        FROM note_index ni
+        CROSS JOIN LATERAL jsonb_array_elements_text(ni.tags_json::jsonb) AS t(tag)
+        WHERE ni.vault_id = ${vaultId}
+          AND ni.locked = false
+          AND ni.tags_json <> '[]'
+          AND ni.tags_json <> ''
+          AND t.tag <> ''
+        GROUP BY t.tag
+        ORDER BY count DESC, lower(t.tag) ASC, t.tag ASC
+      `);
+      const rows = Array.isArray(result) ? result : (result?.rows || []);
+      return rows.map((r) => ({ tag: String(r.tag), count: Number(r.count ?? 0) }));
+    },
+
+    async hasAnyCustomProperties({ vaultId }) {
+      const [row] = await db
+        .select({ noteId: noteIndex.noteId })
+        .from(noteIndex)
+        .where(and(
+          eq(noteIndex.vaultId, vaultId),
+          eq(noteIndex.locked, false),
+          sql`${noteIndex.propsJson} <> '[]'`,
+          sql`${noteIndex.propsJson} <> ''`,
+        ))
+        .limit(1);
+      return Boolean(row);
+    },
+
+    async listLinkingCandidateNotes({ vaultId }) {
+      const rows = await db
+        .select({
+          id: notes.id,
+          vaultId: notes.vaultId,
+          path: notes.path,
+          currentVersion: notes.currentVersion,
+          createdAt: notes.createdAt,
+          updatedAt: notes.updatedAt,
+          color: notes.color,
+          lastOpened: notes.lastOpened,
+          linksJson: noteIndex.linksJson,
+        })
+        .from(notes)
+        .innerJoin(noteIndex, eq(noteIndex.noteId, notes.id))
+        .where(and(
+          eq(noteIndex.vaultId, vaultId),
+          eq(noteIndex.locked, false),
+          sql`${noteIndex.linksJson} <> '[]'`,
+          sql`${noteIndex.linksJson} <> ''`,
+        ));
+      return rows.map((r) => ({
+        ...mapNote(r),
+        color: r.color ?? null,
+        lastOpened: r.lastOpened === null || r.lastOpened === undefined ? null : Number(r.lastOpened),
+        links: safeJsonParse(r.linksJson, []),
+      }));
     },
 
     async searchFtsNoteIds({ vaultId, terms }) {

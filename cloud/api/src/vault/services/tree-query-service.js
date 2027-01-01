@@ -130,8 +130,47 @@ export function createTreeQueryService(ctx) {
 
   async function getTagStats({ userId, sessionKey = '' }) {
     const vaultId = await ensureVaultId(userId);
+    if (hasIndex && typeof repo.getTagStatsAggregated === 'function') {
+      const activeLocks = sessionKey && typeof repo.listActiveLockSessionsForVault === 'function'
+        ? (await repo.listActiveLockSessionsForVault({ sessionKey, vaultId })) || []
+        : [];
+      if (activeLocks.length === 0) {
+        await ctx.ensureVaultIndexed(vaultId);
+        return repo.getTagStatsAggregated({ vaultId });
+      }
+    }
     const all = (await loadNotesForQuery(vaultId, sessionKey)).filter((n) => !n.locked || n.unlocked);
     return collectTags(all);
+  }
+
+  function buildTreeFromLoaded(all, folders, configs) {
+    const root = { path: 'notes', name: 'notes', is_dir: true, children: [], total_notes: all.length };
+    const folderNodes = new Map([['notes', root]]);
+
+    const ensureFolderNode = (portableFolder) => {
+      const full = displayPathOf(portableFolder);
+      if (folderNodes.has(full)) return folderNodes.get(full);
+      const parentPortable = noteFolderOf(portableFolder);
+      const parentNode = parentPortable ? ensureFolderNode(parentPortable) : root;
+      const cfg = configs.get(portableFolder) || {};
+      const node = { path: full, name: portableFolder.split('/').pop(), is_dir: true, children: [], icon: cfg.icon || null, color: cfg.color || null, children_loaded: true };
+      parentNode.children.push(node);
+      folderNodes.set(full, node);
+      return node;
+    };
+
+    for (const f of folders) ensureFolderNode(f);
+    for (const note of all) {
+      const parentPortable = noteFolderOf(note.path);
+      (parentPortable ? ensureFolderNode(parentPortable) : root).children.push(toTreeNoteNode(note));
+    }
+
+    const sortTree = (node) => {
+      node.children.sort((a, b) => (a.is_dir !== b.is_dir ? (a.is_dir ? -1 : 1) : (a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.path.localeCompare(b.path))));
+      for (const child of node.children) if (child.is_dir) sortTree(child);
+    };
+    sortTree(root);
+    return root;
   }
 
   async function renameTag({ userId, from, to, sessionKey = '' }) {
@@ -160,6 +199,8 @@ export function createTreeQueryService(ctx) {
     getTagStats,
     renameTag,
 
+    buildTreeFromLoaded,
+
     async getTree({ userId, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
       const [all, folders, configs] = await Promise.all([
@@ -167,33 +208,7 @@ export function createTreeQueryService(ctx) {
         repo.listFolders({ vaultId }),
         repo.getFolderConfigs({ vaultId }),
       ]);
-      const root = { path: 'notes', name: 'notes', is_dir: true, children: [], total_notes: all.length };
-      const folderNodes = new Map([['notes', root]]);
-
-      const ensureFolderNode = (portableFolder) => {
-        const full = displayPathOf(portableFolder);
-        if (folderNodes.has(full)) return folderNodes.get(full);
-        const parentPortable = noteFolderOf(portableFolder);
-        const parentNode = parentPortable ? ensureFolderNode(parentPortable) : root;
-        const cfg = configs.get(portableFolder) || {};
-        const node = { path: full, name: portableFolder.split('/').pop(), is_dir: true, children: [], icon: cfg.icon || null, color: cfg.color || null, children_loaded: true };
-        parentNode.children.push(node);
-        folderNodes.set(full, node);
-        return node;
-      };
-
-      for (const f of folders) ensureFolderNode(f);
-      for (const note of all) {
-        const parentPortable = noteFolderOf(note.path);
-        (parentPortable ? ensureFolderNode(parentPortable) : root).children.push(toTreeNoteNode(note));
-      }
-
-      const sortTree = (node) => {
-        node.children.sort((a, b) => (a.is_dir !== b.is_dir ? (a.is_dir ? -1 : 1) : (a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.path.localeCompare(b.path))));
-        for (const child of node.children) if (child.is_dir) sortTree(child);
-      };
-      sortTree(root);
-      return root;
+      return buildTreeFromLoaded(all, folders, configs);
     },
 
     async getTreeChildren({ userId, requestPath = 'notes', limit = 200, offset = 0, cursor, sessionKey = '' }) {

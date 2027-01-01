@@ -38,6 +38,7 @@ see [CLOUD-API.md](CLOUD-API.md).
 | POST | `/authorize` | `mcp/oauth.js` |
 | GET | `/backup/export` | `vault/routes-transfer.js` |
 | POST | `/backup/import` | `vault/routes-transfer.js` |
+| GET | `/bootstrap` | `vault/routes.js` |
 | POST | `/backup/import/preview` | `vault/routes-transfer.js` |
 | POST | `/bootstrap` | `auth/routes.js` |
 | GET | `/categories` | `vault/routes-tree.js` |

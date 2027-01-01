@@ -223,6 +223,10 @@ export function createVaultContext({
     && typeof repo.listIndexedNotes === 'function',
   );
   const indexedVaults = new Set();
+  const indexedVaultCheckedAt = new Map();
+  const INDEX_CHECK_TTL_MS = 60_000;
+  const MAX_VAULT_ID_CACHE = 10_000;
+  const vaultIdCache = new Map();
   const resolvedUploadTempDir = uploadTempDir || (thumbCacheDir ? path.join(path.dirname(thumbCacheDir), 'uploads') : '');
   const ocrQueue = [];
   const ocrSeen = new Set();
@@ -230,7 +234,23 @@ export function createVaultContext({
   let stopped = false;
 
   const readNow = () => readValidClock(clock, 'invalid_epoch', 'now must be a nonnegative safe-integer epoch milliseconds');
-  const ensureVaultId = async (userId) => (await repo.ensureVault({ userId, vaultId: generateId() })).id;
+  const ensureVaultId = async (userId) => {
+    if (userId && vaultIdCache.has(userId)) {
+      const cached = vaultIdCache.get(userId);
+      vaultIdCache.delete(userId);
+      vaultIdCache.set(userId, cached);
+      return cached;
+    }
+    const id = (await repo.ensureVault({ userId, vaultId: generateId() })).id;
+    if (userId && id) {
+      if (vaultIdCache.size >= MAX_VAULT_ID_CACHE) {
+        const oldestKey = vaultIdCache.keys().next().value;
+        vaultIdCache.delete(oldestKey);
+      }
+      vaultIdCache.set(userId, id);
+    }
+    return id;
+  };
 
   async function enqueueOcr(vaultId, attachment) {
     if (stopped || !attachment?.blobId || !isOcrCandidate(attachment.name, attachment.mime)) return false;
@@ -439,12 +459,19 @@ export function createVaultContext({
     try {
       await repo.upsertNoteIndex({ vaultId, entry: extractNoteIndexEntry(record, rawContent) });
     } catch {
+      indexedVaultCheckedAt.delete(vaultId);
       diagnostic('note_index_update_failed');
     }
   }
 
-  async function ensureVaultIndexed(vaultId) {
+  async function ensureVaultIndexed(vaultId, { force = false } = {}) {
     if (!hasIndex) return;
+    const isProductionRepo = repo?.isMemoryAdapter === false;
+    const nowMs = Date.now();
+    if (!force && isProductionRepo) {
+      const checkedAt = indexedVaultCheckedAt.get(vaultId);
+      if (checkedAt && nowMs - checkedAt < INDEX_CHECK_TTL_MS) return;
+    }
     const isInitial = !indexedVaults.has(vaultId);
     if (isInitial) await repo.pruneOrphanIndexEntries({ vaultId });
     const stale = await repo.listStaleNotes({ vaultId });
@@ -457,6 +484,7 @@ export function createVaultContext({
       }
     }
     if (isInitial) indexedVaults.add(vaultId);
+    if (isProductionRepo && stale.length === 0) indexedVaultCheckedAt.set(vaultId, nowMs);
   }
 
   async function readRawContent(vaultId, record) {
@@ -549,7 +577,44 @@ export function createVaultContext({
 
   async function relinkVault(vaultId, renames, now, sessionKey = '') {
     if (!renames.length) return { updatedLinks: 0, failedPaths: [] };
-    const all = await loadAllReadableNotes(vaultId, sessionKey);
+    let all;
+    if (hasIndex && typeof repo.listLinkingCandidateNotes === 'function') {
+      await ensureVaultIndexed(vaultId);
+      const targets = new Set();
+      for (const { oldPath } of renames) {
+        const clean = String(oldPath || '').toLowerCase();
+        const noExt = clean.replace(/\.md$/i, '');
+        const stem = noteStemOf(oldPath).toLowerCase();
+        if (clean) targets.add(clean);
+        if (noExt) targets.add(noExt);
+        if (stem) targets.add(stem);
+      }
+      const candidates = await repo.listLinkingCandidateNotes({ vaultId });
+      const matched = candidates.filter((cand) => Array.isArray(cand.links) && cand.links.some((l) => {
+        const raw = String(l?.target || '').replace(/^notes\/?/, '').trim().toLowerCase();
+        if (!raw) return false;
+        return targets.has(raw) || targets.has(raw.replace(/\.md$/i, ''));
+      }));
+      const activeLocks = sessionKey && typeof repo.listActiveLockSessionsForVault === 'function'
+        ? (await repo.listActiveLockSessionsForVault({ sessionKey, vaultId })) || []
+        : [];
+      const seenIds = new Set(matched.map((c) => c.id));
+      const extras = [];
+      for (const entry of activeLocks) {
+        if (seenIds.has(entry.noteId)) continue;
+        const rec = await repo.findNote({ vaultId, noteId: entry.noteId });
+        if (rec) {
+          seenIds.add(rec.id);
+          extras.push(rec);
+        }
+      }
+      all = await Promise.all([...matched, ...extras].map(async (record) => {
+        const r = await readReadableContent(vaultId, record, sessionKey);
+        return { ...record, raw: r.raw, content: r.content, locked: r.locked, unlocked: r.unlocked, lockSession: r.lockSession };
+      }));
+    } else {
+      all = await loadAllReadableNotes(vaultId, sessionKey);
+    }
     let updatedLinks = 0;
     const failedPaths = [];
     for (const note of all) {

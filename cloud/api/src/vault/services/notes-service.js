@@ -170,6 +170,16 @@ export function createNotesService(ctx) {
       assertPagination(limit, offset);
       const vaultId = await ensureVaultId(userId);
       if (hasIndex) {
+        if (typeof repo.queryIndexedNotes === 'function') {
+          const activeLocks = sessionKey && typeof repo.listActiveLockSessionsForVault === 'function'
+            ? (await repo.listActiveLockSessionsForVault({ sessionKey, vaultId })) || []
+            : [];
+          if (activeLocks.length === 0) {
+            await ctx.ensureVaultIndexed(vaultId);
+            const page = await repo.queryIndexedNotes({ vaultId, folder, direct, tag, favorite, sort, limit, offset });
+            return { notes: page.notes.map(presentNoteSummaryFromIndex), total: page.total };
+          }
+        }
         const all = await loadIndexedNotesForSession(vaultId, sessionKey);
         const items = filterAndSortSummaries(all.map(presentNoteSummaryFromIndex), { tag, favorite, sort, folder, direct });
         return { notes: items.slice(offset, offset + limit), total: items.length };
@@ -194,7 +204,10 @@ export function createNotesService(ctx) {
 
     async countNotes({ userId, tag = '', favorite = false, sessionKey = '' }) {
       const vaultId = await ensureVaultId(userId);
-      if (!tag && !favorite) return (await repo.listAllNotes({ vaultId })).length;
+      if (!tag && !favorite) {
+        if (typeof repo.countNotes === 'function') return repo.countNotes({ vaultId });
+        return (await repo.listAllNotes({ vaultId })).length;
+      }
       const items = hasIndex
         ? (await loadIndexedNotesForSession(vaultId, sessionKey)).map(presentNoteSummaryFromIndex)
         : (await loadAllReadableNotes(vaultId, sessionKey)).map((n) => presentNoteSummary(n, n.content, { locked: n.locked, unlocked: n.unlocked }));
@@ -209,7 +222,9 @@ export function createNotesService(ctx) {
         throw noteNotFound();
       }
       const r = await readReadableContent(vaultId, record, sessionKey);
-      const meta = await repo.getNoteExtras?.({ vaultId, noteId: record.id });
+      const hasExtras = Object.prototype.hasOwnProperty.call(record, 'color')
+        && Object.prototype.hasOwnProperty.call(record, 'lastOpened');
+      const meta = hasExtras ? null : await repo.getNoteExtras?.({ vaultId, noteId: record.id });
       const detail = presentNoteDetail({ ...record, ...(meta || {}) }, r.content, {
         locked: r.locked,
         unlocked: r.unlocked,
@@ -217,11 +232,13 @@ export function createNotesService(ctx) {
         ciphertext: r.e2ee ? r.raw : undefined,
       });
       if (!r.locked && !r.e2ee) {
-        const mergedShared = await listMergedSharedUsers({ ownerVaultId: vaultId, noteId: record.id, notePath: record.path });
+        const [mergedShared, openCommentsCount] = await Promise.all([
+          listMergedSharedUsers({ ownerVaultId: vaultId, noteId: record.id, notePath: record.path }),
+          Promise.resolve(repo.countOpenNoteComments?.({ vaultId, noteId: record.id })).then((c) => c || 0),
+        ]);
         if (mergedShared.length > 0) {
           detail.sharedWith = mergedShared.map((s) => ({ shareId: s.shareId, userId: s.userId, email: s.email, permission: s.permission }));
         }
-        const openCommentsCount = (await repo.countOpenNoteComments?.({ vaultId, noteId: record.id })) || 0;
         if (openCommentsCount > 0) detail.openCommentsCount = openCommentsCount;
       }
       return detail;

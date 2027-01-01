@@ -5,6 +5,7 @@ import { clearCloudOfflineCache, loadOfflineSession, saveOfflineSession, setClou
 import { lockE2eeSession } from './e2ee.js';
 import { clearTabs } from '../open-tabs.js';
 import { clearViewCache } from './view-cache.js';
+import { clearCloudBootstrap } from './bootstrap.js';
 import { clearPendingPreferences } from '../stores/persisted.js';
 
 // The Cloud web session over the identity routes at /api/cloud/auth and the
@@ -63,6 +64,7 @@ function clearMemorySessionState() {
   lockE2eeSession();
   clearTabs();
   clearViewCache();
+  clearCloudBootstrap();
   clearPendingPreferences();
 }
 

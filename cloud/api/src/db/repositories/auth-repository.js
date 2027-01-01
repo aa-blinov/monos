@@ -351,9 +351,48 @@ export function createDrizzleAuthRepository(pgClient) {
       return { count: rows.length, revokedTokenHashes: rows.map((r) => r.tokenHash) };
     },
 
-    async touchSession({ tokenHash, now }) {
+    async touchSession({ tokenHash, now, minIntervalMs = 0 }) {
       assertEpoch(now, 'now');
+      if (minIntervalMs > 0) {
+        await db
+          .update(sessions)
+          .set({ lastSeenAt: now })
+          .where(and(eq(sessions.tokenHash, tokenHash), or(isNull(sessions.lastSeenAt), lte(sessions.lastSeenAt, now - minIntervalMs))));
+        return;
+      }
       await db.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.tokenHash, tokenHash));
+    },
+
+    async findActiveSessionWithUser({ tokenHash, now }) {
+      assertEpoch(now, 'now');
+      const [row] = await db
+        .select({
+          sessionUserId: sessions.userId,
+          sessionTokenHash: sessions.tokenHash,
+          sessionExpiresAt: sessions.expiresAt,
+          sessionLastSeenAt: sessions.lastSeenAt,
+          user: users,
+        })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now)))
+        .limit(1);
+      if (!row) return null;
+      const session = {
+        userId: row.sessionUserId,
+        tokenHash: row.sessionTokenHash,
+        expiresAt: Number(row.sessionExpiresAt),
+        lastSeenAt: row.sessionLastSeenAt === null || row.sessionLastSeenAt === undefined ? null : Number(row.sessionLastSeenAt),
+      };
+      const expiresAt = validStoredExpiry(session);
+      if (expiresAt === null || expiresAt <= now) return null;
+      const user = mapUser(row.user);
+      if (!user) return null;
+      return {
+        session,
+        user,
+        disabled: Boolean(row.user?.disabledAt !== null && row.user?.disabledAt !== undefined),
+      };
     },
 
     async isUserDisabled(id) {

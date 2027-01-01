@@ -16,7 +16,14 @@ export function createPostgresClient({ connectionString, max = 20, migrationsFol
   if (typeof connectionString !== 'string' || connectionString.trim().length === 0) {
     throw new Error('Postgres connectionString is required');
   }
-  const pool = new Pool({ connectionString, max });
+  const pool = new Pool({
+    connectionString,
+    max,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    allowExitOnIdle: true,
+    options: '-c statement_timeout=30000',
+  });
   const db = drizzle(pool, { schema });
   let closed = false;
 

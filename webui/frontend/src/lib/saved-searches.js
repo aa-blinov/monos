@@ -15,6 +15,12 @@ export const savedSearchesReady = writable(false);
 
 let loading = null;
 
+export function seedSavedSearches(data) {
+  if (!Array.isArray(data)) return;
+  savedSearches.set(data);
+  savedSearchesReady.set(true);
+}
+
 export async function loadSavedSearches() {
   if (loading) return loading;
   loading = (async () => {

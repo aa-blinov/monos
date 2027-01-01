@@ -593,3 +593,33 @@ test('GET /notes supports folder and direct filtering', async (t) => {
   assert.deepEqual(workRecursive.body.notes.map((n) => n.path).sort(), ['Work/Sub/nested.md', 'Work/direct.md']);
   assert.equal(workRecursive.body.total, 2);
 });
+
+test('GET /bootstrap returns consolidated vault state and enforces auth', async (t) => {
+  const fixture = await createFixture(t);
+  const anon = await call(fixture, 'GET', '/bootstrap');
+  assert.equal(anon.status, 401);
+
+  const { headers } = await createVerifiedSession(fixture);
+  await createNote(fixture, headers, 'Work/Alpha.md', '---\ntitle: Alpha\ntags: [work]\nstatus: open\n---\n\nBody');
+  const putPrefs = await call(fixture, 'PUT', '/preferences', { headers, body: { theme: 'washi' } });
+  assert.equal(putPrefs.status, 200);
+  const putSaved = await call(fixture, 'PUT', '/saved-searches', { headers, body: [{ id: 's1', name: 'Work', query: 'tag:work' }] });
+  assert.equal(putSaved.status, 200);
+
+  const boot = await call(fixture, 'GET', '/bootstrap', { headers });
+  assert.equal(boot.status, 200);
+  assert.ok(boot.body.vault?.id);
+  assert.ok(Array.isArray(boot.body.capabilities));
+  assert.equal(boot.body.preferences?.theme, 'washi');
+  assert.equal(boot.body.savedSearches?.length, 1);
+  assert.deepEqual(boot.body.templates, { customTemplates: [], hiddenLibraryTemplateIds: [] });
+  assert.deepEqual(boot.body.tags, [{ tag: 'work', count: 1 }]);
+  assert.equal(boot.body.hasProperties, true);
+  assert.equal(boot.body.unreadNotifications, 0);
+  assert.deepEqual(boot.body.directories, ['notes', 'notes/Work']);
+  assert.equal(boot.body.tree?.path, 'notes');
+  assert.equal(boot.body.tree?.total_notes, 1);
+  assert.ok(boot.body.shares?.folders);
+  assert.ok(boot.body.shares?.notes);
+  assert.ok(boot.body.shares?.publicFolders);
+});

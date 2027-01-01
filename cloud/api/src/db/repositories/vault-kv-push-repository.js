@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { appKv, pushSubscriptions, sentReminders, vaultKv, vaults } from '../schema.js';
 import { assertNow, clone, safeJsonParse } from './helpers.js';
 
@@ -95,6 +95,19 @@ export function createVaultKvPushRepository(db, { lockSessionStore = createMemor
         .values({ key, valueJson: JSON.stringify(value) })
         .onConflictDoUpdate({ target: appKv.key, set: { valueJson: JSON.stringify(value) } });
       return value;
+    },
+
+    async getVaultKvBatch({ vaultId, keys }) {
+      if (!Array.isArray(keys) || keys.length === 0) return {};
+      const rows = await db
+        .select({ key: vaultKv.key, valueJson: vaultKv.valueJson })
+        .from(vaultKv)
+        .where(and(eq(vaultKv.vaultId, vaultId), inArray(vaultKv.key, keys)));
+      const out = {};
+      for (const row of rows) {
+        out[row.key] = safeJsonParse(row.valueJson, null);
+      }
+      return out;
     },
 
     async getVaultKv({ vaultId, key }, fallback = null) {

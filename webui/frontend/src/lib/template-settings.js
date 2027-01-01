@@ -120,6 +120,20 @@ customNoteTemplates.subscribe((templates) => {
   void saveTemplateSettings().catch(() => {});
 });
 
+export function seedTemplateSettings(remote) {
+  if (!remote || typeof remote !== 'object') return;
+  const nextCustom = (Array.isArray(remote?.customTemplates) ? remote.customTemplates : [])
+    .map(normalizeCustomTemplate)
+    .filter((template) => template.title);
+  const nextHidden = Array.isArray(remote?.hiddenLibraryTemplateIds) ? remote.hiddenLibraryTemplateIds : [];
+  suppressSave = true;
+  customNoteTemplates.set(nextCustom);
+  hiddenLibraryTemplateIds.set(new Set(nextHidden));
+  suppressSave = false;
+  templateSettingsLoaded = true;
+  templateSettingsReady.set(true);
+}
+
 export async function loadTemplateSettings() {
   if (templateSettingsLoading) return templateSettingsLoading;
   templateSettingsLoading = (async () => {

@@ -44,6 +44,8 @@ export const codes = pgTable(
   (table) => [
     index('idx_codes_purpose_hash').on(table.purpose, table.codeHash),
     index('idx_codes_user_purpose').on(table.userId, table.purpose),
+    index('idx_codes_expires').on(table.expiresAt),
+    index('idx_codes_active_invites').on(table.expiresAt).where(sql`${table.purpose} = 'invite' AND ${table.usedAt} IS NULL`),
   ],
 );
 
@@ -58,7 +60,10 @@ export const sessions = pgTable(
     lastSeenAt: epochMs('last_seen_at'),
     userAgent: text('user_agent'),
   },
-  (table) => [index('idx_sessions_user').on(table.userId)],
+  (table) => [
+    index('idx_sessions_user').on(table.userId),
+    index('idx_sessions_expires').on(table.expiresAt),
+  ],
 );
 
 export const mcpTokens = pgTable(
@@ -123,7 +128,10 @@ export const oauthCodes = pgTable(
     usedAt: epochMs('used_at'),
     createdAt: epochMs('created_at').notNull(),
   },
-  (table) => [index('idx_oauth_codes_user').on(table.userId)],
+  (table) => [
+    index('idx_oauth_codes_user').on(table.userId),
+    index('idx_oauth_codes_expires').on(table.expiresAt),
+  ],
 );
 
 export const oauthTokens = pgTable(
@@ -148,6 +156,7 @@ export const oauthTokens = pgTable(
   (table) => [
     index('idx_oauth_tokens_user').on(table.userId, table.createdAt),
     index('idx_oauth_tokens_grant').on(table.grantId),
+    index('idx_oauth_tokens_refresh_expires').on(table.refreshExpiresAt).where(sql`${table.revokedAt} IS NULL AND ${table.rotatedAt} IS NULL`),
   ],
 );
 
@@ -186,6 +195,8 @@ export const notes = pgTable(
   (table) => [
     uniqueIndex('idx_notes_vault_path').on(table.vaultId, table.path),
     index('idx_notes_vault_updated').on(table.vaultId, table.updatedAt, table.id),
+    index('idx_notes_vault_last_opened').on(table.vaultId, table.lastOpened, table.updatedAt),
+    index('idx_notes_vault_created').on(table.vaultId, table.createdAt, table.id),
   ],
 );
 
@@ -254,7 +265,8 @@ export const attachments = pgTable(
   },
   (table) => [
     uniqueIndex('idx_attachments_vault_path').on(table.vaultId, table.path),
-    index('idx_attachments_vault').on(table.vaultId, table.path),
+    index('idx_attachments_vault_blob').on(table.vaultId, table.blobId),
+    index('idx_attachments_vault_updated').on(table.vaultId, table.updatedAt),
   ],
 );
 
@@ -300,7 +312,14 @@ export const noteIndex = pgTable(
     ftsTags: text('fts_tags').notNull().default(''),
     bodyText: text('body_text').notNull().default(''),
   },
-  (table) => [index('idx_note_index_vault').on(table.vaultId)],
+  (table) => [
+    index('idx_note_index_vault').on(table.vaultId),
+    index('idx_note_index_vault_category').on(table.vaultId, table.category),
+    index('idx_note_index_vault_favorite').on(table.vaultId, table.noteId).where(sql`${table.favorite} = true`),
+    index('idx_note_index_vault_pinned').on(table.vaultId, table.noteId).where(sql`${table.pinned} = true`),
+    index('idx_note_index_vault_due').on(table.vaultId, table.due).where(sql`${table.due} IS NOT NULL AND ${table.locked} = false AND ${table.todoCompleted} = false`),
+    index('idx_note_index_vault_tasks').on(table.vaultId, table.noteId).where(sql`${table.due} IS NOT NULL OR ${table.todo} = true OR ${table.tasksOpen} > 0 OR ${table.tasksDone} > 0`),
+  ],
 );
 
 export const vaultKv = pgTable(
@@ -396,7 +415,10 @@ export const attachmentText = pgTable(
     status: text('status').notNull(),
     updatedAt: epochMs('updated_at').notNull(),
   },
-  (table) => [primaryKey({ columns: [table.vaultId, table.blobId] })],
+  (table) => [
+    primaryKey({ columns: [table.vaultId, table.blobId] }),
+    index('idx_attachment_text_vault_ok').on(table.vaultId).where(sql`${table.status} = 'ok'`),
+  ],
 );
 
 export const noteComments = pgTable(
@@ -415,7 +437,11 @@ export const noteComments = pgTable(
     createdAt: epochMs('created_at').notNull(),
     updatedAt: epochMs('updated_at').notNull(),
   },
-  (table) => [index('idx_note_comments_note').on(table.vaultId, table.noteId, table.createdAt)],
+  (table) => [
+    index('idx_note_comments_note').on(table.vaultId, table.noteId, table.createdAt),
+    index('idx_note_comments_open').on(table.vaultId, table.noteId).where(sql`${table.parentId} IS NULL AND ${table.resolvedAt} IS NULL`),
+    index('idx_note_comments_parent').on(table.vaultId, table.parentId).where(sql`${table.parentId} IS NOT NULL`),
+  ],
 );
 
 export const folderPublicShares = pgTable(
@@ -434,7 +460,7 @@ export const folderPublicShares = pgTable(
   },
   (table) => [
     uniqueIndex('idx_folder_public_shares_path').on(table.vaultId, table.folderPath),
-    index('idx_folder_public_shares_vault').on(table.vaultId),
+    index('idx_folder_public_shares_vault_created').on(table.vaultId, table.createdAt),
     uniqueIndex('idx_folder_public_shares_domain').on(table.customDomain).where(sql`${table.customDomain} IS NOT NULL`),
   ],
 );
@@ -455,7 +481,10 @@ export const notifications = pgTable(
     readAt: epochMs('read_at'),
     createdAt: epochMs('created_at').notNull(),
   },
-  (table) => [index('idx_notifications_user_created').on(table.userId, table.createdAt, table.id)],
+  (table) => [
+    index('idx_notifications_user_created').on(table.userId, table.createdAt, table.id),
+    index('idx_notifications_user_unread').on(table.userId, table.createdAt).where(sql`${table.readAt} IS NULL`),
+  ],
 );
 
 export const noteUserShares = pgTable(

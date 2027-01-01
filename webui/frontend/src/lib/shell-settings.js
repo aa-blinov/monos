@@ -12,6 +12,22 @@ function runtimeSafe() {
   }
 }
 
+export function parseShellSettings(settings, themes) {
+  if (!settings || typeof settings !== 'object') return null;
+  const result = { all: settings };
+  if (themes && settings.theme) {
+    const resolvedTheme = resolveThemeName(settings.theme, themes);
+    if (resolvedTheme) result.theme = resolvedTheme;
+  }
+  if (THEME_MODES.includes(settings.themeMode)) {
+    result.themeMode = settings.themeMode;
+  }
+  if (isSupportedLocale(settings.locale)) {
+    result.locale = settings.locale;
+  }
+  return result;
+}
+
 /**
  * Load shell settings (theme, themeMode, locale) from /api/cloud/preferences.
  * Returns null on any failure, never throws.
@@ -21,20 +37,7 @@ export async function loadShellSettings(themes) {
     const runtime = runtimeSafe();
     if (runtime?.mode !== 'cloud') return null;
     const settings = await runtime.adapter.cloudGet('/api/cloud/preferences');
-    if (!settings || typeof settings !== 'object') return null;
-
-    const result = { all: settings };
-    if (themes && settings.theme) {
-      const resolvedTheme = resolveThemeName(settings.theme, themes);
-      if (resolvedTheme) result.theme = resolvedTheme;
-    }
-    if (THEME_MODES.includes(settings.themeMode)) {
-      result.themeMode = settings.themeMode;
-    }
-    if (isSupportedLocale(settings.locale)) {
-      result.locale = settings.locale;
-    }
-    return result;
+    return parseShellSettings(settings, themes);
   } catch {
     return null;
   }
