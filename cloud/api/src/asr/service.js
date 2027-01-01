@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { CloudError } from '../errors.js';
-import { TINYASR_FILES, TINYASR_VERSION, getAsrModelSpec } from './catalog.js';
+import { TINYASR_FILES, TINYASR_PRELOAD_FILES, TINYASR_VERSION, getAsrModelSpec } from './catalog.js';
 
 function sha256Hex(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
@@ -110,11 +110,12 @@ export function createAsrModelsService({
     for (const spec of TINYASR_FILES) {
       const head = await modelsStore.headObject(spec.key);
       const cached = Boolean(head && head.size === spec.bytes);
-      if (!cached) ready = false;
+      if (spec.preload && !cached) ready = false;
       files.push({
         name: spec.name,
         bytes: spec.bytes,
         sha256: spec.sha256,
+        preload: Boolean(spec.preload),
         cached,
       });
     }
@@ -126,32 +127,33 @@ export function createAsrModelsService({
     };
   }
 
-  async function seedAll({ onProgress, signal } = {}) {
+  async function seedAll({ onProgress, signal, all = false } = {}) {
     await modelsStore.ensureBucket?.();
+    const list = all ? TINYASR_FILES : TINYASR_PRELOAD_FILES;
     let alreadyPresent = 0;
     let uploaded = 0;
     const failed = [];
-    for (let i = 0; i < TINYASR_FILES.length; i += 1) {
+    for (let i = 0; i < list.length; i += 1) {
       if (signal?.aborted) break;
-      const spec = TINYASR_FILES[i];
+      const spec = list[i];
       try {
         const head = await modelsStore.headObject(spec.key);
         if (head && head.size === spec.bytes) {
           alreadyPresent += 1;
-          onProgress?.({ index: i + 1, total: TINYASR_FILES.length, name: spec.name, status: 'cached' });
+          onProgress?.({ index: i + 1, total: list.length, name: spec.name, status: 'cached' });
           continue;
         }
         await seedOne(spec, { signal });
         uploaded += 1;
-        onProgress?.({ index: i + 1, total: TINYASR_FILES.length, name: spec.name, status: 'uploaded' });
+        onProgress?.({ index: i + 1, total: list.length, name: spec.name, status: 'uploaded' });
       } catch (err) {
         if (signal?.aborted) break;
         failed.push(spec.name);
-        onProgress?.({ index: i + 1, total: TINYASR_FILES.length, name: spec.name, status: 'failed', code: err?.code || 'error' });
+        onProgress?.({ index: i + 1, total: list.length, name: spec.name, status: 'failed', code: err?.code || 'error' });
       }
     }
     return {
-      total: TINYASR_FILES.length,
+      total: list.length,
       alreadyPresent,
       uploaded,
       failed,

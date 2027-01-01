@@ -1,39 +1,48 @@
 import { writable } from 'svelte/store';
 import {
-  TINYASR_CACHE_NAME,
+  TINYASR_CORE_LANGS,
   TINYASR_LANG_OPTIONS,
+  TINYASR_PACK_BYTES,
+  allLidCandidates,
+  isValidAsrLang,
+  modelFileForLang,
+  resolveLidLangToModelLang,
+} from './tinyasr-languages.js';
+import {
+  TINYASR_CACHE_NAME,
   TINYASR_LANG_STORAGE_KEY,
+  TINYASR_LAST_LANG_STORAGE_KEY,
   TINYASR_MODELS_BASE,
   TINYASR_MODEL_FILE,
+  TINYASR_RECENT_LANGS_STORAGE_KEY,
+  computeChunkRmsLevel,
   createTranscriptAccumulator,
   defaultAsrLang,
   pickDetectedLang,
   resampleLinear16k,
-  selectSpeechFrames,
 } from './tinyasr-transcript.js';
-
-const ARTIFACT_SIZES = {
-  'tinyasr.wasm': 885977,
-  'tinyasr-relaxed.wasm': 881201,
-  'silero_vad.onnx.gz': 1936861,
-  'tinypar.tpar.gz': 714826,
-  'tinylid.bin.gz': 3877996,
-  'en-ru-uk.tzf.gz': 33400935,
-};
 
 const LID_STEPS = [
   [1, 0.85],
-  [2, 0.75],
-  [5, 0.6],
+  [2, 0.72],
+  [4, 0.6],
 ];
+const MAX_UTTERANCE_SAMPLES = 30 * 16000;
+const MAX_RECENT_EXTRA_LANGS = 4;
+const AUDIO_LEVEL_THROTTLE_MS = 80;
+const AUDIO_LEVEL_DELTA = 0.06;
 
 const INITIAL_STATE = Object.freeze({
   status: 'idle',
   lang: 'auto',
   detectedLang: '',
+  downloadingLang: '',
   progress: 0,
   downloadedBytes: 0,
   totalBytes: 0,
+  audioLevel: 0,
+  micSilent: false,
+  recentLangs: [],
   committedText: '',
   partialText: '',
   fullText: '',
@@ -67,22 +76,68 @@ function defaultCreateWorker() {
   return new Worker(new URL('../workers/tinyasr.worker.js', import.meta.url), { type: 'module' });
 }
 
-function readStoredLang(storage, fallback) {
+function readStoredString(storage, key) {
   try {
-    const val = storage?.getItem(TINYASR_LANG_STORAGE_KEY);
-    if (val && TINYASR_LANG_OPTIONS.includes(val)) return val;
+    return storage?.getItem(key) ?? null;
   } catch {
-    // ignore storage failures
+    return null;
   }
-  return fallback;
 }
 
-function writeStoredLang(storage, lang) {
+function writeStoredString(storage, key, val) {
   try {
-    storage?.setItem(TINYASR_LANG_STORAGE_KEY, lang);
+    storage?.setItem(key, val);
   } catch {
     // ignore storage failures
   }
+}
+
+function readStoredLang(storage, fallback) {
+  const val = readStoredString(storage, TINYASR_LANG_STORAGE_KEY);
+  return val && TINYASR_LANG_OPTIONS.includes(val) ? val : fallback;
+}
+
+function readStoredLastLang(storage, fallback) {
+  const val = readStoredString(storage, TINYASR_LAST_LANG_STORAGE_KEY);
+  return val && val !== 'auto' && isValidAsrLang(val) ? val : fallback;
+}
+
+function readStoredRecentLangs(storage) {
+  const raw = readStoredString(storage, TINYASR_RECENT_LANGS_STORAGE_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((code) => typeof code === 'string' && code !== 'auto' && !TINYASR_CORE_LANGS.includes(code) && isValidAsrLang(code))
+      .slice(0, MAX_RECENT_EXTRA_LANGS);
+  } catch {
+    return [];
+  }
+}
+
+function normalizeMicErrorCode(err) {
+  const errName = String(err?.name || '');
+  if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') return 'mic_denied';
+  if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') return 'mic_missing';
+  if (errName === 'NotReadableError' || errName === 'TrackStartError') return 'mic_busy';
+  if (String(err?.message || '').startsWith('model_http_') || errName === 'TypeError') return 'model_load';
+  return 'generic';
+}
+
+function normalizeContextInput(context, contextTitle) {
+  if (context && typeof context === 'object') {
+    return {
+      title: String(context.title || contextTitle || '').trim(),
+      description: String(context.description || '').trim(),
+      caption: String(context.caption || '').trim(),
+    };
+  }
+  return {
+    title: String(contextTitle || '').trim(),
+    description: '',
+    caption: '',
+  };
 }
 
 export function createTinyAsrController({
@@ -99,7 +154,9 @@ export function createTinyAsrController({
   modelsBase = TINYASR_MODELS_BASE,
   stopTimeoutMs = 5000,
 } = {}) {
-  let state = { ...INITIAL_STATE, lang: readStoredLang(storage, 'auto') };
+  const initialLang = readStoredLang(storage, 'auto');
+  const initialRecentLangs = readStoredRecentLangs(storage);
+  let state = { ...INITIAL_STATE, lang: initialLang, recentLangs: initialRecentLangs };
   const store = writable(state);
 
   function setState(patch) {
@@ -107,17 +164,28 @@ export function createTinyAsrController({
     store.set(state);
   }
 
+  function rememberLang(code) {
+    if (!code || code === 'auto' || !isValidAsrLang(code)) return;
+    writeStoredString(storage, TINYASR_LAST_LANG_STORAGE_KEY, code);
+    if (!TINYASR_CORE_LANGS.includes(code)) {
+      const next = [code, ...state.recentLangs.filter((c) => c !== code)].slice(0, MAX_RECENT_EXTRA_LANGS);
+      writeStoredString(storage, TINYASR_RECENT_LANGS_STORAGE_KEY, JSON.stringify(next));
+      setState({ recentLangs: next });
+    }
+  }
+
   let worker = null;
   let engineReady = false;
-  let modelLoaded = false;
   let lidReady = false;
   let lidLangs = [];
+  const loadedModels = new Set();
   let lidSeq = 0;
   const lidWaiters = new Map();
   let readyWaiter = null;
   let loadedWaiter = null;
   let lidReadyWaiter = null;
   let stoppedWaiter = null;
+  let switchedWaiter = null;
 
   let activeAbort = null;
   let activeStream = null;
@@ -127,9 +195,11 @@ export function createTinyAsrController({
   let activeOnChange = null;
   let activeOnFinal = null;
   let activeOnCancel = null;
-  let activeContextTitle = '';
+  let activeContext = { title: '', description: '', caption: '' };
   let activeLang = '';
-  let recChunks = [];
+  let activeModelFile = TINYASR_MODEL_FILE;
+  let utteranceChunks = [];
+  let utteranceSamples = 0;
   let runToken = 0;
   let lidStep = 0;
   let lidBusy = false;
@@ -137,7 +207,25 @@ export function createTinyAsrController({
   let fallbackTried = false;
   let heardSamples = 0;
   let peakAmp = 0;
+  let lastLevelAt = 0;
+  let lastLevelValue = 0;
+  let switchingModel = false;
   const acc = createTranscriptAccumulator();
+
+  function clearUtteranceBuffer() {
+    utteranceChunks = [];
+    utteranceSamples = 0;
+  }
+
+  function pushUtteranceChunk(chunk) {
+    const copy = chunk.slice();
+    utteranceChunks.push(copy);
+    utteranceSamples += copy.length;
+    while (utteranceSamples > MAX_UTTERANCE_SAMPLES && utteranceChunks.length > 1) {
+      const dropped = utteranceChunks.shift();
+      utteranceSamples -= dropped.length;
+    }
+  }
 
   function attachWorker(w) {
     w.onmessage = (event) => {
@@ -147,9 +235,11 @@ export function createTinyAsrController({
         readyWaiter?.resolve();
         readyWaiter = null;
       } else if (msg.type === 'loaded') {
-        modelLoaded = true;
+        if (msg.file) loadedModels.add(msg.file);
         loadedWaiter?.resolve();
         loadedWaiter = null;
+      } else if (msg.type === 'evicted') {
+        if (msg.file) loadedModels.delete(msg.file);
       } else if (msg.type === 'lidReady') {
         lidReady = true;
         lidLangs = Array.isArray(msg.langs) ? msg.langs : [];
@@ -159,11 +249,24 @@ export function createTinyAsrController({
         const waiter = lidWaiters.get(msg.id);
         if (waiter) {
           lidWaiters.delete(msg.id);
-          waiter(msg.probs || null);
+          waiter({ probs: msg.probs || null, speechSamples: msg.speechSamples });
         }
+      } else if (msg.type === 'switched') {
+        switchedWaiter?.resolve();
+        switchedWaiter = null;
       } else if (msg.type === 'events') {
         const snap = acc.applyEvents(msg.ev, { reset: Boolean(msg.reset) });
-        if (state.status === 'listening' || state.status === 'finalizing') {
+        if (msg.segmentEnd) {
+          acc.freezeSegment({ includePartial: false });
+        }
+        const hadCommit = Array.isArray(msg.ev) && msg.ev.some((ev) => ev?.type === 'commit');
+        if (hadCommit && state.lang === 'auto' && state.status === 'listening' && !msg.reset && !msg.segmentEnd) {
+          // Prepare LID for the next utterance so speaking a different language after a pause re-detects cleanly.
+          clearUtteranceBuffer();
+          lidStep = 0;
+          lidConfirmed = false;
+        }
+        if (state.status === 'listening' || state.status === 'finalizing' || state.status === 'downloading' || state.status === 'loading') {
           setState(snap);
           activeOnChange?.(snap);
         }
@@ -175,10 +278,11 @@ export function createTinyAsrController({
         if (readyWaiter) { readyWaiter.reject(err); readyWaiter = null; }
         if (loadedWaiter) { loadedWaiter.reject(err); loadedWaiter = null; }
         if (lidReadyWaiter) { lidReadyWaiter.reject(err); lidReadyWaiter = null; }
+        if (switchedWaiter) { switchedWaiter.resolve(); switchedWaiter = null; }
         if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
         if (state.status !== 'idle') {
           void releaseMic();
-          setState({ status: 'error', errorCode: 'generic' });
+          setState({ status: 'error', errorCode: 'generic', downloadingLang: '', audioLevel: 0 });
         }
       }
     };
@@ -187,10 +291,11 @@ export function createTinyAsrController({
       if (readyWaiter) { readyWaiter.reject(err); readyWaiter = null; }
       if (loadedWaiter) { loadedWaiter.reject(err); loadedWaiter = null; }
       if (lidReadyWaiter) { lidReadyWaiter.reject(err); lidReadyWaiter = null; }
+      if (switchedWaiter) { switchedWaiter.resolve(); switchedWaiter = null; }
       if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
       if (state.status !== 'idle') {
         void releaseMic();
-        setState({ status: 'error', errorCode: 'model_load' });
+        setState({ status: 'error', errorCode: 'model_load', downloadingLang: '', audioLevel: 0 });
       }
     };
   }
@@ -279,20 +384,20 @@ export function createTinyAsrController({
     return bytes;
   }
 
-  async function ensureEngineReady(wantLid, signal) {
-    if (engineReady && modelLoaded && (!wantLid || lidReady)) return;
+  async function ensureEngineReady({ targetFile = TINYASR_MODEL_FILE, langLabel = '', wantLid = false, signal } = {}) {
+    if (engineReady && loadedModels.has(targetFile) && (!wantLid || lidReady)) return;
     const cache = await openCache();
     const plannedFiles = [];
     if (!engineReady) {
       plannedFiles.push('tinyasr-relaxed.wasm', 'silero_vad.onnx.gz', 'tinypar.tpar.gz');
     }
-    if (!modelLoaded) {
-      plannedFiles.push(TINYASR_MODEL_FILE);
+    if (!loadedModels.has(targetFile)) {
+      plannedFiles.push(targetFile);
     }
     if (wantLid && !lidReady) {
       plannedFiles.push('tinylid.bin.gz');
     }
-    const totalBytes = plannedFiles.reduce((sum, f) => sum + (ARTIFACT_SIZES[f] || 0), 0);
+    const totalBytes = plannedFiles.reduce((sum, f) => sum + (TINYASR_PACK_BYTES[f] || 0), 0);
     let downloadedBytes = 0;
     const reportBytes = (delta) => {
       downloadedBytes += delta;
@@ -305,7 +410,7 @@ export function createTinyAsrController({
     };
 
     if (plannedFiles.length > 0) {
-      setState({ status: 'downloading', progress: 0, downloadedBytes: 0, totalBytes });
+      setState({ status: 'downloading', downloadingLang: langLabel, progress: 0, downloadedBytes: 0, totalBytes });
     }
 
     let wasmBytes = null;
@@ -334,8 +439,8 @@ export function createTinyAsrController({
       }
     }
 
-    if (!modelLoaded) {
-      const modelGz = await fetchArtifact(TINYASR_MODEL_FILE, cache, signal, reportBytes);
+    if (!loadedModels.has(targetFile)) {
+      const modelGz = await fetchArtifact(targetFile, cache, signal, reportBytes);
       modelBuf = await gunzip(modelGz);
     }
 
@@ -345,7 +450,7 @@ export function createTinyAsrController({
     }
 
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    setState({ status: 'loading', progress: 100 });
+    setState({ status: 'loading', downloadingLang: langLabel, progress: 100 });
     const w = ensureWorker();
 
     if (!engineReady) {
@@ -356,10 +461,11 @@ export function createTinyAsrController({
       await readyPromise;
     }
 
-    if (!modelLoaded) {
+    if (!loadedModels.has(targetFile) && modelBuf) {
       const loadedPromise = waitForSlot((slot) => { loadedWaiter = slot; });
-      w.postMessage({ type: 'loadModel', file: TINYASR_MODEL_FILE, buf: modelBuf }, [modelBuf]);
+      w.postMessage({ type: 'loadModel', file: targetFile, buf: modelBuf }, [modelBuf]);
       await loadedPromise;
+      loadedModels.add(targetFile);
     }
 
     if (wantLid && !lidReady && lidBuf) {
@@ -367,6 +473,7 @@ export function createTinyAsrController({
       w.postMessage({ type: 'initLid', model: lidBuf }, [lidBuf]);
       await lidPromise;
     }
+    setState({ downloadingLang: '' });
   }
 
   async function releaseMic() {
@@ -382,11 +489,13 @@ export function createTinyAsrController({
     }
     if (activeStream) {
       activeStream.getTracks().forEach((t) => {
+        try { t.onended = null; } catch { /* ignore */ }
         try { t.stop(); } catch { /* ignore */ }
       });
       activeStream = null;
     }
     if (activeCtx) {
+      try { activeCtx.onstatechange = null; } catch { /* ignore */ }
       try { await activeCtx.close(); } catch { /* ignore */ }
       activeCtx = null;
     }
@@ -403,69 +512,165 @@ export function createTinyAsrController({
     return out;
   }
 
-  function detectLanguage(pcm) {
-    if (!lidReady || !worker || !pcm.length) return Promise.resolve(null);
+  function detectLanguage(pcm, { minSpeechSamples = 0, candidates = '' } = {}) {
+    if (!lidReady || !worker || !pcm.length) return Promise.resolve({ probs: null, speechSamples: 0 });
     const id = ++lidSeq;
     return new Promise((resolve) => {
-      lidWaiters.set(id, (probs) => resolve(probs));
+      lidWaiters.set(id, (res) => resolve(res || { probs: null, speechSamples: 0 }));
       const copy = pcm.slice();
-      worker.postMessage({ type: 'detectLang', id, pcm: copy }, [copy.buffer]);
+      worker.postMessage(
+        { type: 'detectLang', id, pcm: copy, minSpeechSamples, candidates },
+        [copy.buffer],
+      );
     });
   }
 
-  async function maybeAutoDetect(token) {
-    if (state.lang !== 'auto' || !lidReady || lidBusy || lidStep >= LID_STEPS.length) return;
-    const [sec, minProb] = LID_STEPS[lidStep];
-    const totalLen = recChunks.reduce((sum, c) => sum + c.length, 0);
-    if (totalLen < sec * 16000) return;
-    const speech = selectSpeechFrames(concatChunks(recChunks));
-    if (speech.length < sec * 16000) return;
-    lidBusy = true;
+  async function applyModelSwitch({ nextLang, preserveCommitted, replayUtterance, token, finish = false }) {
+    const targetFile = modelFileForLang(nextLang);
+    const wasListening = state.status === 'listening';
+    const needLoad = !loadedModels.has(targetFile);
+    switchingModel = true;
     try {
-      const probs = await detectLanguage(speech.slice(0, sec * 16000));
-      if (token !== runToken || state.status !== 'listening') return;
-      lidStep += 1;
-      const verdict = pickDetectedLang(probs, lidLangs, { minProb });
-      if (!verdict || !verdict.sure) return;
-      if (verdict.lang === activeLang) {
-        lidConfirmed = true;
-        setState({ detectedLang: verdict.lang });
+      if (needLoad) {
+        await ensureEngineReady({
+          targetFile,
+          langLabel: nextLang,
+          wantLid: state.lang === 'auto',
+          signal: activeAbort?.signal,
+        });
+        if (token !== runToken) return;
+      }
+      activeModelFile = targetFile;
+      activeLang = nextLang;
+      if (preserveCommitted) {
+        acc.freezeSegment({ includePartial: false });
+        const switchedPromise = waitForSlot((slot) => { switchedWaiter = slot; });
+        const timer = setTimeout(() => { switchedWaiter?.resolve(); switchedWaiter = null; }, stopTimeoutMs);
+        worker?.postMessage({
+          type: 'switchSession',
+          file: targetFile,
+          lang: nextLang,
+          context: activeContext,
+          contextTitle: activeContext.title,
+        });
+        await switchedPromise;
+        clearTimeout(timer);
+        clearUtteranceBuffer();
+        if (token !== runToken) return;
+        if (finish) {
+          await stop();
+        } else if (wasListening || needLoad) {
+          setState({ status: 'listening', downloadingLang: '', detectedLang: state.lang === 'auto' ? nextLang : '' });
+        }
         return;
       }
-      if (lidConfirmed && verdict.p < 0.8) return;
+      if (replayUtterance) {
+        const snapshotChunks = utteranceChunks.map((c) => c.slice());
+        worker?.postMessage({
+          type: 'replay',
+          file: targetFile,
+          lang: nextLang,
+          context: activeContext,
+          contextTitle: activeContext.title,
+          chunks: snapshotChunks,
+          finish,
+        });
+        if (!finish && (wasListening || needLoad) && token === runToken) {
+          setState({ status: 'listening', downloadingLang: '', detectedLang: state.lang === 'auto' ? nextLang : '' });
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || token !== runToken) return;
+      setState({ status: 'error', errorCode: normalizeMicErrorCode(err), downloadingLang: '', audioLevel: 0 });
+    } finally {
+      switchingModel = false;
+    }
+  }
+
+  async function maybeAutoDetect(token) {
+    if (state.lang !== 'auto' || !lidReady || lidBusy || switchingModel || lidStep >= LID_STEPS.length) return;
+    const [sec, minProb] = LID_STEPS[lidStep];
+    if (utteranceSamples < sec * 16000) return;
+    const pcm = concatChunks(utteranceChunks);
+    lidBusy = true;
+    try {
+      const candidates = allLidCandidates().join(',');
+      const res = await detectLanguage(pcm, { minSpeechSamples: sec * 16000, candidates });
+      if (token !== runToken || state.status !== 'listening' || state.lang !== 'auto') return;
+      if (!res?.probs) return;
+      lidStep += 1;
+      const verdict = pickDetectedLang(res.probs, lidLangs, { minProb, allowed: null });
+      if (!verdict || !verdict.sure) return;
+      const resolvedLang = resolveLidLangToModelLang(verdict.lang);
+      if (!resolvedLang) return;
+      if (resolvedLang === activeLang) {
+        lidConfirmed = true;
+        rememberLang(resolvedLang);
+        setState({ detectedLang: resolvedLang });
+        return;
+      }
+      const hasCommitted = Boolean(acc.snapshot().activeCommittedText);
+      const minSwitchProb = hasCommitted ? 0.88 : (lidConfirmed ? 0.8 : minProb);
+      if (verdict.p < minSwitchProb) return;
       lidConfirmed = true;
-      activeLang = verdict.lang;
-      setState({ detectedLang: verdict.lang });
-      worker?.postMessage({
-        type: 'replay',
-        file: TINYASR_MODEL_FILE,
-        lang: verdict.lang,
-        contextTitle: activeContextTitle,
-        chunks: recChunks.map((c) => c.slice()),
-        finish: false,
+      rememberLang(resolvedLang);
+      setState({ detectedLang: resolvedLang });
+      if (hasCommitted) {
+        acc.freezeSegment({ includePartial: false });
+      }
+      await applyModelSwitch({
+        nextLang: resolvedLang,
+        preserveCommitted: false,
+        replayUtterance: true,
+        token,
       });
     } finally {
       lidBusy = false;
     }
   }
 
+  function updateAudioMeter(chunk) {
+    const level = computeChunkRmsLevel(chunk);
+    const now = Date.now();
+    if (now - lastLevelAt >= AUDIO_LEVEL_THROTTLE_MS || Math.abs(level - lastLevelValue) >= AUDIO_LEVEL_DELTA) {
+      lastLevelAt = now;
+      lastLevelValue = level;
+      setState({ audioLevel: level });
+    }
+  }
+
   function onAudioChunk(chunk, token) {
-    if (token !== runToken || state.status !== 'listening' || !chunk?.length) return;
+    const active = state.status === 'listening' || switchingModel || state.status === 'downloading' || state.status === 'loading';
+    if (token !== runToken || !active || !chunk?.length) return;
+    let chunkPeak = 0;
     for (let i = 0; i < chunk.length; i += 1) {
       const a = Math.abs(chunk[i]);
-      if (a > peakAmp) peakAmp = a;
+      if (a > chunkPeak) chunkPeak = a;
+    }
+    if (chunkPeak > peakAmp) peakAmp = chunkPeak;
+    if (chunkPeak >= 0.003 && state.micSilent) {
+      setState({ micSilent: false });
     }
     heardSamples += chunk.length;
-    if (heardSamples >= 2 * 16000 && peakAmp < 0.001 && !fallbackTried) {
-      fallbackTried = true;
-      heardSamples = 0;
-      void openMic(false, token).catch(() => {});
+    if (heardSamples >= 2 * 16000 && peakAmp < 0.001 && state.status === 'listening') {
+      if (!fallbackTried) {
+        fallbackTried = true;
+        heardSamples = 0;
+        void openMic(false, token).catch(() => {});
+      } else if (!state.micSilent) {
+        setState({ micSilent: true });
+      }
     }
-    recChunks.push(chunk.slice());
-    const transfer = chunk.slice();
-    worker?.postMessage({ type: 'audio', pcm: transfer }, [transfer.buffer]);
-    if (state.lang === 'auto') {
-      void maybeAutoDetect(token);
+    if (state.status === 'listening') {
+      updateAudioMeter(chunk);
+    }
+    pushUtteranceChunk(chunk);
+    if (!switchingModel && state.status === 'listening') {
+      const transfer = chunk.slice();
+      worker?.postMessage({ type: 'audio', pcm: transfer }, [transfer.buffer]);
+      if (state.lang === 'auto') {
+        void maybeAutoDetect(token);
+      }
     }
   }
 
@@ -480,7 +685,23 @@ export function createTinyAsrController({
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
+    stream.getTracks().forEach((track) => {
+      try {
+        track.onended = () => {
+          if (token === runToken && state.status === 'listening') {
+            void stop();
+          }
+        };
+      } catch {
+        // ignore fake stream tracks
+      }
+    });
     const ctx = new AudioContextCtor();
+    ctx.onstatechange = () => {
+      if (token === runToken && state.status === 'listening' && ctx.state === 'suspended') {
+        void ctx.resume?.().catch(() => {});
+      }
+    };
     activeStream = stream;
     activeCtx = ctx;
     const source = ctx.createMediaStreamSource(stream);
@@ -509,7 +730,7 @@ export function createTinyAsrController({
     let resampleState = { t: 0, prevRaw: 0, prevFiltered: 0 };
     let pending = [];
     processor.onaudioprocess = (ev) => {
-      if (token !== runToken || state.status !== 'listening') return;
+      if (token !== runToken || state.status === 'idle' || state.status === 'finalizing' || state.status === 'error') return;
       const input = ev.inputBuffer.getChannelData(0);
       const res = resampleLinear16k(input, ctx.sampleRate, resampleState);
       resampleState = res.state;
@@ -525,31 +746,44 @@ export function createTinyAsrController({
     activeNode = processor;
   }
 
-  async function start({ lang, contextTitle = '', onChange = null, onFinal = null, onCancel = null } = {}) {
+  async function start({ lang, context = null, contextTitle = '', onChange = null, onFinal = null, onCancel = null } = {}) {
     if (!AudioContextCtor || typeof getUserMedia !== 'function') {
       setState({ status: 'error', errorCode: 'unsupported' });
       return;
     }
     const chosenLang = lang && TINYASR_LANG_OPTIONS.includes(lang) ? lang : state.lang;
-    writeStoredLang(storage, chosenLang);
+    writeStoredString(storage, TINYASR_LANG_STORAGE_KEY, chosenLang);
     const token = ++runToken;
     activeAbort?.abort();
     activeAbort = new AbortController();
     activeOnChange = onChange;
     activeOnFinal = onFinal;
     activeOnCancel = onCancel;
-    activeContextTitle = String(contextTitle || '');
-    recChunks = [];
+    activeContext = normalizeContextInput(context, contextTitle);
+    clearUtteranceBuffer();
     lidStep = 0;
     lidBusy = false;
     lidConfirmed = false;
     fallbackTried = false;
     heardSamples = 0;
     peakAmp = 0;
+    lastLevelAt = 0;
+    lastLevelValue = 0;
+    switchingModel = false;
     acc.reset();
+
+    const initialTargetLang = chosenLang === 'auto'
+      ? readStoredLastLang(storage, defaultAsrLang(uiLocale()))
+      : chosenLang;
+    const targetFile = modelFileForLang(initialTargetLang);
+    activeModelFile = targetFile;
+
     setState({
       lang: chosenLang,
       detectedLang: '',
+      downloadingLang: '',
+      audioLevel: 0,
+      micSilent: false,
       committedText: '',
       partialText: '',
       fullText: '',
@@ -557,11 +791,16 @@ export function createTinyAsrController({
     });
 
     try {
-      await ensureEngineReady(chosenLang === 'auto', activeAbort.signal);
+      await ensureEngineReady({
+        targetFile,
+        langLabel: chosenLang === 'auto' ? '' : chosenLang,
+        wantLid: chosenLang === 'auto',
+        signal: activeAbort.signal,
+      });
       if (token !== runToken) return;
-      activeLang = chosenLang === 'auto' ? defaultAsrLang(uiLocale()) : chosenLang;
+      activeLang = initialTargetLang;
       setState({
-        status: 'listening',
+        status: 'loading',
         detectedLang: chosenLang === 'auto' ? activeLang : '',
       });
       await openMic(true, token);
@@ -571,63 +810,80 @@ export function createTinyAsrController({
       }
       worker?.postMessage({
         type: 'start',
-        file: TINYASR_MODEL_FILE,
+        file: targetFile,
         lang: activeLang,
-        contextTitle: activeContextTitle,
+        context: activeContext,
+        contextTitle: activeContext.title,
+      });
+      setState({
+        status: 'listening',
+        downloadingLang: '',
+        detectedLang: chosenLang === 'auto' ? activeLang : '',
       });
     } catch (err) {
       await releaseMic();
       if (err?.name === 'AbortError' || token !== runToken) {
-        if (token === runToken) setState({ status: 'idle', errorCode: '' });
+        if (token === runToken) setState({ status: 'idle', downloadingLang: '', audioLevel: 0, micSilent: false, errorCode: '' });
         return;
       }
-      const errName = String(err?.name || '');
-      const errorCode = (errName === 'NotAllowedError' || errName === 'PermissionDeniedError')
-        ? 'mic_denied'
-        : String(err?.message || '').startsWith('model_http_') || errName === 'TypeError'
-          ? 'model_load'
-          : 'generic';
-      setState({ status: 'error', errorCode });
+      setState({
+        status: 'error',
+        errorCode: normalizeMicErrorCode(err),
+        downloadingLang: '',
+        audioLevel: 0,
+        micSilent: false,
+      });
     }
   }
 
   async function stop() {
-    if (state.status !== 'listening') return '';
+    if (state.status !== 'listening' && state.status !== 'downloading' && state.status !== 'loading') return '';
     const token = runToken;
     const onFinal = activeOnFinal;
-    setState({ status: 'finalizing' });
+    const onChange = activeOnChange;
+    setState({ status: 'finalizing', downloadingLang: '', audioLevel: 0, micSilent: false });
     await releaseMic();
     if (token !== runToken) return '';
 
-    if (state.lang === 'auto' && lidReady && !lidConfirmed && recChunks.length > 0) {
-      const speech = selectSpeechFrames(concatChunks(recChunks));
-      const sec = speech.length / 16000;
-      if (sec >= 0.5 && sec <= 30) {
-        const probs = await detectLanguage(speech);
-        const verdict = pickDetectedLang(probs, lidLangs, { minProb: 0.6 });
-        if (verdict?.sure && verdict.lang !== activeLang && worker) {
-          activeLang = verdict.lang;
+    if (state.lang === 'auto' && lidReady && !lidConfirmed && utteranceChunks.length > 0 && utteranceSamples >= 8000) {
+      const pcm = concatChunks(utteranceChunks);
+      const candidates = allLidCandidates().join(',');
+      const res = await detectLanguage(pcm, { minSpeechSamples: 8000, candidates });
+      if (token !== runToken) return '';
+      const verdict = pickDetectedLang(res?.probs, lidLangs, { minProb: 0.6, allowed: null });
+      const resolvedLang = verdict?.sure ? resolveLidLangToModelLang(verdict.lang) : null;
+      if (resolvedLang && resolvedLang !== activeLang && worker) {
+        const targetFile = modelFileForLang(resolvedLang);
+        if (loadedModels.has(targetFile)) {
+          if (acc.snapshot().activeCommittedText) {
+            acc.freezeSegment({ includePartial: false });
+          }
+          activeLang = resolvedLang;
+          activeModelFile = targetFile;
+          rememberLang(resolvedLang);
           const replayDone = waitForSlot((slot) => { stoppedWaiter = slot; });
           const timer = setTimeout(() => { stoppedWaiter?.resolve(); stoppedWaiter = null; }, stopTimeoutMs);
           worker.postMessage({
             type: 'replay',
-            file: TINYASR_MODEL_FILE,
-            lang: activeLang,
-            contextTitle: activeContextTitle,
-            chunks: recChunks.map((c) => c.slice()),
+            file: targetFile,
+            lang: resolvedLang,
+            context: activeContext,
+            contextTitle: activeContext.title,
+            chunks: utteranceChunks.map((c) => c.slice()),
             finish: true,
           });
           await replayDone;
           clearTimeout(timer);
-          const finalText = acc.snapshot().fullText;
+          const finalSnap = acc.snapshot();
+          onChange?.(finalSnap);
           activeOnChange = null;
           activeOnFinal = null;
           activeOnCancel = null;
-          recChunks = [];
+          clearUtteranceBuffer();
           acc.reset();
-          setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '' });
-          if (onFinal) onFinal(finalText);
-          return finalText;
+          setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '', audioLevel: 0, micSilent: false });
+          if (onFinal) onFinal(finalSnap.fullText);
+          return finalSnap.fullText;
         }
       }
     }
@@ -639,15 +895,15 @@ export function createTinyAsrController({
       await stopDone;
       clearTimeout(timer);
     }
-    const finalText = acc.snapshot().fullText;
+    const finalSnap = acc.snapshot();
     activeOnChange = null;
     activeOnFinal = null;
     activeOnCancel = null;
-    recChunks = [];
+    clearUtteranceBuffer();
     acc.reset();
-    setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '' });
-    if (onFinal) onFinal(finalText);
-    return finalText;
+    setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '', audioLevel: 0, micSilent: false });
+    if (onFinal) onFinal(finalSnap.fullText);
+    return finalSnap.fullText;
   }
 
   function cancel() {
@@ -658,16 +914,21 @@ export function createTinyAsrController({
     activeOnCancel = null;
     activeAbort?.abort();
     activeAbort = null;
+    switchingModel = false;
+    if (switchedWaiter) { switchedWaiter.resolve(); switchedWaiter = null; }
     if (stoppedWaiter) { stoppedWaiter.resolve(); stoppedWaiter = null; }
     void releaseMic();
     worker?.postMessage({ type: 'cancel' });
-    recChunks = [];
+    clearUtteranceBuffer();
     acc.reset();
     setState({
       status: 'idle',
+      downloadingLang: '',
       progress: 0,
       downloadedBytes: 0,
       totalBytes: 0,
+      audioLevel: 0,
+      micSilent: false,
       committedText: '',
       partialText: '',
       fullText: '',
@@ -679,39 +940,56 @@ export function createTinyAsrController({
 
   async function setLang(nextLang) {
     if (!TINYASR_LANG_OPTIONS.includes(nextLang)) return;
-    writeStoredLang(storage, nextLang);
+    writeStoredString(storage, TINYASR_LANG_STORAGE_KEY, nextLang);
+    if (nextLang !== 'auto') rememberLang(nextLang);
     setState({ lang: nextLang });
     if (state.status !== 'listening' || !worker) return;
+    const token = runToken;
     if (nextLang === 'auto') {
+      const wasListening = state.status === 'listening';
       if (!lidReady) {
+        switchingModel = true;
         try {
-          await ensureEngineReady(true, activeAbort?.signal);
-        } catch {
+          await ensureEngineReady({
+            targetFile: activeModelFile,
+            langLabel: '',
+            wantLid: true,
+            signal: activeAbort?.signal,
+          });
+          if (token !== runToken) return;
+        } catch (err) {
+          if (err?.name === 'AbortError' || token !== runToken) return;
+          setState({ status: 'error', errorCode: normalizeMicErrorCode(err), downloadingLang: '', audioLevel: 0 });
           return;
+        } finally {
+          switchingModel = false;
         }
       }
       lidStep = 0;
       lidConfirmed = false;
-      setState({ detectedLang: activeLang });
+      if (wasListening && token === runToken) {
+        setState({ status: 'listening', downloadingLang: '', detectedLang: activeLang });
+      }
       return;
     }
-    if (nextLang === activeLang) return;
-    activeLang = nextLang;
+    if (nextLang === activeLang) {
+      setState({ detectedLang: '' });
+      return;
+    }
     lidConfirmed = true;
     setState({ detectedLang: '' });
-    worker.postMessage({
-      type: 'replay',
-      file: TINYASR_MODEL_FILE,
-      lang: nextLang,
-      contextTitle: activeContextTitle,
-      chunks: recChunks.map((c) => c.slice()),
-      finish: false,
+    const hasCommitted = Boolean(acc.snapshot().activeCommittedText);
+    await applyModelSwitch({
+      nextLang,
+      preserveCommitted: hasCommitted,
+      replayUtterance: !hasCommitted,
+      token,
     });
   }
 
   function clearError() {
     if (state.status === 'error') {
-      setState({ status: 'idle', errorCode: '' });
+      setState({ status: 'idle', errorCode: '', downloadingLang: '', audioLevel: 0, micSilent: false });
     }
   }
 

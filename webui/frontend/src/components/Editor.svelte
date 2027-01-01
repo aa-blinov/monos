@@ -30,6 +30,7 @@
   import {
     applyInlineDictation,
     createInlineDictationRange,
+    extractDictationContext,
     revertInlineDictation,
   } from '../lib/tinyasr-transcript.js';
   import { createCollabSession } from '../lib/cloud/collab.js';
@@ -282,19 +283,34 @@
     const targetPath = loadedFilePath || currentFile?.path;
     const mode = splitMode ? 'split' : rawMode ? 'raw' : 'rich';
     let rawRange = null;
+    let caption = '';
     if (mode === 'split') {
+      caption = splitEditor?.getDictationContext?.() || '';
       splitEditor?.beginDictation?.();
     } else if (mode === 'raw') {
       const start = rawTextareaEl?.selectionStart ?? editedContent.length;
       const end = rawTextareaEl?.selectionEnd ?? start;
+      caption = extractDictationContext(editedContent, start);
       rawRange = createInlineDictationRange(editedContent, start, end);
     } else {
+      caption = richEditor?.getDictationContext?.() || '';
       richEditor?.beginDictation?.();
+    }
+    const descriptionParts = [];
+    if (editableTags.length) descriptionParts.push(editableTags.join(', '));
+    for (const prop of customProperties.slice(0, 8)) {
+      if (prop?.key && prop?.value !== undefined && prop?.value !== null && String(prop.value).trim()) {
+        descriptionParts.push(`${prop.key}: ${prop.value}`);
+      }
     }
     const target = { mode, path: targetPath, rawRange };
     dictationTarget = target;
     void tinyAsr.start({
-      contextTitle: editedTitle,
+      context: {
+        title: editedTitle,
+        description: descriptionParts.join(', '),
+        caption,
+      },
       onChange: (snap) => applyDictationChange(snap?.fullText ?? '', target),
       onFinal: (text) => handleDictationFinal(text, target),
       onCancel: () => handleDictationCancel(target),
@@ -1737,7 +1753,7 @@
     if (action === 'save') { saveContent(); return; }
     if (action === 'dictation-finish') { void tinyAsr.stop(); return; }
     if (action === 'dictation-toggle') { toggleDictation(); return; }
-    if (action === 'dictation-next-lang') { void tinyAsr.setLang(nextDictationLang($asrState.lang)); return; }
+    if (action === 'dictation-next-lang') { void tinyAsr.setLang(nextDictationLang($asrState.lang, $asrState.recentLangs)); return; }
     if (action === 'toggle-split') { flushEditorMarkdown(); chooseSplitMode(!splitMode); return; }
     if (action === 'toggle-format-toolbar') { formatToolbarOpen = !formatToolbarOpen; return; }
     if (action === 'toggle-outline') { toggleOutline(); return; }

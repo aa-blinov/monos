@@ -1,8 +1,19 @@
+import {
+  TINYASR_LANG_OPTIONS,
+  TINYASR_PACK_BYTES,
+  modelFileForLang,
+} from './tinyasr-languages.js';
+
+export { TINYASR_LANG_OPTIONS, TINYASR_PACK_BYTES, modelFileForLang };
+
 export const TINYASR_CACHE_NAME = 'monos-asr-models-v10';
 export const TINYASR_MODELS_BASE = '/api/cloud/asr/models';
-export const TINYASR_LANG_OPTIONS = Object.freeze(['auto', 'ru', 'en', 'uk']);
 export const TINYASR_MODEL_FILE = 'en-ru-uk.tzf.gz';
 export const TINYASR_LANG_STORAGE_KEY = 'monos.asr.lang';
+export const TINYASR_LAST_LANG_STORAGE_KEY = 'monos.asr.lastLang';
+export const TINYASR_RECENT_LANGS_STORAGE_KEY = 'monos.asr.recentLangs';
+
+const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
 export function defaultAsrLang(uiLocale) {
   return uiLocale === 'ru' ? 'ru' : 'en';
@@ -29,10 +40,29 @@ export function wordsToText(words) {
   return out;
 }
 
+export function joinTranscriptParts(first, second) {
+  const a = String(first ?? '');
+  const b = String(second ?? '');
+  if (!a) return b;
+  if (!b) return a;
+  if (/\s$/.test(a) || /^\s/.test(b)) return `${a}${b}`;
+  const lastChar = a[a.length - 1];
+  const nextChar = b[0];
+  if (CJK_CHAR_RE.test(lastChar) && CJK_CHAR_RE.test(nextChar)) {
+    return `${a}${b}`;
+  }
+  return `${a} ${b}`;
+}
+
 export function createTranscriptAccumulator() {
+  let frozenPrefix = '';
   let committedWords = [];
   let openWords = [];
   let tailWords = [];
+
+  function activeCommittedText() {
+    return wordsToText(committedWords);
+  }
 
   function applyEvents(events, { reset = false } = {}) {
     if (reset) {
@@ -58,34 +88,78 @@ export function createTranscriptAccumulator() {
     return snapshot();
   }
 
-  function snapshot() {
-    const committedText = wordsToText(committedWords);
-    const liveWords = [...openWords, ...tailWords];
-    const partialRaw = wordsToText(liveWords);
-    const needsSpace = Boolean(
-      committedText
-      && partialRaw
-      && !committedText.endsWith('\n')
-      && !liveWords[0]?.join,
-    );
-    const partialText = partialRaw;
-    const fullText = `${committedText}${needsSpace ? ' ' : ''}${partialText}`.trim();
-    return {
-      committedText,
-      partialText,
-      fullText,
-      hasText: fullText.length > 0,
-    };
-  }
-
-  function reset() {
+  function freezeSegment({ includePartial = true } = {}) {
+    const active = snapshot();
+    let segmentText = active.activeCommittedText;
+    if (includePartial && active.partialText) {
+      segmentText = active.partialJoin && segmentText && !segmentText.endsWith('\n')
+        ? `${segmentText}${active.partialText}`
+        : joinTranscriptParts(segmentText, active.partialText);
+    }
+    const cleanSegment = segmentText.trim();
+    if (cleanSegment) {
+      frozenPrefix = joinTranscriptParts(frozenPrefix, cleanSegment).trim();
+    }
     committedWords = [];
     openWords = [];
     tailWords = [];
     return snapshot();
   }
 
-  return { applyEvents, snapshot, reset };
+  function snapshot() {
+    const activeCommitted = activeCommittedText();
+    const liveWords = [...openWords, ...tailWords];
+    const partialRaw = wordsToText(liveWords);
+    const partialJoin = Boolean(liveWords[0]?.join);
+    const committedText = joinTranscriptParts(frozenPrefix, activeCommitted);
+    let activeText = activeCommitted;
+    if (partialRaw) {
+      activeText = partialJoin && activeCommitted && !activeCommitted.endsWith('\n')
+        ? `${activeCommitted}${partialRaw}`
+        : joinTranscriptParts(activeCommitted, partialRaw);
+    }
+    const fullText = joinTranscriptParts(frozenPrefix, activeText).trim();
+    return {
+      frozenText: frozenPrefix,
+      activeCommittedText: activeCommitted,
+      committedText,
+      partialText: partialRaw,
+      partialJoin,
+      fullText,
+      hasText: fullText.length > 0,
+      hasActiveText: activeText.trim().length > 0,
+    };
+  }
+
+  function reset() {
+    frozenPrefix = '';
+    committedWords = [];
+    openWords = [];
+    tailWords = [];
+    return snapshot();
+  }
+
+  return { applyEvents, freezeSegment, snapshot, reset };
+}
+
+export function computeChunkRmsLevel(samples) {
+  if (!samples?.length) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const v = samples[i];
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / samples.length);
+  // Map typical mic speech RMS (~0.005..0.15) smoothly onto 0..1.
+  return Math.max(0, Math.min(1, rms / 0.12));
+}
+
+export function extractDictationContext(text, cursorPos, maxChars = 400) {
+  const source = String(text ?? '');
+  if (!source) return '';
+  const pos = Number.isFinite(cursorPos) ? Math.max(0, Math.min(source.length, cursorPos)) : source.length;
+  const start = Math.max(0, pos - maxChars);
+  return source.slice(start, pos).replace(/\s+/g, ' ').trim();
 }
 
 export function mergeInsertedDictation(existingText, selectionStart, selectionEnd, dictatedText) {
@@ -229,7 +303,7 @@ export function selectSpeechFrames(pcm16k) {
 
 export function pickDetectedLang(probs, langs, { minProb = 0.6, allowed = ['ru', 'en', 'uk'] } = {}) {
   if (!probs || !Array.isArray(langs) || probs.length === 0 || langs.length === 0) return null;
-  const allowSet = new Set(allowed);
+  const allowSet = allowed ? new Set(allowed) : null;
   let topLang = null;
   let topProb = -1;
   for (let i = 0; i < Math.min(probs.length, langs.length); i += 1) {
@@ -240,9 +314,10 @@ export function pickDetectedLang(probs, langs, { minProb = 0.6, allowed = ['ru',
     }
   }
   if (!topLang) return null;
+  const notOther = topLang !== 'other';
   return {
     lang: topLang,
     p: topProb,
-    sure: topProb >= minProb && allowSet.has(topLang),
+    sure: notOther && topProb >= minProb && (!allowSet || allowSet.has(topLang)),
   };
 }

@@ -1,6 +1,7 @@
 <script>
-  import { AlertCircle, Check, ChevronDown, Download, Loader2, RotateCcw, X } from 'lucide-svelte';
+  import { AlertCircle, Check, ChevronDown, Download, Loader2, MicOff, RotateCcw, X } from 'lucide-svelte';
   import { Menu as DropdownMenu } from '@monos/ui';
+  import { TINYASR_LANGUAGES, getAsrLangMeta } from '../lib/tinyasr-languages.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
   import { localizedText } from '../lib/strings.js';
 
@@ -8,9 +9,13 @@
     status: 'idle',
     lang: 'auto',
     detectedLang: '',
+    downloadingLang: '',
     progress: 0,
     downloadedBytes: 0,
     totalBytes: 0,
+    audioLevel: 0,
+    micSilent: false,
+    recentLangs: [],
     committedText: '',
     partialText: '',
     fullText: '',
@@ -21,34 +26,53 @@
   export let onRetry = () => {};
   export let onChangeLang = () => {};
 
-  const LANG_SHORT = {
-    ru: 'RU',
-    en: 'EN',
-    uk: 'UK',
-  };
-
   let langMenuOpen = false;
+
+  const coreEntries = TINYASR_LANGUAGES.filter((entry) => entry.core);
+  const extendedEntries = TINYASR_LANGUAGES.filter((entry) => !entry.core);
+
+  function shortCodeFor(code) {
+    const meta = getAsrLangMeta(code);
+    if (meta?.short) return meta.short;
+    return String(code || '').toUpperCase();
+  }
 
   $: active = Boolean(state && state.status !== 'idle');
   $: loadedMb = ((state.downloadedBytes || 0) / 1e6).toFixed(1);
   $: totalMb = ((state.totalBytes || 0) / 1e6).toFixed(1);
+  $: downloadLangShort = state.downloadingLang ? shortCodeFor(state.downloadingLang) : '';
   $: downloadStatus = $localizedText.dictation.downloading(state.progress || 0, loadedMb, totalMb);
+  $: downloadShortLabel = $localizedText.dictation.downloadingShort(state.progress || 0, downloadLangShort);
   $: langItems = [
     { value: 'auto', label: $localizedText.dictation.langAuto, checked: state.lang === 'auto' },
-    { value: 'ru', label: $localizedText.dictation.langRu, checked: state.lang === 'ru' },
-    { value: 'en', label: $localizedText.dictation.langEn, checked: state.lang === 'en' },
-    { value: 'uk', label: $localizedText.dictation.langUk, checked: state.lang === 'uk' },
+    ...coreEntries.map((entry) => ({
+      value: entry.code,
+      label: entry.code === 'ru'
+        ? $localizedText.dictation.langRu
+        : entry.code === 'en'
+          ? $localizedText.dictation.langEn
+          : entry.code === 'uk'
+            ? $localizedText.dictation.langUk
+            : entry.label,
+      checked: state.lang === entry.code,
+    })),
+    { separator: true },
+    ...extendedEntries.map((entry) => ({
+      value: entry.code,
+      label: entry.label,
+      checked: state.lang === entry.code,
+    })),
   ];
   $: currentLangLabel = state.lang === 'auto'
     ? (state.detectedLang
-      ? `${$localizedText.dictation.langAuto} (${LANG_SHORT[state.detectedLang] || state.detectedLang.toUpperCase()})`
+      ? `${$localizedText.dictation.langAuto} (${shortCodeFor(state.detectedLang)})`
       : $localizedText.dictation.langAuto)
-    : (LANG_SHORT[state.lang] || String(state.lang || '').toUpperCase());
+    : shortCodeFor(state.lang);
   $: compactLangLabel = state.lang === 'auto'
     ? (state.detectedLang
-      ? (LANG_SHORT[state.detectedLang] || state.detectedLang.toUpperCase())
+      ? shortCodeFor(state.detectedLang)
       : $localizedText.dictation.langAuto)
-    : (LANG_SHORT[state.lang] || String(state.lang || '').toUpperCase());
+    : shortCodeFor(state.lang);
   $: statusText = state.status === 'loading'
     ? $localizedText.dictation.loading
     : state.status === 'finalizing'
@@ -59,10 +83,13 @@
   $: errorMessage = (() => {
     const dict = $localizedText.dictation;
     if (state.errorCode === 'mic_denied') return dict.errorMicDenied;
+    if (state.errorCode === 'mic_missing') return dict.errorMicMissing;
+    if (state.errorCode === 'mic_busy') return dict.errorMicBusy;
     if (state.errorCode === 'unsupported') return dict.errorUnsupported;
     if (state.errorCode === 'model_load') return dict.errorModelLoad;
     return dict.errorGeneric;
   })();
+  $: dotScale = 1 + Math.max(0, Math.min(1, state.audioLevel || 0)) * 0.45;
   $: langHint = `${$localizedText.dictation.langLabel} (${shortcutLabel('Alt+L')})`;
   $: doneHint = `${$localizedText.dictation.done} (${shortcutLabel('Alt+M')})`;
   $: cancelHint = `${$localizedText.dictation.cancel} (Esc)`;
@@ -86,11 +113,12 @@
   >
     {#if state.status === 'downloading'}
       <span class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]" role="status" title={downloadStatus} aria-label={downloadStatus}>
-        <Download size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
-        <span class="tabular-nums">{state.progress || 0}%</span>
+        <Download size="14" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+        <span class="tabular-nums max-sm:hidden">{downloadShortLabel}</span>
+        <span class="tabular-nums sm:hidden">{state.progress || 0}%</span>
       </span>
       <div
-        class="hidden h-1.5 w-10 overflow-hidden rounded-ui bg-[var(--bg-secondary)] sm:block"
+        class="h-1.5 w-12 overflow-hidden rounded-ui bg-[var(--bg-secondary)] sm:w-16"
         role="progressbar"
         aria-valuemin="0"
         aria-valuemax="100"
@@ -114,7 +142,8 @@
       </button>
     {:else if state.status === 'loading' || state.status === 'finalizing'}
       <span class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]" role="status" title={statusText} aria-label={statusText}>
-        <Loader2 size="12" strokeWidth="1.7" class="shrink-0 animate-spin text-[var(--text-tertiary)]" aria-hidden="true" />
+        <Loader2 size="14" strokeWidth="1.7" class="shrink-0 animate-spin text-[var(--text-secondary)]" aria-hidden="true" />
+        <span class="max-sm:hidden">{state.status === 'loading' ? $localizedText.dictation.startingShort : $localizedText.dictation.finalizingShort}</span>
         <span class="sr-only">{statusText}</span>
       </span>
       {#if state.status === 'loading'}
@@ -131,9 +160,18 @@
         </button>
       {/if}
     {:else if state.status === 'listening'}
-      <span class="inline-flex items-center px-0.5" role="status" title={statusText} aria-label={statusText}>
-        <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--red)]" aria-hidden="true"></span>
-        <span class="sr-only">{$localizedText.dictation.listeningShort}</span>
+      <span class="inline-flex items-center gap-1 px-0.5" role="status" title={state.micSilent ? $localizedText.dictation.micSilentHint : statusText} aria-label={state.micSilent ? $localizedText.dictation.micSilentHint : statusText}>
+        {#if state.micSilent}
+          <MicOff size="12" strokeWidth="1.7" class="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+          <span class="text-xs text-[var(--text-tertiary)] max-md:hidden">{$localizedText.dictation.micSilent}</span>
+        {:else}
+          <span
+            class="h-2 w-2 shrink-0 rounded-full bg-[var(--red)] transition-transform duration-75"
+            style={`transform: scale(${dotScale.toFixed(2)})`}
+            aria-hidden="true"
+          ></span>
+          <span class="sr-only">{$localizedText.dictation.listeningShort}</span>
+        {/if}
       </span>
       <DropdownMenu
         bind:open={langMenuOpen}
@@ -185,7 +223,7 @@
         <span class="max-sm:hidden">{$localizedText.dictation.done}</span>
       </button>
     {:else if state.status === 'error'}
-      <AlertCircle size="12" strokeWidth="1.7" class="shrink-0 text-[var(--red-text)]" aria-hidden="true" />
+      <AlertCircle size="14" strokeWidth="1.7" class="shrink-0 text-[var(--red-text)]" aria-hidden="true" />
       <span class="max-w-[7rem] truncate text-xs text-[var(--red-text)] sm:max-w-[11rem]" role="status" title={errorMessage}>{errorMessage}</span>
       <button
         type="button"
@@ -212,3 +250,9 @@
     {/if}
   </div>
 {/if}
+
+<style>
+  :global([data-testid="dictation-lang-menu"]) {
+    max-height: min(20rem, calc(100dvh - 5rem));
+  }
+</style>

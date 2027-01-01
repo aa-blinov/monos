@@ -9,7 +9,7 @@ import { createDrizzleAuthRepository } from './db/repositories/auth-repository.j
 import { createDrizzleVaultRepository } from './db/repositories/vault-repository.js';
 import { createS3NoteObjectStore } from './adapters/s3-note-object-store.js';
 import { createS3ModelsStore } from './adapters/s3-models-store.js';
-import { TINYASR_FILES } from './asr/catalog.js';
+import { TINYASR_PRELOAD_FILES } from './asr/catalog.js';
 import { createAsrModelsService } from './asr/service.js';
 import { createBullRedisConnection, createRedisClients } from './adapters/redis-client.js';
 import { createRedisLockSessionStore } from './adapters/redis-lock-session-store.js';
@@ -83,7 +83,7 @@ export async function startWorker(env = process.env, { clock = () => Date.now() 
   const asrSeedState = {
     status: config.asrPreload && s3ModelsStore ? 'pending' : 'disabled',
     bucket: s3ModelsStore?.bucketName || 'models',
-    total: TINYASR_FILES.length,
+    total: TINYASR_PRELOAD_FILES.length,
     cached: 0,
   };
 

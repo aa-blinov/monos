@@ -1,6 +1,7 @@
 // Single-threaded SIMD128 / Relaxed-SIMD TinyASR v10 Web Worker.
 // Runs entirely in the browser with no SharedArrayBuffer / COOP / COEP requirement.
 const BEAM = 1;
+const MAX_LOADED_MODELS = 2;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -11,7 +12,9 @@ let para = null;
 let lidHandle = 0;
 let lidLangs = [];
 const models = new Map();
+const modelOrder = [];
 let activeModel = 0;
+let activeModelFile = '';
 let session = 0;
 
 function mem() {
@@ -43,6 +46,27 @@ function freeBuf(pair) {
   }
 }
 
+function touchModel(file) {
+  const idx = modelOrder.indexOf(file);
+  if (idx !== -1) modelOrder.splice(idx, 1);
+  modelOrder.push(file);
+}
+
+function evictOverflowModels(protectedFile) {
+  while (models.size > MAX_LOADED_MODELS) {
+    const candidate = modelOrder.find((name) => name !== protectedFile && name !== activeModelFile);
+    if (!candidate) break;
+    const handle = models.get(candidate);
+    models.delete(candidate);
+    const idx = modelOrder.indexOf(candidate);
+    if (idx !== -1) modelOrder.splice(idx, 1);
+    if (handle) {
+      ex.tinyasr_free(handle);
+    }
+    self.postMessage({ type: 'evicted', file: candidate });
+  }
+}
+
 function withPcm(samples, fn) {
   const byteLen = samples.length * 4;
   const ptr = ex.tinyasr_alloc(byteLen);
@@ -54,21 +78,42 @@ function withPcm(samples, fn) {
   }
 }
 
-function applyContext(target, title, setter) {
-  const cleanTitle = String(title || '').trim();
-  if (!cleanTitle || !target) return;
-  const t = allocCString(cleanTitle);
-  const empty = allocCString('');
+function normalizeContext(context, fallbackTitle) {
+  if (context && typeof context === 'object') {
+    return {
+      title: String(context.title || fallbackTitle || '').trim(),
+      description: String(context.description || '').trim(),
+      caption: String(context.caption || '').trim(),
+    };
+  }
+  return {
+    title: String(fallbackTitle || '').trim(),
+    description: '',
+    caption: '',
+  };
+}
+
+function applyContext(target, context, fallbackTitle, setter) {
+  if (!target) return;
+  const ctx = normalizeContext(context, fallbackTitle);
+  if (!ctx.title && !ctx.description && !ctx.caption) return;
+  const t = allocCString(ctx.title);
+  const d = allocCString(ctx.description);
+  const c = allocCString(ctx.caption);
   try {
-    setter(target, t[0], empty[0], empty[0], 1.5);
+    setter(target, t[0], d[0], c[0], 1.5);
   } finally {
     freeBuf(t);
-    freeBuf(empty);
+    freeBuf(d);
+    freeBuf(c);
   }
 }
 
 function loadModel(file, buf) {
-  if (models.has(file)) return;
+  if (models.has(file)) {
+    touchModel(file);
+    return;
+  }
   const asr = allocBytes(new Uint8Array(buf));
   const vadBuf = allocBytes(vad);
   const errPtr = ex.tinyasr_alloc(256);
@@ -96,6 +141,8 @@ function loadModel(file, buf) {
     }
   }
   models.set(file, handle);
+  touchModel(file);
+  evictOverflowModels(file);
 }
 
 function createWithLang(make, lang) {
@@ -114,21 +161,21 @@ function createWithLang(make, lang) {
   }
 }
 
-function startSession(lang, contextTitle) {
+function startSession(lang, context, contextTitle) {
   session = createWithLang(
     (langPtr, errPtr, errLen) => ex.tinyasr_session_new(activeModel, langPtr, ex.tinyasr_clock(), BEAM, 0, errPtr, errLen),
     lang,
   );
-  applyContext(session, contextTitle, (s, t, d, c, sc) => ex.tinyasr_session_set_context(s, t, d, c, sc));
+  applyContext(session, context, contextTitle, (s, t, d, c, sc) => ex.tinyasr_session_set_context(s, t, d, c, sc));
 }
 
-function finishSession() {
+function finishSession({ segmentEnd = false } = {}) {
   if (!session) return;
   const raw = readCString(ex.tinyasr_session_finish(session));
   const ev = raw ? JSON.parse(raw) : [];
   ex.tinyasr_session_free(session);
   session = 0;
-  self.postMessage({ type: 'events', ev });
+  self.postMessage({ type: 'events', ev, segmentEnd });
 }
 
 function dropSession() {
@@ -174,6 +221,15 @@ self.onmessage = (event) => {
       if (!lidHandle) {
         throw new Error('Could not load language detector');
       }
+      if (vad && vad.length > 0 && typeof ex.tinylid_set_vad === 'function') {
+        const vadPtr = ex.tinylid_alloc(vad.length);
+        try {
+          mem().set(vad, vadPtr);
+          ex.tinylid_set_vad(lidHandle, vadPtr, vad.length);
+        } finally {
+          ex.tinylid_dealloc(vadPtr, vad.length);
+        }
+      }
       const count = ex.tinylid_num_languages(lidHandle);
       lidLangs = [];
       for (let i = 0; i < count; i += 1) {
@@ -186,8 +242,20 @@ self.onmessage = (event) => {
       finishSession();
       activeModel = models.get(msg.file) || 0;
       if (!activeModel) throw new Error(`Model not loaded: ${msg.file}`);
-      startSession(msg.lang, msg.contextTitle);
-      self.postMessage({ type: 'started', lang: msg.lang });
+      activeModelFile = msg.file;
+      touchModel(msg.file);
+      startSession(msg.lang, msg.context, msg.contextTitle);
+      self.postMessage({ type: 'started', lang: msg.lang, file: msg.file });
+      return;
+    }
+    if (msg.type === 'switchSession') {
+      finishSession({ segmentEnd: true });
+      activeModel = models.get(msg.file) || 0;
+      if (!activeModel) throw new Error(`Model not loaded: ${msg.file}`);
+      activeModelFile = msg.file;
+      touchModel(msg.file);
+      startSession(msg.lang, msg.context, msg.contextTitle);
+      self.postMessage({ type: 'switched', lang: msg.lang, file: msg.file });
       return;
     }
     if (msg.type === 'audio') {
@@ -202,7 +270,9 @@ self.onmessage = (event) => {
       dropSession();
       activeModel = models.get(msg.file) || 0;
       if (!activeModel) throw new Error(`Model not loaded: ${msg.file}`);
-      startSession(msg.lang, msg.contextTitle);
+      activeModelFile = msg.file;
+      touchModel(msg.file);
+      startSession(msg.lang, msg.context, msg.contextTitle);
       const collected = [];
       for (const chunk of msg.chunks || []) {
         if (!chunk?.length) continue;
@@ -218,26 +288,50 @@ self.onmessage = (event) => {
     }
     if (msg.type === 'detectLang') {
       if (!lidHandle || !msg.pcm?.length) {
-        self.postMessage({ type: 'lidProbs', id: msg.id, probs: null });
+        self.postMessage({ type: 'lidProbs', id: msg.id, probs: null, speechSamples: 0 });
         return;
       }
       const n = lidLangs.length;
       const audioByteLen = msg.pcm.length * 4;
       const outByteLen = n * 4;
       const audioPtr = ex.tinylid_alloc(audioByteLen);
+      const speechPtr = typeof ex.tinylid_speech === 'function' ? ex.tinylid_alloc(audioByteLen) : 0;
       const outPtr = ex.tinylid_alloc(outByteLen);
       let probs = null;
+      let speechSamples = msg.pcm.length;
       try {
         new Float32Array(memory.buffer, audioPtr, msg.pcm.length).set(msg.pcm);
-        const rc = ex.tinylid_predict(lidHandle, audioPtr, msg.pcm.length, 16000, 0, outPtr);
-        if (rc === 0) {
-          probs = new Float32Array(memory.buffer, outPtr, n).slice();
+        let targetPtr = audioPtr;
+        if (speechPtr) {
+          const written = Number(ex.tinylid_speech(lidHandle, audioPtr, msg.pcm.length, speechPtr));
+          if (written >= 0) {
+            speechSamples = written;
+            targetPtr = speechPtr;
+          }
+        }
+        const minSamples = Number(msg.minSpeechSamples || 0);
+        if (speechSamples > 0 && speechSamples >= minSamples) {
+          const rc = ex.tinylid_predict(lidHandle, targetPtr, speechSamples, 16000, 0, outPtr);
+          if (rc === 0) {
+            if (msg.candidates && typeof ex.tinylid_restrict === 'function') {
+              const candBytes = encoder.encode(`${msg.candidates}\0`);
+              const candPtr = ex.tinylid_alloc(candBytes.length);
+              try {
+                mem().set(candBytes, candPtr);
+                ex.tinylid_restrict(lidHandle, outPtr, candPtr, outPtr);
+              } finally {
+                ex.tinylid_dealloc(candPtr, candBytes.length);
+              }
+            }
+            probs = new Float32Array(memory.buffer, outPtr, n).slice();
+          }
         }
       } finally {
         ex.tinylid_dealloc(audioPtr, audioByteLen);
+        if (speechPtr) ex.tinylid_dealloc(speechPtr, audioByteLen);
         ex.tinylid_dealloc(outPtr, outByteLen);
       }
-      self.postMessage({ type: 'lidProbs', id: msg.id, probs });
+      self.postMessage({ type: 'lidProbs', id: msg.id, probs, speechSamples });
       return;
     }
     if (msg.type === 'stop') {
@@ -261,7 +355,7 @@ self.onmessage = (event) => {
       const words = [];
       let detectedLang = msg.lang;
       try {
-        applyContext(f, msg.contextTitle, (h, t, d, c, sc) => ex.tinyasr_file_set_context(h, t, d, c, sc));
+        applyContext(f, msg.context, msg.contextTitle, (h, t, d, c, sc) => ex.tinyasr_file_set_context(h, t, d, c, sc));
         const drain = () => {
           for (;;) {
             const ptr = ex.tinyasr_file_next(f);

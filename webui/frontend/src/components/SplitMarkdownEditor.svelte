@@ -20,6 +20,7 @@
   import {
     applyInlineDictation,
     createInlineDictationRange,
+    extractDictationContext,
     mergeInsertedDictation,
     revertInlineDictation,
   } from '../lib/tinyasr-transcript.js';
@@ -190,6 +191,12 @@
 
   export function focus() {
     textareaEl?.focus?.();
+  }
+
+  export function getDictationContext() {
+    const current = textareaEl?.value ?? body;
+    const start = textareaEl?.selectionStart ?? current.length;
+    return extractDictationContext(current, start);
   }
 
   export function beginDictation() {

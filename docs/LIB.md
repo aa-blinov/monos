@@ -118,7 +118,9 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `note-url.js` | `noteRoute` builds a note's address with every path segment encoded (a name with `#`, `%`, `?` stays one address); `repairPercentEncoding` mends a broken `%` in a typed address |
 | `note-source.js` | Cuts a note's text into top-level blocks and writes the document back block by block: a block nobody touched keeps its original text and gap, so an edit elsewhere never respells it |
 | `note-markdown.js` | `createNoteMarkdown(editor)`: remembers the text a note was opened from and serializes the document through `note-source.js`; the editor's only way to produce Markdown |
-| `tinyasr-transcript.js` | Pure Telegram TinyASR helpers: word joining, streaming transcript accumulator, cursor-aware dictation insertion, linear 16 kHz resampler, speech-frame energy VAD, and language-ID thresholding |
+| `tinyasr-languages.js` | Single catalog of TinyASR v10 language packs (core `ru`/`en`/`uk` + 40+ lazy multilingual packs), pinned pack sizes, LID base-code resolution, and quick-cycle ordering |
+| `tinyasr-languages.test.js` | Tests catalog uniqueness, pack sizes, LID resolution, and quick-cycle language ordering |
+| `tinyasr-transcript.js` | Pure Telegram TinyASR helpers: word joining, segment-freezing transcript accumulator, CJK-safe part joining, cursor-aware dictation insertion, RMS level metering, caret context extraction, linear 16 kHz resampler, speech-frame energy VAD, and language-ID thresholding |
 | `tinyasr-transcript.test.js` | Tests for TinyASR word joining, accumulator lifecycle, insertion spacing, downsampling, speech framing, and language picking |
 | `tinyasr.js` | Client-side Telegram TinyASR controller and `asrState` store: lazy CacheStorage download from `/api/cloud/asr/models`, relaxed-SIMD fallback, AudioWorklet capture, live auto-detect replay, and clean cancel/stop |
 | `tinyasr.test.js` | Tests for single download caching, streaming events, final callback, mic-denial error mapping, and relaxed-SIMD fallback |

@@ -1,4 +1,5 @@
 // Layout-safe browser keyboard shortcut helpers (works identically on Russian and English layouts via event.code).
+import { buildQuickCycleLangs } from './tinyasr-languages.js';
 
 export const DICTATION_LANG_ORDER = ['auto', 'ru', 'en', 'uk'];
 
@@ -18,11 +19,12 @@ export function matchesCodeOrKey(event, code, key) {
   return String(event?.key || '').toLowerCase() === key;
 }
 
-/** Cycles dictation language order: auto -> ru -> en -> uk -> auto. */
-export function nextDictationLang(currentLang) {
-  const index = DICTATION_LANG_ORDER.indexOf(currentLang);
-  if (index === -1) return DICTATION_LANG_ORDER[0];
-  return DICTATION_LANG_ORDER[(index + 1) % DICTATION_LANG_ORDER.length];
+/** Cycles dictation language order across core languages plus any recently used extra languages. */
+export function nextDictationLang(currentLang, recentLangs = []) {
+  const order = buildQuickCycleLangs(currentLang, recentLangs);
+  const index = order.indexOf(currentLang);
+  if (index === -1) return order[0];
+  return order[(index + 1) % order.length];
 }
 
 /**

@@ -35,12 +35,15 @@ test('matchesCodeOrKey handles Cyrillic layouts via code and synthetic events vi
   assert.equal(matchesCodeOrKey({ code: 'KeyK', key: 'л' }, 'KeyM', 'm'), false);
 });
 
-test('nextDictationLang cycles auto -> ru -> en -> uk -> auto', () => {
+test('nextDictationLang cycles auto -> ru -> en -> uk -> auto and includes recent extra langs', () => {
   assert.deepEqual(DICTATION_LANG_ORDER, ['auto', 'ru', 'en', 'uk']);
   assert.equal(nextDictationLang('auto'), 'ru');
   assert.equal(nextDictationLang('ru'), 'en');
   assert.equal(nextDictationLang('en'), 'uk');
   assert.equal(nextDictationLang('uk'), 'auto');
+  assert.equal(nextDictationLang('uk', ['de', 'ja']), 'de');
+  assert.equal(nextDictationLang('de', ['de', 'ja']), 'ja');
+  assert.equal(nextDictationLang('ja', ['de', 'ja']), 'auto');
   assert.equal(nextDictationLang('unknown'), 'auto');
 });
 

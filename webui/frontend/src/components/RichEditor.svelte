@@ -33,6 +33,7 @@
   import { newNoteForWikiLink } from '../lib/wiki-links.js';
   import { resolveWikiLink, suggestNotesRequest } from '../lib/editor-api.js';
   import { attachmentRawUrl, resolveMarkdownImagePath } from '../lib/attachments.js';
+  import { extractDictationContext } from '../lib/tinyasr-transcript.js';
 
   // Focus mode leaves the text and nothing else: the rows above it go, and Escape brings them back.
   export let focus = false;
@@ -868,6 +869,13 @@
     return editor.state.doc.textBetween(from, to, ' ').trim();
   }
 
+  export function getDictationContext() {
+    if (!editor || editor.isDestroyed) return '';
+    const { from } = editor.state.selection;
+    const before = editor.state.doc.textBetween(0, from, ' ');
+    return extractDictationContext(before, before.length);
+  }
+
   let dictationSession = null;
   let applyingDictation = false;
 
@@ -888,24 +896,21 @@
     return true;
   }
 
-  export function updateDictation(text) {
+  export function updateDictation(text, { addToHistory = false } = {}) {
     if (!editor || editor.isDestroyed || !dictationSession) return false;
     const clean = String(text ?? '').trim();
-    if (clean === dictationSession.lastAppliedText) return true;
-    const maxPos = editor.state.doc.content.size;
-    const rangeFrom = Math.max(1, Math.min(maxPos, dictationSession.anchorFrom));
-    const rangeTo = Math.max(rangeFrom, Math.min(maxPos, dictationSession.currentTo));
+    if (!addToHistory && clean === dictationSession.lastAppliedText) return true;
+    const prevSize = editor.state.doc.content.size;
+    const rangeFrom = Math.max(1, Math.min(prevSize, dictationSession.anchorFrom));
+    const rangeTo = Math.max(rangeFrom, Math.min(prevSize, dictationSession.currentTo));
     const tr = editor.state.tr;
-    let newTo = rangeFrom;
     if (!clean) {
       if (rangeTo > rangeFrom) tr.delete(rangeFrom, rangeTo);
-      newTo = rangeFrom;
     } else {
       const paragraphs = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
       if (paragraphs.length <= 1) {
         const out = `${dictationSession.leadingSpace}${paragraphs[0] || clean}${dictationSession.trailingSpace}`;
         tr.insertText(out, rangeFrom, rangeTo);
-        newTo = rangeFrom + out.length;
       } else {
         const nodes = paragraphs.map((p, idx) => {
           const piece = `${idx === 0 ? dictationSession.leadingSpace : ''}${p}${idx === paragraphs.length - 1 ? dictationSession.trailingSpace : ''}`;
@@ -913,12 +918,13 @@
         });
         const slice = new Slice(Fragment.from(nodes), 1, 1);
         tr.replaceRange(rangeFrom, rangeTo, slice);
-        newTo = rangeFrom + slice.size;
       }
     }
+    const newTo = Math.max(rangeFrom, rangeTo + (tr.doc.content.size - prevSize));
     const clampedSel = Math.max(1, Math.min(tr.doc.content.size, newTo));
     tr.setSelection(TextSelection.near(tr.doc.resolve(clampedSel)));
     tr.scrollIntoView();
+    if (!collab && !addToHistory) tr.setMeta('addToHistory', false);
     applyingDictation = true;
     try {
       editor.view.dispatch(tr);
@@ -932,8 +938,29 @@
 
   export function commitDictation(finalText) {
     if (dictationSession) {
-      if (typeof finalText === 'string') {
-        updateDictation(finalText);
+      const textToCommit = typeof finalText === 'string' ? finalText : (dictationSession.lastAppliedText || '');
+      if (!collab && editor && !editor.isDestroyed) {
+        const prevSize = editor.state.doc.content.size;
+        const rangeFrom = Math.max(1, Math.min(prevSize, dictationSession.anchorFrom));
+        const rangeTo = Math.max(rangeFrom, Math.min(prevSize, dictationSession.currentTo));
+        if (rangeTo !== rangeFrom || dictationSession.originalSlice.size > 0) {
+          const revertTr = editor.state.tr;
+          revertTr.replaceRange(rangeFrom, rangeTo, dictationSession.originalSlice);
+          revertTr.setMeta('addToHistory', false);
+          applyingDictation = true;
+          try {
+            editor.view.dispatch(revertTr);
+          } finally {
+            applyingDictation = false;
+          }
+          dictationSession.currentTo = rangeFrom + dictationSession.originalSlice.size;
+        }
+        dictationSession.lastAppliedText = null;
+        if (String(textToCommit).trim()) {
+          updateDictation(textToCommit, { addToHistory: true });
+        }
+      } else if (typeof finalText === 'string') {
+        updateDictation(finalText, { addToHistory: true });
       }
       dictationSession = null;
       flushMarkdown();
@@ -954,6 +981,7 @@
     tr.replaceRange(rangeFrom, rangeTo, dictationSession.originalSlice);
     const restorePos = Math.max(1, Math.min(tr.doc.content.size, rangeFrom + dictationSession.originalSlice.size));
     tr.setSelection(TextSelection.near(tr.doc.resolve(restorePos)));
+    if (!collab) tr.setMeta('addToHistory', false);
     applyingDictation = true;
     try {
       editor.view.dispatch(tr);

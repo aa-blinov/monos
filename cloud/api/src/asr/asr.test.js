@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { TINYASR_FILES, getAsrModelSpec } from './catalog.js';
+import { TINYASR_FILES, TINYASR_PRELOAD_FILES, getAsrModelSpec } from './catalog.js';
 import { createAsrModelsService } from './service.js';
 import { createFsModelsStore } from '../adapters/fs-models-store.js';
 import { createMemoryModelsStore } from '../../support/memory-models-store.js';
@@ -56,9 +56,13 @@ async function setupServerWithModels(modelsStore) {
 }
 
 test('catalog allowlists only pinned TinyASR files and rejects traversal', () => {
-  assert.equal(TINYASR_FILES.length, 6);
+  assert.equal(TINYASR_PRELOAD_FILES.length, 6);
+  assert.equal(TINYASR_FILES.length, 30);
   assert.ok(getAsrModelSpec('tinyasr.wasm'));
   assert.ok(getAsrModelSpec('en-ru-uk.tzf.gz'));
+  assert.ok(getAsrModelSpec('fr-de.tzf.gz'));
+  assert.ok(getAsrModelSpec('ja.tzf.gz'));
+  assert.equal(getAsrModelSpec('fr-de.tzf.gz')?.preload, false);
   assert.equal(getAsrModelSpec('../etc/passwd'), null);
   assert.equal(getAsrModelSpec('tinyasr/v10/tinyasr.wasm'), null);
   assert.equal(getAsrModelSpec('unknown.bin'), null);
@@ -152,8 +156,8 @@ test('createAsrModelsService single-flights upstream seeding, rejects bad SHA-25
     (err) => err.code === 'invalid_object_key',
   );
 
-  // Test idempotent seedAll + single-flight behavior when upstream matches (verified with a mock spec check via putObject).
-  for (const item of TINYASR_FILES) {
+  // Test idempotent seedAll over preloaded core files (extra packs stay lazy until requested).
+  for (const item of TINYASR_PRELOAD_FILES) {
     await store.putObject(item.key, Buffer.alloc(item.bytes, 0x01), item.contentType);
   }
   const seededCalls = [];
@@ -170,5 +174,7 @@ test('createAsrModelsService single-flights upstream seeding, rejects bad SHA-25
 
   const status = await cachedService.getStatus();
   assert.equal(status.ready, true);
+  assert.equal(status.files.length, 30);
+  assert.equal(status.files.find((f) => f.name === 'fr-de.tzf.gz')?.cached, false);
   assert.ok(makeSpecPayload('check').sha256.length === 64);
 });

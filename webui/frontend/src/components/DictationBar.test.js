@@ -9,13 +9,14 @@ test('idle state renders nothing', () => {
   expect(screen.queryByTestId('dictation-bar')).toBeNull();
 });
 
-test('downloading state shows compact percentage, progress bar, full MB tooltip, and cancel action', async () => {
+test('downloading state shows visible model/language label, progress bar, full MB tooltip, and cancel action', async () => {
   locale.set('ru');
   const onCancel = vi.fn();
-  render(DictationBar, {
+  const { rerender } = render(DictationBar, {
     state: {
       status: 'downloading',
       lang: 'auto',
+      downloadingLang: '',
       progress: 42,
       downloadedBytes: 15_000_000,
       totalBytes: 36_000_000,
@@ -24,22 +25,48 @@ test('downloading state shows compact percentage, progress bar, full MB tooltip,
   });
   expect(screen.getByTestId('dictation-bar').getAttribute('data-status')).toBe('downloading');
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
-  expect(screen.getByText('42%')).toBeTruthy();
+  expect(screen.getByText('Модель 42%')).toBeTruthy();
   expect(screen.getByRole('status').getAttribute('title')).toMatch(/15\.0 из 36\.0 МБ/);
+  await rerender({
+    state: {
+      status: 'downloading',
+      lang: 'de',
+      downloadingLang: 'de',
+      progress: 65,
+      downloadedBytes: 21_000_000,
+      totalBytes: 32_274_593,
+    },
+    onCancel,
+  });
+  expect(screen.getByText('DE 65%')).toBeTruthy();
   await fireEvent.click(screen.getByTestId('dictation-cancel'));
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
 
-test('listening state renders compact pill with language menu, done, cancel, and escape guard', async () => {
+test('loading and finalizing states show clear visible short labels', async () => {
+  locale.set('ru');
+  const { rerender } = render(DictationBar, {
+    state: { status: 'loading', lang: 'ru' },
+  });
+  expect(screen.getByText('Запуск…')).toBeTruthy();
+  expect(screen.getByTestId('dictation-cancel')).toBeTruthy();
+  await rerender({ state: { status: 'finalizing', lang: 'ru' } });
+  expect(screen.getByText('Обработка…')).toBeTruthy();
+  expect(screen.queryByTestId('dictation-cancel')).toBeNull();
+});
+
+test('listening state renders borderless multilingual menu, silent mic notice, and escape guard', async () => {
   locale.set('ru');
   const onStop = vi.fn();
   const onCancel = vi.fn();
   const onChangeLang = vi.fn();
-  render(DictationBar, {
+  const { rerender } = render(DictationBar, {
     state: {
       status: 'listening',
       lang: 'auto',
       detectedLang: 'ru',
+      audioLevel: 0.6,
+      micSilent: false,
       committedText: 'Первое предложение.',
       partialText: 'второе',
       fullText: 'Первое предложение. второе',
@@ -55,10 +82,25 @@ test('listening state renders compact pill with language menu, done, cancel, and
   const openMenu = await screen.findByTestId('dictation-lang-menu');
   await fireEvent.keyDown(openMenu, { key: 'Escape' });
   expect(onCancel).toHaveBeenCalledTimes(0);
+
   await fireEvent.click(langBtn);
-  const enItem = await screen.findByText('English');
-  await fireEvent.click(enItem);
-  expect(onChangeLang).toHaveBeenCalledWith('en');
+  const deItem = await screen.findByText('Deutsch');
+  await fireEvent.click(deItem);
+  expect(onChangeLang).toHaveBeenCalledWith('de');
+
+  await rerender({
+    state: {
+      status: 'listening',
+      lang: 'de',
+      audioLevel: 0,
+      micSilent: true,
+    },
+    onStop,
+    onCancel,
+    onChangeLang,
+  });
+  expect(screen.getByText('Нет звука')).toBeTruthy();
+
   await fireEvent.click(screen.getByTestId('dictation-done'));
   expect(onStop).toHaveBeenCalledTimes(1);
   await fireEvent.click(screen.getByTestId('dictation-cancel'));
@@ -67,20 +109,20 @@ test('listening state renders compact pill with language menu, done, cancel, and
   expect(onCancel).toHaveBeenCalledTimes(2);
 });
 
-test('error state displays localized message with compact retry and close buttons', async () => {
+test('error state maps mic_denied, mic_missing, and mic_busy with retry and close buttons', async () => {
   locale.set('ru');
   const onRetry = vi.fn();
   const onCancel = vi.fn();
-  render(DictationBar, {
-    state: {
-      status: 'error',
-      lang: 'ru',
-      errorCode: 'mic_denied',
-    },
+  const { rerender } = render(DictationBar, {
+    state: { status: 'error', lang: 'ru', errorCode: 'mic_denied' },
     onRetry,
     onCancel,
   });
   expect(screen.getByText('Нет доступа к микрофону')).toBeTruthy();
+  await rerender({ state: { status: 'error', lang: 'ru', errorCode: 'mic_missing' }, onRetry, onCancel });
+  expect(screen.getByText('Микрофон не найден')).toBeTruthy();
+  await rerender({ state: { status: 'error', lang: 'ru', errorCode: 'mic_busy' }, onRetry, onCancel });
+  expect(screen.getByText('Микрофон занят другим приложением')).toBeTruthy();
   await fireEvent.click(screen.getByTestId('dictation-retry'));
   expect(onRetry).toHaveBeenCalledTimes(1);
   await fireEvent.click(screen.getByTestId('dictation-close'));

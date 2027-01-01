@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyInlineDictation,
+  computeChunkRmsLevel,
   createInlineDictationRange,
   createTranscriptAccumulator,
   defaultAsrLang,
+  extractDictationContext,
+  joinTranscriptParts,
   mergeInsertedDictation,
   pickDetectedLang,
   resampleLinear16k,
@@ -141,4 +144,38 @@ test('inline dictation range helpers insert, update, shrink, and revert cleanly'
     value: 'Привет мир',
     cursor: 10,
   });
+});
+
+test('accumulator freezeSegment preserves earlier languages across mid-dictation switches', () => {
+  const acc = createTranscriptAccumulator();
+  acc.applyEvents([{ type: 'commit', words: [{ text: 'Привет,' }, { text: 'мир.' }] }]);
+  const frozen = acc.freezeSegment();
+  assert.equal(frozen.frozenText, 'Привет, мир.');
+  assert.equal(frozen.activeCommittedText, '');
+  assert.equal(frozen.fullText, 'Привет, мир.');
+
+  acc.applyEvents([{ type: 'partial', open: [{ text: 'Hello' }], tail: [] }]);
+  assert.equal(acc.snapshot().fullText, 'Привет, мир. Hello');
+
+  // Replay reset clears only the active segment, never frozenPrefix.
+  acc.applyEvents([{ type: 'commit', words: [{ text: 'Hello' }, { text: 'world.' }] }], { reset: true });
+  assert.equal(acc.snapshot().fullText, 'Привет, мир. Hello world.');
+  assert.equal(acc.snapshot().committedText, 'Привет, мир. Hello world.');
+
+  acc.freezeSegment();
+  assert.equal(acc.snapshot().fullText, 'Привет, мир. Hello world.');
+  acc.reset();
+  assert.equal(acc.snapshot().fullText, '');
+});
+
+test('joinTranscriptParts, computeChunkRmsLevel, and extractDictationContext handle edge cases', () => {
+  assert.equal(joinTranscriptParts('Привет.', 'Hello'), 'Привет. Hello');
+  assert.equal(joinTranscriptParts('Привет.\n', 'Hello'), 'Привет.\nHello');
+  assert.equal(joinTranscriptParts('日本語', 'テスト'), '日本語テスト');
+  assert.equal(computeChunkRmsLevel(new Float32Array(0)), 0);
+  assert.equal(computeChunkRmsLevel(new Float32Array(100).fill(0)), 0);
+  assert.ok(computeChunkRmsLevel(new Float32Array(100).fill(0.06)) > 0.4);
+  assert.equal(computeChunkRmsLevel(new Float32Array(100).fill(1)), 1);
+  assert.equal(extractDictationContext('a'.repeat(500) + '  hello   world', 515, 20), 'aaaaa hello world');
+  assert.equal(extractDictationContext('', 0), '');
 });
