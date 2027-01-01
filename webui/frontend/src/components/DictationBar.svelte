@@ -136,9 +136,9 @@
         title={cancelHint}
         on:mousedown|preventDefault
         on:click={onCancel}
-        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
       >
-        <X size="12" strokeWidth="1.7" aria-hidden="true" />
+        <X size="14" strokeWidth="1.7" aria-hidden="true" />
       </button>
     {:else if state.status === 'loading' || state.status === 'finalizing'}
       <span class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]" role="status" title={statusText} aria-label={statusText}>
@@ -154,9 +154,9 @@
           title={cancelHint}
           on:mousedown|preventDefault
           on:click={onCancel}
-          class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
         >
-          <X size="12" strokeWidth="1.7" aria-hidden="true" />
+          <X size="14" strokeWidth="1.7" aria-hidden="true" />
         </button>
       {/if}
     {:else if state.status === 'listening'}
@@ -180,6 +180,7 @@
         placement="bottom"
         align="end"
         width="auto"
+        class="!inline-flex items-center"
         menuTestid="dictation-lang-menu"
         on:select={(event) => onChangeLang(event.detail.value)}
       >
@@ -191,7 +192,7 @@
             title={langHint}
             on:mousedown|preventDefault
             on:click={toggle}
-            class="inline-flex h-7 items-center gap-1 rounded-ui px-1.5 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)] {open ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
+            class="inline-flex h-8 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)] {open ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
           >
             <span class="max-sm:hidden">{currentLangLabel}</span>
             <span class="sm:hidden">{compactLangLabel}</span>
@@ -206,9 +207,9 @@
         title={cancelHint}
         on:mousedown|preventDefault
         on:click={onCancel}
-        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
       >
-        <X size="12" strokeWidth="1.7" aria-hidden="true" />
+        <X size="14" strokeWidth="1.7" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -217,9 +218,9 @@
         title={doneHint}
         on:mousedown|preventDefault
         on:click={onStop}
-        class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-1.5 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90 sm:px-2"
+        class="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-2 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90 sm:px-2.5"
       >
-        <Check size="12" strokeWidth="1.7" aria-hidden="true" />
+        <Check size="14" strokeWidth="1.7" aria-hidden="true" />
         <span class="max-sm:hidden">{$localizedText.dictation.done}</span>
       </button>
     {:else if state.status === 'error'}
@@ -232,9 +233,9 @@
         title={$localizedText.dictation.retry}
         on:mousedown|preventDefault
         on:click={onRetry}
-        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui bg-[var(--monos-cta)] text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90"
+        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui bg-[var(--monos-cta)] text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90"
       >
-        <RotateCcw size="12" strokeWidth="1.7" aria-hidden="true" />
+        <RotateCcw size="14" strokeWidth="1.7" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -243,9 +244,9 @@
         title={$localizedText.dictation.close}
         on:mousedown|preventDefault
         on:click={onCancel}
-        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
+        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]"
       >
-        <X size="12" strokeWidth="1.7" aria-hidden="true" />
+        <X size="14" strokeWidth="1.7" aria-hidden="true" />
       </button>
     {/if}
   </div>
