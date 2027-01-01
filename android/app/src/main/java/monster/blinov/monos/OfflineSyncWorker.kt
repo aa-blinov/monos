@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -47,6 +48,7 @@ class OfflineSyncWorker(
         var webView: WebView? = null
         try {
             val result = withContext(Dispatchers.Main) {
+                WebAssets.attachServiceWorker(applicationContext)
                 val view = WebView(applicationContext).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -56,6 +58,9 @@ class OfflineSyncWorker(
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                            WebAssets.intercept(applicationContext, request)
+
                         override fun onReceivedError(
                             view: WebView,
                             request: WebResourceRequest,

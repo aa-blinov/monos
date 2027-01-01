@@ -8,6 +8,7 @@ set -a
 . "${MONOS_KEYSTORE_ENV:-$HOME/.local/monos-android-keystore.env}"
 set +a
 
+(cd webui/frontend && npm run build:cloud)
 (cd android && ./gradlew testReleaseUnitTest assembleRelease)
 
 version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts)

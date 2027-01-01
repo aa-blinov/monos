@@ -33,6 +33,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -290,7 +291,11 @@ class MainActivity : AppCompatActivity() {
 
         webView.addJavascriptInterface(MonosAndroidBridge(), "MonosAndroid")
 
+        WebAssets.attachServiceWorker(this)
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                WebAssets.intercept(applicationContext, request)
+
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 currentHostTrusted = isTrustedUrl(url)

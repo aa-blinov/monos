@@ -13,6 +13,22 @@ val hasReleaseSigning = !keystorePath.isNullOrBlank()
     && !keyPasswordValue.isNullOrBlank()
     && file(keystorePath).exists()
 
+// The built frontend travels inside the APK (WebAssets.kt), so opening the app does not download it.
+val webDist = rootProject.file("../webui/frontend/dist-cloud")
+val webAssetsDir = layout.buildDirectory.dir("generated/webAssets")
+val bundleWeb = tasks.register<Sync>("bundleWeb") {
+    from(webDist) {
+        include("assets/**", "fonts/**")
+        // The server's precompressed copies, and font formats no supported WebView asks for.
+        exclude("**/*.gz", "**/*.br", "**/*.map", "**/*.ttf", "**/*.woff", "**/*.txt")
+    }
+    into(webAssetsDir.map { it.dir("web") })
+    doFirst {
+        check(webDist.resolve("cloud.html").exists()) { "No frontend build in $webDist: run npm run build:cloud in webui/frontend" }
+    }
+}
+tasks.named("preBuild") { dependsOn(bundleWeb) }
+
 android {
     namespace = "monster.blinov.monos"
     compileSdk = 35
@@ -21,8 +37,8 @@ android {
         applicationId = "monster.blinov.monos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13100
-        versionName = "1.31.0"
+        versionCode = 13101
+        versionName = "1.31.1"
 
         buildConfigField("String", "MONOS_BASE_URL", "\"https://monos.blinov.monster\"")
         buildConfigField("String", "MONOS_HOST", "\"monos.blinov.monster\"")
@@ -62,6 +78,8 @@ android {
             versionNameSuffix = "-debug"
         }
     }
+
+    sourceSets["main"].assets.srcDir(webAssetsDir)
 
     buildFeatures {
         buildConfig = true
