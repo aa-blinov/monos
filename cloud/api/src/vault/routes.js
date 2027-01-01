@@ -189,6 +189,14 @@ export function createVaultRouter({ service, repo, config, clock = () => Date.no
         noteId: req.params.id,
         sessionKey: sessionKeyOf(req),
       });
+      const etag = `"n-${note.version || ''}-${note.updatedAt || ''}-${note.locked ? 1 : 0}-${note.unlocked ? 1 : 0}-${note.openCommentsCount || 0}-${note.favorite ? 1 : 0}-${note.color || ''}"`;
+      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader('ETag', etag);
+      const ifNoneMatch = String(req.get('if-none-match') || '').trim();
+      if (ifNoneMatch && (ifNoneMatch === '*' || ifNoneMatch.split(',').map((s) => s.trim()).includes(etag))) {
+        res.status(304).end();
+        return;
+      }
       res.json({ note });
     }),
   );

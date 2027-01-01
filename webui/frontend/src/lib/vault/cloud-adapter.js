@@ -47,6 +47,7 @@ function withClientHeader(options = {}) {
 
 export function createCloudAdapter({ capabilities = [], onUnauthorized = null, userId = null } = {}) {
   const granted = new Set(capabilities);
+  const MAX_NOTE_REF_ENTRIES = 5000;
   const pathToId = new Map();
   const idToPath = new Map();
 
@@ -62,8 +63,16 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       if (prevKey && prevKey !== nextKey && pathToId.get(prevKey) === ref.id) {
         pathToId.delete(prevKey);
       }
+      if (idToPath.has(ref.id)) idToPath.delete(ref.id);
       idToPath.set(ref.id, nextKey);
+      if (pathToId.has(nextKey)) pathToId.delete(nextKey);
       pathToId.set(nextKey, ref.id);
+      while (idToPath.size > MAX_NOTE_REF_ENTRIES) {
+        const oldestId = idToPath.keys().next().value;
+        const oldestPath = idToPath.get(oldestId);
+        idToPath.delete(oldestId);
+        if (oldestPath && pathToId.get(oldestPath) === oldestId) pathToId.delete(oldestPath);
+      }
     }
   }
 

@@ -1,6 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearViewCache, createViewLoader, getViewCache, invalidateViewCache, setViewCache } from './view-cache.js';
+import {
+  MAX_VIEW_CACHE_ENTRIES,
+  clearViewCache,
+  createViewLoader,
+  getViewCache,
+  invalidateViewCache,
+  setViewCache,
+  trimViewCache,
+} from './view-cache.js';
+
+test('view-cache enforces LRU cap and supports trimViewCache', () => {
+  clearViewCache();
+  for (let i = 0; i < MAX_VIEW_CACHE_ENTRIES + 5; i += 1) {
+    setViewCache(`k:${i}`, i);
+  }
+  assert.equal(getViewCache('k:0'), undefined);
+  assert.equal(getViewCache('k:4'), undefined);
+  assert.equal(getViewCache('k:5'), 5);
+  // Accessing k:5 refreshed it so k:6 is now the oldest.
+  setViewCache('k:next', 999);
+  assert.equal(getViewCache('k:5'), 5);
+  assert.equal(getViewCache('k:6'), undefined);
+  trimViewCache(2);
+  assert.equal(getViewCache('k:next'), 999);
+  assert.equal(getViewCache('k:5'), 5);
+  clearViewCache();
+});
 
 test('view-cache stores values, supports prefix invalidation, and clears cleanly', () => {
   clearViewCache();

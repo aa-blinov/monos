@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { Button, Card, Notice } from '@monos/ui';
-  import CloudAuthView from './CloudAuthView.svelte';
   import CloudSessionBar from './CloudSessionBar.svelte';
   import PageLoader from './PageLoader.svelte';
   import TitleBar from './TitleBar.svelte';
@@ -36,6 +35,7 @@
 
   export let reload = () => window.location.reload();
   export let loadApp = () => import('../App.svelte');
+  export let loadAuthView = () => import('./CloudAuthView.svelte');
 
   let path = typeof window !== 'undefined' ? window.location.pathname : '/';
   let conflictBannerDismissed = false;
@@ -45,9 +45,26 @@
   let appReady = false;
   let appLoadState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'error'
   let loadedAppComponent = null;
+  let loadedAuthComponent = null;
+  let authLoadPromise = null;
   let appBootCurtainActive = false;
   let bootSplashPresent = hasBootSplash();
   let loadAppSeq = 0;
+
+  function ensureAuthViewLoaded() {
+    if (loadedAuthComponent || authLoadPromise) return;
+    authLoadPromise = loadAuthView()
+      .then((mod) => {
+        loadedAuthComponent = mod.default;
+      })
+      .catch(() => {
+        authLoadPromise = null;
+      });
+  }
+
+  $: if ($cloudSession.status === 'anonymous' || $cloudSession.status === 'unverified' || bootFailed) {
+    ensureAuthViewLoaded();
+  }
 
   function handleAppBootCurtain(active) {
     appBootCurtainActive = Boolean(active);
@@ -84,7 +101,8 @@
     && $cloudSession.status !== 'anonymous'
     && $cloudSession.status !== 'unverified'
     && !bootFailed
-  ) || ($cloudSession.status === 'verified' && !appReady);
+  ) || ($cloudSession.status === 'verified' && !appReady)
+    || (($cloudSession.status === 'anonymous' || $cloudSession.status === 'unverified' || bootFailed) && !loadedAuthComponent);
   $: appLoading = $cloudSession.status === 'verified'
     && appReady
     && (appLoadState === 'idle' || appLoadState === 'loading');
@@ -282,19 +300,24 @@
       <CloudSessionBar user={$cloudSession.user} verified={false} showSettings={false} showInbox={false} />
     </div>
     <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <CloudAuthView {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />
+      {#if loadedAuthComponent}
+        <svelte:component this={loadedAuthComponent} {path} unverifiedUser={$cloudSession.user} on:navigate={handleNavigate} on:verified={handleVerified} />
+      {/if}
     </div>
   </div>
 {:else if $cloudSession.status === 'anonymous' || bootFailed}
   <div class="flex app-viewport-min flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar standalone />
-    <CloudAuthView
-      {path}
-      initialError={bootFailed ? bootError : null}
-      on:navigate={handleNavigate}
-      on:verified={handleVerified}
-      on:retry={boot}
-    />
+    {#if loadedAuthComponent}
+      <svelte:component
+        this={loadedAuthComponent}
+        {path}
+        initialError={bootFailed ? bootError : null}
+        on:navigate={handleNavigate}
+        on:verified={handleVerified}
+        on:retry={boot}
+      />
+    {/if}
   </div>
 {/if}
 

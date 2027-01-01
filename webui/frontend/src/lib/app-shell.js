@@ -38,8 +38,15 @@ export function applyTheme(activeTheme, isDarkMode, doc = typeof document !== 'u
       }
     }
   }
+  const bg = themeColorFor(resolved, isDarkMode);
   const meta = doc.querySelector?.('meta[name="theme-color"]');
-  meta?.setAttribute?.('content', themeColorFor(resolved, isDarkMode));
+  meta?.setAttribute?.('content', bg);
+  const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : null);
+  try {
+    win?.MonosAndroid?.setSystemBars?.(bg, Boolean(isDarkMode));
+  } catch {
+    // ignore native bridge errors
+  }
 }
 
 export function applyTypographyVars({

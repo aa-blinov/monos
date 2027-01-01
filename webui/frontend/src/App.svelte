@@ -31,10 +31,10 @@ import { get } from 'svelte/store';
   import { displayFolderName, isSupportedLocale, localizedText, locale } from './lib/strings.js';
   import { activeTheme, boardBrowseFolders, boardGroupByColor, boardGroupByFolder, themeMode, fontFamily, fontSize, lineHeight, contentWidth, editorFontSize, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore, searchError, isSearching, editorState, noteSaveSignal, editorViewCommand, editorAction, menuState, updateMenuState } from './stores.js';
   import { pinnedNotes, pinsKnown } from './lib/sidebar-pinned.js';
-  import { boardFolder, boardFolderBrowseMode, boardFolderSwitching, boardTree, homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, invalidateBoardFolderCache, loadBoardTree, loadHomeRecentNotes, loadHomeTags, noteKey, openBoardFolderAtomic, seedBoardTree, seedHomeTags, warmVisibleBoardFolders } from './lib/dashboard.js';
+  import { boardFolder, boardFolderBrowseMode, boardFolderSwitching, boardTree, homeRecentNotes, homeRecentHasMore, homeRecentLoading, homeRecentAppending, homeRecentLoaded, homeRecentError, boardTag, invalidateBoardFolderCache, loadBoardTree, loadHomeRecentNotes, loadHomeTags, noteKey, openBoardFolderAtomic, seedBoardTree, seedHomeTags, trimBoardFolderCache, warmVisibleBoardFolders } from './lib/dashboard.js';
   import { boardFoldersAt, hasAnyFolders, normalizeBoardFolder, parentBoardFolder } from './lib/board-groups.js';
   import { createIsPhoneStore } from './lib/viewport.js';
-  import { invalidateViewCache } from './lib/cloud/view-cache.js';
+  import { invalidateViewCache, trimViewCache } from './lib/cloud/view-cache.js';
   import { getCloudClientId } from './lib/vault/cloud-adapter.js';
   import { isChunkLoadError, tryChunkReloadOnce } from './lib/chunk-reload.js';
 import { pickAndImport } from './lib/backup.js';
@@ -54,7 +54,6 @@ import { pickAndImport } from './lib/backup.js';
   import { seedSavedSearches } from './lib/saved-searches.js';
   import { loadCloudBootstrap } from './lib/cloud/bootstrap.js';
   import { dismissTrashedNotice, trashedNotice, undoTrash, UNDO_TRASH_MS } from './lib/trash-undo.js';
-  import FirstRunWelcome from './components/FirstRunWelcome.svelte';
   import NotFound from './components/NotFound.svelte';
   import { listenForCloudEvents } from './lib/notes-events.js';
   import { refreshCloudNotifications, seedCloudUnreadCount } from './lib/cloud/notifications.js';
@@ -606,17 +605,23 @@ import { pickAndImport } from './lib/backup.js';
   let idlePrefetchScheduled = false;
   function scheduleIdlePrefetch() {
     if (idlePrefetchScheduled || typeof window === 'undefined') return;
-    if (typeof navigator !== 'undefined' && (navigator.onLine === false || navigator.connection?.saveData)) return;
+    if (typeof navigator !== 'undefined') {
+      if (navigator.onLine === false || navigator.connection?.saveData) return;
+      const eff = String(navigator.connection?.effectiveType || '');
+      if (eff === 'slow-2g' || eff === '2g') return;
+    }
     idlePrefetchScheduled = true;
+    const lowMem = (typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4) || isMobile;
+    const keys = lowMem ? ['notePage'] : ['notePage', 'searchResults'];
     const run = () => {
-      for (const key of ['notePage', 'tasks', 'inbox', 'shared', 'cloudSettings', 'searchResults']) {
+      for (const key of keys) {
         prefetchView(key);
       }
     };
     if (typeof window.requestIdleCallback === 'function') {
-      window.requestIdleCallback(run, { timeout: 2500 });
+      window.requestIdleCallback(run, { timeout: 3000 });
     } else {
-      setTimeout(run, 1200);
+      setTimeout(run, 1800);
     }
   }
 
@@ -793,6 +798,48 @@ import { pickAndImport } from './lib/backup.js';
       if (routePath !== '/') clearSearch();
     };
     window.addEventListener('popstate', handlePopState);
+    const trimMemory = () => {
+      trimViewCache(4);
+      trimBoardFolderCache(2);
+      try { window.__monosReleaseAsr?.(); } catch { /* ignore */ }
+    };
+    window.__monosTrimMemory = trimMemory;
+    const handlePageHide = () => {
+      try { window.__monosReleaseAsr?.(); } catch { /* ignore */ }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    if (typeof window !== 'undefined' && window.location?.search) {
+      const params = new URLSearchParams(window.location.search);
+      const action = params.get('action');
+      const shareTitle = (params.get('shareTitle') || '').trim();
+      const shareText = (params.get('shareText') || '').trim();
+      if (action || shareTitle || shareText) {
+        params.delete('action');
+        params.delete('shareTitle');
+        params.delete('shareText');
+        const nextSearch = params.toString();
+        window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash || ''}`);
+        if (shareTitle || shareText) {
+          if (caps.create) {
+            const title = (shareTitle || shareText.split(/\r?\n/)[0] || 'Shared note').slice(0, 80).trim();
+            void createNoteRequest({ title, category: '', tags: [], content: shareText ? `${shareText}\n` : '' })
+              .then((data) => {
+                const created = data?.note || data;
+                if (created?.id) {
+                  promoteRecentNote(created);
+                  handleNavigate({ detail: { id: created.id, path: created.path || `${title}.md`, name: created.name || title, isDir: false } });
+                  if (sidebarComponent) void sidebarComponent.loadTree();
+                }
+              })
+              .catch(() => {});
+          }
+        } else if (action === 'new-note' && caps.create) {
+          openNewNoteFlow();
+        } else if (action === 'search' && caps.search) {
+          openCommandPalette('search');
+        }
+      }
+    }
     const systemThemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
     const handleSystemThemeChange = () => { systemThemeSignal += 1; };
     systemThemeQuery?.addEventListener?.('change', handleSystemThemeChange);
@@ -802,6 +849,8 @@ import { pickAndImport } from './lib/backup.js';
         clearTimeout(bootCurtainTimer);
         bootCurtainTimer = null;
       }
+      if (window.__monosTrimMemory === trimMemory) delete window.__monosTrimMemory;
+      window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('popstate', handlePopState);
       systemThemeQuery?.removeEventListener?.('change', handleSystemThemeChange);
       systemThemeQuery?.removeListener?.(handleSystemThemeChange);
@@ -1893,16 +1942,19 @@ import { pickAndImport } from './lib/backup.js';
                     </Button>
                   </div>
                 {:else}
-                  <FirstRunWelcome
-                    mobile={isMobile}
-                    terminal={false}
-                    {seedingStarter}
-                    on:newNote={openNewNoteFlow}
-                    on:todayNote={openTodayNote}
-                    on:importNotes={() => openSettingsAt('cloud-settings-data')}
-                    on:seedStarter={seedStarterNotes}
-                    on:openHelp={openHelp}
-                  />
+                  {#await import('./components/FirstRunWelcome.svelte') then welcomeMod}
+                    <svelte:component
+                      this={welcomeMod.default}
+                      mobile={isMobile}
+                      terminal={false}
+                      {seedingStarter}
+                      on:newNote={openNewNoteFlow}
+                      on:todayNote={openTodayNote}
+                      on:importNotes={() => openSettingsAt('cloud-settings-data')}
+                      on:seedStarter={seedStarterNotes}
+                      on:openHelp={openHelp}
+                    />
+                  {/await}
                 {/if}
               {:else}
                 <h1 class="sr-only">{$localizedText.app.board.homeHeading}</h1>

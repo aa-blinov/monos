@@ -65,3 +65,13 @@ brag-output-*/
 !.impeccable/design.json
 
 test-results/
+
+# Android build output and local signing files
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+*.apk
+*.aab

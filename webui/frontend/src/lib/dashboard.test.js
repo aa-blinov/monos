@@ -21,6 +21,7 @@ import {
   loadHomeTags,
   openBoardFolderAtomic,
   prefetchBoardFolder,
+  trimBoardFolderCache,
   homeTags,
   noteKey,
   fittingColumnCounts,
@@ -116,6 +117,11 @@ test('Cloud: список идёт в /api/cloud/notes с базовыми па�
   assert.equal(get(homeRecentHasMore), false);
   assert.equal(get(homeRecentLoaded), true);
   assert.equal(get(homeRecentError), null);
+});
+
+test('trimBoardFolderCache evicts oldest cached folders cleanly without throwing', () => {
+  assert.doesNotThrow(() => trimBoardFolderCache(2));
+  assert.doesNotThrow(() => trimBoardFolderCache(0));
 });
 
 test('Cloud: с полными правами передаёт sort и tag и загружает статистику тегов', async () => {

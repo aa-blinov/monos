@@ -16,7 +16,7 @@ import { Extension, Node, mergeAttributes } from '@tiptap/core';
 import { Marked } from 'marked';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import katex from 'katex';
+import { getKatexSync, loadKatex } from './katex-loader.js';
 import { get } from 'svelte/store';
 import { localizedText } from './strings.js';
 import { calloutMarker, calloutTone } from './callouts.js';
@@ -94,12 +94,31 @@ async function getMermaid(palette) {
 /** KaTeX with `throwOnError: false` so a typo shows as red text, not a crash. */
 function renderKatex(latex, displayMode) {
   const holder = document.createElement(displayMode ? 'div' : 'span');
-  try {
-    katex.render(latex, holder, { displayMode, throwOnError: false, output: 'html' });
-  } catch {
-    holder.textContent = displayMode ? `$$${latex}$$` : `$${latex}$`;
-    holder.classList.add('math-error');
+  const write = (katex) => {
+    try {
+      katex.render(latex, holder, { displayMode, throwOnError: false, output: 'html' });
+    } catch {
+      holder.textContent = displayMode ? `$$${latex}$$` : `$${latex}$`;
+      holder.classList.add('math-error');
+    }
+  };
+  const ready = getKatexSync();
+  if (ready) {
+    write(ready);
+    return holder;
   }
+  holder.textContent = displayMode ? `$$${latex}$$` : `$${latex}$`;
+  holder.classList.add('math-pending');
+  loadKatex()
+    .then((katex) => {
+      if (!holder.isConnected) return;
+      holder.classList.remove('math-pending');
+      holder.textContent = '';
+      write(katex);
+    })
+    .catch(() => {
+      // Keep the raw LaTeX fallback visible if the chunk fails to load.
+    });
   return holder;
 }
 

@@ -1,15 +1,34 @@
 // Lightweight in-memory SWR cache and loader helper for Cloud views.
 // Cleared on logout, 401, or account switch in session.js so no data ever crosses accounts.
 
+export const MAX_VIEW_CACHE_ENTRIES = 32;
 const store = new Map();
 
 export function getViewCache(key) {
-  return store.has(key) ? store.get(key) : undefined;
+  if (!store.has(key)) return undefined;
+  const value = store.get(key);
+  // Refresh LRU recency.
+  store.delete(key);
+  store.set(key, value);
+  return value;
 }
 
 export function setViewCache(key, value) {
   if (!key) return;
+  if (store.has(key)) store.delete(key);
   store.set(key, value);
+  while (store.size > MAX_VIEW_CACHE_ENTRIES) {
+    const oldest = store.keys().next().value;
+    store.delete(oldest);
+  }
+}
+
+export function trimViewCache(maxEntries = 8) {
+  const limit = Math.max(0, Number(maxEntries) || 0);
+  while (store.size > limit) {
+    const oldest = store.keys().next().value;
+    store.delete(oldest);
+  }
 }
 
 export function invalidateViewCache(prefix = '') {

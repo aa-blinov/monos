@@ -24,8 +24,14 @@ test('themeColorFor и applyTheme синхронизируют meta[name="theme-
   assert.equal(themeColorFor('unknown', true), themes.washi.dark['--bg-primary']);
 
   let content = '';
+  let nativeCall = null;
   const doc = {
     documentElement: { dataset: {} },
+    defaultView: {
+      MonosAndroid: {
+        setSystemBars: (bg, dark) => { nativeCall = { bg, dark }; },
+      },
+    },
     querySelector: (selector) => (selector === 'meta[name="theme-color"]'
       ? { setAttribute: (_name, value) => { content = value; } }
       : null),
@@ -34,6 +40,7 @@ test('themeColorFor и applyTheme синхронизируют meta[name="theme-
   assert.equal(doc.documentElement.dataset.theme, 'fjord');
   assert.equal(doc.documentElement.dataset.mode, 'light');
   assert.equal(content, themes.fjord.light['--bg-primary']);
+  assert.deepEqual(nativeCall, { bg: themes.fjord.light['--bg-primary'], dark: false });
 });
 
 // Merged from service-worker.test.js

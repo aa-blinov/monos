@@ -40,8 +40,34 @@ export const homeTags = writable([]);
 
 const FOLDER_CACHE_FRESH_MS = 10_000;
 const TAGS_CACHE_FRESH_MS = 15_000;
+export const MAX_FOLDER_CACHE_ENTRIES = 24;
 const folderPageCache = new Map();
 const folderPrefetchInFlight = new Map();
+
+function readFolderCache(key) {
+  if (!folderPageCache.has(key)) return undefined;
+  const entry = folderPageCache.get(key);
+  folderPageCache.delete(key);
+  folderPageCache.set(key, entry);
+  return entry;
+}
+
+function writeFolderCache(key, entry) {
+  if (folderPageCache.has(key)) folderPageCache.delete(key);
+  folderPageCache.set(key, entry);
+  while (folderPageCache.size > MAX_FOLDER_CACHE_ENTRIES) {
+    const oldest = folderPageCache.keys().next().value;
+    folderPageCache.delete(oldest);
+  }
+}
+
+export function trimBoardFolderCache(maxEntries = 4) {
+  const limit = Math.max(0, Number(maxEntries) || 0);
+  while (folderPageCache.size > limit) {
+    const oldest = folderPageCache.keys().next().value;
+    folderPageCache.delete(oldest);
+  }
+}
 let tagsRequestId = 0;
 let tagsInFlight = null;
 let tagsLoadedAt = 0;
@@ -72,7 +98,7 @@ async function fetchBoardPage({ folder = '', sort = 'modified', tag = '', direct
     hasMore: Boolean(page?.hasMore),
   };
   if (offset === 0) {
-    folderPageCache.set(
+    writeFolderCache(
       boardCacheKey({ folder: cleanFolder, sort, tag, direct }),
       { ...normalized, cachedAt: Date.now() },
     );
@@ -85,7 +111,7 @@ export function prefetchBoardFolder(targetFolder) {
   const clean = normalizeBoardFolder(targetFolder);
   const sort = get(boardSort);
   const key = boardCacheKey({ folder: clean, sort, tag: '', direct: true });
-  const cached = folderPageCache.get(key);
+  const cached = readFolderCache(key);
   if (cached && Date.now() - cached.cachedAt <= FOLDER_CACHE_FRESH_MS) return;
   if (folderPrefetchInFlight.has(key)) return;
   const promise = fetchBoardPage({ folder: clean, sort, tag: '', direct: true })
@@ -164,7 +190,7 @@ export async function openBoardFolderAtomic(targetFolder, { onCommit } = {}) {
     onCommit?.(clean);
   };
 
-  const cached = folderPageCache.get(key);
+  const cached = readFolderCache(key);
   if (cached) {
     boardFolderSwitching.set(false);
     commitPage(cached);
@@ -325,7 +351,7 @@ export async function loadHomeRecentNotes({ append = false, queueIfBusy = false 
     const nextTotal = typeof page?.total === 'number' ? page.total : null;
     const nextHasMore = Boolean(page?.hasMore);
     if (!append) {
-      folderPageCache.set(
+      writeFolderCache(
         boardCacheKey({ folder: reqFolder, sort: reqSort, tag: reqTag, direct: reqDirect }),
         { notes: nextNotes, total: nextTotal, hasMore: nextHasMore, cachedAt: Date.now() },
       );

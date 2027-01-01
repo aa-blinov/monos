@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Marked } from 'marked';
-  import katex from 'katex';
+  import { getKatexSync, loadKatex } from '../lib/katex-loader.js';
   import { splitFrontmatter } from '../lib/frontmatter.js';
 
   export let content = '';
@@ -10,6 +10,16 @@
   export let scrollEl = null;
 
   const dispatch = createEventDispatcher();
+  let katexReady = Boolean(getKatexSync());
+  let katexRequested = false;
+
+  function ensureKatexForBody(text) {
+    if (katexReady || katexRequested || !text || !text.includes('$')) return;
+    katexRequested = true;
+    loadKatex()
+      .then(() => { katexReady = true; })
+      .catch(() => { katexRequested = false; });
+  }
 
   const CALLOUT_TONES = {
     tip: 'green',
@@ -48,6 +58,8 @@
         return { type: 'blockMath', raw: match[0], text: match[1].trim() };
       },
       renderer(token) {
+        const katex = getKatexSync();
+        if (!katex) return `<div class="math-block">$$${escapeHtml(token.text)}$$</div>`;
         try {
           return `<div class="math-block">${katex.renderToString(token.text, { displayMode: true, throwOnError: false })}</div>`;
         } catch {
@@ -67,6 +79,8 @@
         return { type: 'inlineMath', raw: match[0], text: match[1].trim() };
       },
       renderer(token) {
+        const katex = getKatexSync();
+        if (!katex) return `$${escapeHtml(token.text)}$`;
         try {
           return katex.renderToString(token.text, { displayMode: false, throwOnError: false });
         } catch {
@@ -157,7 +171,8 @@
   }
 
   $: body = splitFrontmatter(String(content ?? '')).body;
-  $: renderedHtml = body.trim() ? createPreviewMarked().parse(body) : '';
+  $: ensureKatexForBody(body);
+  $: renderedHtml = body.trim() ? (katexReady, createPreviewMarked().parse(body)) : '';
 
   export function scrollToHeadingText(text, occurrence = 0) {
     const target = String(text || '').trim();

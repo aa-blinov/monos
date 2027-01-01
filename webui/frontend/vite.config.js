@@ -105,7 +105,7 @@ const BASE_CLOUD_SHELL_URLS = [
   "/fonts/golos-text-cyrillic.woff2",
 ];
 
-const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|CloudSettings|CreateNoteModal|CommandPalette|SearchResults|TasksView|InboxView|SharedFoldersView|TrashView|FavoritesView|AttachmentsView|PropertiesView|NoteMap|HelpView|RichEditor|CommentsPanel|collab|collab-identity|EmptyState|Checkbox|motion|note-mode|sidebar-utils|search|properties|chevron-left|minus|preview-html)-.+\.(js|css)$/;
+const CORE_CLOUD_ASSET_RE = /^(cloud|App|NotePage|RichEditor|CloudAuthView|EmptyState|Checkbox|motion|note-mode|sidebar-utils|search|properties|chevron-left|minus|collab-identity)-.+\.(js|css)$/;
 
 export function buildCloudServiceWorker(outDir = null) {
   const urls = new Set(BASE_CLOUD_SHELL_URLS);

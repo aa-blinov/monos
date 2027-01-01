@@ -417,3 +417,63 @@ test('X-Request-Id header is generated/echoed, OpenAPI 3.1 is served, and /api/c
   assert.match(promText, /monos_http_requests_total/);
   assert.match(promText, /monos_http_request_duration_ms_count/);
 });
+
+test('assetlinks.json serves Digital Asset Links when configured and note GET supports ETag 304', async (t) => {
+  const { createMemoryAuthRepository } = await import('../support/memory-auth-repository.js');
+  const { createMemoryVaultRepository } = await import('../support/memory-vault-repository.js');
+  const { createMemoryNoteObjectStore } = await import('../support/memory-note-object-store.js');
+  const { hashCode } = await import('./auth/codes.js');
+  const { SESSION_TTL_MS } = await import('./config.js');
+  const fp = 'D9:80:96:7B:8D:86:B9:B1:39:E3:B0:22:7A:FF:B3:B4:FC:FA:8E:26:9E:56:8E:D1:66:2B:64:31:15:F1:2E:A5';
+  const cfg = loadConfig({
+    NODE_ENV: 'development',
+    CLOUD_ALLOWED_ORIGINS: 'http://127.0.0.1:8001',
+    CLOUD_ANDROID_PACKAGE_NAME: 'monster.blinov.monos',
+    CLOUD_ANDROID_SHA256_CERT_FINGERPRINTS: fp,
+  });
+  const now = 1_737_000_000_000;
+  const repo = createMemoryAuthRepository();
+  const owner = repo.createUser({ email: 'owner@example.com', passwordHash: 'x', role: 'owner', verifiedAt: now });
+  const tok = 'owner-sess-etag';
+  repo.createSession({ userId: owner.id, tokenHash: hashCode(tok), expiresAt: now + SESSION_TTL_MS });
+
+  const server = await bootTestServer({
+    repo,
+    mailer: { isMemoryAdapter: true },
+    rateLimitStore: markedRateLimitStore(true),
+    vaultRepo: createMemoryVaultRepository(),
+    noteObjects: createMemoryNoteObjectStore(),
+    config: cfg,
+    clock: () => now,
+  });
+  t.after(() => server.stop());
+
+  const alRes = await fetch(`${server.base}/.well-known/assetlinks.json`);
+  assert.equal(alRes.status, 200);
+  assert.match(String(alRes.headers.get('content-type') || ''), /application\/json/);
+  const al = await alRes.json();
+  assert.equal(al.length, 1);
+  assert.equal(al[0].target.package_name, 'monster.blinov.monos');
+  assert.deepEqual(al[0].target.sha256_cert_fingerprints, [fp]);
+
+  const createRes = await fetch(`${server.base}/api/cloud/notes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:8001', cookie: `monos_cloud_session=${tok}` },
+    body: JSON.stringify({ path: 'EtagNote.md', content: '# Hello ETag\n' }),
+  });
+  assert.equal(createRes.status, 201);
+  const { note } = await createRes.json();
+
+  const firstGet = await fetch(`${server.base}/api/cloud/notes/${note.id}`, {
+    headers: { cookie: `monos_cloud_session=${tok}` },
+  });
+  assert.equal(firstGet.status, 200);
+  const etag = firstGet.headers.get('etag');
+  assert.ok(etag, 'GET /notes/:id must return an ETag header');
+  assert.equal(firstGet.headers.get('cache-control'), 'private, no-cache');
+
+  const secondGet = await fetch(`${server.base}/api/cloud/notes/${note.id}`, {
+    headers: { cookie: `monos_cloud_session=${tok}`, 'If-None-Match': etag },
+  });
+  assert.equal(secondGet.status, 304);
+});

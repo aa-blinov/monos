@@ -262,6 +262,25 @@ export function createApp(args) {
   app.locals.runGarbageCollection = () => vaultService.runGarbageCollection();
   app.locals.checkDueReminders = () => vaultService.checkDueReminders();
 
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const fingerprints = Array.isArray(config.androidSha256CertFingerprints)
+      ? config.androidSha256CertFingerprints
+      : [];
+    const payload = fingerprints.length > 0
+      ? [{
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: config.androidPackageName || 'monster.blinov.monos',
+            sha256_cert_fingerprints: fingerprints,
+          },
+        }]
+      : [];
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json(payload);
+  });
+
   const mcpWellKnownRouter = createMcpWellKnownRouter({ config });
   app.use('/.well-known', mcpWellKnownRouter);
 

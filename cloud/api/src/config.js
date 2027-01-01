@@ -214,6 +214,24 @@ export function loadConfig(env = process.env) {
   const asrModelsDir = typeof env.CLOUD_ASR_MODELS_DIR === 'string' ? env.CLOUD_ASR_MODELS_DIR.trim() : '';
   const asrPreload = env.CLOUD_ASR_PRELOAD !== '0';
 
+  const rawAndroidPackage = typeof env.CLOUD_ANDROID_PACKAGE_NAME === 'string' ? env.CLOUD_ANDROID_PACKAGE_NAME.trim() : '';
+  const androidPackageName = rawAndroidPackage || 'monster.blinov.monos';
+  if (!/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(androidPackageName)) {
+    throw new CloudError(500, 'invalid_config', 'CLOUD_ANDROID_PACKAGE_NAME must be a valid Android package name');
+  }
+  const rawAndroidFingerprints = typeof env.CLOUD_ANDROID_SHA256_CERT_FINGERPRINTS === 'string'
+    ? env.CLOUD_ANDROID_SHA256_CERT_FINGERPRINTS
+    : '';
+  const androidSha256CertFingerprints = rawAndroidFingerprints
+    .split(',')
+    .map((entry) => entry.trim().toUpperCase())
+    .filter(Boolean);
+  for (const fp of androidSha256CertFingerprints) {
+    if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(fp)) {
+      throw new CloudError(500, 'invalid_config', 'CLOUD_ANDROID_SHA256_CERT_FINGERPRINTS entries must be colon-separated SHA-256 hex');
+    }
+  }
+
   const rawTrustProxy = typeof env.CLOUD_TRUST_PROXY === 'string' ? env.CLOUD_TRUST_PROXY.trim().toLowerCase() : '';
   let trustProxy = false;
   if (rawTrustProxy === 'true' || rawTrustProxy === '1') trustProxy = 1;
@@ -282,6 +300,8 @@ export function loadConfig(env = process.env) {
     s3Models,
     asrModelsDir,
     asrPreload,
+    androidPackageName,
+    androidSha256CertFingerprints: Object.freeze(androidSha256CertFingerprints),
     trustProxy,
     mail,
   });

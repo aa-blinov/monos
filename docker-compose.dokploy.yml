@@ -145,6 +145,8 @@ services:
       CLOUD_SMTP_SECURE: ${CLOUD_SMTP_SECURE:-}
       CLOUD_SMTP_USER: ${CLOUD_SMTP_USER:-}
       CLOUD_SMTP_PASS: ${CLOUD_SMTP_PASS:-}
+      CLOUD_ANDROID_PACKAGE_NAME: ${CLOUD_ANDROID_PACKAGE_NAME:-monster.blinov.monos}
+      CLOUD_ANDROID_SHA256_CERT_FINGERPRINTS: ${CLOUD_ANDROID_SHA256_CERT_FINGERPRINTS:-D9:80:96:7B:8D:86:B9:B1:39:E3:B0:22:7A:FF:B3:B4:FC:FA:8E:26:9E:56:8E:D1:66:2B:64:31:15:F1:2E:A5}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8001/api/cloud/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 15s

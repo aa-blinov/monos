@@ -50,9 +50,9 @@ const INITIAL_STATE = Object.freeze({
 });
 
 export function isInAppWebView(userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
-  return /;\s*wv\)|\b(?:FBAN|FBAV|Instagram|Telegram|VKAndroidApp|MicroMessenger|Line\/|LinkedInApp|Twitter)\b/i.test(
-    String(userAgent || ''),
-  );
+  const ua = String(userAgent || '');
+  if (/\bMonosAndroid\b/i.test(ua)) return false;
+  return /;\s*wv\)|\b(?:FBAN|FBAV|Instagram|Telegram|VKAndroidApp|MicroMessenger|Line\/|LinkedInApp|Twitter)\b/i.test(ua);
 }
 
 export function isTinyAsrSupported() {
@@ -175,6 +175,7 @@ export function createTinyAsrController({
   workletUrl = '/asr-worklet.js',
   modelsBase = TINYASR_MODELS_BASE,
   stopTimeoutMs = 12000,
+  idleWorkerReleaseMs = 120_000,
 } = {}) {
   const resolvedMaxLoadedModels = Number.isInteger(maxLoadedModels) && maxLoadedModels >= 1
     ? maxLoadedModels
@@ -201,6 +202,7 @@ export function createTinyAsrController({
   }
 
   let worker = null;
+  let idleReleaseTimer = null;
   let engineReady = false;
   let lidReady = false;
   let lidLangs = [];
@@ -335,7 +337,44 @@ export function createTinyAsrController({
     };
   }
 
+  function clearIdleReleaseTimer() {
+    if (idleReleaseTimer) {
+      clearTimeout(idleReleaseTimer);
+      idleReleaseTimer = null;
+    }
+  }
+
+  function releaseMemory() {
+    clearIdleReleaseTimer();
+    if (!worker || state.status !== 'idle') return false;
+    const stale = worker;
+    worker = null;
+    engineReady = false;
+    lidReady = false;
+    lidLangs = [];
+    loadedModels.clear();
+    lidWaiters.clear();
+    readyWaiter = null;
+    loadedWaiter = null;
+    lidReadyWaiter = null;
+    stoppedWaiter = null;
+    switchedWaiter = null;
+    try { stale.terminate?.(); } catch { /* ignore */ }
+    return true;
+  }
+
+  function scheduleIdleRelease() {
+    clearIdleReleaseTimer();
+    if (!worker || !(idleWorkerReleaseMs > 0)) return;
+    idleReleaseTimer = setTimeout(() => {
+      idleReleaseTimer = null;
+      releaseMemory();
+    }, idleWorkerReleaseMs);
+    idleReleaseTimer?.unref?.();
+  }
+
   function ensureWorker() {
+    clearIdleReleaseTimer();
     if (!worker) {
       worker = createWorker();
       attachWorker(worker);
@@ -902,6 +941,7 @@ export function createTinyAsrController({
     }
     const chosenLang = lang && TINYASR_LANG_OPTIONS.includes(lang) ? lang : state.lang;
     writeStoredString(storage, TINYASR_LANG_STORAGE_KEY, chosenLang);
+    clearIdleReleaseTimer();
     const token = ++runToken;
     activeAbort?.abort();
     activeAbort = new AbortController();
@@ -1051,6 +1091,7 @@ export function createTinyAsrController({
           detachVisibilityListener();
           releaseWakeLock();
           setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '', audioLevel: 0, micSilent: false });
+          scheduleIdleRelease();
           if (onFinal) onFinal(finalSnap.fullText);
           return finalSnap.fullText;
         }
@@ -1073,6 +1114,7 @@ export function createTinyAsrController({
     detachVisibilityListener();
     releaseWakeLock();
     setState({ status: 'idle', committedText: '', partialText: '', fullText: '', detectedLang: '', audioLevel: 0, micSilent: false });
+    scheduleIdleRelease();
     if (onFinal) onFinal(finalSnap.fullText);
     return finalSnap.fullText;
   }
@@ -1109,6 +1151,7 @@ export function createTinyAsrController({
       detectedLang: '',
       errorCode: '',
     });
+    scheduleIdleRelease();
     onCancel?.();
   }
 
@@ -1177,11 +1220,16 @@ export function createTinyAsrController({
     cancel,
     setLang,
     clearError,
+    releaseMemory,
   };
 }
 
 export const tinyAsr = createTinyAsrController({
   uiLocale: () => (typeof document !== 'undefined' && document.documentElement.lang === 'en' ? 'en' : 'ru'),
 });
+
+if (typeof window !== 'undefined') {
+  window.__monosReleaseAsr = () => tinyAsr.releaseMemory();
+}
 
 export const asrState = { subscribe: tinyAsr.subscribe };

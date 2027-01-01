@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Monos</title>
+    <style>
+      :root {
+        --bg: #fbf8f1;
+        --ink: #2e2925;
+        --muted: #6b6057;
+        --cta: #b35216;
+        --cta-ink: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1e1c1a;
+          --ink: #ebe4d6;
+          --muted: #aba191;
+          --cta: #e09356;
+          --cta-ink: #141211;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        text-align: center;
+      }
+      .card {
+        max-width: 320px;
+        width: 100%;
+      }
+      svg {
+        width: 48px;
+        height: 48px;
+        margin-bottom: 16px;
+      }
+      h1 {
+        font-size: 20px;
+        font-weight: 700;
+        margin: 0 0 8px;
+        letter-spacing: -0.02em;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--muted);
+        margin: 0 0 24px;
+      }
+      button {
+        border: 0;
+        border-radius: 8px;
+        background: var(--cta);
+        color: var(--cta-ink);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 12px 24px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <circle cx="31.5" cy="19.5" r="8" fill="#d4621c" />
+        <path d="M 25.5 43 L 39.8 19 C 41.2 16.7 44.2 16.7 45.6 19 L 55.5 43 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+        <path d="M 8.5 43 L 20.2 24 C 21.6 21.7 24.4 21.7 25.8 24 L 37.5 43 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+        <path d="M 9 50.5 Q 20.5 46.7 32 51.5 Q 43.5 46.7 55 50.5" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" />
+      </svg>
+      <h1 id="title">No connection</h1>
+      <p id="desc">Monos will reconnect automatically when you are back online</p>
+      <button id="retry" type="button">Try again</button>
+    </main>
+    <script>
+      if ((navigator.language || '').toLowerCase().startsWith('ru')) {
+        document.documentElement.lang = 'ru';
+        document.getElementById('title').textContent = 'Нет подключения';
+        document.getElementById('desc').textContent = 'Monos откроется автоматически, как только вернётся сеть';
+        document.getElementById('retry').textContent = 'Повторить';
+      }
+      document.getElementById('retry').addEventListener('click', function () {
+        if (window.MonosAndroid && window.MonosAndroid.retry) {
+          window.MonosAndroid.retry();
+        } else {
+          window.location.href = 'https://monos.blinov.monster/';
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -146,7 +146,7 @@ test('Editor загружает Cloud заметку, показывает те�
   expect(screen.getByTestId('rich-editor-input').value).toContain('Alpha body');
   expect(screen.getByTestId('property-tags-button').getAttribute('aria-label')).toContain('#alpha');
   await fireEvent.click(await screen.findByTestId('property-related-button'));
-  const related = screen.getByTestId('property-panel');
+  const related = await screen.findByTestId('property-panel');
   expect(within(related).getByText(uiText.editor.localNavigation)).toBeTruthy();
   expect(within(related).getByText('Beta')).toBeTruthy();
   expect(within(related).getByText('Gamma')).toBeTruthy();

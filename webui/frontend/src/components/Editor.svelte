@@ -14,16 +14,11 @@
   import { createSaveLifecycleController } from '../lib/editor-save-lifecycle.js';
   import { createSaveWriter } from '../lib/editor-save-writer.js';
   import { createLoadLifecycle, createMetadataSaver, createReloadAfterPull, conflictStateFrom } from '../lib/editor-load-lifecycle.js';
-  import RelatedPanel from './RelatedPanel.svelte';
   import NoteTagsPanel from './NoteTagsPanel.svelte';
   import CategoryPanel from './CategoryPanel.svelte';
   import ColorPanel from './ColorPanel.svelte';
-  import LockPanel from './LockPanel.svelte';
   import PropertiesPanel from './PropertiesPanel.svelte';
   import ExportPanel from './ExportPanel.svelte';
-  import SharePanel from './SharePanel.svelte';
-  import CommentsPanel from './CommentsPanel.svelte';
-  import SplitMarkdownEditor from './SplitMarkdownEditor.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
   import DictationBar from './DictationBar.svelte';
   import { nextDictationLang, resolveEditorShortcut } from '../lib/keyboard-shortcuts.js';
@@ -50,7 +45,6 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { capabilityRequired, portablePathOf } from '../lib/vault/contract.js';
   import { copyPathCandidates, isNoteChangedError, isNoteExistsError } from '../lib/vault/conflict.js';
-  import CloudNoteConflictModal from './CloudNoteConflictModal.svelte';
 
   import { layoutLocalGraph } from '../lib/local-graph.js';
   import { dueLabel, dueStatus, parseFrontmatter, parseNoteExtras, replaceFrontmatterBody, setFrontmatterKey, splitFrontmatter } from '../lib/frontmatter.js';
@@ -100,7 +94,6 @@
   import { ALargeSmall, Check, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Pencil, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
 
   import { interfaceDateTime } from '../lib/date-format.js';
-  import LockedNote from './LockedNote.svelte';
 
   let richEditor;
   let rawTextareaEl = null;
@@ -2488,20 +2481,23 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="related">
-      {#if !localMode && can('links.resolve')}
-        <RelatedPanel
-          items={relatedList}
-          missing={neighborhood.missing}
-          graph={graphLayout}
-          mentions={unlinkedMentions}
-          mentionFailed={linkMentionFailed}
-          panelClass={cloudPanelClass}
-          labelClass={panelLabelClass}
-          focusAction={focusFirstControl}
-          on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
-          on:linkmention={(event) => linkMention(event.detail)}
-          on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
-        />
+      {#if !localMode && can('links.resolve') && propertyPanel === 'related'}
+        {#await import('./RelatedPanel.svelte') then relatedMod}
+          <svelte:component
+            this={relatedMod.default}
+            items={relatedList}
+            missing={neighborhood.missing}
+            graph={graphLayout}
+            mentions={unlinkedMentions}
+            mentionFailed={linkMentionFailed}
+            panelClass={cloudPanelClass}
+            labelClass={panelLabelClass}
+            focusAction={focusFirstControl}
+            on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
+            on:linkmention={(event) => linkMention(event.detail)}
+            on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
+          />
+        {/await}
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="color">
@@ -2518,16 +2514,19 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="lock">
-      {#if !localMode && can('locks')}
-        <LockPanel
-          filePath={loadedFilePath}
-          locked={Boolean(fileInfo?.locked)}
-          unlocked={Boolean(fileInfo?.unlocked)}
-          e2ee={Boolean(fileInfo?.e2ee)}
-          panelClass={cloudRightPanelClass}
-          focusAction={focusFirstControl}
-          on:changed={() => loadFile()}
-        />
+      {#if !localMode && can('locks') && propertyPanel === 'lock'}
+        {#await import('./LockPanel.svelte') then lockPanelMod}
+          <svelte:component
+            this={lockPanelMod.default}
+            filePath={loadedFilePath}
+            locked={Boolean(fileInfo?.locked)}
+            unlocked={Boolean(fileInfo?.unlocked)}
+            e2ee={Boolean(fileInfo?.e2ee)}
+            panelClass={cloudRightPanelClass}
+            focusAction={focusFirstControl}
+            on:changed={() => loadFile()}
+          />
+        {/await}
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="properties">
@@ -2556,21 +2555,24 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="share">
-      {#if !localMode && !fileInfo?.locked}
-        <SharePanel
-          noteId={currentFile?.id || loadedRef?.id || ''}
-          folderPath={currentFolder}
-          panelClass={cloudRightPanelClass}
-          labelClass={panelLabelClass}
-          focusAction={focusFirstControl}
-          on:collaboratorsChanged={(e) => {
-            if (fileInfo) fileInfo = { ...fileInfo, sharedWith: Array.isArray(e.detail) ? e.detail : [] };
-          }}
-          on:openFolderShare={(e) => {
-            propertyPanels.reset();
-            dispatch('openFolderShare', e.detail);
-          }}
-        />
+      {#if !localMode && !fileInfo?.locked && propertyPanel === 'share'}
+        {#await import('./SharePanel.svelte') then sharePanelMod}
+          <svelte:component
+            this={sharePanelMod.default}
+            noteId={currentFile?.id || loadedRef?.id || ''}
+            folderPath={currentFolder}
+            panelClass={cloudRightPanelClass}
+            labelClass={panelLabelClass}
+            focusAction={focusFirstControl}
+            on:collaboratorsChanged={(e) => {
+              if (fileInfo) fileInfo = { ...fileInfo, sharedWith: Array.isArray(e.detail) ? e.detail : [] };
+            }}
+            on:openFolderShare={(e) => {
+              propertyPanels.reset();
+              dispatch('openFolderShare', e.detail);
+            }}
+          />
+        {/await}
       {/if}
     </svelte:fragment>
   </EditorHeader>
@@ -2580,21 +2582,24 @@
        header the outline read H2 then H1. -->
   {#if lockedFilePath}
     <div class="absolute inset-x-0 bottom-0 top-[calc(3.5rem+var(--safe-top))] z-40 flex items-center justify-center bg-[var(--note-page-bg)] p-6" data-testid="locked-overlay">
-      <LockedNote
-        filePath={lockedFilePath}
-        fileRef={loadedRef || currentFile}
-        e2ee={Boolean(fileInfo?.e2ee)}
-        ciphertext={fileInfo?.ciphertext || ''}
-        onBack={() => dispatch('goHome')}
-        on:unlocked={(e) => {
-          lockedFilePath = null;
-          if (e.detail?.e2ee) {
-            void loadFile();
-          } else {
-            loadFile();
-          }
-        }}
-      />
+      {#await import('./LockedNote.svelte') then lockedNoteMod}
+        <svelte:component
+          this={lockedNoteMod.default}
+          filePath={lockedFilePath}
+          fileRef={loadedRef || currentFile}
+          e2ee={Boolean(fileInfo?.e2ee)}
+          ciphertext={fileInfo?.ciphertext || ''}
+          onBack={() => dispatch('goHome')}
+          on:unlocked={(e) => {
+            lockedFilePath = null;
+            if (e.detail?.e2ee) {
+              void loadFile();
+            } else {
+              loadFile();
+            }
+          }}
+        />
+      {/await}
     </div>
   {/if}
 
@@ -2628,19 +2633,22 @@
     <div class="flex-1 flex min-w-0 min-h-0">
       <div class="flex-1 flex flex-col min-w-0 min-h-0">
         {#if splitMode}
-          <SplitMarkdownEditor
-            bind:this={splitEditor}
-            body={splitBody}
-            readonly={cloudCopyHandoff}
-            placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
-            resolveImageSrc={resolveEditorImageSrc}
-            canRecordVoice={can('attachments') && !lockedFilePath}
-            voiceKey={loadedFilePath}
-            on:change={(e) => { editedContent = replaceFrontmatterBody(editedContent, e.detail); }}
-            on:openNote={(e) => openLinkedNote(e.detail)}
-            on:toggleCheckbox={(e) => toggleNthTaskCheckbox(e.detail)}
-            on:recorded={(e) => handleVoiceRecorded(e.detail)}
-          />
+          {#await import('./SplitMarkdownEditor.svelte') then splitMod}
+            <svelte:component
+              this={splitMod.default}
+              bind:this={splitEditor}
+              body={splitBody}
+              readonly={cloudCopyHandoff}
+              placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
+              resolveImageSrc={resolveEditorImageSrc}
+              canRecordVoice={can('attachments') && !lockedFilePath}
+              voiceKey={loadedFilePath}
+              on:change={(e) => { editedContent = replaceFrontmatterBody(editedContent, e.detail); }}
+              on:openNote={(e) => openLinkedNote(e.detail)}
+              on:toggleCheckbox={(e) => toggleNthTaskCheckbox(e.detail)}
+              on:recorded={(e) => handleVoiceRecorded(e.detail)}
+            />
+          {/await}
         {:else if rawMode}
           <div class="flex h-full min-h-0 flex-col">
           {#if can('attachments') && !lockedFilePath}
@@ -2789,20 +2797,23 @@
         on:pick={(event) => setDueIso(event.detail)}
       />
       <svelte:fragment slot="related">
-        {#if can('links.resolve')}
-        <RelatedPanel
-          items={relatedList}
-          missing={neighborhood.missing}
-          graph={graphLayout}
-          mentions={unlinkedMentions}
-          mentionFailed={linkMentionFailed}
-          panelClass="{panelClass} sm:left-auto sm:right-0"
-          labelClass={panelLabelClass}
-          focusAction={focusFirstControl}
-          on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
-          on:linkmention={(event) => linkMention(event.detail)}
-          on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
-        />
+        {#if can('links.resolve') && propertyPanel === 'related'}
+          {#await import('./RelatedPanel.svelte') then relatedMod}
+            <svelte:component
+              this={relatedMod.default}
+              items={relatedList}
+              missing={neighborhood.missing}
+              graph={graphLayout}
+              mentions={unlinkedMentions}
+              mentionFailed={linkMentionFailed}
+              panelClass="{panelClass} sm:left-auto sm:right-0"
+              labelClass={panelLabelClass}
+              focusAction={focusFirstControl}
+              on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
+              on:linkmention={(event) => linkMention(event.detail)}
+              on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
+            />
+          {/await}
         {/if}
       </svelte:fragment>
       <svelte:fragment slot="color">
@@ -2819,16 +2830,19 @@
         {/if}
       </svelte:fragment>
       <svelte:fragment slot="lock">
-        {#if can('locks')}
-        <LockPanel
-          filePath={loadedFilePath}
-          locked={Boolean(fileInfo?.locked)}
-          unlocked={Boolean(fileInfo?.unlocked)}
-          e2ee={Boolean(fileInfo?.e2ee)}
-          panelClass={panelClass}
-          focusAction={focusFirstControl}
-          on:changed={() => loadFile()}
-        />
+        {#if can('locks') && propertyPanel === 'lock'}
+          {#await import('./LockPanel.svelte') then lockPanelMod}
+            <svelte:component
+              this={lockPanelMod.default}
+              filePath={loadedFilePath}
+              locked={Boolean(fileInfo?.locked)}
+              unlocked={Boolean(fileInfo?.unlocked)}
+              e2ee={Boolean(fileInfo?.e2ee)}
+              panelClass={panelClass}
+              focusAction={focusFirstControl}
+              on:changed={() => loadFile()}
+            />
+          {/await}
         {/if}
       </svelte:fragment>
       <svelte:fragment slot="properties">
@@ -2969,31 +2983,37 @@
             </svelte:fragment>
           </DropdownMenu>
           {#if propertyPanel === 'lock' && can('locks')}
-            <LockPanel
-              filePath={loadedFilePath}
-              locked={Boolean(fileInfo?.locked)}
-              unlocked={Boolean(fileInfo?.unlocked)}
-              e2ee={Boolean(fileInfo?.e2ee)}
-              panelClass={panelClass}
-              focusAction={focusFirstControl}
-              on:changed={() => loadFile()}
-            />
+            {#await import('./LockPanel.svelte') then lockPanelMod}
+              <svelte:component
+                this={lockPanelMod.default}
+                filePath={loadedFilePath}
+                locked={Boolean(fileInfo?.locked)}
+                unlocked={Boolean(fileInfo?.unlocked)}
+                e2ee={Boolean(fileInfo?.e2ee)}
+                panelClass={panelClass}
+                focusAction={focusFirstControl}
+                on:changed={() => loadFile()}
+              />
+            {/await}
           {/if}
           {#if propertyPanel === 'share' && !fileInfo?.locked}
-            <SharePanel
-              noteId={currentFile?.id || loadedRef?.id || ''}
-              folderPath={currentFolder}
-              panelClass={panelClass}
-              labelClass={panelLabelClass}
-              focusAction={focusFirstControl}
-              on:collaboratorsChanged={(e) => {
-                if (fileInfo) fileInfo = { ...fileInfo, sharedWith: Array.isArray(e.detail) ? e.detail : [] };
-              }}
-              on:openFolderShare={(e) => {
-                propertyPanels.reset();
-                dispatch('openFolderShare', e.detail);
-              }}
-            />
+            {#await import('./SharePanel.svelte') then sharePanelMod}
+              <svelte:component
+                this={sharePanelMod.default}
+                noteId={currentFile?.id || loadedRef?.id || ''}
+                folderPath={currentFolder}
+                panelClass={panelClass}
+                labelClass={panelLabelClass}
+                focusAction={focusFirstControl}
+                on:collaboratorsChanged={(e) => {
+                  if (fileInfo) fileInfo = { ...fileInfo, sharedWith: Array.isArray(e.detail) ? e.detail : [] };
+                }}
+                on:openFolderShare={(e) => {
+                  propertyPanels.reset();
+                  dispatch('openFolderShare', e.detail);
+                }}
+              />
+            {/await}
           {/if}
           {#if propertyPanel === 'export' && can('export')}
             <ExportPanel
@@ -3043,46 +3063,52 @@
   {/if}
 </div>
 {#if displayedFile && !displayedFile.isDir && !focusMode && !inConflict && commentsOpen && showCommentsButton}
-  <CommentsPanel
-    noteId={activeCloudNoteId}
-    canWrite={true}
-    selectedQuote={commentsQuote}
-    {highlightCommentId}
-    refreshTick={commentsRefreshTick}
-    on:count={(e) => { commentsCount = e.detail; }}
-    on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
-    on:jumpQuote={(e) => {
-      if (rawMode || splitMode) {
-        const rawEl = document.querySelector('[data-testid="raw-source"]');
-        const needle = String(e.detail || '').trim();
-        if (rawEl && needle) {
-          const idx = String(rawEl.value ?? '').toLowerCase().indexOf(needle.toLowerCase());
-          if (idx >= 0) {
-            rawEl.focus();
-            rawEl.setSelectionRange(idx, idx + needle.length);
+  {#await import('./CommentsPanel.svelte') then commentsMod}
+    <svelte:component
+      this={commentsMod.default}
+      noteId={activeCloudNoteId}
+      canWrite={true}
+      selectedQuote={commentsQuote}
+      {highlightCommentId}
+      refreshTick={commentsRefreshTick}
+      on:count={(e) => { commentsCount = e.detail; }}
+      on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
+      on:jumpQuote={(e) => {
+        if (rawMode || splitMode) {
+          const rawEl = document.querySelector('[data-testid="raw-source"]');
+          const needle = String(e.detail || '').trim();
+          if (rawEl && needle) {
+            const idx = String(rawEl.value ?? '').toLowerCase().indexOf(needle.toLowerCase());
+            if (idx >= 0) {
+              rawEl.focus();
+              rawEl.setSelectionRange(idx, idx + needle.length);
+            }
           }
+        } else {
+          richEditor?.findText?.(e.detail);
         }
-      } else {
-        richEditor?.findText?.(e.detail);
-      }
-    }}
-    onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
-  />
+      }}
+      onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
+    />
+  {/await}
 {/if}
 </div>
 
 
 {#if cloudConflict}
-  <CloudNoteConflictModal
-    open={true}
-    busy={cloudConflict.busy}
-    error={cloudConflict.error}
-    latestContent={cloudConflict.latestContent}
-    localText={cloudConflict.localText}
-    on:reload={cloudConflictReload}
-    on:saveAsCopy={cloudConflictSaveAsCopy}
-    on:merge={cloudConflictMergeSubmit}
-  />
+  {#await import('./CloudNoteConflictModal.svelte') then conflictMod}
+    <svelte:component
+      this={conflictMod.default}
+      open={true}
+      busy={cloudConflict.busy}
+      error={cloudConflict.error}
+      latestContent={cloudConflict.latestContent}
+      localText={cloudConflict.localText}
+      on:reload={cloudConflictReload}
+      on:saveAsCopy={cloudConflictSaveAsCopy}
+      on:merge={cloudConflictMergeSubmit}
+    />
+  {/await}
 {/if}
 
 {#if imageRename}

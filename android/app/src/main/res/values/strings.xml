@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Monos</string>
+    <string name="shortcut_new_note">New note</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_tasks">Tasks</string>
+    <string name="download_started">Downloading file</string>
+    <string name="download_failed">Could not start download</string>
+    <string name="mic_permission_denied">Microphone access is required for dictation</string>
+</resources>

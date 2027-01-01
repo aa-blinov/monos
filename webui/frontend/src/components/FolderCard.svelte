@@ -151,3 +151,11 @@
     </span>
   </KitCard>
 </div>
+
+<style>
+  .touch-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 208px;
+    contain: layout style;
+  }
+</style>

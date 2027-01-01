@@ -7,7 +7,6 @@
   import { loadCloudBootstrap } from '../lib/cloud/bootstrap.js';
   import { loadPropertyTableRequest } from '../lib/editor-api.js';
   import RenameModal from './RenameModal.svelte';
-  import IconPickerModal from './IconPickerModal.svelte';
   import PromptModal from './PromptModal.svelte';
   import SidebarPinnedSection from './SidebarPinnedSection.svelte';
   import SidebarTreeSection from './SidebarTreeSection.svelte';
@@ -2098,19 +2097,22 @@
 
 <!-- Icon Picker Modal -->
 {#if showIconModal}
-  <IconPickerModal
-    {colorOptions}
-    iconOptions={iconPickerIsDir ? iconOptions : noteIconOptions}
-    iconMap={pickerIconMap}
-    {selectedColor}
-    selectedIcon={iconPickerIcon}
-    targetName={iconPickerName}
-    showIcons={!(isCloudSidebar && !iconPickerIsDir)}
-    on:close={() => showIconModal = false}
-    on:color={(e) => setItemColor(e.detail)}
-    on:icon={(e) => setFolderIcon(e.detail)}
-    on:reset={resetFolderIcon}
-  />
+  {#await import('./IconPickerModal.svelte') then iconPickerMod}
+    <svelte:component
+      this={iconPickerMod.default}
+      {colorOptions}
+      iconOptions={iconPickerIsDir ? iconOptions : noteIconOptions}
+      iconMap={pickerIconMap}
+      {selectedColor}
+      selectedIcon={iconPickerIcon}
+      targetName={iconPickerName}
+      showIcons={!(isCloudSidebar && !iconPickerIsDir)}
+      on:close={() => showIconModal = false}
+      on:color={(e) => setItemColor(e.detail)}
+      on:icon={(e) => setFolderIcon(e.detail)}
+      on:reset={resetFolderIcon}
+    />
+  {/await}
 {/if}
 
 <!-- Create Folder Modal -->

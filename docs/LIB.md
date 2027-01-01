@@ -81,6 +81,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | Module | Purpose |
 |--------|---------|
 | `preview-html.js` | Renders a sanitized HTML preview of a markdown source; consumed by the Template Library and editor preview pane |
+| `katex-loader.js` | Lazy singleton loader for KaTeX JS and stylesheet so math assets stay out of initial boot bundles |
+| `katex-loader.test.js` | Verifies lazy loader contract and confirms `app.css` does not eagerly import `katex.min.css` |
 | `markdown-editor-content.js` | TipTap-friendly serialization of the editor's content; `![[name.ext]]` becomes an image, a PDF frame or a file card by its extension, and an unknown extension stays a note embed |
 | `wiki-links.js` | `parseWikiLink`, `findWikiLinks`, `replaceWikiLinks`, `wikiLinkSpans`, `newNoteForWikiLink` for `[[Note Title]]` syntax |
 | `wiki-links.test.js` | Multiple links per line, deduplication, malformed input, trailing punctuation |

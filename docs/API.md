@@ -9,6 +9,7 @@ see [CLOUD-API.md](CLOUD-API.md).
 | --- | --- | --- |
 | GET | `/` | `mcp/routes.js` |
 | GET | `/` | `vault/inbound-email.js` |
+| GET | `/.well-known/assetlinks.json` | `app.js` |
 | POST | `/` | `vault/clip.js` |
 | PUT | `/` | `mcp/routes.js` |
 | PUT | `/` | `vault/inbound-email.js` |

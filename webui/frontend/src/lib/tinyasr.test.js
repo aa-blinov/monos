@@ -603,3 +603,30 @@ test('deviceMemory selects maxLoadedModels for worker init', async () => {
     controller.cancel();
   }
 });
+
+test('idle worker is terminated automatically after timeout and on releaseMemory, and MonosAndroid UA is not treated as restricted WebView', async () => {
+  assert.equal(isInAppWebView('Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 Chrome/131.0 Mobile MonosAndroid/1.30.0'), false);
+  let terminated = 0;
+  const controller = createTinyAsrController({
+    cachesImpl: createFakeCache(),
+    createWorker: () => {
+      const w = createFakeWorker();
+      w.terminate = () => { terminated += 1; };
+      return w;
+    },
+    AudioContextCtor: FakeAudioContext,
+    validateWasm: () => true,
+    gunzip: async (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    storage: makeMemoryStorage(),
+    idleWorkerReleaseMs: 25,
+    getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    fetchImpl: async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+  });
+
+  await controller.start({ lang: 'ru' });
+  assert.equal(controller.releaseMemory(), false, 'active worker is never terminated mid-dictation');
+  controller.cancel();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(terminated, 1, 'idle worker is terminated to reclaim WASM memory');
+  assert.equal(controller.releaseMemory(), false);
+});

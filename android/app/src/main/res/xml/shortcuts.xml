@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_note"
+        android:shortcutId="new_note"
+        android:shortcutShortLabel="@string/shortcut_new_note">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://monos.blinov.monster/?action=new-note"
+            android:targetClass="monster.blinov.monos.MainActivity"
+            android:targetPackage="monster.blinov.monos" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutId="search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://monos.blinov.monster/?action=search"
+            android:targetClass="monster.blinov.monos.MainActivity"
+            android:targetPackage="monster.blinov.monos" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_tasks"
+        android:shortcutId="tasks"
+        android:shortcutShortLabel="@string/shortcut_tasks">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://monos.blinov.monster/tasks"
+            android:targetClass="monster.blinov.monos.MainActivity"
+            android:targetPackage="monster.blinov.monos" />
+    </shortcut>
+</shortcuts>
