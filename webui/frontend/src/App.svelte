@@ -1,4 +1,6 @@
 <script context="module">
+  export const supportsExternalBootCurtain = true;
+
   // In Cloud-only Monos every note ref is identified by its server UUID.
   export function toNavRef(detail) {
     if (!detail || typeof detail !== 'object') return null;
@@ -20,7 +22,7 @@ import { get } from 'svelte/store';
   import NoteBoard from './components/NoteBoard.svelte';
   import { themes, nextThemeName } from './lib/themes.js';
   import { fontOptions, fontSizeOptions, lineHeightOptions, contentWidthOptions, editorFontSizeOptions } from './lib/fonts.js';
-  import { applyTheme, applyTypographyVars, detectDarkMode, normalizeNotePath } from './lib/app-shell.js';
+  import { applyTheme, applyTypographyVars, detectDarkMode, dismissBootSplash, normalizeNotePath } from './lib/app-shell.js';
   import { noteRoute } from './lib/note-url.js';
   import { documentTitle } from './lib/document-title.js';
   import { capturePrintAppearance } from './lib/print.js';
@@ -59,6 +61,8 @@ import { pickAndImport } from './lib/backup.js';
   // instead of the whole viewport. The Local default (embedded = false) keeps
   // the exact current layout; Task 5 builds on this prop.
   export let embedded = false;
+  export let externalBootCurtain = false;
+  export let onBootCurtainChange = null;
 
   // The vault runtime is installed before App mounts (main.js, or the Cloud
   // session after verification) and changes only across a full document
@@ -143,7 +147,10 @@ import { pickAndImport } from './lib/backup.js';
     return () => window.removeEventListener('pagehide', flushPreferences);
   });
   onMount(() => window.addEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice));
-  onDestroy(() => window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice));
+  onDestroy(() => {
+    window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, showLinksNotice);
+    if (externalBootCurtain) onBootCurtainChange?.(false);
+  });
   let systemThemeSignal = 0;
   let routePath = initialRoutePath;
   const ROUTE_SPECS = [
@@ -548,6 +555,8 @@ import { pickAndImport } from './lib/backup.js';
   $: if (activeViewKey) ensureView(activeViewKey);
 
   let bootCurtainActive = embedded;
+  if (externalBootCurtain && bootCurtainActive) onBootCurtainChange?.(true);
+  $: if (externalBootCurtain) onBootCurtainChange?.(bootCurtainActive);
   let bootRouteReady = false;
   let bootSidebarReady = !caps.tree;
   let bootCurtainTimer = null;
@@ -563,6 +572,7 @@ import { pickAndImport } from './lib/backup.js';
         : true) && (!caps.tree || bootSidebarReady);
   $: if (bootCurtainActive && initialReady) {
     bootCurtainActive = false;
+    dismissBootSplash();
     if (bootCurtainTimer) {
       clearTimeout(bootCurtainTimer);
       bootCurtainTimer = null;
@@ -575,6 +585,7 @@ import { pickAndImport } from './lib/backup.js';
     if (embedded && bootCurtainActive) {
       bootCurtainTimer = setTimeout(() => {
         bootCurtainActive = false;
+        dismissBootSplash();
         bootCurtainTimer = null;
       }, 3500);
     }
@@ -1355,7 +1366,7 @@ import { pickAndImport } from './lib/backup.js';
     {#if !embedded}
       <TitleBar />
     {/if}
-    {#if bootCurtainActive}
+    {#if bootCurtainActive && !externalBootCurtain}
       <div class="fixed inset-0 z-50 flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]" data-testid="app-boot-loader">
         <PageLoader full immediate label={$localizedText.cloud.loading} />
       </div>

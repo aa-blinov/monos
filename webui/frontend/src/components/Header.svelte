@@ -134,6 +134,7 @@
   function newFolder() { dispatch('newFolder'); }
   function newNote() { dispatch('newNote'); }
   $: sidebarToggleLabel = sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
+  $: isCenteredSearch = showSearch && caps.search;
   const searchShortcut = isMacPlatform() ? '⌘K' : 'Ctrl K';
   export function openSearch() {
     if (!showSearch || !caps.search) return;
@@ -145,57 +146,59 @@
      with 8px above and below. The back arrow and the sidebar toggle are the same button in the same place, so
      they must not step down by four pixels when the screen changes. -->
 <header
-  class="window-drag-bar window-top-row window-content-bar relative flex min-h-14 items-center gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] sm:gap-2"
+  class="window-drag-bar window-top-row window-content-bar relative min-h-14 items-center gap-1 border-b border-[var(--monos-hairline)] bg-[var(--bg-primary)] sm:gap-2 {isCenteredSearch ? 'flex sm:grid sm:grid-cols-[minmax(auto,1fr)_minmax(0,36rem)_minmax(auto,1fr)]' : 'flex'}"
   data-sidebar-open={sidebarOpen ? 'true' : 'false'}
 >
-  {#if showBack}
-    <IconButton
-      bare
-      on:click={goHome}
-      class={navButtonClass}
-      label={$localizedText.header.back}
-    >
-      <ArrowLeft class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-    </IconButton>
-    {#if caps.tree}
-    <IconButton
-      bare
-      on:click={toggleSidebar}
-      class={navButtonClass}
-      label={sidebarToggleLabel}
-    >
-      <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
-      {#if isCloud}
-        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
-        <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
-      {:else}
-        <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+  <div class="flex shrink-0 items-center gap-1 sm:gap-2 {isCenteredSearch ? 'sm:justify-self-start' : ''}">
+    {#if showBack}
+      <IconButton
+        bare
+        on:click={goHome}
+        class={navButtonClass}
+        label={$localizedText.header.back}
+      >
+        <ArrowLeft class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+      </IconButton>
+      {#if caps.tree}
+      <IconButton
+        bare
+        on:click={toggleSidebar}
+        class={navButtonClass}
+        label={sidebarToggleLabel}
+      >
+        <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
+        {#if isCloud}
+          <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
+          <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
+        {:else}
+          <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+        {/if}
+      </IconButton>
       {/if}
-    </IconButton>
-    {/if}
-  {:else}
-    {#if caps.tree}
-    <IconButton
-      bare
-      on:click={toggleSidebar}
-      class={navButtonClass}
-      label={sidebarToggleLabel}
-    >
-      <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
-      {#if isCloud}
-        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
-        <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
-      {:else}
-        <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+    {:else}
+      {#if caps.tree}
+      <IconButton
+        bare
+        on:click={toggleSidebar}
+        class={navButtonClass}
+        label={sidebarToggleLabel}
+      >
+        <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
+        {#if isCloud}
+          <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
+          <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
+        {:else}
+          <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+        {/if}
+      </IconButton>
       {/if}
-    </IconButton>
     {/if}
-  {/if}
+  </div>
 
   {#if showSearch}
   {#if caps.search}
-  <div class="flex min-w-0 flex-1 items-center">
-  <div class="window-search-wrap relative min-w-0 flex-1 max-w-xl">
+  <div class="flex min-w-0 flex-1 items-center justify-center sm:w-full sm:justify-self-center">
+  <div class="window-search-wrap relative mx-auto flex min-w-0 flex-1 max-w-xl">
     <SearchField
       bind:value={$searchQuery}
       bind:inputEl={searchInputEl}
@@ -264,58 +267,60 @@
 {:else}
   <div class="flex-1"></div>
 {/if}
-  {#if newFolderInHeader && caps.tree}
-    <Button
-      variant="text"
-      size="sm"
-      type="button"
-      data-testid="header-new-folder"
-      title={$localizedText.app.board.newFolderAria}
-      aria-label={$localizedText.app.board.newFolderAria}
-      class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui !border-0 bg-transparent !p-0 hover:bg-transparent active:bg-transparent max-sm:min-h-11"
-      on:click={newFolder}
+  <div class="flex shrink-0 items-center justify-end gap-1 sm:gap-2 {isCenteredSearch ? 'sm:justify-self-end' : ''}">
+    {#if newFolderInHeader && caps.tree}
+      <Button
+        variant="text"
+        size="sm"
+        type="button"
+        data-testid="header-new-folder"
+        title={$localizedText.app.board.newFolderAria}
+        aria-label={$localizedText.app.board.newFolderAria}
+        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui !border-0 bg-transparent !p-0 hover:bg-transparent active:bg-transparent max-sm:min-h-11"
+        on:click={newFolder}
+      >
+        <span class="inline-flex h-9 w-9 items-center justify-center rounded-ui border border-[var(--monos-hairline)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]">
+          <FolderPlus size="16" strokeWidth="1.7" aria-hidden="true" />
+        </span>
+        <span class="sr-only">{$localizedText.app.board.newFolderAria}</span>
+      </Button>
+    {/if}
+    {#if newNoteInHeader && caps.create}
+      <!-- A 44px tap target holding a 36px visual mark so it aligns optically with the 36px Avatar on phones. -->
+      <Button
+        variant="text"
+        size="sm"
+        type="button"
+        data-testid="header-new-note"
+        title={$localizedText.app.board.newNoteAria}
+        aria-label={$localizedText.app.board.newNoteAria}
+        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui !border-0 bg-transparent !p-0 hover:bg-transparent active:bg-transparent max-sm:min-h-11"
+        on:click={newNote}
+      >
+        <span class="monos-cta inline-flex h-9 w-9 items-center justify-center rounded-ui border transition">
+          <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
+        </span>
+        <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
+      </Button>
+    {/if}
+    {#if showSearch && caps.tree && !isCloud}
+    <IconButton
+      bare
+      data-testid="header-quick-note"
+      on:click={createQuickNote}
+      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+      label={$localizedText.sidebar.quickNoteFromClipboard}
     >
-      <span class="inline-flex h-9 w-9 items-center justify-center rounded-ui border border-[var(--monos-hairline)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]">
-        <FolderPlus size="16" strokeWidth="1.7" aria-hidden="true" />
-      </span>
-      <span class="sr-only">{$localizedText.app.board.newFolderAria}</span>
-    </Button>
-  {/if}
-  {#if newNoteInHeader && caps.create}
-    <!-- A 44px tap target holding a 36px visual mark so it aligns optically with the 36px Avatar on phones. -->
-    <Button
-      variant="text"
-      size="sm"
-      type="button"
-      data-testid="header-new-note"
-      title={$localizedText.app.board.newNoteAria}
-      aria-label={$localizedText.app.board.newNoteAria}
-      class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui !border-0 bg-transparent !p-0 hover:bg-transparent active:bg-transparent max-sm:min-h-11"
-      on:click={newNote}
-    >
-      <span class="monos-cta inline-flex h-9 w-9 items-center justify-center rounded-ui border transition">
-        <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
-      </span>
-      <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
-    </Button>
-  {/if}
-  {#if showSearch && caps.tree && !isCloud}
-  <IconButton
-    bare
-    data-testid="header-quick-note"
-    on:click={createQuickNote}
-    class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
-    label={$localizedText.sidebar.quickNoteFromClipboard}
-  >
-    <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-  </IconButton>
-  {/if}
-  {#if isCloud && showCloudAccount && $cloudSession.user}
-    <CloudSessionBar
-      user={$cloudSession.user}
-      verified={$cloudSession.status === 'verified'}
-      on:openSettings={() => dispatch('openSettings')}
-      on:openInbox={() => dispatch('openInbox')}
-    />
-  {/if}
+      <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+    </IconButton>
+    {/if}
+    {#if isCloud && showCloudAccount && $cloudSession.user}
+      <CloudSessionBar
+        user={$cloudSession.user}
+        verified={$cloudSession.status === 'verified'}
+        on:openSettings={() => dispatch('openSettings')}
+        on:openInbox={() => dispatch('openInbox')}
+      />
+    {/if}
+  </div>
 </header>

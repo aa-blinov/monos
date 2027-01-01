@@ -37,7 +37,7 @@ test('themeColorFor и applyTheme синхронизируют meta[name="theme-
 });
 
 // Merged from service-worker.test.js
-import { shouldRegisterServiceWorker } from './app-shell.js';
+import { shouldRegisterServiceWorker, hasBootSplash, dismissBootSplash } from './app-shell.js';
 
 const installable = { production: true, secureContext: true, protocol: 'https:', supported: true };
 
@@ -51,5 +51,17 @@ test('сервис-воркер регистрируется только в с�
 
 test('на этом компьютере и по адресу сети по HTTP воркер не регистрируется', () => {
   assert.equal(shouldRegisterServiceWorker({ production: true, secureContext: true, protocol: 'http:', supported: true }), false);
+});
+
+test('hasBootSplash и dismissBootSplash безопасно работают при наличии и отсутствии #boot-splash', () => {
+  assert.equal(hasBootSplash(null), false);
+  assert.doesNotThrow(() => dismissBootSplash(null));
+
+  let node = { removed: false, remove() { this.removed = true; node = null; } };
+  const doc = { getElementById: (id) => (id === 'boot-splash' ? node : null) };
+  assert.equal(hasBootSplash(doc), true);
+  dismissBootSplash(doc);
+  assert.equal(hasBootSplash(doc), false);
+  assert.doesNotThrow(() => dismissBootSplash(doc));
 });
 

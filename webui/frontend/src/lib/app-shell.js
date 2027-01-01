@@ -29,6 +29,8 @@ export function applyTheme(activeTheme, isDarkMode, doc = typeof document !== 'u
   if (root.style) {
     root.style.backgroundColor = '';
     root.style.color = '';
+    root.style.removeProperty?.('--boot-bg');
+    root.style.removeProperty?.('--boot-ink');
     const palette = themes[resolved]?.[nextMode];
     if (palette && typeof root.style.setProperty === 'function') {
       for (const role of codeColorRoles) {
@@ -90,4 +92,14 @@ export function normalizeNotePath(filePath) {
 /** Whether to register the Local PWA service worker (production build over HTTPS only). */
 export function shouldRegisterServiceWorker({ production, secureContext, protocol, supported }) {
   return Boolean(production && secureContext && protocol === 'https:' && supported);
+}
+
+/** Whether the initial HTML boot splash overlay is still mounted outside `#app`. */
+export function hasBootSplash(doc = typeof document !== 'undefined' ? document : null) {
+  return Boolean(doc?.getElementById?.('boot-splash'));
+}
+
+/** Remove the initial HTML boot splash overlay once the app is ready to paint. */
+export function dismissBootSplash(doc = typeof document !== 'undefined' ? document : null) {
+  doc?.getElementById?.('boot-splash')?.remove?.();
 }

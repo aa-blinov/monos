@@ -45,7 +45,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 |--------|---------|
 | `stores/persisted.js` | `writable` wrapper that mirrors to `localStorage`, with `serialize` / `deserialize` / `migrate` options |
 | `stores/persisted.test.js` | Migration, corrupt JSON, custom serializer, subscriber notifications |
-| `app-shell.js` | Side-effect wrapper that wires persisted stores to the document on load plus `shouldRegisterServiceWorker` |
+| `app-shell.js` | Side-effect wrapper that wires persisted stores to the document on load plus `shouldRegisterServiceWorker`, `hasBootSplash`, and `dismissBootSplash` |
 | `drag-payload.js` | Drag payloads for tree notes (`TREE_NOTE_PATHS_DRAG_TYPE`) and note wiki-links (`NOTE_LINK_DRAG_TYPE`, `noteLinkLabel`, `noteLinkPayload`, `wikiLinkForNote`) |
 | `viewport.js` | Reactive `isPhone` store backed by `matchMedia('(max-width: 639px)')` (`createIsPhoneStore`, `PHONE_MEDIA_QUERY`) |
 | `viewport.test.js` | Media-query match, change listener, unsubscribe cleanup, and SSR fallback tests |

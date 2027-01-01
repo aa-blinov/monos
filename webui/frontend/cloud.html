@@ -40,10 +40,24 @@
         color: #aba191;
       }
       .boot-splash {
-        min-height: 100dvh;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
         display: flex;
         align-items: center;
         justify-content: center;
+        background: var(--bg-primary, var(--boot-bg, #fbf8f1));
+        color: var(--text-tertiary, var(--boot-ink, #6b6057));
+      }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme]):not([data-mode="light"]) .boot-splash {
+          background: #1e1c1a;
+          color: #aba191;
+        }
+      }
+      html:not([data-theme])[data-mode="dark"] .boot-splash {
+        background: #1e1c1a;
+        color: #aba191;
       }
       .boot-splash svg {
         width: 20px;
@@ -59,14 +73,13 @@
     </style>
   </head>
   <body>
-    <div id="app">
-      <div class="boot-splash" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
-          <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
-        </svg>
-      </div>
+    <div id="boot-splash" class="boot-splash" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
+        <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+      </svg>
     </div>
+    <div id="app"></div>
     <script type="module" src="/src/cloud-main.js"></script>
   </body>
 </html>

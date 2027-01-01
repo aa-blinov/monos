@@ -6,6 +6,7 @@
   import CloudSessionBar from './CloudSessionBar.svelte';
   import PageLoader from './PageLoader.svelte';
   import TitleBar from './TitleBar.svelte';
+  import { dismissBootSplash, hasBootSplash } from '../lib/app-shell.js';
   import { localizedText } from '../lib/strings.js';
   import {
     bootstrapCloudSession,
@@ -42,6 +43,57 @@
   let bootError = null;
   let bootFailed = false;
   let appReady = false;
+  let appLoadState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'error'
+  let loadedAppComponent = null;
+  let appBootCurtainActive = false;
+  let bootSplashPresent = hasBootSplash();
+  let loadAppSeq = 0;
+
+  function handleAppBootCurtain(active) {
+    appBootCurtainActive = Boolean(active);
+  }
+
+  async function startLoadApp() {
+    const seq = ++loadAppSeq;
+    appLoadState = 'loading';
+    try {
+      const mod = await loadApp();
+      if (seq !== loadAppSeq) return;
+      if (mod?.supportsExternalBootCurtain) {
+        appBootCurtainActive = true;
+      }
+      loadedAppComponent = mod.default;
+      appLoadState = 'loaded';
+    } catch {
+      if (seq !== loadAppSeq) return;
+      appLoadState = 'error';
+    }
+  }
+
+  $: if ($cloudSession.status === 'verified' && appReady) {
+    if (appLoadState === 'idle') void startLoadApp();
+  } else {
+    loadAppSeq += 1;
+    appLoadState = 'idle';
+    loadedAppComponent = null;
+    appBootCurtainActive = false;
+  }
+
+  $: sessionLoading = (
+    $cloudSession.status !== 'verified'
+    && $cloudSession.status !== 'anonymous'
+    && $cloudSession.status !== 'unverified'
+    && !bootFailed
+  ) || ($cloudSession.status === 'verified' && !appReady);
+  $: appLoading = $cloudSession.status === 'verified'
+    && appReady
+    && (appLoadState === 'idle' || appLoadState === 'loading');
+  $: showUnifiedLoader = sessionLoading || appLoading || appBootCurtainActive;
+  $: unifiedLoaderTestId = appLoading ? 'cloud-app-loading' : appBootCurtainActive ? 'app-boot-loader' : 'cloud-loading';
+  $: if (!showUnifiedLoader && bootSplashPresent) {
+    dismissBootSplash();
+    bootSplashPresent = false;
+  }
 
   function authOptions() {
     return { bootstrap: !import.meta.env.PROD };
@@ -196,14 +248,19 @@
       </div>
     {/if}
     <div class="flex min-h-0 flex-1 flex-col" data-testid="cloud-app-host">
-      {#await loadApp()}
+      {#if appLoading}
         <div class="pointer-events-none fixed right-0 top-0 opacity-0" aria-hidden="true" inert>
           <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} showInbox={false} />
         </div>
-        <PageLoader full immediate testid="cloud-app-loading" label={$localizedText.cloud.loading} />
-      {:then appModule}
-        <svelte:component this={appModule.default} embedded={true} />
-      {:catch}
+      {/if}
+      {#if loadedAppComponent}
+        <svelte:component
+          this={loadedAppComponent}
+          embedded={true}
+          externalBootCurtain={true}
+          onBootCurtainChange={handleAppBootCurtain}
+        />
+      {:else if appLoadState === 'error'}
         <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center justify-end">
           <CloudSessionBar user={$cloudSession.user} verified={true} showSettings={false} showInbox={false} />
         </div>
@@ -215,7 +272,7 @@
             </div>
           </Card>
         </div>
-      {/await}
+      {/if}
     </div>
   </div>
 {:else if $cloudSession.status === 'unverified'}
@@ -239,9 +296,21 @@
       on:retry={boot}
     />
   </div>
-{:else}
-  <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-loading">
-    <TitleBar standalone />
-    <PageLoader full immediate label={$localizedText.cloud.loading} />
+{/if}
+
+{#if showUnifiedLoader && !bootSplashPresent}
+  <div
+    class="fixed inset-0 z-50 flex flex-col bg-canvas text-ink"
+    data-testid={unifiedLoaderTestId === 'cloud-loading' ? 'cloud-loading' : undefined}
+  >
+    {#if sessionLoading}
+      <TitleBar standalone />
+    {/if}
+    <PageLoader
+      full
+      immediate
+      testid={unifiedLoaderTestId === 'cloud-loading' ? '' : unifiedLoaderTestId}
+      label={$localizedText.cloud.loading}
+    />
   </div>
 {/if}

@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { navigate } from './lib/router.js';
 import { locale, uiText } from './lib/strings.js';
 import { activeTheme, themeMode, isSearching, noteSaveSignal, noteView, searchQuery, searchResults, searchHasMore, searchTotal, searchLoadingMore } from './stores.js';
-import { homeRecentNotes, homeRecentError, homeRecentLoading, loadHomeRecentNotes } from './lib/dashboard.js';
+import { homeRecentNotes, homeRecentLoaded, homeRecentError, homeRecentLoading, loadHomeRecentNotes } from './lib/dashboard.js';
 import NotePageStub from './components/__mocks__/NotePageStub.svelte';
 import CloudRoot from './components/CloudRoot.svelte';
 import { cloudSession, configureCloudSessionReload, consumeReturnTo } from './lib/cloud/session.js';
@@ -626,6 +626,105 @@ test('Cloud embedded boot curtain stays up until initial notes load settles and 
   await tick();
 
   expect(screen.getByTestId('app-boot-loader')).toBeTruthy();
+
+  resolveList(cloudListPage([cloudSummary()], { total: 1 }));
+  await waitFor(() => expect(screen.queryByTestId('app-boot-loader')).toBeNull());
+  expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy();
+});
+
+test('when #boot-splash is present, CloudRoot keeps it across /me, /vault, loadApp, and App boot curtain without duplicates', async () => {
+  const splash = document.createElement('div');
+  splash.id = 'boot-splash';
+  splash.innerHTML = '<svg data-testid="splash-svg"></svg>';
+  document.body.appendChild(splash);
+
+  let resolveMe;
+  let resolveApp;
+  let resolveList;
+  const mePromise = new Promise((resolve) => { resolveMe = resolve; });
+  const appPromise = new Promise((resolve) => { resolveApp = resolve; });
+  const listPromise = new Promise((resolve) => { resolveList = resolve; });
+  const reloadSpy = vi.fn();
+
+  try {
+    configureCloudSessionReload(reloadSpy);
+    configureVaultRuntime(null);
+    consumeReturnTo();
+    cloudSession.set({ status: 'loading', user: null });
+    homeRecentLoaded.set(false);
+    homeRecentNotes.set([]);
+    homeRecentError.set(null);
+    installCloudFetch({
+      'GET /api/cloud/auth/me': () => mePromise,
+      'GET /api/cloud/vault': jsonResponse({ vault: { id: 'vault-1' }, capabilities: CLOUD_CAPS }),
+      'GET /api/cloud/notes?limit=36&offset=0': () => listPromise,
+      'GET /api/cloud/notifications?limit=50': jsonResponse({ notifications: [], unreadCount: 0 }),
+    });
+
+    const loadAppSpy = vi.fn(() => appPromise);
+    render(CloudRoot, { reload: reloadSpy, loadApp: loadAppSpy });
+
+    expect(document.getElementById('boot-splash')).toBe(splash);
+    expect(screen.queryByTestId('cloud-loading')).toBeNull();
+    expect(screen.queryByTestId('cloud-app-loading')).toBeNull();
+    expect(screen.queryByTestId('app-boot-loader')).toBeNull();
+
+    resolveMe(jsonResponse({ user: cloudUser }));
+    await waitFor(() => expect(loadAppSpy).toHaveBeenCalledTimes(1));
+    expect(document.getElementById('boot-splash')).toBe(splash);
+    expect(screen.queryByTestId('cloud-app-loading')).toBeNull();
+
+    resolveApp(await loadApp());
+    await waitFor(() => expect(document.querySelector('main')).toBeTruthy());
+    expect(document.getElementById('boot-splash')).toBe(splash);
+    expect(screen.queryByTestId('app-boot-loader')).toBeNull();
+    expect(screen.queryByTestId('cloud-app-loading')).toBeNull();
+
+    resolveList(cloudListPage([cloudSummary()], { total: 1 }));
+    await waitFor(() => expect(document.getElementById('boot-splash')).toBeNull());
+    expect(screen.getByRole('button', { name: /Alpha/ })).toBeTruthy();
+  } finally {
+    splash.remove();
+  }
+});
+
+test('without #boot-splash, one single spinner SVG node persists across cloud-loading -> cloud-app-loading -> app-boot-loader', async () => {
+  let resolveMe;
+  let resolveApp;
+  let resolveList;
+  const mePromise = new Promise((resolve) => { resolveMe = resolve; });
+  const appPromise = new Promise((resolve) => { resolveApp = resolve; });
+  const listPromise = new Promise((resolve) => { resolveList = resolve; });
+  const reloadSpy = vi.fn();
+
+  configureCloudSessionReload(reloadSpy);
+  configureVaultRuntime(null);
+  consumeReturnTo();
+  cloudSession.set({ status: 'loading', user: null });
+  homeRecentLoaded.set(false);
+  homeRecentNotes.set([]);
+  homeRecentError.set(null);
+  installCloudFetch({
+    'GET /api/cloud/auth/me': () => mePromise,
+    'GET /api/cloud/vault': jsonResponse({ vault: { id: 'vault-1' }, capabilities: CLOUD_CAPS }),
+    'GET /api/cloud/notes?limit=36&offset=0': () => listPromise,
+    'GET /api/cloud/notifications?limit=50': jsonResponse({ notifications: [], unreadCount: 0 }),
+  });
+
+  const loadAppSpy = vi.fn(() => appPromise);
+  render(CloudRoot, { reload: reloadSpy, loadApp: loadAppSpy });
+
+  const initialSvg = screen.getByTestId('cloud-loading').querySelector('svg');
+  expect(Boolean(initialSvg)).toBe(true);
+
+  resolveMe(jsonResponse({ user: cloudUser }));
+  await waitFor(() => expect(loadAppSpy).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByTestId('cloud-app-loading')).toBeTruthy());
+  expect(screen.getByTestId('cloud-app-loading').querySelector('svg') === initialSvg).toBe(true);
+
+  resolveApp(await loadApp());
+  await waitFor(() => expect(screen.getByTestId('app-boot-loader')).toBeTruthy());
+  expect(screen.getByTestId('app-boot-loader').querySelector('svg') === initialSvg).toBe(true);
 
   resolveList(cloudListPage([cloudSummary()], { total: 1 }));
   await waitFor(() => expect(screen.queryByTestId('app-boot-loader')).toBeNull());

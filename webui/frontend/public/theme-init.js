@@ -56,6 +56,8 @@
     root.classList.toggle('dark', isDark);
     root.style.backgroundColor = colors[0];
     root.style.color = colors[1];
+    root.style.setProperty('--boot-bg', colors[0]);
+    root.style.setProperty('--boot-ink', colors[1]);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', colors[0]);
   } catch (_) {

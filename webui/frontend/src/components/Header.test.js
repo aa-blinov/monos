@@ -317,3 +317,16 @@ test('Cloud: Header показывает меню аккаунта справа 
   await fireEvent.click(screen.getByRole('menuitem', { name: uiText.sidebar.settings }));
   expect(onOpenSettings).toHaveBeenCalledTimes(1);
 });
+
+test('Header использует центрированную 3-колоночную сетку с поиском и обычный flex без поиска', () => {
+  const { unmount } = render(Header, { props: { showSearch: true } });
+  const searchHeader = screen.getByRole('banner');
+  expect(searchHeader.className).toContain('sm:grid');
+  expect(searchHeader.className).toContain('sm:grid-cols-[minmax(auto,1fr)_minmax(0,36rem)_minmax(auto,1fr)]');
+  unmount();
+
+  render(Header, { props: { showSearch: false, title: 'Settings' } });
+  const plainHeader = screen.getByRole('banner');
+  expect(plainHeader.className).toContain('flex');
+  expect(plainHeader.className).not.toContain('sm:grid');
+});
