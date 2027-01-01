@@ -434,9 +434,9 @@ export default defineConfig(() => {
       coverage: {
         provider: "v8",
         // The Cloud build writes dist-cloud, which Vitest's default dist exclude
-        // does not cover. Generated bundles must not make source coverage depend
-        // on whether a build happened before the test run.
-        exclude: [...coverageConfigDefaults.exclude, "**/dist-cloud/**"],
+        // does not cover, and Web Worker scripts under src/workers/ cannot execute
+        // inside jsdom component tests (they are exercised against real WASM/Chrome).
+        exclude: [...coverageConfigDefaults.exclude, "**/dist-cloud/**", "**/src/workers/**"],
         thresholds: { lines: 60, branches: 50, functions: 38, statements: 60 },
       },
     },
