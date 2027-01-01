@@ -5,10 +5,12 @@
   import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, Mic, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
+  import { shortcutLabel } from '../lib/shortcut-label.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
   import CollabPresenceBar from './CollabPresenceBar.svelte';
+  import DictationBar from './DictationBar.svelte';
 
   const isCloud = true;
 
@@ -64,7 +66,13 @@
   export let showFormatToolbarToggle = false;
   export let dictationAvailable = false;
   export let dictationActive = false;
+  export let dictationState = null;
   export let onToggleDictation = () => {};
+  export let onStopDictation = () => {};
+  export let onCancelDictation = () => {};
+  export let onRetryDictation = () => {};
+  export let onChangeDictationLang = () => {};
+  $: dictationRunning = Boolean(dictationState && dictationState.status !== 'idle');
   export let folderAvailable = false;
   export let folderLabel = '';
   export let tags = [];
@@ -293,7 +301,7 @@
       </div>
     {/if}
     {#if isCloud && !focusMode && saveLine}
-      <div class="hidden shrink-0 items-center gap-1.5 md:flex" data-testid="save-line" role="status" title={saveLineTooltip}>
+      <div class="hidden shrink-0 items-center gap-1.5 {dictationRunning ? 'xl:flex' : 'md:flex'}" data-testid="save-line" role="status" title={saveLineTooltip}>
         <span class="max-w-[14rem] truncate text-xs {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'}">{saveLine}</span>
         {#if saveFailed}
           <Button variant="text" size="sm" class="shrink-0 font-normal normal-case" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>
@@ -351,7 +359,7 @@
         bare
         on:click={onToggleSplit}
         class="max-md:hidden {navButtonClass} {splitMode ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
-        label={$localizedText.editor.splitMode}
+        label={`${$localizedText.editor.splitMode} (${shortcutLabel('Alt+S')})`}
         aria-pressed={splitMode}
         data-testid="split-toggle"
       >
@@ -363,7 +371,7 @@
         bare
         on:click={onToggleFormatToolbar}
         class="{navButtonClass} {formatToolbarOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
-        label={$locale === 'ru' ? 'Панель форматирования' : 'Formatting toolbar'}
+        label={`${$locale === 'ru' ? 'Панель форматирования' : 'Formatting toolbar'} (${shortcutLabel('Alt+T')})`}
         aria-pressed={formatToolbarOpen}
         data-testid="format-toolbar-toggle"
       >
@@ -371,18 +379,28 @@
       </IconButton>
     {/if}
     {#if isCloud && !focusMode && dictationAvailable && !mobileBottomActions}
-      <span class="contents" role="presentation" on:mousedown|preventDefault>
-        <IconButton
-          bare
-          on:click={onToggleDictation}
-          class="{navButtonClass} {dictationActive ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : ''}"
-          label={dictationActive ? $localizedText.dictation.stop : $localizedText.dictation.start}
-          aria-pressed={dictationActive}
-          data-testid="voice-dictation-button"
-        >
-          <Mic class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-        </IconButton>
-      </span>
+      {#if dictationRunning}
+        <DictationBar
+          state={dictationState}
+          onStop={onStopDictation}
+          onCancel={onCancelDictation}
+          onRetry={onRetryDictation}
+          onChangeLang={onChangeDictationLang}
+        />
+      {:else}
+        <span class="contents" role="presentation" on:mousedown|preventDefault>
+          <IconButton
+            bare
+            on:click={onToggleDictation}
+            class="{navButtonClass} {dictationActive ? 'bg-[color-mix(in_srgb,var(--red)_16%,transparent)] text-[var(--red-text)]' : ''}"
+            label={`${dictationActive ? $localizedText.dictation.stop : $localizedText.dictation.start} (${shortcutLabel('Alt+M')})`}
+            aria-pressed={dictationActive}
+            data-testid="voice-dictation-button"
+          >
+            <Mic class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
+          </IconButton>
+        </span>
+      {/if}
     {/if}
     {#if isCloud && !focusMode && (collabPeers.length > 0 || collabStatus === 'reconnecting' || collabStatus === 'disconnected')}
       <CollabPresenceBar peers={collabPeers} status={collabStatus} />
@@ -392,7 +410,7 @@
         bare
         on:click={onToggleComments}
         class="relative {navButtonClass} {commentsOpen ? 'text-[var(--text-primary)]' : ''}"
-        label={$locale === 'ru' ? 'Комментарии' : 'Comments'}
+        label={`${$locale === 'ru' ? 'Комментарии' : 'Comments'} (${shortcutLabel('Alt+C')})`}
         data-testid="comments-toggle"
         aria-expanded={commentsOpen}
       >
@@ -407,7 +425,7 @@
         bare
         on:click={onToggleOutline}
         class={navButtonClass}
-        label={$localizedText.editor.outline}
+        label={`${$localizedText.editor.outline} (${shortcutLabel('Alt+O')})`}
         data-testid="outline-toggle"
         aria-expanded={outlineOpen}
       >
@@ -457,6 +475,15 @@
           <slot name="color" />
         {/if}
       </div>
+    {/if}
+    {#if isCloud && (mobileBottomActions || focusMode) && dictationRunning}
+      <DictationBar
+        state={dictationState}
+        onStop={onStopDictation}
+        onCancel={onCancelDictation}
+        onRetry={onRetryDictation}
+        onChangeLang={onChangeDictationLang}
+      />
     {/if}
     {#if isCloud && showCloudAccount && !focusMode && $cloudSession.user}
       <CloudSessionBar

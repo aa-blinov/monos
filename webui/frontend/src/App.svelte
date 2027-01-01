@@ -39,6 +39,7 @@ import { pickAndImport } from './lib/backup.js';
   import { focusNoteBody, settingsSection } from './stores.js';
   import { sidebarOpen, sidebarWidth, isResizingSidebar, toggleSidebar, setSidebarOpen, setSidebarWidth, saveSidebarWidth, clampSidebarWidth, defaultSidebarWidth, SIDEBAR_CONSTANTS } from './lib/sidebar.js';
   import { commandPaletteOpen, commandPaletteMode, openCommandPalette, closeCommandPalette } from './lib/command-palette.js';
+  import { hasAltMod, hasPrimaryMod, matchesCodeOrKey } from './lib/keyboard-shortcuts.js';
   import { urlSearchQuery, searchUrlReady, restoredInitialUrlSearch, searchParamFromUrl, syncSearchUrl } from './lib/search-query.js';
   import { loadShellSettings } from './lib/shell-settings.js';
   import { runSearch, loadMoreSearch, clearSearchResults } from './lib/search-results.js';
@@ -342,13 +343,13 @@ import { pickAndImport } from './lib/backup.js';
       pendingGoAt = 0;
     }
 
-    if (caps.palette && (e.metaKey || e.ctrlKey) && key === 'k') {
+    if (caps.palette && hasPrimaryMod(e) && matchesCodeOrKey(e, 'KeyK', 'k')) {
       e.preventDefault();
       openCommandPalette('commands');
       return;
     }
     // Help: ⌘/ is the desktop menu's accelerator; in a browser (no menu) the page answers the same key.
-    if (caps.help && (e.metaKey || e.ctrlKey) && key === '/' && !e.altKey) {
+    if (caps.help && hasPrimaryMod(e) && matchesCodeOrKey(e, 'Slash', '/')) {
       e.preventDefault();
       openHelp();
       return;
@@ -360,34 +361,34 @@ import { pickAndImport } from './lib/backup.js';
       openHelp('settings/shortcuts');
       return;
     }
-    if (caps.palette && (e.metaKey || e.ctrlKey) && key === 'o') {
+    if (caps.palette && hasPrimaryMod(e) && matchesCodeOrKey(e, 'KeyO', 'o')) {
       e.preventDefault();
       openCommandPalette('notes');
       return;
     }
     // In text ⌘B is bold; the sidebar toggles only when the caret is not in a field or the note.
-    if (caps.tree && (e.metaKey || e.ctrlKey) && key === 'b' && !isTypingTarget) {
+    if (caps.tree && hasPrimaryMod(e) && matchesCodeOrKey(e, 'KeyB', 'b') && !isTypingTarget) {
       e.preventDefault();
       toggleSidebar();
       return;
     }
-    if (caps.create && (e.metaKey || e.ctrlKey) && key === 'n' && !e.shiftKey && !e.altKey) {
+    if (caps.create && ((hasPrimaryMod(e) && !e.shiftKey && matchesCodeOrKey(e, 'KeyN', 'n')) || (hasAltMod(e) && matchesCodeOrKey(e, 'KeyN', 'n')))) {
       e.preventDefault();
       openNewNoteFlow();
       return;
     }
-    if (caps.settings && (e.metaKey || e.ctrlKey) && key === ',' && !e.shiftKey && !e.altKey) {
+    if (caps.settings && hasPrimaryMod(e) && !e.shiftKey && matchesCodeOrKey(e, 'Comma', ',')) {
       e.preventDefault();
       void openSettings();
       return;
     }
-    if (caps.search && isDashboardRoute && (((e.metaKey || e.ctrlKey) && e.shiftKey && key === 'f') || (!isTypingTarget && key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey))) {
+    if (caps.search && isDashboardRoute && ((hasPrimaryMod(e) && e.shiftKey && matchesCodeOrKey(e, 'KeyF', 'f')) || (!isTypingTarget && key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey))) {
       e.preventDefault();
       headerComponent?.openSearch?.();
     }
     // ⌘⇧F на доске ищет, в заметке — оставляет только текст: одна клавиша на то и на другое, где бы ты ни был.
     // На телефоне клавиши нет; там тот же переключатель стоит в «…» заметки.
-    if (!isDashboardRoute && $menuState.hasNote && (e.metaKey || e.ctrlKey) && e.shiftKey && key === 'f') {
+    if (!isDashboardRoute && $menuState.hasNote && hasPrimaryMod(e) && e.shiftKey && matchesCodeOrKey(e, 'KeyF', 'f')) {
       e.preventDefault();
       editorViewCommand.set({ kind: 'focus', id: Date.now() });
     }
@@ -396,7 +397,7 @@ import { pickAndImport } from './lib/backup.js';
     const inTerminal = Boolean(target?.closest?.('[data-testid="terminal-panel"]'));
     const inRawSource = Boolean(typeof document !== 'undefined' && document.querySelector('[data-testid="raw-source"]'));
     const fullScreenKey = e.metaKey && e.ctrlKey;
-    if ((e.metaKey || e.ctrlKey) && key === 'f' && !e.shiftKey && !fullScreenKey && !inTerminal && !inRawSource && $menuState.hasNote) {
+    if (hasPrimaryMod(e) && matchesCodeOrKey(e, 'KeyF', 'f') && !e.shiftKey && !fullScreenKey && !inTerminal && !inRawSource && $menuState.hasNote) {
       e.preventDefault();
       editorAction.set('find');
     }

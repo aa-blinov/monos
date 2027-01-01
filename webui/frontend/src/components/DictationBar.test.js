@@ -9,7 +9,7 @@ test('idle state renders nothing', () => {
   expect(screen.queryByTestId('dictation-bar')).toBeNull();
 });
 
-test('downloading state shows progress bar, MB counter, and cancel action', async () => {
+test('downloading state shows compact percentage, progress bar, full MB tooltip, and cancel action', async () => {
   locale.set('ru');
   const onCancel = vi.fn();
   render(DictationBar, {
@@ -24,12 +24,13 @@ test('downloading state shows progress bar, MB counter, and cancel action', asyn
   });
   expect(screen.getByTestId('dictation-bar').getAttribute('data-status')).toBe('downloading');
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
-  expect(screen.getByText(/15\.0 из 36\.0 МБ/)).toBeTruthy();
+  expect(screen.getByText('42%')).toBeTruthy();
+  expect(screen.getByRole('status').getAttribute('title')).toMatch(/15\.0 из 36\.0 МБ/);
   await fireEvent.click(screen.getByTestId('dictation-cancel'));
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
 
-test('listening state shows compact single row without preview box, language menu, done and cancel', async () => {
+test('listening state renders compact pill with language menu, done, cancel, and escape guard', async () => {
   locale.set('ru');
   const onStop = vi.fn();
   const onCancel = vi.fn();
@@ -51,6 +52,10 @@ test('listening state shows compact single row without preview box, language men
   const langBtn = screen.getByTestId('dictation-lang-button');
   expect(langBtn.textContent).toContain('Авто (RU)');
   await fireEvent.click(langBtn);
+  const openMenu = await screen.findByTestId('dictation-lang-menu');
+  await fireEvent.keyDown(openMenu, { key: 'Escape' });
+  expect(onCancel).toHaveBeenCalledTimes(0);
+  await fireEvent.click(langBtn);
   const enItem = await screen.findByText('English');
   await fireEvent.click(enItem);
   expect(onChangeLang).toHaveBeenCalledWith('en');
@@ -58,9 +63,11 @@ test('listening state shows compact single row without preview box, language men
   expect(onStop).toHaveBeenCalledTimes(1);
   await fireEvent.click(screen.getByTestId('dictation-cancel'));
   expect(onCancel).toHaveBeenCalledTimes(1);
+  await fireEvent.keyDown(window, { key: 'Escape' });
+  expect(onCancel).toHaveBeenCalledTimes(2);
 });
 
-test('error state displays localized message with retry and close buttons', async () => {
+test('error state displays localized message with compact retry and close buttons', async () => {
   locale.set('ru');
   const onRetry = vi.fn();
   const onCancel = vi.fn();

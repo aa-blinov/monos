@@ -1,16 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shortcutLabel } from './shortcut-label.js';
+import { platformKeys, shortcutLabel } from './shortcut-label.js';
 
 test('вне macOS подпись остаётся как написана', () => {
   assert.equal(shortcutLabel('Ctrl+K', false), 'Ctrl+K');
   assert.equal(shortcutLabel('Ctrl+Shift+F', false), 'Ctrl+Shift+F');
+  assert.equal(shortcutLabel('Alt+M', false), 'Alt+M');
 });
 
-test('на macOS Ctrl становится ⌘, Shift становится ⇧', () => {
+test('на macOS Ctrl становится ⌘, Shift становится ⇧, Alt становится ⌥', () => {
   assert.equal(shortcutLabel('Ctrl+K', true), '⌘K');
   assert.equal(shortcutLabel('Ctrl+Shift+F', true), '⌘⇧F');
   assert.equal(shortcutLabel('Ctrl+S', true), '⌘S');
+  assert.equal(shortcutLabel('Alt+M', true), '⌥M');
+  assert.equal(shortcutLabel('Alt+L', true), '⌥L');
+});
+
+test('platformKeys переводит ⌥ в Alt+ вне macOS', () => {
+  assert.equal(platformKeys('⌥M', true), '⌥M');
+  assert.equal(platformKeys('⌥M', false), 'Alt+M');
+  assert.equal(platformKeys('⌘N или ⌥N', false), 'Ctrl+N или Alt+N');
 });
 
 test('пустое значение не падает', () => {

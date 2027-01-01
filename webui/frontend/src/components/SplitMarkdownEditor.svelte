@@ -15,6 +15,7 @@
     toggleLinePrefix,
     wrapSelection,
   } from '../lib/markdown-edit.js';
+  import { hasPrimaryMod, matchesCodeOrKey } from '../lib/keyboard-shortcuts.js';
   import { locale, localizedText } from '../lib/strings.js';
   import {
     applyInlineDictation,
@@ -125,12 +126,11 @@
 
   function handleKeydown(event) {
     if (readonly) return;
-    const mod = event.metaKey || event.ctrlKey;
-    const key = event.key.toLowerCase();
-    if (mod && !event.altKey && !event.shiftKey) {
-      if (key === 'b') { event.preventDefault(); applyTransform((t, s, e) => wrapSelection(t, s, e, '**')); return; }
-      if (key === 'i') { event.preventDefault(); applyTransform((t, s, e) => wrapSelection(t, s, e, '*')); return; }
-      if (key === 'e') { event.preventDefault(); applyTransform((t, s, e) => wrapSelection(t, s, e, '`')); return; }
+    const mod = hasPrimaryMod(event);
+    if (mod && !event.shiftKey) {
+      if (matchesCodeOrKey(event, 'KeyB', 'b')) { event.preventDefault(); applyTransform((t, s, e) => wrapSelection(t, s, e, '**')); return; }
+      if (matchesCodeOrKey(event, 'KeyI', 'i')) { event.preventDefault(); applyTransform((t, s, e) => wrapSelection(t, s, e, '*')); return; }
+      if (matchesCodeOrKey(event, 'KeyE', 'e')) { event.preventDefault(); applyTransform((t, s, e) => wrapSelection(t, s, e, '`')); return; }
     }
     if (event.key === 'Tab') {
       event.preventDefault();

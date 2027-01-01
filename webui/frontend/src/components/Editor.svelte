@@ -25,7 +25,7 @@
   import CommentsPanel from './CommentsPanel.svelte';
   import SplitMarkdownEditor from './SplitMarkdownEditor.svelte';
   import VoiceRecorderButton from './VoiceRecorderButton.svelte';
-  import DictationBar from './DictationBar.svelte';
+  import { nextDictationLang, resolveEditorShortcut } from '../lib/keyboard-shortcuts.js';
   import { asrState, isTinyAsrSupported, tinyAsr } from '../lib/tinyasr.js';
   import {
     applyInlineDictation,
@@ -355,6 +355,13 @@
     query.addEventListener?.('change', update);
     return () => query.removeEventListener?.('change', update);
   });
+  function toggleComments() {
+    if (!commentsOpen) {
+      outlineOpen = false;
+      commentsQuote = richEditor?.getSelectedText?.() || '';
+    }
+    commentsOpen = !commentsOpen;
+  }
   function toggleOutline() {
     if (!wideWindow) {
       if (!outlineOpen) commentsOpen = false;
@@ -986,7 +993,8 @@
   }
 
   function closePopoversOnEscape(event) {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if ($asrState.status !== 'idle') return;
     // Escape leaves focus mode only when nothing else is open to close.
     if (focusMode && !footerMoreOpen && !propertyPanel && !document.querySelector('[aria-modal="true"]')) {
       setFocusMode(false);
@@ -1709,10 +1717,31 @@
   }
 
   function handleKeydown(e) {
-    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
-      e.preventDefault();
-      saveContent();
-    }
+    const hasOpenModal = Boolean(
+      cloudConflict
+      || imageRename
+      || showHistory
+      || (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')),
+    );
+    const action = resolveEditorShortcut(e, {
+      hasOpenModal,
+      dictationStatus: $asrState.status,
+      dictationAvailable,
+      sourceAvailable: Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked,
+      showFormatToolbarToggle: !localMode && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff,
+      outlineAvailable: !inConflict,
+      showCommentsButton,
+    });
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'save') { saveContent(); return; }
+    if (action === 'dictation-finish') { void tinyAsr.stop(); return; }
+    if (action === 'dictation-toggle') { toggleDictation(); return; }
+    if (action === 'dictation-next-lang') { void tinyAsr.setLang(nextDictationLang($asrState.lang)); return; }
+    if (action === 'toggle-split') { flushEditorMarkdown(); chooseSplitMode(!splitMode); return; }
+    if (action === 'toggle-format-toolbar') { formatToolbarOpen = !formatToolbarOpen; return; }
+    if (action === 'toggle-outline') { toggleOutline(); return; }
+    if (action === 'toggle-comments') { toggleComments(); }
   }
 
   $: editedContent, editedTitle, isSaving, scheduleAutosave();
@@ -2253,13 +2282,7 @@
     {showCommentsButton}
     {commentsOpen}
     {commentsCount}
-    onToggleComments={() => {
-      if (!commentsOpen) {
-        outlineOpen = false;
-        commentsQuote = richEditor?.getSelectedText?.() || '';
-      }
-      commentsOpen = !commentsOpen;
-    }}
+    onToggleComments={toggleComments}
     sourceUrl={parseNoteExtras(editedContent).sourceUrl}
     sourceAvailable={Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked}
     onToggleSource={() => { flushEditorMarkdown(); chooseRawMode(!rawMode); }}
@@ -2281,7 +2304,12 @@
     showFormatToolbarToggle={!rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff}
     dictationAvailable={dictationAvailable}
     dictationActive={$asrState.status !== 'idle'}
+    dictationState={$asrState}
     onToggleDictation={toggleDictation}
+    onStopDictation={() => { void tinyAsr.stop(); }}
+    onCancelDictation={() => tinyAsr.cancel()}
+    onRetryDictation={startDictation}
+    onChangeDictationLang={(lang) => { void tinyAsr.setLang(lang); }}
     folderAvailable={can('notes.move')}
     folderLabel={currentFolderLabel}
     tags={editableTags}
@@ -2437,16 +2465,6 @@
       {/if}
     </svelte:fragment>
   </EditorHeader>
-
-  {#if $asrState.status !== 'idle'}
-    <DictationBar
-      state={$asrState}
-      onStop={() => { void tinyAsr.stop(); }}
-      onCancel={() => tinyAsr.cancel()}
-      onRetry={startDictation}
-      onChangeLang={(lang) => { void tinyAsr.setLang(lang); }}
-    />
-  {/if}
 
   <!-- After the header in the DOM, although it paints over everything (absolute, z-40): the header carries
        the page's H1 (the note title), and the locked heading inside the overlay is an H2 under it. Before the
@@ -2773,13 +2791,7 @@
           aria-expanded={commentsOpen}
           label={$locale === 'ru' ? 'Комментарии' : 'Comments'}
           class="relative inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] {commentsOpen ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-[var(--text-primary)]' : ''}"
-          on:click={() => {
-            if (!commentsOpen) {
-              outlineOpen = false;
-              commentsQuote = richEditor?.getSelectedText?.() || '';
-            }
-            commentsOpen = !commentsOpen;
-          }}
+          on:click={toggleComments}
         >
           <span class="relative inline-flex">
             <MessageSquare size="16" strokeWidth="1.7" aria-hidden="true" />

@@ -188,8 +188,10 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `search.test.js` | End-to-end behavior with mock notes |
 | `command-palette.js` | Item model and keyboard navigation logic for the Cmd+K palette |
 | `command-palette.test.js` | Filtering, selection wrapping, disabled items |
-| `shortcut-label.js` | `shortcutLabel(text)` renders `Ctrl+K` as `⌘K` on macOS and `Shift` as `⇧`; `isMacPlatform()` decides which form to show |
-| `shortcut-label.test.js` | Labels stay as written off macOS, macOS symbols, empty input |
+| `shortcut-label.js` | `shortcutLabel(text)` renders `Ctrl+K` as `⌘K`, `Shift` as `⇧` and `Alt` as `⌥` on macOS; `platformKeys(text)` converts them back off macOS; `isMacPlatform()` decides which form to show |
+| `shortcut-label.test.js` | Labels stay as written off macOS, macOS symbols, `platformKeys` Alt conversion, empty input |
+| `keyboard-shortcuts.js` | Layout-safe (`event.code` + `event.key`) browser shortcut helpers: `hasPrimaryMod`, `hasAltMod`, `matchesCodeOrKey`, `nextDictationLang`, and `resolveEditorShortcut` |
+| `keyboard-shortcuts.test.js` | Tests Cyrillic/English layout matching, modifier isolation, language cycling, modal/IME guards, and editor shortcut resolution |
 
 ## Paths and IDs
 

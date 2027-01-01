@@ -22,15 +22,20 @@ export function detectPlatform() {
 export function shortcutLabel(text, mac = isMacPlatform()) {
   const value = String(text || '');
   if (!mac) return value;
-  return value.replace(/Ctrl\+/g, '⌘').replace(/Shift\+/g, '⇧');
+  return value.replace(/Ctrl\+/g, '⌘').replace(/Shift\+/g, '⇧').replace(/Alt\+/g, '⌥');
 }
 
 /**
- * Help text is written with the Mac's symbols; anywhere else "⌘K" reads "Ctrl+K", "⌘⇧F" "Ctrl+Shift+F" and
- * "⌘-click" "Ctrl+click".
+ * Help text is written with the Mac's symbols; anywhere else "⌘K" reads "Ctrl+K", "⌘⇧F" "Ctrl+Shift+F",
+ * "⌥M" "Alt+M" and "⌘-click" "Ctrl+click".
  */
 export function platformKeys(text, mac = isMacPlatform()) {
   const value = String(text ?? '');
   if (mac) return value;
-  return value.replace(/⌘⇧/g, 'Ctrl+Shift+').replace(/⌘-/g, 'Ctrl+').replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+');
+  return value
+    .replace(/⌘⇧/g, 'Ctrl+Shift+')
+    .replace(/⌘-/g, 'Ctrl+')
+    .replace(/⌘/g, 'Ctrl+')
+    .replace(/⇧/g, 'Shift+')
+    .replace(/⌥/g, 'Alt+');
 }
