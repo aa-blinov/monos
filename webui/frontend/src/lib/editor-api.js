@@ -232,18 +232,27 @@ export const setItemColorRequest = async (ref, color) => {
 
 export const deleteFileRequest = async (ref) => {
   const cloud = cloudRuntimeFor('trash');
+  if (typeof cloud.adapter.deleteNote === 'function') {
+    return cloud.adapter.deleteNote(ref, { permanent: false });
+  }
   const id = cloud.adapter.requireResolvedId(ref);
   return cloud.adapter.cloudDel(`/api/cloud/notes/${encodeURIComponent(id)}`);
 };
 
 export const deleteFilePermanentlyRequest = async (ref) => {
   const cloud = cloudRuntimeFor('trash');
+  if (typeof cloud.adapter.deleteNote === 'function') {
+    return cloud.adapter.deleteNote(ref, { permanent: true });
+  }
   const id = cloud.adapter.requireResolvedId(ref);
   return cloud.adapter.cloudDel(`/api/cloud/notes/${encodeURIComponent(id)}?permanent=1`);
 };
 
 export const uploadAttachment = async (noteRef, file, name = file?.name) => {
   const cloud = cloudRuntimeFor('attachments');
+  if (typeof cloud.adapter.uploadNoteAttachment === 'function') {
+    return cloud.adapter.uploadNoteAttachment(noteRef, file, name);
+  }
   const form = new FormData();
   if (name) form.append('name', name);
   form.append('file', file, name || file.name);

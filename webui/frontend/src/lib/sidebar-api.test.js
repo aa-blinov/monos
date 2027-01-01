@@ -142,3 +142,75 @@ test('Cloud: createNoteRequest идёт через runtime-адаптер в /ap
   assert.equal(ref.id, UUID_1);
   assert.equal(ref.path, 'notes/Work/T.md');
 });
+
+test('Cloud sidebar wrappers fall back cleanly on legacy adapters without offline helper methods', async () => {
+  const legacyCalls = [];
+  configureVaultRuntime({
+    mode: 'cloud',
+    user: { id: 'u1' },
+    vaultId: 'v1',
+    capabilities: CLOUD_PARITY_CAPABILITIES,
+    adapter: {
+      requireCapability() {},
+      resolveNoteId: (item) => (typeof item === 'object' ? item.id : null),
+      evictNoteRef() {},
+      registerNoteRef() {},
+      cloudPost: async (url, body) => {
+        legacyCalls.push({ method: 'POST', url, body });
+        return { note: { id: UUID_1, path: 'Next/X.md' }, updatedLinks: 1 };
+      },
+      cloudDel: async (url) => {
+        legacyCalls.push({ method: 'DELETE', url });
+        return { ok: true };
+      },
+    },
+  });
+  const ren = await renameItemRequest({ id: UUID_1, path: 'notes/Old.md' }, 'X.md');
+  assert.equal(ren.newPath, 'notes/Next/X.md');
+  const mv = await moveItemRequest({ id: UUID_1, path: 'notes/Old.md' }, 'Next');
+  assert.equal(mv.newPath, 'notes/Next/X.md');
+  await deleteItemRequest({ id: UUID_1, path: 'notes/Next/X.md' });
+  assert.equal(legacyCalls.length, 3);
+});
+
+test('Cloud sidebar registerTreeRefs, loadRecentNotesRequest, loadDirectoriesRequest, and loadTreeChildrenRequest cover nested shapes', async () => {
+  configureVaultRuntime(createCloudRuntime({ user: { id: 'user-1' }, vaultId: 'vault-1', capabilities: CLOUD_PARITY_CAPABILITIES }));
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u === '/api/cloud/tree') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          is_dir: true,
+          children: [{ is_dir: false, id: UUID_1, path: 'Work/A.md' }],
+          items: [{ is_dir: false, id: UUID_1, path: 'Work/B.md' }],
+          pinned: [{ is_dir: false, id: UUID_1, path: 'Work/C.md' }],
+        }),
+      };
+    }
+    if (u.startsWith('/api/cloud/tree/children')) {
+      return { ok: true, status: 200, json: async () => ({ items: [] }) };
+    }
+    if (u.startsWith('/api/cloud/notes?limit=5')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          notes: [{ id: UUID_1, path: 'notes/Work/A.md', name: 'A', tags: ['t'], pinned: true, favorite: true, updatedAt: '2026-01-01', locked: false }],
+        }),
+      };
+    }
+    if (u === '/api/cloud/directories') {
+      return { ok: true, status: 200, json: async () => ['notes/Work/', '', 'notes/Work'] };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  await loadTreeData();
+  await loadTreeChildrenRequest('notes/Work', { offset: 5, cursor: 'abc' });
+  await loadTreeChildrenRequest('notes/Work', { offset: 0 });
+  const recent = await loadRecentNotesRequest();
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].favorite, true);
+  assert.deepEqual(await loadDirectoriesRequest(), ['', 'Work']);
+});

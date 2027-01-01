@@ -1377,8 +1377,48 @@
         saveMessage = $localizedText.editor.saved;
       }
     };
+    const onOfflineNoteUpdated = (event) => {
+      const detail = event?.detail;
+      if (!detail?.noteId) return;
+      if (loadedRef?.id === detail.noteId || currentFile?.id === detail.noteId) {
+        if (detail.version) diskVersion = detail.version;
+        if (loadedRef) {
+          loadedRef = {
+            ...loadedRef,
+            ...(detail.ref || {}),
+            ...(detail.version ? { version: detail.version } : {}),
+            ...(detail.modified ? { modified: detail.modified } : {}),
+          };
+        }
+        if (detail.modified && fileInfo) fileInfo = { ...fileInfo, modified: detail.modified };
+        if (!hasUnsavedChanges() || (typeof detail.syncedContent === 'string' && editedContent === detail.syncedContent)) {
+          if (typeof detail.syncedContent === 'string') content = detail.syncedContent;
+          lastSaved = new Date();
+          if (saveMessage === $localizedText.cloud.offline.savedOffline) {
+            saveMessage = $localizedText.editor.saved;
+          }
+        }
+      }
+    };
+    const onOfflineNotePathChanged = (event) => {
+      const detail = event?.detail;
+      const nextPath = detail?.result?.path;
+      if (!detail?.noteId || !nextPath) return;
+      if (loadedRef?.id === detail.noteId || currentFile?.id === detail.noteId) {
+        const nextName = nextPath.split('/').pop()?.replace(/\.md$/i, '') || '';
+        loadedFilePath = nextPath;
+        if (loadedRef) loadedRef = { ...loadedRef, path: nextPath, ...(nextName ? { name: nextName } : {}) };
+        if (fileInfo) fileInfo = { ...fileInfo, path: nextPath, ...(nextName ? { name: nextName } : {}) };
+      }
+    };
     window.addEventListener('monos:offline-note-synced', onOfflineNoteSynced);
-    return () => window.removeEventListener('monos:offline-note-synced', onOfflineNoteSynced);
+    window.addEventListener('monos:offline-note-updated', onOfflineNoteUpdated);
+    window.addEventListener('monos:offline-note-path-changed', onOfflineNotePathChanged);
+    return () => {
+      window.removeEventListener('monos:offline-note-synced', onOfflineNoteSynced);
+      window.removeEventListener('monos:offline-note-updated', onOfflineNoteUpdated);
+      window.removeEventListener('monos:offline-note-path-changed', onOfflineNotePathChanged);
+    };
   });
 
   function resolveEditorImageSrc(src) {

@@ -8,7 +8,11 @@ import {
   cacheNoteList,
   cacheTree,
   deriveRefFromSnapshot,
+  enqueueOfflineAttachment,
   enqueueOfflineCreate,
+  enqueueOfflineDelete,
+  enqueueOfflineMove,
+  enqueueOfflineRename,
   enqueueOfflineWrite,
   getCacheEpoch,
   getCachedApiJson,
@@ -19,6 +23,7 @@ import {
   hasPendingOfflineCreate,
   listCachedNotesFallback,
   listPendingOfflineCreates,
+  listPendingOfflineDeletes,
   removeCachedNote,
   setCloudOffline,
 } from '../cloud/offline.js';
@@ -314,6 +319,57 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       getCachedNote(userId, id),
       getPendingOfflineWrite(userId, id),
     ]);
+    if (pending && isClientE2eeNote(pending.content)) {
+      e2eeNoteIds.add(id);
+      const pass = getActiveE2eePassphrase();
+      const baseRef = cached?.ref || deriveRefFromSnapshot(id, { content: '', info: { locked: true, e2ee: true } }, {
+        portablePath: pending.portablePath || `${id}.md`,
+        offlineDraft: pending.op === 'create',
+        modified: new Date(pending.updatedAt || Date.now()).toISOString(),
+      });
+      if (pass) {
+        try {
+          const decrypted = await decryptE2eeNote(pending.content, pass);
+          const fm = parseFrontmatter(decrypted);
+          return {
+            ref: { ...baseRef, name: fm.title || baseRef.name, locked: true, e2ee: true, unlocked: true, ...(pending.op === 'create' ? { offlineDraft: true } : {}) },
+            content: decrypted,
+            info: {
+              path: baseRef.path,
+              name: fm.title || baseRef.name,
+              color: null,
+              modified: new Date(pending.updatedAt || Date.now()).toISOString(),
+              created: baseRef.createdAt || baseRef.modified,
+              metadata: { title: fm.title || null, date: null, category: fm.category || null, tags: fm.tags, pinned: Boolean(fm.pinned), favorite: false },
+              properties: [],
+              locked: true,
+              unlocked: true,
+              e2ee: true,
+              openCommentsCount: 0,
+            },
+          };
+        } catch {
+          // Leave locked when passphrase doesn't match
+        }
+      }
+      return {
+        ref: { ...baseRef, locked: true, e2ee: true, unlocked: false, ...(pending.op === 'create' ? { offlineDraft: true } : {}) },
+        content: '',
+        info: {
+          path: baseRef.path,
+          name: baseRef.name,
+          color: null,
+          modified: new Date(pending.updatedAt || Date.now()).toISOString(),
+          created: baseRef.createdAt || baseRef.modified,
+          metadata: { title: null, date: null, category: null, tags: [], pinned: false, favorite: false },
+          properties: [],
+          locked: true,
+          unlocked: false,
+          e2ee: true,
+          openCommentsCount: 0,
+        },
+      };
+    }
     if (cached) return overlayPendingWrite(cached, pending);
     if (pending?.op === 'create') {
       const ref = deriveRefFromSnapshot(id, { content: pending.content }, {
@@ -465,12 +521,16 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
       try {
         const data = await get('/api/cloud/notes', query, { ...SAME_ORIGIN, retries: 2 });
         setCloudOffline(false);
-        const notes = (Array.isArray(data?.notes) ? data.notes : []).map((dto) => {
-          const ref = cloudNoteRef(dto);
-          registerNoteRef(ref);
-          return ref;
-        });
-        const payload = { notes, total: Number(data?.total) || 0, hasMore: Boolean(data?.hasMore) };
+        const pendingDeletes = userId ? await listPendingOfflineDeletes(userId) : new Set();
+        const notes = (Array.isArray(data?.notes) ? data.notes : [])
+          .filter((dto) => !pendingDeletes.has(dto?.id))
+          .map((dto) => {
+            const ref = cloudNoteRef(dto);
+            registerNoteRef(ref);
+            return ref;
+          });
+        const removedCount = (Array.isArray(data?.notes) ? data.notes.length : 0) - notes.length;
+        const payload = { notes, total: Math.max(0, (Number(data?.total) || 0) - removedCount), hasMore: Boolean(data?.hasMore) };
         if (userId) void cacheNoteList(userId, cacheKey, payload, cacheStamp);
         return mergePendingDraftsIntoList(payload, { offset, folder, direct, tag, favorite });
       } catch (err) {
@@ -506,8 +566,11 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
         const pass = getActiveE2eePassphrase();
         const autoEnc = Boolean(getStore(e2eeSession)?.autoEncrypt && pass);
         if (autoEnc && !isClientE2eeNote(body)) {
+          const encryptedBody = await encryptE2eeNote(body, pass);
+          if (userId && isBrowserOffline()) {
+            return queueOfflineNoteCreate({ portablePath, content: encryptedBody, e2ee: true });
+          }
           try {
-            const encryptedBody = await encryptE2eeNote(body, pass);
             const data = await post('/api/cloud/notes', { path: portablePath, content: encryptedBody }, withClientHeader());
             setCloudOffline(false);
             const ref = cloudNoteRef(data?.note);
@@ -515,6 +578,9 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
             registerNoteRef(ref);
             return ref;
           } catch (err) {
+            if (userId && isOfflineNetworkError(err)) {
+              return queueOfflineNoteCreate({ portablePath, content: encryptedBody, e2ee: true });
+            }
             if (!(err instanceof ApiError && err.status === 409)) throw err;
             const resolved = await get('/api/cloud/notes/resolve-link', { name: portablePath }, SAME_ORIGIN);
             if (resolved?.found && resolved?.id) {
@@ -546,34 +612,45 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     return createNoteAt({ portablePath, content: body });
   }
 
-  async function queueOfflineNoteCreate({ portablePath, content }) {
+  async function queueOfflineNoteCreate({ portablePath, content, e2ee = false }) {
     const localId = makeLocalDraftId();
     const nowIso = new Date().toISOString();
     const cleanContent = String(content ?? '');
-    const fm = parseFrontmatter(cleanContent);
-    const entry = await enqueueOfflineCreate(userId, { localId, portablePath, content: cleanContent });
-    const ref = deriveRefFromSnapshot(localId, { content: cleanContent }, {
+    const isE2ee = Boolean(e2ee || isClientE2eeNote(cleanContent));
+    const fm = isE2ee ? { title: '', category: '', tags: [], pinned: false } : parseFrontmatter(cleanContent);
+    const entry = await enqueueOfflineCreate(userId, { localId, portablePath, content: cleanContent, e2ee: isE2ee });
+    const ref = deriveRefFromSnapshot(localId, {
+      content: isE2ee ? '' : cleanContent,
+      info: isE2ee ? { locked: true, e2ee: true } : undefined,
+    }, {
       portablePath: entry?.portablePath || portablePath,
       offlineDraft: true,
       modified: nowIso,
     });
-    const snapshot = {
-      ref,
-      content: cleanContent,
-      info: {
-        path: ref.path,
-        name: ref.name,
-        color: null,
-        modified: nowIso,
-        created: nowIso,
-        metadata: { title: fm.title || null, date: null, category: fm.category || null, tags: fm.tags, pinned: Boolean(fm.pinned), favorite: false },
-        properties: [],
-        locked: false,
-        unlocked: false,
-        openCommentsCount: 0,
-      },
-    };
-    await cacheNote(userId, localId, snapshot);
+    if (isE2ee) {
+      e2eeNoteIds.add(localId);
+      ref.locked = true;
+      ref.e2ee = true;
+      ref.excerpt = '';
+    } else {
+      const snapshot = {
+        ref,
+        content: cleanContent,
+        info: {
+          path: ref.path,
+          name: ref.name,
+          color: null,
+          modified: nowIso,
+          created: nowIso,
+          metadata: { title: fm.title || null, date: null, category: fm.category || null, tags: fm.tags, pinned: Boolean(fm.pinned), favorite: false },
+          properties: [],
+          locked: false,
+          unlocked: false,
+          openCommentsCount: 0,
+        },
+      };
+      await cacheNote(userId, localId, snapshot);
+    }
     registerNoteRef(ref);
     setCloudOffline(true);
     return { ...ref, offlineQueued: true, offlineDraft: true };
@@ -584,26 +661,27 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     return call(async () => {
       const pass = getActiveE2eePassphrase();
       const autoEnc = Boolean(getStore(e2eeSession)?.autoEncrypt && pass);
-      if (allowOfflineQueue && userId && !autoEnc && isBrowserOffline()) {
-        return queueOfflineNoteCreate({ portablePath, content });
-      }
       const wireContent = autoEnc && !isClientE2eeNote(content)
         ? await encryptE2eeNote(content, pass)
         : content;
+      const isE2ee = Boolean(autoEnc || isClientE2eeNote(wireContent));
+      if (allowOfflineQueue && userId && isBrowserOffline()) {
+        return queueOfflineNoteCreate({ portablePath, content: wireContent, e2ee: isE2ee });
+      }
       const reqOptions = idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {};
       try {
         const data = await post('/api/cloud/notes', { path: portablePath, content: wireContent }, withClientHeader(reqOptions));
         setCloudOffline(false);
         const ref = cloudNoteRef(data?.note);
-        if (autoEnc) e2eeNoteIds.add(ref.id);
+        if (isE2ee) e2eeNoteIds.add(ref.id);
         registerNoteRef(ref);
-        if (userId && data?.note && !autoEnc && !data.note.e2ee && !data.note.locked) {
+        if (userId && data?.note && !isE2ee && !data.note.e2ee && !data.note.locked) {
           void cacheNote(userId, ref.id, snapshotOf(data.note));
         }
         return ref;
       } catch (err) {
-        if (allowOfflineQueue && userId && !autoEnc && isOfflineNetworkError(err)) {
-          return queueOfflineNoteCreate({ portablePath, content });
+        if (allowOfflineQueue && userId && isOfflineNetworkError(err)) {
+          return queueOfflineNoteCreate({ portablePath, content: wireContent, e2ee: isE2ee });
         }
         throw err;
       }
@@ -620,11 +698,27 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     }
     return call(async () => {
       if (allowOfflineQueue && userId && (await hasPendingOfflineCreate(userId, id))) {
+        const pendingCreate = await getPendingOfflineWrite(userId, id);
+        const isE2eeDraft = Boolean(e2eeNoteIds.has(id) || pendingCreate?.e2ee || isClientE2eeNote(pendingCreate?.content));
+        const passDraft = getActiveE2eePassphrase();
+        if (isE2eeDraft && !isClientE2eeNote(content) && !passDraft) {
+          const err = new Error('Unlock E2EE passphrase before saving');
+          err.code = 'passphrase_required';
+          err.status = 423;
+          throw err;
+        }
+        const draftWireContent = isE2eeDraft && passDraft && !isClientE2eeNote(content)
+          ? await encryptE2eeNote(content, passDraft)
+          : content;
         const nowIso = new Date().toISOString();
-        const existingSnap = await readOfflineNoteSnapshot(id);
-        await enqueueOfflineWrite(userId, { noteId: id, content, baseVersion: baseVersion || '' });
-        if (existingSnap) {
-          await cacheNote(userId, id, overlayPendingWrite(existingSnap, { op: 'create', content, updatedAt: Date.now() }));
+        await enqueueOfflineWrite(userId, { noteId: id, content: draftWireContent, baseVersion: baseVersion || '' });
+        if (!isE2eeDraft && !isClientE2eeNote(draftWireContent)) {
+          const existingSnap = await readOfflineNoteSnapshot(id);
+          if (existingSnap) {
+            await cacheNote(userId, id, overlayPendingWrite(existingSnap, { op: 'create', content: draftWireContent, updatedAt: Date.now() }));
+          }
+        } else {
+          await removeCachedNote(userId, id);
         }
         const nextRef = typeof ref === 'object'
           ? { ...ref, version: baseVersion || ref.version || '', modified: nowIso, offlineDraft: true }
@@ -690,6 +784,194 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     });
   }
 
+  async function deleteNote(refOrPath, { permanent = false, allowOfflineQueue = true } = {}) {
+    const id = requireResolvedId(refOrPath);
+    const queueDel = async () => {
+      await enqueueOfflineDelete(userId, { noteId: id, permanent });
+      evictNoteRef(id);
+      if (typeof refOrPath === 'string') evictNoteRef(refOrPath);
+      else if (refOrPath?.path) evictNoteRef(refOrPath.path);
+      setCloudOffline(true);
+      return { ok: true, id, permanent: Boolean(permanent), offlineQueued: true };
+    };
+    return call(async () => {
+      if (allowOfflineQueue && userId && (isBrowserOffline() || (await hasPendingOfflineCreate(userId, id)))) {
+        return queueDel();
+      }
+      try {
+        const query = permanent ? '?permanent=1' : '';
+        const res = await del(`/api/cloud/notes/${encodeURIComponent(id)}${query}`, withClientHeader());
+        setCloudOffline(false);
+        evictNoteRef(id);
+        if (userId) void removeCachedNote(userId, id);
+        return res;
+      } catch (err) {
+        if (allowOfflineQueue && userId && isOfflineNetworkError(err)) {
+          return queueDel();
+        }
+        throw err;
+      }
+    });
+  }
+
+  async function renameNote(refOrPath, newName, { allowOfflineQueue = true } = {}) {
+    requireCapability('notes.rename');
+    const id = requireResolvedId(refOrPath);
+    const oldPath = typeof refOrPath === 'string' ? (idToPath.get(id) || refOrPath) : String(refOrPath?.path || idToPath.get(id) || '');
+    const queueRen = async () => {
+      const entry = await enqueueOfflineRename(userId, { noteId: id, newName, oldPath });
+      const nextDisplayPath = entry?.nextDisplayPath || `notes/${entry?.nextPortablePath || oldPath.replace(/^notes\/?/, '')}`;
+      evictNoteRef(oldPath);
+      registerNoteRef({ id, path: nextDisplayPath });
+      setCloudOffline(true);
+      return {
+        id,
+        path: nextDisplayPath,
+        oldPath,
+        newPath: nextDisplayPath,
+        updated_links: 0,
+        offlineQueued: true,
+      };
+    };
+    return call(async () => {
+      if (allowOfflineQueue && userId && (isBrowserOffline() || (await hasPendingOfflineCreate(userId, id)))) {
+        return queueRen();
+      }
+      try {
+        const res = await post(`/api/cloud/notes/${encodeURIComponent(id)}/rename`, { newName }, withClientHeader());
+        setCloudOffline(false);
+        const nextPath = res?.note?.path ? `notes/${res.note.path}` : oldPath;
+        if (res?.note?.id && res?.note?.path) {
+          evictNoteRef(oldPath);
+          registerNoteRef({ id: res.note.id, path: res.note.path });
+        }
+        return {
+          ...res,
+          id: res?.note?.id ?? id,
+          path: nextPath,
+          oldPath,
+          newPath: nextPath,
+          updated_links: res?.updatedLinks ?? 0,
+        };
+      } catch (err) {
+        if (allowOfflineQueue && userId && isOfflineNetworkError(err)) {
+          return queueRen();
+        }
+        throw err;
+      }
+    });
+  }
+
+  async function moveNote(refOrPath, targetPath, { allowOfflineQueue = true } = {}) {
+    requireCapability('notes.move');
+    const id = requireResolvedId(refOrPath);
+    const oldPath = typeof refOrPath === 'string' ? (idToPath.get(id) || refOrPath) : String(refOrPath?.path || idToPath.get(id) || '');
+    const queueMv = async () => {
+      const entry = await enqueueOfflineMove(userId, { noteId: id, target: targetPath, oldPath });
+      const nextDisplayPath = entry?.nextDisplayPath || `notes/${entry?.nextPortablePath || oldPath.replace(/^notes\/?/, '')}`;
+      evictNoteRef(oldPath);
+      registerNoteRef({ id, path: nextDisplayPath });
+      setCloudOffline(true);
+      return {
+        id,
+        path: nextDisplayPath,
+        oldPath,
+        newPath: nextDisplayPath,
+        updated_links: 0,
+        offlineQueued: true,
+      };
+    };
+    return call(async () => {
+      if (allowOfflineQueue && userId && (isBrowserOffline() || (await hasPendingOfflineCreate(userId, id)))) {
+        return queueMv();
+      }
+      try {
+        const res = await post(`/api/cloud/notes/${encodeURIComponent(id)}/move`, { target: targetPath }, withClientHeader());
+        setCloudOffline(false);
+        const nextPath = res?.note?.path ? `notes/${res.note.path}` : oldPath;
+        if (res?.note?.id && res?.note?.path) {
+          evictNoteRef(oldPath);
+          registerNoteRef({ id: res.note.id, path: res.note.path });
+        }
+        return {
+          ...res,
+          id: res?.note?.id ?? id,
+          path: nextPath,
+          oldPath,
+          newPath: nextPath,
+          updated_links: res?.updatedLinks ?? 0,
+        };
+      } catch (err) {
+        if (allowOfflineQueue && userId && isOfflineNetworkError(err)) {
+          return queueMv();
+        }
+        throw err;
+      }
+    });
+  }
+
+  async function uploadNoteAttachment(refOrPath, file, name = file?.name, { allowOfflineQueue = true } = {}) {
+    requireCapability('attachments');
+    const id = requireResolvedId(refOrPath);
+    const attName = String(name || file?.name || `file-${Date.now()}`);
+    const queueAtt = async () => {
+      const notePath = typeof refOrPath === 'string'
+        ? (idToPath.get(id) || refOrPath)
+        : String(refOrPath?.path || idToPath.get(id) || '');
+      const cleanNote = notePath.replace(/^notes\/?/, '');
+      const dirIdx = cleanNote.lastIndexOf('/');
+      const dir = dirIdx === -1 ? '' : cleanNote.slice(0, dirIdx);
+      const attLocalId = makeLocalDraftId();
+      const relativePath = `_attachments/${attName}`;
+      const displayPath = dir ? `notes/${dir}/${relativePath}` : `notes/${relativePath}`;
+      await enqueueOfflineAttachment(userId, {
+        attLocalId,
+        noteId: id,
+        name: attName,
+        mime: file?.type || 'application/octet-stream',
+        blob: file,
+        displayPath,
+        relativePath,
+      });
+      setCloudOffline(true);
+      return {
+        id: attLocalId,
+        path: displayPath,
+        relativePath,
+        name: attName,
+        size: Number(file?.size || 0),
+        mime: file?.type || 'application/octet-stream',
+        url: `/api/cloud/attachments/raw?path=${encodeURIComponent(displayPath)}`,
+        offlineQueued: true,
+      };
+    };
+    return call(async () => {
+      if (allowOfflineQueue && userId && (isBrowserOffline() || (await hasPendingOfflineCreate(userId, id)))) {
+        return queueAtt();
+      }
+      const form = new FormData();
+      if (attName) form.append('name', attName);
+      form.append('file', file, attName);
+      let response;
+      try {
+        response = await cloudFetchRaw(`/api/cloud/attachments?noteId=${encodeURIComponent(id)}`, {
+          method: 'POST',
+          body: form,
+        });
+      } catch (err) {
+        if (allowOfflineQueue && userId) return queueAtt();
+        throw err;
+      }
+      if (allowOfflineQueue && userId && (response.status === 502 || response.status === 503 || response.status === 504)) {
+        return queueAtt();
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+      setCloudOffline(false);
+      return data;
+    });
+  }
+
   function untrackE2eeNote(id) {
     if (id) e2eeNoteIds.delete(String(id));
   }
@@ -707,6 +989,10 @@ export function createCloudAdapter({ capabilities = [], onUnauthorized = null, u
     createNote,
     createNoteAt,
     updateNote,
+    deleteNote,
+    renameNote,
+    moveNote,
+    uploadNoteAttachment,
     registerNoteRef,
     evictNoteRef,
     untrackE2eeNote,

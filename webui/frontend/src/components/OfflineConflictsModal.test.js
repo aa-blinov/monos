@@ -63,3 +63,23 @@ test('OfflineConflictsModal discards a conflict cleanly', async () => {
   await waitFor(() => expect(resolved).toHaveBeenCalledTimes(1));
   expect((await listOfflineConflicts(USER_ID)).length).toBe(0);
 });
+
+test('OfflineConflictsModal retries on note_exists and dispatches openOriginal', async () => {
+  let attempt = 0;
+  const createNoteAt = vi.fn(async ({ portablePath }) => {
+    attempt += 1;
+    if (attempt === 1) throw Object.assign(new Error('exists'), { status: 409, body: { code: 'note_exists' } });
+    return { id: '323e4567-e89b-42d3-a456-426614174099', path: `notes/${portablePath}`, portablePath, version: 'v2' };
+  });
+  configureVaultRuntime({
+    ...createCloudRuntime({ user: { id: USER_ID }, vaultId: 'v1', capabilities: ['notes.create', 'notes.read', 'notes.list'] }),
+    adapter: { createNoteAt },
+  });
+  const openNote = vi.fn();
+  render(OfflineConflictsModal, { props: { open: true, userId: USER_ID }, events: { openNote } });
+  await waitFor(() => expect(screen.getByText('Conflict Note')).toBeTruthy());
+  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.offline.openOriginal }));
+  expect(openNote).toHaveBeenCalledWith(expect.objectContaining({ detail: { noteId: NOTE_ID } }));
+  await fireEvent.click(screen.getByRole('button', { name: uiText.cloud.offline.saveAsCopy }));
+  await waitFor(() => expect(createNoteAt).toHaveBeenCalledTimes(2));
+});

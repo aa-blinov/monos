@@ -274,3 +274,53 @@ test('Cloud saveFileContent: offlineDraft ref skips client requireBaseVersion an
   assert.equal(res.offlineQueued, true);
   assert.equal(received.opts.baseVersion, '');
 });
+
+test('Cloud deleteFile/uploadAttachment fall back cleanly on legacy adapters without offline helper methods', async () => {
+  const legacyCalls = [];
+  configureVaultRuntime({
+    mode: 'cloud',
+    user: { id: 'u1' },
+    vaultId: 'v1',
+    capabilities: CLOUD_PARITY_CAPABILITIES,
+    adapter: {
+      requireCapability() {},
+      requireResolvedId: () => UUID,
+      cloudDel: async (url) => { legacyCalls.push({ method: 'DELETE', url }); return { ok: true }; },
+      cloudFetchRaw: async (url) => {
+        legacyCalls.push({ method: 'POST', url });
+        return { ok: true, status: 201, json: async () => ({ id: 'a1' }) };
+      },
+    },
+  });
+  await deleteFileRequest(cloudRef());
+  await deleteFilePermanentlyRequest(cloudRef());
+  const att = await uploadAttachment(cloudRef(), new File(['x'], 'f.txt', { type: 'text/plain' }));
+  assert.equal(att.id, 'a1');
+  assert.equal(legacyCalls.length, 3);
+});
+
+test('Cloud saveFileMetadata (without content), linkMentionRequest, renameAttachment, setItemColorRequest', async () => {
+  const seen = [];
+  configureVaultRuntime({
+    mode: 'cloud',
+    user: { id: 'u1' },
+    vaultId: 'v1',
+    capabilities: CLOUD_PARITY_CAPABILITIES,
+    adapter: {
+      requireCapability() {},
+      requireResolvedId: () => UUID,
+      resolveNoteId: (x) => (x && x.id ? x.id : null),
+      cloudPut: async (url) => { seen.push(url); return { ok: true }; },
+      cloudPost: async (url) => { seen.push(url); return { ok: true }; },
+      updateNote: async () => ({ version: 'v2', modified: '2026-01-01' }),
+    },
+  });
+  await saveFileMetadata(cloudRef(), { title: 'OnlyMeta' });
+  await saveFileMetadata(cloudRef(), { title: 'WithContent', content: 'body', base_version: 'v1' });
+  await linkMentionRequest(cloudRef(), { id: UUID, path: 'notes/Target.md' });
+  await linkMentionRequest(cloudRef(), 'notes/Target.md');
+  await renameAttachment(cloudRef(), 'notes/_attachments/a.png', 'b.png');
+  await setItemColorRequest(cloudRef(), 'red');
+  await setItemColorRequest('notes/Folder', 'blue');
+  assert.ok(seen.length >= 6);
+});

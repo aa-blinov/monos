@@ -41,6 +41,9 @@
   export let loadAuthView = () => import('./CloudAuthView.svelte');
 
   let path = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const isBgSyncMode = typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('bgSync') === '1'
+    && Boolean(window.MonosBgSync);
   let conflictBannerDismissed = false;
   let conflictsModalOpen = false;
   let syncRetryTimer = null;
@@ -71,7 +74,7 @@
       });
   }
 
-  $: if ($cloudSession.status === 'anonymous' || $cloudSession.status === 'unverified' || bootFailed) {
+  $: if (!isBgSyncMode && ($cloudSession.status === 'anonymous' || $cloudSession.status === 'unverified' || bootFailed)) {
     ensureAuthViewLoaded();
   }
 
@@ -96,7 +99,7 @@
     }
   }
 
-  $: if ($cloudSession.status === 'verified' && appReady) {
+  $: if (!isBgSyncMode && $cloudSession.status === 'verified' && appReady) {
     if (appLoadState === 'idle') void startLoadApp();
   } else {
     loadAppSeq += 1;
@@ -153,12 +156,22 @@
     }, delay);
   }
 
+  function shortContentHash(text) {
+    const raw = String(text ?? '');
+    let h = 0x811c9dc5;
+    for (let i = 0; i < raw.length; i += 1) {
+      h ^= raw.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
   async function syncOfflineQueueFor(userId) {
-    if (!userId) return;
+    if (!userId) return { synced: 0, conflicts: 0, failed: 0, created: 0, remaining: 0 };
     clearSyncRetry();
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
+      if (runtime.mode !== 'cloud') return { synced: 0, conflicts: 0, failed: 0, created: 0, remaining: 0 };
       const result = await flushOfflineWrites(
         userId,
         (item) => runtime.adapter.updateNote(item.noteId, {
@@ -170,25 +183,79 @@
           createFn: async (item) => {
             const basePath = String(item.portablePath || `${item.localId}.md`).replace(/^notes\/?/, '');
             const candidates = [basePath, ...copyPathCandidates(basePath, 100)];
+            const baseKey = `offline-create-${item.localId}`;
+            let useSuffixedKey = false;
+            let contentHash = '';
             for (let i = 0; i < candidates.length; i += 1) {
+              const idempotencyKey = useSuffixedKey
+                ? (i === 0 ? `${baseKey}-${contentHash}` : `${baseKey}-${contentHash}-${i}`)
+                : (i === 0 ? baseKey : '');
               try {
                 const ref = await runtime.adapter.createNoteAt({
                   portablePath: candidates[i],
                   content: item.content,
                   allowOfflineQueue: false,
-                  idempotencyKey: i === 0 ? `offline-create-${item.localId}` : '',
+                  idempotencyKey,
                 });
                 return { ref };
               } catch (err) {
+                const code = String(err?.body?.code || '');
+                if (code === 'idempotency_in_progress') throw err;
+                if (err?.status === 409 && code === 'idempotency_key_reused' && !useSuffixedKey) {
+                  useSuffixedKey = true;
+                  contentHash = shortContentHash(item.content);
+                  i = -1;
+                  continue;
+                }
                 if (isNoteExistsError(err)) continue;
                 throw err;
               }
             }
             throw new Error('note_exists');
           },
+          uploadAttachmentFn: async (item) => runtime.adapter.uploadNoteAttachment(
+            item.noteId,
+            item.blob,
+            item.name,
+            { allowOfflineQueue: false },
+          ),
+          renameFn: async (item) => runtime.adapter.renameNote(
+            item.noteId,
+            item.newName,
+            { allowOfflineQueue: false },
+          ),
+          moveFn: async (item) => runtime.adapter.moveNote(
+            item.noteId,
+            item.target,
+            { allowOfflineQueue: false },
+          ),
+          deleteFn: async (item) => runtime.adapter.deleteNote(
+            item.noteId,
+            { permanent: Boolean(item.permanent), allowOfflineQueue: false },
+          ),
           onCreated: ({ localId, ref }) => {
             if (typeof window !== 'undefined') {
               window.dispatchEvent(new CustomEvent('monos:offline-note-synced', { detail: { localId, ref } }));
+            }
+          },
+          onUpdated: (detail) => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('monos:offline-note-updated', { detail }));
+            }
+          },
+          onRenamed: (detail) => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('monos:offline-note-path-changed', { detail }));
+            }
+          },
+          onMoved: (detail) => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('monos:offline-note-path-changed', { detail }));
+            }
+          },
+          onDeleted: (detail) => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('monos:offline-note-deleted', { detail }));
             }
           },
         },
@@ -199,8 +266,10 @@
       } else {
         syncRetryAttempt = 0;
       }
+      return result;
     } catch {
       scheduleSyncRetry(userId);
+      return { synced: 0, conflicts: 0, failed: 1, created: 0, remaining: get(cloudOfflineState).pendingCount || 1 };
     }
   }
 
@@ -258,6 +327,24 @@
 
   onMount(() => {
     configureCloudSessionReload(reload);
+    if (isBgSyncMode) {
+      void (async () => {
+        try {
+          const result = await bootstrapCloudSession();
+          if (result?.status === 'verified' && result.user?.id) {
+            const syncRes = await syncOfflineQueueFor(result.user.id);
+            const ok = syncRes.failed === 0;
+            window.MonosBgSync?.onComplete?.(Number(syncRes.remaining || 0), Number(syncRes.conflicts || 0), ok);
+          } else {
+            window.MonosBgSync?.onComplete?.(0, 0, true);
+          }
+        } catch {
+          const pending = get(cloudOfflineState).pendingCount || 1;
+          window.MonosBgSync?.onComplete?.(pending, 0, false);
+        }
+      })();
+      return () => { clearSyncRetry(); };
+    }
     captureReturnTo(currentLocationUrl(), authOptions());
     boot();
     const onPopState = () => {
@@ -310,8 +397,16 @@
     window.__monosOnOffline = onOffline;
     const onOpenConflicts = () => { conflictsModalOpen = true; };
     const onManualSync = () => { void syncOfflineQueue(); };
+    const onSwMessage = (event) => {
+      if (event?.data?.type === 'MONOS_TRIGGER_SYNC') {
+        void syncOfflineQueue().finally(() => {
+          try { event.ports?.[0]?.postMessage({ ok: true }); } catch { /* ignore */ }
+        });
+      }
+    };
     window.addEventListener('monos:open-offline-conflicts', onOpenConflicts);
     window.addEventListener('monos:sync-offline-queue', onManualSync);
+    navigator.serviceWorker?.addEventListener?.('message', onSwMessage);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setCloudOffline(true);
     }
@@ -327,6 +422,7 @@
       if (window.__monosOnOffline === onOffline) delete window.__monosOnOffline;
       window.removeEventListener('monos:open-offline-conflicts', onOpenConflicts);
       window.removeEventListener('monos:sync-offline-queue', onManualSync);
+      navigator.serviceWorker?.removeEventListener?.('message', onSwMessage);
       window.removeEventListener('popstate', onPopState);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', revalidate);
@@ -336,7 +432,9 @@
   });
 </script>
 
-{#if $cloudSession.status === 'verified' && appReady}
+{#if isBgSyncMode}
+  <div class="hidden" data-testid="cloud-bg-sync"></div>
+{:else if $cloudSession.status === 'verified' && appReady}
   <div class="flex app-viewport flex-col bg-canvas text-ink" data-testid="cloud-root">
     <TitleBar />
     {#if $cloudOfflineState.offline || $cloudOfflineState.syncing || $cloudOfflineState.pendingCount > 0 || ($cloudOfflineState.conflictCount > 0 && !conflictBannerDismissed)}

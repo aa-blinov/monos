@@ -362,12 +362,42 @@ export async function requestPersistentStorage() {
   }
 }
 
+export function requestBackgroundSync(pendingCount = null) {
+  try {
+    if (typeof pendingCount === 'number') {
+      globalThis.window?.MonosAndroid?.scheduleBackgroundSync?.(pendingCount);
+    }
+  } catch {
+    // ignore bridge errors
+  }
+  if (pendingCount !== null && pendingCount <= 0) return;
+  try {
+    const sw = globalThis.navigator?.serviceWorker;
+    if (sw?.ready) {
+      void sw.ready
+        .then((reg) => reg?.sync?.register?.('monos-offline-sync'))
+        .catch(() => {});
+    }
+  } catch {
+    // Background Sync unsupported in this browser
+  }
+}
+
+async function withOfflineFlushLock(fn) {
+  const locks = globalThis.navigator?.locks;
+  if (typeof locks?.request === 'function') {
+    return locks.request('monos-offline-flush', fn);
+  }
+  return fn();
+}
+
 export async function refreshPendingCount(userId) {
   const entries = await queueAll();
   const count = userId
     ? entries.filter(([, item]) => item?.userId === userId).length
     : entries.length;
   cloudOfflineState.update((state) => ({ ...state, pendingCount: count }));
+  requestBackgroundSync(count);
   return count;
 }
 
@@ -479,9 +509,36 @@ export async function getCachedTree(userId, cacheKey) {
   return entry?.payload ?? null;
 }
 
-export async function enqueueOfflineCreate(userId, { localId, portablePath, content = '', updatedAt = Date.now() } = {}) {
+const MAX_OFFLINE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+const IMAGE_ATT_RE = /\.(png|jpe?g|webp|avif|bmp)$/i;
+const FLUSH_OP_ORDER = {
+  create: 0,
+  upload_attachment: 1,
+  update: 2,
+  rename: 3,
+  move: 4,
+  delete: 5,
+};
+
+function dirOfPortablePath(raw) {
+  const clean = normalizeFolderPath(raw);
+  const idx = clean.lastIndexOf('/');
+  return idx === -1 ? '' : clean.slice(0, idx);
+}
+
+async function updateCachedNoteMeta(userId, noteId, patcher) {
+  if (!userId || !noteId) return;
+  const cached = await getCachedNote(userId, noteId);
+  if (!cached || isLockedSnapshot(cached)) return;
+  const next = patcher(cached);
+  if (next) await cacheNote(userId, noteId, next, cacheEpoch);
+}
+
+export async function enqueueOfflineCreate(userId, { localId, portablePath, content = '', e2ee = false, updatedAt = Date.now() } = {}) {
   if (!userId || !localId || !portablePath) return null;
   const cleanPath = normalizeFolderPath(portablePath);
+  const rawContent = String(content ?? '');
+  const isE2ee = Boolean(e2ee || isClientE2eeNote(rawContent));
   const key = `${userId}:${localId}`;
   const entry = {
     op: 'create',
@@ -489,12 +546,216 @@ export async function enqueueOfflineCreate(userId, { localId, portablePath, cont
     noteId: localId,
     localId,
     portablePath: cleanPath,
-    content: String(content ?? ''),
+    content: rawContent,
+    e2ee: isE2ee,
     updatedAt,
   };
   await queuePut(key, entry);
   await refreshPendingCount(userId);
   return entry;
+}
+
+export async function enqueueOfflineAttachment(userId, {
+  attLocalId,
+  noteId,
+  name,
+  mime = 'application/octet-stream',
+  blob,
+  displayPath,
+  relativePath,
+  updatedAt = Date.now(),
+} = {}) {
+  if (!userId || !attLocalId || !noteId || !name || !blob) return null;
+  const size = Number(blob.size || 0);
+  if (size > MAX_OFFLINE_ATTACHMENT_BYTES) {
+    const err = new Error('Attachment exceeds offline cache limit (15 MB)');
+    err.code = 'offline_attachment_too_large';
+    throw err;
+  }
+  const key = `${userId}:att:${attLocalId}`;
+  const entry = {
+    op: 'upload_attachment',
+    userId,
+    attLocalId,
+    noteId,
+    name: String(name),
+    mime: String(mime || blob.type || 'application/octet-stream'),
+    size,
+    blob,
+    displayPath: String(displayPath || ''),
+    relativePath: String(relativePath || `_attachments/${name}`),
+    updatedAt,
+  };
+  await queuePut(key, entry);
+  if (typeof globalThis.caches !== 'undefined' && typeof globalThis.Response === 'function' && entry.displayPath) {
+    try {
+      const cache = await globalThis.caches.open(ATTACH_CACHE_NAME);
+      const rawUrl = `/api/cloud/attachments/raw?path=${encodeURIComponent(entry.displayPath)}`;
+      await cache.put(rawUrl, new globalThis.Response(blob, {
+        status: 200,
+        headers: { 'Content-Type': entry.mime },
+      }));
+      if (IMAGE_ATT_RE.test(entry.name)) {
+        const thumbUrl = `/api/cloud/attachments/thumb?path=${encodeURIComponent(entry.displayPath)}&w=1600`;
+        await cache.put(thumbUrl, new globalThis.Response(blob, {
+          status: 200,
+          headers: { 'Content-Type': entry.mime },
+        }));
+      }
+    } catch {
+      // non-fatal cache mirror error; blob remains safely queued in IndexedDB
+    }
+  }
+  await refreshPendingCount(userId);
+  return entry;
+}
+
+export async function enqueueOfflineRename(userId, { noteId, newName, oldPath = '', nextPortablePath = '', updatedAt = Date.now() } = {}) {
+  if (!userId || !noteId || !newName) return null;
+  const cleanName = String(newName).trim();
+  const baseName = cleanName.endsWith('.md') ? cleanName : `${cleanName}.md`;
+  const pendingCreate = await queueGet(`${userId}:${noteId}`);
+  const derivedPortable = nextPortablePath
+    ? normalizeFolderPath(nextPortablePath)
+    : (() => {
+      const dir = dirOfPortablePath(pendingCreate?.portablePath || oldPath);
+      return dir ? `${dir}/${baseName}` : baseName;
+    })();
+  const nextDisplayPath = `notes/${derivedPortable}`;
+  const stem = baseName.replace(/\.md$/i, '');
+
+  if (pendingCreate?.op === 'create') {
+    await queuePut(`${userId}:${noteId}`, {
+      ...pendingCreate,
+      portablePath: derivedPortable,
+      updatedAt,
+    });
+    await updateCachedNoteMeta(userId, noteId, (snap) => ({
+      ...snap,
+      ref: { ...snap.ref, path: nextDisplayPath, portablePath: derivedPortable, name: stem },
+      info: { ...snap.info, path: nextDisplayPath, name: stem },
+    }));
+    await refreshPendingCount(userId);
+    return { op: 'create', noteId, nextPortablePath: derivedPortable, nextDisplayPath, coalesced: true };
+  }
+
+  const key = `${userId}:rename:${noteId}`;
+  const entry = {
+    op: 'rename',
+    userId,
+    noteId,
+    newName: cleanName,
+    oldPath: oldPath || '',
+    nextPortablePath: derivedPortable,
+    updatedAt,
+  };
+  await queuePut(key, entry);
+  await updateCachedNoteMeta(userId, noteId, (snap) => ({
+    ...snap,
+    ref: { ...snap.ref, path: nextDisplayPath, portablePath: derivedPortable, name: stem },
+    info: { ...snap.info, path: nextDisplayPath, name: stem },
+  }));
+  await refreshPendingCount(userId);
+  return entry;
+}
+
+export async function enqueueOfflineMove(userId, { noteId, target = '', oldPath = '', nextPortablePath = '', updatedAt = Date.now() } = {}) {
+  if (!userId || !noteId) return null;
+  const cleanTarget = normalizeFolderPath(target);
+  const pendingCreate = await queueGet(`${userId}:${noteId}`);
+  const currentPortable = normalizeFolderPath(pendingCreate?.portablePath || oldPath || `${noteId}.md`);
+  const fileName = currentPortable.split('/').pop() || `${noteId}.md`;
+  const derivedPortable = nextPortablePath
+    ? normalizeFolderPath(nextPortablePath)
+    : (cleanTarget ? `${cleanTarget}/${fileName}` : fileName);
+  const nextDisplayPath = `notes/${derivedPortable}`;
+
+  if (pendingCreate?.op === 'create') {
+    await queuePut(`${userId}:${noteId}`, {
+      ...pendingCreate,
+      portablePath: derivedPortable,
+      updatedAt,
+    });
+    await updateCachedNoteMeta(userId, noteId, (snap) => ({
+      ...snap,
+      ref: { ...snap.ref, path: nextDisplayPath, portablePath: derivedPortable, category: cleanTarget },
+      info: {
+        ...snap.info,
+        path: nextDisplayPath,
+        metadata: { ...(snap.info?.metadata || {}), category: cleanTarget || null },
+      },
+    }));
+    await refreshPendingCount(userId);
+    return { op: 'create', noteId, nextPortablePath: derivedPortable, nextDisplayPath, coalesced: true };
+  }
+
+  const key = `${userId}:move:${noteId}`;
+  const entry = {
+    op: 'move',
+    userId,
+    noteId,
+    target: cleanTarget,
+    oldPath: oldPath || '',
+    nextPortablePath: derivedPortable,
+    updatedAt,
+  };
+  await queuePut(key, entry);
+  await updateCachedNoteMeta(userId, noteId, (snap) => ({
+    ...snap,
+    ref: { ...snap.ref, path: nextDisplayPath, portablePath: derivedPortable, category: cleanTarget },
+    info: {
+      ...snap.info,
+      path: nextDisplayPath,
+      metadata: { ...(snap.info?.metadata || {}), category: cleanTarget || null },
+    },
+  }));
+  await refreshPendingCount(userId);
+  return entry;
+}
+
+export async function enqueueOfflineDelete(userId, { noteId, permanent = false, updatedAt = Date.now() } = {}) {
+  if (!userId || !noteId) return null;
+  await removeCachedNote(userId, noteId);
+  await queueDelete(`${userId}:rename:${noteId}`);
+  await queueDelete(`${userId}:move:${noteId}`);
+  const all = await queueAll();
+  for (const [k, item] of all) {
+    if (item?.userId === userId && item?.op === 'upload_attachment' && item?.noteId === noteId) {
+      await queueDelete(k);
+    }
+  }
+  const existingNoteEntry = await queueGet(`${userId}:${noteId}`);
+  if (existingNoteEntry?.op === 'create') {
+    await queueDelete(`${userId}:${noteId}`);
+    await refreshPendingCount(userId);
+    return { cancelledLocalDraft: true, noteId };
+  }
+  if (existingNoteEntry?.op === 'update') {
+    await queueDelete(`${userId}:${noteId}`);
+  }
+  const key = `${userId}:delete:${noteId}`;
+  const entry = {
+    op: 'delete',
+    userId,
+    noteId,
+    permanent: Boolean(permanent),
+    updatedAt,
+  };
+  await queuePut(key, entry);
+  await refreshPendingCount(userId);
+  return entry;
+}
+
+export async function listPendingOfflineDeletes(userId) {
+  const deleted = new Set();
+  if (!userId) return deleted;
+  const entries = await queueAll();
+  for (const [, item] of entries) {
+    if (item?.userId === userId && item?.op === 'delete' && item?.noteId) {
+      deleted.add(item.noteId);
+    }
+  }
+  return deleted;
 }
 
 export async function enqueueOfflineWrite(userId, { noteId, content, baseVersion, path = '', title = '', updatedAt = Date.now() } = {}) {
@@ -613,19 +874,22 @@ export async function listCachedNotesFallback(userId, {
     queueAll(),
   ]);
   const pendingById = new Map();
+  const pendingDeletes = new Set();
   for (const [, item] of queueEntries) {
-    if (item?.userId === userId && item?.noteId) pendingById.set(item.noteId, item);
+    if (item?.userId !== userId || !item?.noteId) continue;
+    if (item.op === 'delete') pendingDeletes.add(item.noteId);
+    else if (item.op === 'create' || item.op === 'update') pendingById.set(item.noteId, item);
   }
   const byId = new Map();
   for (const [, entry] of listEntries) {
     for (const ref of entry?.payload?.notes || []) {
-      if (ref?.id && !byId.has(ref.id)) byId.set(ref.id, ref);
+      if (ref?.id && !pendingDeletes.has(ref.id) && !byId.has(ref.id)) byId.set(ref.id, ref);
     }
   }
   for (const [key, entry] of noteEntries) {
     const id = key.slice(`note:${userId}:`.length);
     const snap = entry?.snapshot;
-    if (!id || !snap) continue;
+    if (!id || !snap || pendingDeletes.has(id)) continue;
     const pending = pendingById.get(id);
     const effectiveSnap = pending ? { ...snap, content: pending.content } : snap;
     const ref = deriveRefFromSnapshot(id, effectiveSnap, {
@@ -636,12 +900,21 @@ export async function listCachedNotesFallback(userId, {
     byId.set(id, ref);
   }
   for (const [id, pending] of pendingById) {
-    if (pending.op === 'create' && !byId.has(id)) {
-      const ref = deriveRefFromSnapshot(id, { content: pending.content }, {
+    if (pending.op === 'create' && !pendingDeletes.has(id) && !byId.has(id)) {
+      const sealed = Boolean(pending.e2ee || isClientE2eeNote(pending.content));
+      const ref = deriveRefFromSnapshot(id, {
+        content: sealed ? '' : pending.content,
+        info: sealed ? { locked: true, e2ee: true } : undefined,
+      }, {
         portablePath: pending.portablePath,
         offlineDraft: true,
         modified: new Date(pending.updatedAt || Date.now()).toISOString(),
       });
+      if (sealed) {
+        ref.locked = true;
+        ref.e2ee = true;
+        ref.excerpt = '';
+      }
       byId.set(id, ref);
     }
   }
@@ -683,16 +956,20 @@ export async function searchCachedNotes(userId, query, { limit = 50, offset = 0 
     queueAll(),
   ]);
   const pendingById = new Map();
+  const pendingDeletes = new Set();
   for (const [, item] of queueEntries) {
-    if (item?.userId === userId && item?.noteId) pendingById.set(item.noteId, item);
+    if (item?.userId !== userId || !item?.noteId) continue;
+    if (item.op === 'delete') pendingDeletes.add(item.noteId);
+    else if (item.op === 'create' || item.op === 'update') pendingById.set(item.noteId, item);
   }
 
   const scored = [];
   const seen = new Set();
   const evaluate = (id, snap, fallbackMeta = {}) => {
-    if (!id || seen.has(id) || isLockedSnapshot(snap)) return;
-    seen.add(id);
+    if (!id || seen.has(id) || pendingDeletes.has(id) || isLockedSnapshot(snap)) return;
     const pending = pendingById.get(id);
+    if (pending?.e2ee || isClientE2eeNote(pending?.content)) return;
+    seen.add(id);
     const content = String(pending ? pending.content : (snap?.content ?? ''));
     const ref = deriveRefFromSnapshot(id, { ...snap, content }, {
       ...fallbackMeta,
@@ -740,23 +1017,36 @@ export async function searchCachedNotes(userId, query, { limit = 50, offset = 0 
 
 let flushInFlight = null;
 
-export async function flushOfflineWrites(userId, writeFn, { createFn = null, onCreated = null } = {}) {
-  if (!userId || (typeof writeFn !== 'function' && typeof createFn !== 'function')) {
-    return { synced: 0, conflicts: 0, failed: 0, created: 0 };
+export async function flushOfflineWrites(userId, writeFn, {
+  createFn = null,
+  uploadAttachmentFn = null,
+  renameFn = null,
+  moveFn = null,
+  deleteFn = null,
+  onCreated = null,
+  onUpdated = null,
+  onRenamed = null,
+  onMoved = null,
+  onDeleted = null,
+} = {}) {
+  const hasAnyFn = [writeFn, createFn, uploadAttachmentFn, renameFn, moveFn, deleteFn].some((fn) => typeof fn === 'function');
+  if (!userId || !hasAnyFn) {
+    return { synced: 0, conflicts: 0, failed: 0, created: 0, remaining: 0 };
   }
   if (flushInFlight) return flushInFlight;
-  const run = async () => {
+  const run = () => withOfflineFlushLock(async () => {
     const entries = (await queueAll())
       .filter(([, item]) => item?.userId === userId)
       .sort(([, a], [, b]) => {
-        const aCreate = a?.op === 'create' ? 0 : 1;
-        const bCreate = b?.op === 'create' ? 0 : 1;
-        if (aCreate !== bCreate) return aCreate - bCreate;
+        const ao = FLUSH_OP_ORDER[a?.op] ?? 2;
+        const bo = FLUSH_OP_ORDER[b?.op] ?? 2;
+        if (ao !== bo) return ao - bo;
         return Number(a?.updatedAt || 0) - Number(b?.updatedAt || 0);
       });
     if (entries.length === 0) {
       cloudOfflineState.update((state) => ({ ...state, pendingCount: 0, syncing: false, lastSyncError: '' }));
-      return { synced: 0, conflicts: 0, failed: 0, created: 0 };
+      requestBackgroundSync(0);
+      return { synced: 0, conflicts: 0, failed: 0, created: 0, remaining: 0 };
     }
     cloudOfflineState.update((state) => ({ ...state, syncing: true, lastSyncError: '' }));
     let synced = 0;
@@ -764,7 +1054,8 @@ export async function flushOfflineWrites(userId, writeFn, { createFn = null, onC
     let conflicts = 0;
     let failed = 0;
     let lastError = '';
-    for (const [key, item] of entries) {
+    for (let idx = 0; idx < entries.length; idx += 1) {
+      const [key, item] = entries[idx];
       try {
         if (item?.op === 'create') {
           const fn = createFn || writeFn;
@@ -776,19 +1067,26 @@ export async function flushOfflineWrites(userId, writeFn, { createFn = null, onC
           const serverRef = res?.ref || res;
           const serverId = serverRef?.id;
           const serverVersion = serverRef?.version || res?.version || '';
+          const localId = item.localId || item.noteId;
           const current = await queueGet(key);
           const editedDuringPost = Boolean(
             current && (current.updatedAt !== item.updatedAt || current.content !== item.content),
           );
           await queueDelete(key);
-          await removeCachedNote(userId, item.localId || item.noteId);
+          await removeCachedNote(userId, localId);
           if (serverId) {
+            const isE2eeCreate = Boolean(item.e2ee || isClientE2eeNote(item.content));
             const snap = res?.snapshot || {
               ref: serverRef,
-              content: item.content,
-              info: { path: serverRef.path, name: serverRef.name, modified: serverRef.modified },
+              content: isE2eeCreate ? '' : item.content,
+              info: {
+                path: serverRef.path,
+                name: serverRef.name,
+                modified: serverRef.modified,
+                ...(isE2eeCreate ? { locked: true, e2ee: true } : {}),
+              },
             };
-            await cacheNote(userId, serverId, snap, cacheEpoch);
+            if (!isE2eeCreate) await cacheNote(userId, serverId, snap, cacheEpoch);
             if (editedDuringPost && serverVersion) {
               await queuePut(`${userId}:${serverId}`, {
                 op: 'update',
@@ -801,9 +1099,126 @@ export async function flushOfflineWrites(userId, writeFn, { createFn = null, onC
                 updatedAt: current.updatedAt,
               });
             }
-            onCreated?.({ localId: item.localId || item.noteId, ref: serverRef, snapshot: snap });
+            // Re-point any queued attachments for localId to the canonical serverId so they upload in this pass.
+            const allQueued = await queueAll();
+            for (const [qk, qv] of allQueued) {
+              if (qv?.userId === userId && qv?.op === 'upload_attachment' && qv?.noteId === localId) {
+                const updatedAtt = { ...qv, noteId: serverId };
+                await queuePut(qk, updatedAtt);
+                for (let j = idx + 1; j < entries.length; j += 1) {
+                  if (entries[j][0] === qk) entries[j] = [qk, updatedAtt];
+                }
+              }
+            }
+            onCreated?.({ localId, ref: serverRef, snapshot: snap });
           }
           created += 1;
+          synced += 1;
+          continue;
+        }
+
+        if (item?.op === 'upload_attachment') {
+          if (typeof uploadAttachmentFn !== 'function') {
+            failed += 1;
+            continue;
+          }
+          const res = await uploadAttachmentFn(item);
+          if (res?.offlineQueued) {
+            failed += 1;
+            continue;
+          }
+          await queueDelete(key);
+          if (res?.relativePath && item.relativePath && res.relativePath !== item.relativePath) {
+            const noteKey = `${userId}:${item.noteId}`;
+            const queuedNote = await queueGet(noteKey);
+            if (queuedNote?.content && typeof queuedNote.content === 'string' && queuedNote.content.includes(item.relativePath)) {
+              const replaced = { ...queuedNote, content: queuedNote.content.split(item.relativePath).join(res.relativePath) };
+              await queuePut(noteKey, replaced);
+              for (let j = idx + 1; j < entries.length; j += 1) {
+                if (entries[j][0] === noteKey) entries[j] = [noteKey, replaced];
+              }
+            }
+            await updateCachedNoteMeta(userId, item.noteId, (snap) => {
+              if (!snap?.content || !snap.content.includes(item.relativePath)) return null;
+              return { ...snap, content: snap.content.split(item.relativePath).join(res.relativePath) };
+            });
+          }
+          synced += 1;
+          continue;
+        }
+
+        if (item?.op === 'rename') {
+          if (typeof renameFn !== 'function') {
+            failed += 1;
+            continue;
+          }
+          const res = await renameFn(item);
+          if (res?.offlineQueued) {
+            failed += 1;
+            continue;
+          }
+          const current = await queueGet(key);
+          if (!current || (current.updatedAt === item.updatedAt && current.newName === item.newName)) {
+            await queueDelete(key);
+          }
+          if (res?.path) {
+            const stem = String(res.path).split('/').pop()?.replace(/\.md$/i, '') || item.newName;
+            await updateCachedNoteMeta(userId, item.noteId, (snap) => ({
+              ...snap,
+              ref: { ...snap.ref, path: res.path, portablePath: normalizeFolderPath(res.path), name: stem },
+              info: { ...snap.info, path: res.path, name: stem },
+            }));
+          }
+          onRenamed?.({ noteId: item.noteId, result: res, item });
+          synced += 1;
+          continue;
+        }
+
+        if (item?.op === 'move') {
+          if (typeof moveFn !== 'function') {
+            failed += 1;
+            continue;
+          }
+          const res = await moveFn(item);
+          if (res?.offlineQueued) {
+            failed += 1;
+            continue;
+          }
+          const current = await queueGet(key);
+          if (!current || (current.updatedAt === item.updatedAt && current.target === item.target)) {
+            await queueDelete(key);
+          }
+          if (res?.path) {
+            const nextPortable = normalizeFolderPath(res.path);
+            const nextCategory = dirOfPortablePath(nextPortable);
+            await updateCachedNoteMeta(userId, item.noteId, (snap) => ({
+              ...snap,
+              ref: { ...snap.ref, path: res.path, portablePath: nextPortable, category: nextCategory },
+              info: {
+                ...snap.info,
+                path: res.path,
+                metadata: { ...(snap.info?.metadata || {}), category: nextCategory || null },
+              },
+            }));
+          }
+          onMoved?.({ noteId: item.noteId, result: res, item });
+          synced += 1;
+          continue;
+        }
+
+        if (item?.op === 'delete') {
+          if (typeof deleteFn !== 'function') {
+            failed += 1;
+            continue;
+          }
+          const res = await deleteFn(item);
+          if (res?.offlineQueued) {
+            failed += 1;
+            continue;
+          }
+          await queueDelete(key);
+          await removeCachedNote(userId, item.noteId);
+          onDeleted?.({ noteId: item.noteId, permanent: Boolean(item.permanent) });
           synced += 1;
           continue;
         }
@@ -813,14 +1228,51 @@ export async function flushOfflineWrites(userId, writeFn, { createFn = null, onC
           failed += 1;
           continue;
         }
-        // Only delete if no newer offline edit replaced this queue entry while writeFn ran.
+        const newVersion = res?.version || res?.ref?.version || '';
+        const newModified = res?.modified || res?.ref?.modified || '';
+        if (newVersion || newModified) {
+          await updateCachedNoteMeta(userId, item.noteId, (snap) => ({
+            ...snap,
+            ref: {
+              ...snap.ref,
+              ...(newVersion ? { version: newVersion } : {}),
+              ...(newModified ? { modified: newModified } : {}),
+            },
+            info: {
+              ...snap.info,
+              ...(newModified ? { modified: newModified } : {}),
+            },
+          }));
+        }
+        // Only delete if no newer offline edit replaced this queue entry while writeFn ran;
+        // otherwise advance baseVersion so the follow-up edit does not trigger a false 409.
         const current = await queueGet(key);
         if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
           await queueDelete(key);
+        } else if (newVersion) {
+          await queuePut(key, { ...current, baseVersion: newVersion });
         }
+        onUpdated?.({
+          noteId: item.noteId,
+          ref: res?.ref || null,
+          version: newVersion,
+          modified: newModified,
+          syncedContent: item.content,
+        });
         synced += 1;
       } catch (err) {
-        if (err?.status === 409 || err?.body?.code === 'note_changed') {
+        const errCode = String(err?.body?.code || '');
+        if (err?.status === 401) {
+          failed += 1;
+          lastError = err?.body?.detail || err?.message || 'unauthorized';
+          break;
+        }
+        if (errCode === 'idempotency_in_progress') {
+          failed += 1;
+          lastError = err?.body?.detail || err?.message || errCode;
+          continue;
+        }
+        if (errCode === 'note_changed' || (err?.status === 409 && item?.op === 'update' && !errCode.startsWith('idempotency_'))) {
           conflicts += 1;
           let path = item.path || '';
           let title = item.title || '';
@@ -832,12 +1284,13 @@ export async function flushOfflineWrites(userId, writeFn, { createFn = null, onC
               title = title || ref.name;
             }
           }
-          const fm = parseFrontmatter(String(item.content || ''));
+          const sealed = Boolean(isClientE2eeNote(item.content));
+          const fm = sealed ? { title: '' } : parseFrontmatter(String(item.content || ''));
           await kvPut(`conflict:${userId}:${item.noteId}`, {
             ...item,
             path: path || `${item.noteId}.md`,
             title: fm.title || title || nameFromDisplayPath(path || item.noteId),
-            excerpt: cardExcerpt(String(item.content || ''), 200, fm.title || title || ''),
+            excerpt: sealed ? '' : cardExcerpt(String(item.content || ''), 200, fm.title || title || ''),
             detectedAt: Date.now(),
           }, cacheEpoch);
           const current = await queueGet(key);
@@ -846,8 +1299,13 @@ export async function flushOfflineWrites(userId, writeFn, { createFn = null, onC
           }
         } else if (err?.status === 404 || err?.status === 410) {
           await queueDelete(key);
+          if (item?.op === 'delete') {
+            await removeCachedNote(userId, item.noteId);
+            onDeleted?.({ noteId: item.noteId, permanent: Boolean(item.permanent) });
+            synced += 1;
+          }
         } else {
-          // Retain 423 (locked / passphrase required) and transient errors so edits are never silently dropped.
+          // Retain 423 (locked / passphrase required), idempotency_key_reused, and transient errors.
           failed += 1;
           lastError = err?.body?.detail || err?.message || '';
         }
@@ -864,7 +1322,7 @@ export async function flushOfflineWrites(userId, writeFn, { createFn = null, onC
       lastSyncError: failed > 0 ? lastError : '',
     }));
     return { synced, conflicts, failed, created, remaining };
-  };
+  });
   flushInFlight = run().finally(() => { flushInFlight = null; });
   return flushInFlight;
 }
@@ -1068,9 +1526,15 @@ async function notifySwClearPrivateCache() {
     if (typeof globalThis.MessageChannel === 'function') {
       await new Promise((resolve) => {
         const ch = new globalThis.MessageChannel();
-        const timer = setTimeout(resolve, 400);
-        ch.port1.onmessage = () => { clearTimeout(timer); resolve(); };
-        try { worker.postMessage({ type: 'CLEAR_PRIVATE_CACHE' }, [ch.port2]); } catch { clearTimeout(timer); resolve(); }
+        const done = () => {
+          clearTimeout(timer);
+          try { ch.port1.close(); } catch { /* ignore */ }
+          try { ch.port2.close(); } catch { /* ignore */ }
+          resolve();
+        };
+        const timer = setTimeout(done, 400);
+        ch.port1.onmessage = done;
+        try { worker.postMessage({ type: 'CLEAR_PRIVATE_CACHE' }, [ch.port2]); } catch { done(); }
       });
     } else {
       worker.postMessage({ type: 'CLEAR_PRIVATE_CACHE' });

@@ -54,6 +54,11 @@ test('buildCloudServiceWorker races navigate against 4s timeout and walks static
     assert.match(worker, /\/assets\/deep-222\.js/);
     assert.match(worker, /\/assets\/OfflineConflictsModal-333\.js/);
     assert.equal(worker.includes('/assets/lazy-999.js'), false, 'dynamic chunks must stay uncached');
+    assert.match(worker, /addEventListener\('sync'/);
+    assert.match(worker, /monos-offline-sync/);
+    assert.match(worker, /monos-offline-flush/);
+    assert.match(worker, /swIdbClearAll/);
+    assert.match(worker, /caches\.delete\(ATTACH_CACHE\)/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

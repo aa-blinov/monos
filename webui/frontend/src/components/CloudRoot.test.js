@@ -424,3 +424,118 @@ test('a pending App import shows a localized loading indicator inside the host u
   await waitFor(() => expect(screen.getByTestId('not-found')).toBeTruthy(), { timeout: 10000 });
   expect(screen.queryByTestId('cloud-app-loading')).toBeNull();
 });
+
+test('?bgSync=1 runs headless sync without mounting App and reports completion to Android MonosBgSync', async () => {
+  const { clearCloudOfflineCache, enqueueOfflineCreate } = await import('../lib/cloud/offline.js');
+  await clearCloudOfflineCache();
+  const localId = '99999999-9999-4999-8999-999999999999';
+  await enqueueOfflineCreate(verifiedUser.id, {
+    localId,
+    portablePath: 'Inbox/BgNote.md',
+    content: '---\ntitle: "BgNote"\n---\n\nfrom worker',
+  });
+
+  const postKeys = [];
+  let postAttempt = 0;
+  installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, { vault: { id: 'vault-1' }, capabilities: [...vaultAnswer.capabilities, 'notes.delete', 'notes.rename', 'notes.move', 'attachments'] }),
+    '/api/cloud/notes': (_url, init) => {
+      postAttempt += 1;
+      const key = init?.headers?.['Idempotency-Key'] || init?.headers?.['idempotency-key'] || '';
+      postKeys.push(key);
+      if (postAttempt === 1) {
+        return jsonResponse(409, { code: 'idempotency_key_reused', detail: 'payload mismatch' });
+      }
+      return jsonResponse(201, {
+        note: {
+          id: '88888888-8888-4888-8888-888888888888',
+          path: 'Inbox/BgNote.md',
+          name: 'BgNote',
+          version: 'v1',
+          createdAt: '2026-12-20T00:00:00.000Z',
+          updatedAt: '2026-12-20T00:00:00.000Z',
+          content: '---\ntitle: "BgNote"\n---\n\nfrom worker',
+        },
+      });
+    },
+  });
+
+  const origHref = window.location.href;
+  const onComplete = vi.fn();
+  window.history.pushState({}, '', '/?bgSync=1');
+  window.MonosBgSync = { onComplete };
+  const loadAppSpy = vi.fn(async () => ({ default: NotFound }));
+  try {
+    mount({ loadApp: loadAppSpy });
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    expect(onComplete).toHaveBeenCalledWith(0, 0, true);
+    expect(loadAppSpy).not.toHaveBeenCalled();
+    expect(postKeys[0]).toBe(`offline-create-${localId}`);
+    expect(postKeys[1]).toMatch(new RegExp(`^offline-create-${localId}-[0-9a-f]{8}$`));
+  } finally {
+    delete window.MonosBgSync;
+    window.history.pushState({}, '', origHref);
+    await clearCloudOfflineCache();
+  }
+});
+
+test('syncOfflineQueue flushes attachment, update, rename, move, delete and handles MONOS_TRIGGER_SYNC', async () => {
+  const {
+    clearCloudOfflineCache,
+    enqueueOfflineAttachment,
+    enqueueOfflineDelete,
+    enqueueOfflineMove,
+    enqueueOfflineRename,
+    enqueueOfflineWrite,
+    listPendingOfflineDeletes,
+  } = await import('../lib/cloud/offline.js');
+  await clearCloudOfflineCache();
+  const nid = '77777777-7777-4777-8777-777777777701';
+  const did = '77777777-7777-4777-8777-777777777702';
+  await enqueueOfflineAttachment(verifiedUser.id, {
+    attLocalId: 'cr-att-1',
+    noteId: nid,
+    name: 'note.txt',
+    mime: 'text/plain',
+    blob: new File(['hello'], 'note.txt', { type: 'text/plain' }),
+    displayPath: 'notes/Work/_attachments/note.txt',
+    relativePath: '_attachments/note.txt',
+  });
+  await enqueueOfflineWrite(verifiedUser.id, { noteId: nid, content: 'updated body', baseVersion: 'v1' });
+  await enqueueOfflineRename(verifiedUser.id, { noteId: nid, newName: 'New.md', oldPath: 'notes/Work/Old.md' });
+  await enqueueOfflineMove(verifiedUser.id, { noteId: nid, target: 'Archive', oldPath: 'notes/Work/New.md' });
+  await enqueueOfflineDelete(verifiedUser.id, { noteId: did, permanent: false });
+
+  installFetch({
+    [ME]: jsonResponse(200, { user: verifiedUser }),
+    [VAULT]: jsonResponse(200, { vault: { id: 'vault-1' }, capabilities: [...vaultAnswer.capabilities, 'notes.delete', 'notes.rename', 'notes.move', 'attachments'] }),
+    [`/api/cloud/attachments?noteId=${nid}`]: jsonResponse(201, { id: 'a1', relativePath: '_attachments/note.txt' }),
+    [`/api/cloud/notes/${nid}`]: jsonResponse(200, { note: { id: nid, path: 'Work/Old.md', name: 'Old', version: 'v2', updatedAt: '2026-12-20T01:00:00.000Z', content: 'updated body' } }),
+    [`/api/cloud/notes/${nid}/rename`]: jsonResponse(200, { note: { id: nid, path: 'Work/New.md' }, updatedLinks: 0 }),
+    [`/api/cloud/notes/${nid}/move`]: jsonResponse(200, { note: { id: nid, path: 'Archive/New.md' }, updatedLinks: 0 }),
+    [`/api/cloud/notes/${did}`]: jsonResponse(200, { ok: true }),
+  });
+
+  const events = [];
+  const onUpd = () => events.push('updated');
+  const onPath = () => events.push('path');
+  const onDel = () => events.push('deleted');
+  window.addEventListener('monos:offline-note-updated', onUpd);
+  window.addEventListener('monos:offline-note-path-changed', onPath);
+  window.addEventListener('monos:offline-note-deleted', onDel);
+  try {
+    mount();
+    await waitFor(() => expect(events).toContain('deleted'), { timeout: 5000 });
+    expect(events).toContain('updated');
+    expect(events).toContain('path');
+    expect((await listPendingOfflineDeletes(verifiedUser.id)).size).toBe(0);
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+  } finally {
+    window.removeEventListener('monos:offline-note-updated', onUpd);
+    window.removeEventListener('monos:offline-note-path-changed', onPath);
+    window.removeEventListener('monos:offline-note-deleted', onDel);
+    await clearCloudOfflineCache();
+  }
+});

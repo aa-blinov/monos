@@ -302,6 +302,335 @@ self.addEventListener('fetch', (event) => {
     }),
   );
 });
+
+const SW_SYNC_ORDER = { create: 0, upload_attachment: 1, update: 2, rename: 3, move: 4, delete: 5 };
+
+function swOpenOfflineDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('monos-cloud-offline', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function swIdbGet(db, store, key) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readonly');
+    const req = tx.objectStore(store).get(key);
+    req.onsuccess = () => resolve(req.result ?? null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function swIdbPut(db, store, key, value) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    tx.objectStore(store).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function swIdbDel(db, store, key) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    tx.objectStore(store).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function swIdbAll(db, store) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readonly');
+    const os = tx.objectStore(store);
+    const keysReq = os.getAllKeys();
+    const valsReq = os.getAll();
+    tx.oncomplete = () => {
+      const keys = keysReq.result || [];
+      const vals = valsReq.result || [];
+      resolve(keys.map((k, i) => [String(k), vals[i]]));
+    };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function swIdbClearAll(db) {
+  return new Promise((resolve) => {
+    const tx = db.transaction(['kv', 'queue'], 'readwrite');
+    tx.objectStore('kv').clear();
+    tx.objectStore('queue').clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}
+
+function swHash(text) {
+  const raw = String(text || '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i += 1) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function swCopyPaths(basePath) {
+  const clean = String(basePath || '').replace(/^notes\\/?/, '');
+  const dot = clean.lastIndexOf('.');
+  const stem = dot > clean.lastIndexOf('/') ? clean.slice(0, dot) : clean;
+  const ext = dot > clean.lastIndexOf('/') ? clean.slice(dot) : '.md';
+  const out = [clean];
+  for (let i = 1; i <= 50; i += 1) {
+    out.push(i === 1 ? stem + ' (conflict copy)' + ext : stem + ' (conflict copy ' + i + ')' + ext);
+  }
+  return out;
+}
+
+async function swAskClientToSync() {
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of clients) {
+    const acked = await new Promise((resolve) => {
+      const ch = new MessageChannel();
+      const timer = setTimeout(() => resolve(false), 4000);
+      ch.port1.onmessage = () => { clearTimeout(timer); resolve(true); };
+      try { client.postMessage({ type: 'MONOS_TRIGGER_SYNC' }, [ch.port2]); } catch { clearTimeout(timer); resolve(false); }
+    });
+    if (acked) return true;
+  }
+  return false;
+}
+
+async function swFlushOfflineQueue() {
+  let db = null;
+  let shouldRetry = false;
+  try {
+    db = await swOpenOfflineDb();
+    const session = await swIdbGet(db, 'kv', 'session');
+    const userId = session && session.user && session.user.id;
+    if (!userId) return;
+    const entries = (await swIdbAll(db, 'queue'))
+      .filter((pair) => pair[1] && pair[1].userId === userId)
+      .sort((a, b) => {
+        const ao = SW_SYNC_ORDER[a[1].op] ?? 2;
+        const bo = SW_SYNC_ORDER[b[1].op] ?? 2;
+        return ao !== bo ? ao - bo : Number(a[1].updatedAt || 0) - Number(b[1].updatedAt || 0);
+      });
+    for (let idx = 0; idx < entries.length; idx += 1) {
+      const key = entries[idx][0];
+      const item = entries[idx][1];
+      try {
+        if (item.op === 'create') {
+          const candidates = swCopyPaths(item.portablePath || (item.localId + '.md'));
+          const baseKey = 'offline-create-' + item.localId;
+          let suffixed = false;
+          let hash = '';
+          let resData = null;
+          for (let i = 0; i < candidates.length; i += 1) {
+            const headers = { 'Content-Type': 'application/json' };
+            if (suffixed) headers['Idempotency-Key'] = i === 0 ? baseKey + '-' + hash : baseKey + '-' + hash + '-' + i;
+            else if (i === 0) headers['Idempotency-Key'] = baseKey;
+            const res = await fetch('/api/cloud/notes', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers,
+              body: JSON.stringify({ path: candidates[i], content: item.content }),
+            });
+            if (res.status === 401) {
+              await swIdbClearAll(db);
+              await caches.delete(ATTACH_CACHE);
+              return;
+            }
+            const body = await res.json().catch(() => ({}));
+            if (res.ok) { resData = body; break; }
+            if (body && body.code === 'idempotency_in_progress') { shouldRetry = true; break; }
+            if (res.status === 409 && body && body.code === 'idempotency_key_reused' && !suffixed) {
+              suffixed = true;
+              hash = swHash(item.content);
+              i = -1;
+              continue;
+            }
+            if (res.status === 409 && body && body.code === 'note_exists') continue;
+            shouldRetry = true;
+            break;
+          }
+          if (!resData || !resData.note) continue;
+          const serverId = resData.note.id;
+          const serverVersion = resData.note.version || '';
+          const localId = item.localId || item.noteId;
+          const current = await swIdbGet(db, 'queue', key);
+          await swIdbDel(db, 'queue', key);
+          await swIdbDel(db, 'kv', 'note:' + userId + ':' + localId);
+          if (current && (current.updatedAt !== item.updatedAt || current.content !== item.content) && serverVersion) {
+            await swIdbPut(db, 'queue', userId + ':' + serverId, {
+              op: 'update',
+              userId,
+              noteId: serverId,
+              content: current.content,
+              baseVersion: serverVersion,
+              path: resData.note.path || item.portablePath,
+              title: resData.note.name || '',
+              updatedAt: current.updatedAt,
+            });
+          }
+          const allQ = await swIdbAll(db, 'queue');
+          for (const pair of allQ) {
+            if (pair[1] && pair[1].userId === userId && pair[1].op === 'upload_attachment' && pair[1].noteId === localId) {
+              const moved = Object.assign({}, pair[1], { noteId: serverId });
+              await swIdbPut(db, 'queue', pair[0], moved);
+              for (let j = idx + 1; j < entries.length; j += 1) {
+                if (entries[j][0] === pair[0]) entries[j] = [pair[0], moved];
+              }
+            }
+          }
+        } else if (item.op === 'upload_attachment') {
+          const form = new FormData();
+          form.append('name', item.name);
+          form.append('file', item.blob, item.name);
+          const res = await fetch('/api/cloud/attachments?noteId=' + encodeURIComponent(item.noteId), {
+            method: 'POST',
+            credentials: 'same-origin',
+            body: form,
+          });
+          if (res.status === 401) {
+            await swIdbClearAll(db);
+            await caches.delete(ATTACH_CACHE);
+            return;
+          }
+          if (!res.ok) {
+            if (res.status !== 404 && res.status !== 410) { shouldRetry = true; continue; }
+            await swIdbDel(db, 'queue', key);
+            continue;
+          }
+          const body = await res.json().catch(() => ({}));
+          await swIdbDel(db, 'queue', key);
+          if (body && body.relativePath && item.relativePath && body.relativePath !== item.relativePath) {
+            const noteKey = userId + ':' + item.noteId;
+            const queuedNote = await swIdbGet(db, 'queue', noteKey);
+            if (queuedNote && typeof queuedNote.content === 'string' && queuedNote.content.includes(item.relativePath)) {
+              const nextNote = Object.assign({}, queuedNote, { content: queuedNote.content.split(item.relativePath).join(body.relativePath) });
+              await swIdbPut(db, 'queue', noteKey, nextNote);
+              for (let j = idx + 1; j < entries.length; j += 1) {
+                if (entries[j][0] === noteKey) entries[j] = [noteKey, nextNote];
+              }
+            }
+          }
+        } else if (item.op === 'update') {
+          const res = await fetch('/api/cloud/notes/' + encodeURIComponent(item.noteId), {
+            method: 'PUT',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: item.content, baseVersion: item.baseVersion }),
+          });
+          if (res.status === 401) {
+            await swIdbClearAll(db);
+            await caches.delete(ATTACH_CACHE);
+            return;
+          }
+          const body = await res.json().catch(() => ({}));
+          if (res.ok) {
+            const newVersion = (body && body.note && body.note.version) || '';
+            const current = await swIdbGet(db, 'queue', key);
+            if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
+              await swIdbDel(db, 'queue', key);
+            } else if (newVersion) {
+              await swIdbPut(db, 'queue', key, Object.assign({}, current, { baseVersion: newVersion }));
+            }
+          } else if (body && body.code === 'idempotency_in_progress') {
+            shouldRetry = true;
+          } else if ((body && body.code === 'note_changed') || (res.status === 409 && !(body && String(body.code || '').startsWith('idempotency_')))) {
+            await swIdbPut(db, 'kv', 'conflict:' + userId + ':' + item.noteId, Object.assign({}, item, {
+              path: item.path || (item.noteId + '.md'),
+              title: item.title || item.noteId,
+              excerpt: '',
+              detectedAt: Date.now(),
+            }));
+            const current = await swIdbGet(db, 'queue', key);
+            if (!current || (current.updatedAt === item.updatedAt && current.content === item.content)) {
+              await swIdbDel(db, 'queue', key);
+            }
+          } else if (res.status === 404 || res.status === 410) {
+            await swIdbDel(db, 'queue', key);
+          } else {
+            shouldRetry = true;
+          }
+        } else if (item.op === 'rename') {
+          const res = await fetch('/api/cloud/notes/' + encodeURIComponent(item.noteId) + '/rename', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ newName: item.newName }),
+          });
+          if (res.status === 401) {
+            await swIdbClearAll(db);
+            await caches.delete(ATTACH_CACHE);
+            return;
+          }
+          if (res.ok || res.status === 404 || res.status === 410) await swIdbDel(db, 'queue', key);
+          else shouldRetry = true;
+        } else if (item.op === 'move') {
+          const res = await fetch('/api/cloud/notes/' + encodeURIComponent(item.noteId) + '/move', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target: item.target }),
+          });
+          if (res.status === 401) {
+            await swIdbClearAll(db);
+            await caches.delete(ATTACH_CACHE);
+            return;
+          }
+          if (res.ok || res.status === 404 || res.status === 410) await swIdbDel(db, 'queue', key);
+          else shouldRetry = true;
+        } else if (item.op === 'delete') {
+          const res = await fetch('/api/cloud/notes/' + encodeURIComponent(item.noteId) + (item.permanent ? '?permanent=1' : ''), {
+            method: 'DELETE',
+            credentials: 'same-origin',
+          });
+          if (res.status === 401) {
+            await swIdbClearAll(db);
+            await caches.delete(ATTACH_CACHE);
+            return;
+          }
+          if (res.ok || res.status === 404 || res.status === 410) {
+            await swIdbDel(db, 'queue', key);
+            await swIdbDel(db, 'kv', 'note:' + userId + ':' + item.noteId);
+          } else {
+            shouldRetry = true;
+          }
+        }
+      } catch {
+        shouldRetry = true;
+      }
+    }
+  } finally {
+    if (db) {
+      try { db.close(); } catch { /* ignore */ }
+    }
+  }
+  if (shouldRetry) throw new Error('monos_bg_sync_retry');
+}
+
+async function runSwBackgroundSync() {
+  const handledByClient = await swAskClientToSync();
+  if (handledByClient) return;
+  if (navigator && navigator.locks && typeof navigator.locks.request === 'function') {
+    await navigator.locks.request('monos-offline-flush', swFlushOfflineQueue);
+    return;
+  }
+  await swFlushOfflineQueue();
+}
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'monos-offline-sync') {
+    event.waitUntil(runSwBackgroundSync());
+  }
+});
 `;
 }
 

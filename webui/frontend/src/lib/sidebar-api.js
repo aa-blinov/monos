@@ -92,6 +92,9 @@ export const renameItemRequest = async (itemRefOrPath, newName) => {
   const cloud = cloudRuntimeFor('notes.rename');
   const id = cloud.adapter.resolveNoteId(itemRefOrPath);
   if (id) {
+    if (typeof cloud.adapter.renameNote === 'function') {
+      return cloud.adapter.renameNote(itemRefOrPath, newName);
+    }
     const oldPath = pathOf(itemRefOrPath);
     const res = await cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/rename`, { newName });
     const nextPath = res?.note?.path ? `notes/${res.note.path}` : oldPath;
@@ -115,6 +118,9 @@ export const deleteItemRequest = async (itemRefOrPath) => {
   const cloud = cloudRuntimeFor('notes.delete');
   const id = cloud.adapter.resolveNoteId(itemRefOrPath);
   if (id) {
+    if (typeof cloud.adapter.deleteNote === 'function') {
+      return cloud.adapter.deleteNote(itemRefOrPath);
+    }
     const res = await cloud.adapter.cloudDel(`/api/cloud/notes/${encodeURIComponent(id)}`);
     cloud.adapter.evictNoteRef?.(id);
     return res;
@@ -126,6 +132,9 @@ export const moveItemRequest = async (sourceRefOrPath, targetPath) => {
   const cloud = cloudRuntimeFor('notes.move');
   const id = cloud.adapter.resolveNoteId(sourceRefOrPath);
   if (id) {
+    if (typeof cloud.adapter.moveNote === 'function') {
+      return cloud.adapter.moveNote(sourceRefOrPath, targetPath);
+    }
     const oldPath = pathOf(sourceRefOrPath);
     const res = await cloud.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(id)}/move`, { target: targetPath });
     const nextPath = res?.note?.path ? `notes/${res.note.path}` : oldPath;

@@ -1324,3 +1324,40 @@ test('на телефоне только что созданная заметк�
     restoreMedia();
   }
 });
+
+test('Cloud: monos:offline-note-updated advances diskVersion so the next save avoids a false 409', async () => {
+  installCloudRuntime();
+  const puts = [];
+  installFetchMap({
+    [`GET /api/cloud/notes/${CLOUD_UUID}`]: () => jsonResponse({ note: cloudNote({ id: CLOUD_UUID, path: 'Work/Alpha.md', name: 'Alpha', content: 'Alpha body', version: 'v1' }) }),
+    [`PUT /api/cloud/notes/${CLOUD_UUID}`]: (init) => {
+      const parsed = JSON.parse(init?.body || '{}');
+      puts.push(parsed);
+      if (parsed.baseVersion !== 'v2') {
+        return jsonResponse({ code: 'note_changed', currentVersion: 'v2' }, false, 409);
+      }
+      return jsonResponse({ note: cloudNote({ id: CLOUD_UUID, path: 'Work/Alpha.md', name: 'Alpha', content: parsed.content, version: 'v3' }) });
+    },
+  });
+
+  render(Editor, { props: { currentFile: cloudCurrentFile({ id: CLOUD_UUID, portablePath: 'Work/Alpha.md', name: 'Alpha.md' }) } });
+  await waitFor(() => expect(screen.getByTestId('rich-editor-input').value).toBe('Alpha body'));
+
+  // Simulate background sync flushing v1 -> v2 while editor stayed open.
+  window.dispatchEvent(new CustomEvent('monos:offline-note-updated', {
+    detail: { noteId: CLOUD_UUID, version: 'v2', modified: '2026-12-20T01:00:00.000Z', syncedContent: 'Alpha body synced' },
+  }));
+  await tick();
+
+  window.dispatchEvent(new CustomEvent('monos:offline-note-path-changed', {
+    detail: { noteId: CLOUD_UUID, result: { path: 'notes/Archive/AlphaRenamed.md' } },
+  }));
+  await tick();
+
+  const editorInput = screen.getByTestId('rich-editor-input');
+  await fireEvent.input(editorInput, { target: { value: 'Alpha after sync' } });
+  await fireEvent.keyDown(editorInput, { key: 's', ctrlKey: true });
+  await waitFor(() => expect(puts.length).toBe(1));
+  expect(puts[0].baseVersion).toBe('v2');
+  expect(screen.queryByTestId('cloud-conflict-modal')).toBeNull();
+});

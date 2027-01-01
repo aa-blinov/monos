@@ -44,6 +44,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -174,6 +175,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        isForeground.set(false)
         super.onPause()
         CookieManager.getInstance().flush()
     }
@@ -509,9 +511,25 @@ class MainActivity : AppCompatActivity() {
                 loadMonosUrl(lastRequestedUrl)
             }
         }
+
+        @JavascriptInterface
+        fun scheduleBackgroundSync(pendingCount: Int) {
+            mainHandler.post {
+                val activeUrl = webView.url ?: return@post
+                val uri = Uri.parse(activeUrl)
+                if (!uri.host.equals(BuildConfig.MONOS_HOST, ignoreCase = true)) return@post
+                OfflineSyncWorker.schedule(applicationContext, pendingCount)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isForeground.set(true)
     }
 
     companion object {
+        val isForeground = AtomicBoolean(false)
         private const val OFFLINE_ASSET_URL = "file:///android_asset/offline.html"
         private const val SPLASH_TIMEOUT_MS = 2500L
     }
