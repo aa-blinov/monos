@@ -54,3 +54,10 @@ test('branch pushes run CI once and version tags are built and published only by
   assert.doesNotMatch(recovery, /push:/);
   assert.match(recovery, /workflow_dispatch:/);
 });
+
+test('the one release command ships every surface', () => {
+  const script = fs.readFileSync(new URL('./release.sh', import.meta.url), 'utf8');
+  for (const step of ['git push origin master', 'pages.yml', 'ci.yml', 'house-style.yml', 'desktop-build.yml', 'release-android.sh --publish', 'version.json']) {
+    assert.ok(script.includes(step), `release.sh lost the step ${step}`);
+  }
+});

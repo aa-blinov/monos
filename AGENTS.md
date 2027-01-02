@@ -91,7 +91,7 @@ webui/
 shared/               # Общие правила имён, Markdown и рендера
 clipper/              # Web Clipper (Manifest V3) для Monos Cloud
 site/                 # Лендинг (GitHub Pages) и 8 свежих скриншотов в site/media/
-scripts/              # cloud-dev.mjs, generate-app-icons.mjs, capture-site-screenshots.mjs
+scripts/              # cloud-dev.mjs, release.sh, release-android.sh, generate-app-icons.mjs, capture-site-screenshots.mjs
 docs/                 # Документация и docs-freshness.test.js
 ```
 
@@ -105,6 +105,12 @@ docs/                 # Документация и docs-freshness.test.js
 
 1. Pre-commit хуки в репозитории: mdformat, ruff, pre-commit-hooks
 2. Перед коммитом обязательно проверять `ci` и `House style` (`housecheck.py` по тому же пину, что в workflow)
+3. **Релиз выкатывает всё сразу**: сервер, сайт, приложения для macOS, Windows и Linux и подписанный APK, одной датой и
+   одной командой `scripts/release.sh`. Релиза «только сайт» или «только Android» не бывает: человек с телефоном и
+   человек за компьютером видят одну версию. Скрипт сам ставит дату в `CHANGELOG.md`, `package.json` и lock-файл, ждёт
+   `ci`, `house style` и сборки, а в конце проверяет, что файлы лежат в релизах и прод отвечает новой версией. Упал
+   посередине, запусти ещё раз: сделанное он пропустит
+4. Запись в `## Unreleased` появляется вместе с правкой, а не перед релизом: без неё релиз не соберётся
 
 ## Интерфейс
 
