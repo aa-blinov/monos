@@ -237,6 +237,24 @@ test('locked notes, attachments, print safety, versioned ZIP transfer, and two-u
   assert.ok(printed.body.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.equal(printed.body.includes('<script>alert(1)</script>'), false);
 
+  // The look of the app reaches the sheet, and nothing else an address may carry does
+  const look = (value) => f.req('GET', `/print/note?id=${secret.id}&appearance=${encodeURIComponent(JSON.stringify(value))}`, { headers: a.headers });
+  const styled = await look({ locale: 'ru', font: 'Source Serif 4', lineHeight: 1.8, colors: { '--blue': '#3b6a99', '--text-primary': '#222b38' } });
+  assert.match(styled.body, /<html lang="ru">/);
+  assert.match(styled.body, /--pub-accent: #3b6a99/);
+  assert.match(styled.body, /font-family: 'Source Serif 4', Georgia/);
+  assert.match(styled.body, /\/fonts\/source-serif-4-cyrillic\.woff2/);
+  assert.match(styled.body, /line-height: 1\.8/);
+  assert.ok(styled.body.lastIndexOf('--pub-tip-bg: #eef4ec') > styled.body.lastIndexOf('--pub-tip-bg: #232d22'), 'a dark system keeps the sheet light');
+  const hostile = await look({ locale: '"><script>', font: '</style><script>', lineHeight: '9;}x{', colors: { '--blue': 'red;}</style><script>x', '--evil': '#000000' } });
+  assert.equal(hostile.status, 200);
+  assert.doesNotMatch(hostile.body, /<script>|--evil|9;\}/);
+  assert.match(hostile.body, /<html lang="en">/);
+  const fromDarkApp = await look({ mode: 'dark', colors: { '--text-primary': '#ebe4d6' } });
+  assert.doesNotMatch(fromDarkApp.body, /#ebe4d6/, 'pale text would vanish on white paper');
+  const broken = await f.req('GET', `/print/note?id=${secret.id}&appearance=%7Bnot-json`, { headers: a.headers });
+  assert.equal(broken.status, 200);
+
   // Attachment upload, raw download headers, rename, trash, restore, two-user 404
   const uploaded = await f.req('POST', `/attachments?noteId=${secret.id}&name=clip.mp4`, {
     headers: a.headers,

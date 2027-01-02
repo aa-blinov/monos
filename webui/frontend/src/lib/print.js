@@ -1,48 +1,26 @@
 /**
- * Print / PDF export.
- *
- * The HTML endpoints work anywhere (they are plain GETs and are useful for a
- * browser Print). Saving a PDF needs the desktop app, because Electron's
- * printToPDF is the renderer; the backend says so explicitly rather than
- * failing obscurely, and that message is surfaced to the user.
+ * Print / PDF export. The server draws the sheet; this module opens it and tells it how the note looks here.
  */
 
 import { themes, normalizeThemeName } from './themes.js';
 import { lineHeightOptions } from './fonts.js';
 import { cloudRuntimeFor } from './vault/runtime.js';
 
-const PRINT_COLOR_KEYS = [
-  '--bg-primary', '--bg-secondary', '--bg-tertiary',
-  '--text-primary', '--text-secondary', '--text-tertiary', '--text-muted',
-  '--border-subtle', '--blue', '--red',
-  '--code-comment', '--code-keyword', '--code-string', '--code-number',
-  '--code-function', '--code-type', '--code-tag', '--code-punctuation',
-];
+const PRINT_COLOR_KEYS = ['--bg-secondary', '--text-primary', '--text-secondary', '--border-subtle', '--blue'];
 
-/** The print sheet receives the same tokens the interface is drawing with. */
-export function capturePrintAppearance(overrides = {}) {
+/**
+ * How the note looks here, for the printed sheet: the palette, the note's font and line height, the language. The
+ * colours are always the light ones of the palette, because paper is white whatever the mode on the screen.
+ */
+export function capturePrintAppearance({ theme, font, lineHeight, locale } = {}) {
   if (typeof document === 'undefined') return null;
   const root = document.documentElement;
-  const style = getComputedStyle(root);
-  const theme = normalizeThemeName(overrides.theme || root.dataset.theme);
-  const mode = overrides.mode || root.dataset.mode || 'light';
-  const palette = themes[theme]?.[mode] || themes.washi.light;
-  const explicitPalette = Boolean(overrides.theme || overrides.mode);
-  const colors = {};
-  for (const key of PRINT_COLOR_KEYS) {
-    colors[key] = explicitPalette ? palette[key] : (style.getPropertyValue(key).trim() || palette[key]);
-  }
-  const lineHeight = overrides.lineHeight
-    ? lineHeightOptions.find((item) => item.value === overrides.lineHeight)?.value_css
-    : root.style.getPropertyValue('--line-height').trim();
+  const palette = themes[normalizeThemeName(theme || root.dataset.theme)]?.light || themes.washi.light;
   return {
-    mode,
-    // The interface language at capture time (App keeps documentElement.lang in step with it): the printed
-    // sheet declares the same language instead of always claiming English.
-    locale: overrides.locale === 'ru' ? 'ru' : overrides.locale === 'en' ? 'en' : root.lang === 'ru' ? 'ru' : 'en',
-    colors,
-    radius: Number.parseFloat(style.getPropertyValue('--radius')) || 6,
-    lineHeight: Number.parseFloat(lineHeight) || 1.625,
+    locale: (locale || root.lang) === 'ru' ? 'ru' : 'en',
+    colors: Object.fromEntries(PRINT_COLOR_KEYS.map((key) => [key, palette[key]])),
+    font: font || '',
+    lineHeight: Number.parseFloat(lineHeightOptions.find((item) => item.value === lineHeight)?.value_css) || 1.625,
   };
 }
 
@@ -51,7 +29,7 @@ function appearanceQuery(appearance, hasQuery) {
 }
 
 /** Open the rendered document in the browser's own print dialog. */
-export function openPrintView({ scope = 'note', path = '', id = '', autoPrint = false } = {}) {
+export function openPrintView({ scope = 'note', path = '', id = '', autoPrint = false, appearance = capturePrintAppearance() } = {}) {
   const runtime = cloudRuntimeFor('export');
   const resolvedId = id || (scope === 'note' ? runtime.adapter.resolveNoteId(path) : null);
   const hasQuery = scope === 'note' || Boolean(path);
@@ -59,7 +37,7 @@ export function openPrintView({ scope = 'note', path = '', id = '', autoPrint = 
   const query = scope === 'note'
     ? `/api/cloud/print/note?${resolvedId ? `id=${encodeURIComponent(resolvedId)}` : `path=${encodeURIComponent(path)}`}${printFlag}`
     : `/api/cloud/print/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`;
-  const opened = window.open(`${query}${appearanceQuery(capturePrintAppearance(), hasQuery)}`, '_blank');
+  const opened = window.open(`${query}${appearanceQuery(appearance, hasQuery)}`, '_blank');
   if (opened) opened.opener = null;
-  return Boolean(opened) || 'monosMenu' in window;
+  return Boolean(opened);
 }

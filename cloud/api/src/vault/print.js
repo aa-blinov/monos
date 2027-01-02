@@ -368,13 +368,74 @@ const PUB_FONT_RANGES = [
   ['cyrillic', 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116'],
   ['cyrillic-ext', 'U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F'],
 ];
-const PUB_FONT_FACES = [
+const fontFaces = (fonts) => fonts.flatMap(([family, slug]) => PUB_FONT_RANGES.map(([subset, range]) => (
+  `  @font-face { font-family: '${family}'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('/fonts/${slug}-${subset}.woff2') format('woff2'); unicode-range: ${range}; }`
+))).join('\n');
+const PUB_FONT_FACES = fontFaces([
   ['Manrope', 'manrope'],
   ['Golos Text', 'golos-text'],
   ['JetBrains Mono', 'jetbrains-mono'],
-].flatMap(([family, slug]) => PUB_FONT_RANGES.map(([subset, range]) => (
-  `  @font-face { font-family: '${family}'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('/fonts/${slug}-${subset}.woff2') format('woff2'); unicode-range: ${range}; }`
-))).join('\n');
+]);
+
+// The fonts a note can be written in (lib/fonts.js of the frontend); `slug` is set for the ones the public pages do
+// not load already.
+const NOTE_FONTS = {
+  'Golos Text': { stack: "'Golos Text', system-ui, sans-serif" },
+  Manrope: { stack: "'Manrope', system-ui, sans-serif" },
+  'Source Serif 4': { stack: "'Source Serif 4', Georgia, 'Times New Roman', serif", slug: 'source-serif-4' },
+  'IBM Plex Sans': { stack: "'IBM Plex Sans', system-ui, sans-serif", slug: 'ibm-plex-sans' },
+  'JetBrains Mono': { stack: "'JetBrains Mono', ui-monospace, Menlo, monospace" },
+  System: { stack: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+};
+const APPEARANCE_COLORS = {
+  '--bg-secondary': ['--pub-surface', '--pub-code'],
+  '--border-subtle': ['--pub-border'],
+  '--text-primary': ['--pub-text', '--pub-text-strong'],
+  '--text-secondary': ['--pub-muted'],
+  '--blue': ['--pub-accent'],
+};
+
+/**
+ * The look of the printed sheet, from the `appearance` query of the app: the palette, the note's font and its line
+ * height. It arrives in an address, so nothing of it is copied into the CSS as it came: a colour is six hex digits, a
+ * font is a known name, a number is a number within bounds, and whatever does not fit is left at the sheet's default.
+ * The background stays white: it is paper.
+ *
+ * @param {unknown} raw the JSON text
+ * @returns {{ lang?: string, extraCss?: string }} options for `wrapDocument`
+ */
+export function printAppearanceOptions(raw) {
+  let value;
+  try {
+    value = JSON.parse(String(raw || ''));
+  } catch {
+    return {};
+  }
+  if (!value || typeof value !== 'object') return {};
+  const vars = [LIGHT_THEME_VARS.trimEnd().replace(/;$/, ''), '--pub-bg: #ffffff'];
+  // An older app sends the colours of the dark mode it shows: pale text would vanish on white paper.
+  const colors = value.mode !== 'dark' && value.colors && typeof value.colors === 'object' ? value.colors : {};
+  for (const [name, targets] of Object.entries(APPEARANCE_COLORS)) {
+    if (!/^#[0-9a-f]{6}$/i.test(String(colors[name] || ''))) continue;
+    for (const target of targets) vars.push(`${target}: ${colors[name]}`);
+  }
+  const font = Object.hasOwn(NOTE_FONTS, String(value.font)) ? NOTE_FONTS[value.font] : null;
+  const lineHeight = Number(value.lineHeight);
+  const body = [];
+  if (font) body.push(`font-family: ${font.stack}`);
+  if (lineHeight >= 1 && lineHeight <= 2.5) body.push(`line-height: ${lineHeight}`);
+  return {
+    ...(value.locale === 'ru' || value.locale === 'en' ? { lang: value.locale } : {}),
+    extraCss: [
+      font?.slug ? fontFaces([[value.font, font.slug]]) : '',
+      // Last in the sheet and with the specificity of the rules above, so it holds on the screen, in a dark system and
+      // on paper alike: the tab shows what the printer will give.
+      `  :root { ${vars.join('; ')}; }`,
+      `  body { background: #ffffff; color: var(--pub-text); ${body.join('; ')} }`,
+      `  li.task input[type="checkbox"]:checked { background-image: ${CHECK_ICON_LIGHT}; }`,
+    ].filter(Boolean).join('\n'),
+  };
+}
 
 const LIGHT_THEME_VARS = `color-scheme: light;
     --pub-bg: #fbf8f1;

@@ -33,13 +33,14 @@ export function registerTransferRoutes(router, { service, session, verified, ori
       noteId: typeof req.query.id === 'string' ? req.query.id : undefined,
       notePath: typeof req.query.path === 'string' ? req.query.path : undefined,
       sessionKey: sessionKeyOf(req),
+      appearance: req.query.appearance,
       autoPrint: req.query.autoprint === '1' || req.query.autoprint === 'true',
     });
     sendPrintHtml(res, html);
   }));
 
   router.get('/print/tree', session, verified, asyncRoute(async (req, res) => {
-    sendPrintHtml(res, await service.printTree({ userId: req.auth.user.id, folderPath: typeof req.query.path === 'string' ? req.query.path : '', sessionKey: sessionKeyOf(req) }));
+    sendPrintHtml(res, await service.printTree({ userId: req.auth.user.id, folderPath: typeof req.query.path === 'string' ? req.query.path : '', sessionKey: sessionKeyOf(req), appearance: req.query.appearance }));
   }));
 
   router.post('/print/bundle', session, verified, origin, validateBody(printBundleBody), asyncRoute(async (req, res) => {

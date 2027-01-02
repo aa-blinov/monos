@@ -218,8 +218,10 @@ Public pages (`/s/*`, `/p/*`) use the same renderer.
 | `POST /api/cloud/print/bundle` | one note with its attachments as a ZIP, or the chosen notes as one printable HTML page |
 
 The browser's print dialog turns the page into a PDF. The desktop app loads the same page in a hidden window and opens the
-system dialog. The print sheet does not follow the interface
-colours: the client still sends `appearance`, and the server does not read it.
+system dialog. The app sends `appearance` with the request: the light
+colours of the palette, the note's font, the line height and the language. `printAppearanceOptions` (`vault/print.js`)
+takes only six-digit hex colours, known fonts and a number within bounds, since the value arrives in an address. Paper
+stays white in every mode. Without `appearance` the sheet has its own look, as in an HTML export.
 
 ## Web clipper
 

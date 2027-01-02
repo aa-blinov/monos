@@ -5,7 +5,7 @@ import { parseFrontmatter } from '../../../../../webui/frontend/src/lib/frontmat
 import { displayPathOf, stripNotesPrefix, validateAttachmentName, validateAttachmentPath, validatePortableFolderPath, validatePortableNotePath } from '../path.js';
 import { extractAttachmentRefs, relinkContentForRenames } from '../links.js';
 import { isLockedNote } from '../lock.js';
-import { renderPrintableNote, renderPrintableTree } from '../print.js';
+import { printAppearanceOptions, renderPrintableNote, renderPrintableTree } from '../print.js';
 import { buildZipBuffer, TRANSFER_MANIFEST_FILE } from '../archive.js';
 import { detectAndParseImportArchive } from '../importers.js';
 import { buildThumbCacheKey, clampThumbWidth, getAttachmentThumbnail, purgeOldThumbnails } from '../thumbnails.js';
@@ -371,10 +371,10 @@ export function createAttachmentsTransferService(ctx) {
       return { restored: restored.length };
     },
 
-    async printNote({ userId, noteId, notePath, sessionKey = '', autoPrint = false }) {
+    async printNote({ userId, noteId, notePath, sessionKey = '', autoPrint = false, appearance = '' }) {
       const { vaultId, record, r } = await findReadableNoteForExport({ userId, noteId, notePath, sessionKey });
       const resolveImage = await createInlineImageResolver(vaultId, [{ path: record.path, content: r.content }]);
-      return renderPrintableNote({ path: record.path, content: r.content }, { autoPrint, resolveImage });
+      return renderPrintableNote({ path: record.path, content: r.content }, { ...printAppearanceOptions(appearance), autoPrint, resolveImage });
     },
 
     async buildNoteExportBundleZip({ userId, noteId, notePath, fileName = '', content = null, sessionKey = '' }) {
@@ -400,7 +400,7 @@ export function createAttachmentsTransferService(ctx) {
       return { zipName: `${baseName.replace(/\.[^.]+$/, '') || 'note'}.zip`, buffer: buildZipBuffer(entries) };
     },
 
-    async printTree({ userId, folderPath = '', ids = null, sessionKey = '' }) {
+    async printTree({ userId, folderPath = '', ids = null, sessionKey = '', appearance = '' }) {
       const vaultId = await ensureVaultId(userId);
       const all = await loadAllReadableNotes(vaultId, sessionKey);
       const cleanFolder = stripNotesPrefix(folderPath);
@@ -410,7 +410,7 @@ export function createAttachmentsTransferService(ctx) {
         .filter((n) => (idSet ? idSet.has(n.id) : (!cleanFolder || n.path.startsWith(`${cleanFolder}/`))))
         .sort((a, b) => a.path.localeCompare(b.path));
       const resolveImage = await createInlineImageResolver(vaultId, selected);
-      return renderPrintableTree(selected, cleanFolder || 'Monos Cloud', { resolveImage });
+      return renderPrintableTree(selected, cleanFolder || 'Monos Cloud', { ...printAppearanceOptions(appearance), resolveImage });
     },
 
     async importArchive({ userId, buffer, filename = '' }) {

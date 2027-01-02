@@ -10,68 +10,28 @@ const installCloudWithExport = () => configureVaultRuntime(createCloudRuntime({
 test.beforeEach(() => installCloudWithExport());
 test.afterEach(() => configureVaultRuntime(null));
 
-test('capturePrintAppearance берёт цветовые токены, радиус и интерлиньяж из документа', async () => {
+test('capturePrintAppearance: светлые цвета палитры даже в тёмном режиме, шрифт, интерлиньяж и язык', async () => {
   const { capturePrintAppearance } = await import('./print.js');
+  const { themes } = await import('./themes.js');
   const originalDocument = globalThis.document;
-  const originalGetComputedStyle = globalThis.getComputedStyle;
-  globalThis.document = {
-    documentElement: {
-      lang: 'ru',
-      dataset: { theme: 'fjord', mode: 'dark' },
-      style: { getPropertyValue: (key) => key === '--line-height' ? '1.8' : '' },
-    },
-  };
-  globalThis.getComputedStyle = () => ({
-    getPropertyValue: (key) => ({
-      '--bg-primary': '#2e3440',
-      '--bg-secondary': '#3b4252',
-      '--radius': '8px',
-    }[key] || ''),
-  });
+  globalThis.document = { documentElement: { lang: 'ru', dataset: { theme: 'fjord', mode: 'dark' } } };
   try {
-    const appearance = capturePrintAppearance({ lineHeight: 'spaced' });
-    assert.equal(appearance.mode, 'dark');
-    assert.equal(appearance.colors['--bg-primary'], '#2e3440');
-    assert.equal(appearance.colors['--bg-secondary'], '#3b4252');
-    const { themes } = await import('./themes.js');
-    assert.equal(appearance.colors['--code-keyword'], themes.fjord.dark['--code-keyword']);
-    assert.equal(appearance.radius, 8);
+    const appearance = capturePrintAppearance({ font: 'Source Serif 4', lineHeight: 'spaced' });
+    assert.equal(appearance.colors['--text-primary'], themes.fjord.light['--text-primary']);
+    assert.equal(appearance.colors['--blue'], themes.fjord.light['--blue']);
+    assert.ok(Object.values(appearance.colors).every((color) => /^#[0-9a-f]{6}$/i.test(color)), 'the server takes six hex digits only');
+    assert.equal(appearance.font, 'Source Serif 4');
     assert.equal(appearance.lineHeight, 1.8);
     assert.equal(appearance.locale, 'ru');
+    assert.equal(capturePrintAppearance({ theme: 'nord' }).colors['--blue'], themes.fjord.light['--blue'], 'an old palette name still works');
   } finally {
     globalThis.document = originalDocument;
-    globalThis.getComputedStyle = originalGetComputedStyle;
-  }
-});
-
-test('явная тема не читает CSS текущего светлого документа', async () => {
-  const { capturePrintAppearance } = await import('./print.js');
-  const originalDocument = globalThis.document;
-  const originalGetComputedStyle = globalThis.getComputedStyle;
-  globalThis.document = {
-    documentElement: {
-      dataset: { theme: 'washi', mode: 'light' },
-      style: { getPropertyValue: () => '' },
-    },
-  };
-  globalThis.getComputedStyle = () => ({
-    getPropertyValue: (key) => key === '--bg-primary' ? '#fbf1c7' : '',
-  });
-  try {
-    const { themes } = await import('./themes.js');
-    const appearance = capturePrintAppearance({ theme: 'nord', mode: 'dark', lineHeight: 'normal' });
-    assert.equal(appearance.colors['--bg-primary'], themes.fjord.dark['--bg-primary']);
-    assert.equal(appearance.colors['--code-keyword'], themes.fjord.dark['--code-keyword']);
-  } finally {
-    globalThis.document = originalDocument;
-    globalThis.getComputedStyle = originalGetComputedStyle;
   }
 });
 
 test('openPrintView открывает Cloud print URL с appearance для заметки и дерева', async () => {
   const { openPrintView } = await import('./print.js');
   const originalDocument = globalThis.document;
-  const originalGetComputedStyle = globalThis.getComputedStyle;
   const originalWindow = globalThis.window;
   globalThis.document = {
     documentElement: {
@@ -79,9 +39,6 @@ test('openPrintView открывает Cloud print URL с appearance для за
       style: { getPropertyValue: () => '' },
     },
   };
-  globalThis.getComputedStyle = () => ({
-    getPropertyValue: (key) => ({ '--bg-primary': '#282828', '--radius': '6px' }[key] || ''),
-  });
   const opened = [];
   globalThis.window = { open: (url) => { opened.push(url); return {}; } };
   try {
@@ -91,7 +48,7 @@ test('openPrintView открывает Cloud print URL с appearance для за
     const noteUrl = new URL(opened[0], 'http://localhost');
     assert.equal(noteUrl.pathname, '/api/cloud/print/note');
     assert.equal(noteUrl.searchParams.get('id'), '123e4567-e89b-42d3-a456-426614174000');
-    assert.equal(JSON.parse(noteUrl.searchParams.get('appearance')).mode, 'dark');
+    assert.equal(JSON.parse(noteUrl.searchParams.get('appearance')).lineHeight, 1.625);
     const folderUrl = new URL(opened[1], 'http://localhost');
     assert.equal(folderUrl.pathname, '/api/cloud/print/tree');
     assert.equal(folderUrl.searchParams.get('path'), 'base/Topic');
@@ -100,7 +57,6 @@ test('openPrintView открывает Cloud print URL с appearance для за
     assert.equal(treeUrl.searchParams.has('path'), false);
   } finally {
     globalThis.document = originalDocument;
-    globalThis.getComputedStyle = originalGetComputedStyle;
     globalThis.window = originalWindow;
   }
 });

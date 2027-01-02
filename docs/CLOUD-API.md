@@ -150,8 +150,8 @@ All routes are mounted under `/api/cloud`. Bodies are JSON; every listed POST re
 | POST | `/oauth/token` | public + CORS (`authorization_code` / `refresh_token`) | `200 { access_token, token_type, expires_in, refresh_token, scope }` |
 | POST | `/oauth/revoke` | public + CORS (RFC 7009) | `200 {}` |
 | POST | `/mcp` | `Authorization: Bearer mco_at_…` (OAuth 2.1) or `mcp_…` (PAT); rejects `Origin` (`403 origin`); no cookie | Streamable HTTP JSON / SSE (`200` / `202`) with `WWW-Authenticate` `resource_metadata` on `401` |
-| GET | `/api/cloud/print/note` | query `id` or `path` (HTML-escaped) | `200 text/html` |
-| GET | `/api/cloud/print/tree` | query `path` (HTML-escaped) | `200 text/html` |
+| GET | `/api/cloud/print/note` | query `id` or `path`, optional `autoprint` and `appearance` (HTML-escaped) | `200 text/html` |
+| GET | `/api/cloud/print/tree` | query `path`, optional `appearance` (HTML-escaped) | `200 text/html` |
 | POST | `/api/cloud/print/bundle` | `{ ids, path }` + Origin (HTML-escaped) | `200 text/html` |
 | GET | `/api/cloud/backup/export` | session + verified; optional `folder` | `200 application/zip` (includes `monos-transfer.json`) |
 | POST | `/api/cloud/backup/import/preview` | ZIP (`monos-transfer.json` or Markdown ZIP), Joplin `.jex`, or Evernote `.enex` + Origin | `200 { format, formatVersion, direction, notesCount, attachmentsCount, relinkedCount, unresolved, collisions, skipped, totalBytes }` |
