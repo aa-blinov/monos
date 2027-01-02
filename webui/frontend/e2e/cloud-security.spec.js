@@ -70,11 +70,14 @@ test('expired session keeps the unsent edit', async ({ page, context }) => {
   await ed.click(); await page.keyboard.press('Control+End'); await page.keyboard.type(' офлайн правка');
   const queue = () => page.evaluate(() => new Promise((res) => { const r = indexedDB.open('monos-cloud-offline', 1); r.onsuccess = () => { const q = r.result.transaction('queue').objectStore('queue').getAll(); q.onsuccess = () => { r.result.close(); res(q.result.map((x) => [x.op, x.content])); }; }; }));
   await expect.poll(async () => (await queue()).length).toBe(1);
+  // An expired session reloads the document a moment after the form shows up. The mark dies with the old document, so
+  // nothing below can land on that reload.
+  await page.evaluate(() => { window.beforeExpiry = true; });
   await context.clearCookies();
   await context.setOffline(false);
+  await page.waitForFunction(() => !window.beforeExpiry, null, { timeout: 30000 });
   await expect(page.locator('input[type="password"]').first()).toBeVisible({ timeout: 30000 });
-  // An expired session reloads the document right after the form shows up, and a read can land on that reload.
-  await expect(async () => expect(await queue()).toHaveLength(1)).toPass({ timeout: 10000 });
+  expect(await queue()).toHaveLength(1);
   await signIn();
   await expect.poll(async () => (await (await page.request.get(`/api/cloud/notes/${n.id}`)).json()).note.content, { timeout: 30000 }).toContain('офлайн правка');
   // The queue drops the edit only after the server has answered, so the server can show it a moment earlier.
