@@ -488,6 +488,7 @@ test('attachment dedup, multipart streaming upload, /thumb 304 ETag, and ref-saf
   // Deleting + expiring the first copy MUST preserve the shared blob for the second copy.
   const del1 = await f.req('POST', '/attachments/delete', { headers: a.headers, body: { paths: [up1.body.path] } });
   assert.equal(del1.status, 200);
+  assert.deepEqual([del1.body.deleted, del1.body.trashed, del1.body.bytes], [1, [up1.body.path], pngBytes.length]);
   const purged = f.vaultRepo.purgeExpiredAttachmentTrash({ cutoffMs: NOW + 1000 });
   assert.equal(purged.length, 1);
   const stillThere = f.vaultRepo.findAttachmentByPath({ vaultId: vault.id, path: 'Media/_attachments/second.png' });

@@ -365,3 +365,10 @@ test('request retries GET only on 502/503/504 when retries is set', async () => 
   await assert.rejects(request('/api/notes', { retries: 2 }), (err) => err.status === 0);
   assert.equal(attempts, 1, 'network error status 0 must not retry');
 });
+
+test('a refusal speaks the words of the server, an answer that is not ours its status', async () => {
+  globalThis.fetch = async () => jsonResponse(400, { detail: 'The tag is empty', code: 'bad_tag' });
+  await assert.rejects(request('/api/x'), { message: 'The tag is empty', status: 400 });
+  globalThis.fetch = async () => jsonResponse(500, { detail: [{ msg: 'x' }] });
+  await assert.rejects(request('/api/x'), { message: 'HTTP 500' });
+});

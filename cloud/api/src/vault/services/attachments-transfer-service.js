@@ -348,7 +348,13 @@ export function createAttachmentsTransferService(ctx) {
       const batchId = generateId();
       const moved = await repo.trashAttachments({ vaultId, paths: cleanPaths, batchId, now: readNow() });
       if (moved.length > 0) publishChange(userId, { kind: 'attachments_changed' });
-      return { batchId, deleted: moved.length };
+      return {
+        batchId,
+        deleted: moved.length,
+        // Which ones went: a file that was gone already is not in the list, and the page says so.
+        trashed: moved.map((item) => displayPathOf(item.path)),
+        bytes: moved.reduce((sum, item) => sum + Number(item.size || 0), 0),
+      };
     },
 
     async listAttachmentTrash({ userId }) {

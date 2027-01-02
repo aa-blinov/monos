@@ -1,7 +1,7 @@
 /**
  * The mode a note opens in.
  *
- * A note here is a file in git, so the person who reads the bytes before a commit wants every note to open as
+ * A note here is a Markdown file, and a person who works with the markup itself wants every note to open as
  * source, not to switch the view again for each one. The mode is a setting, not a screen state: the switch in the
  * note header writes it, the next note reads it, and Settings → Appearance shows it beside the other reading
  * settings. A note holding raw HTML still opens as source whatever is chosen — the visual editor would save its tags

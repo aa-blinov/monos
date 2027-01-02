@@ -91,3 +91,25 @@ test('Cloud: сохранённые поиски отправляются мас
   assert.equal(Array.isArray(writes[0]), true);
   assert.deepEqual(writes[0], [created]);
 });
+
+test('запрос, сохранённый до прихода списка, не затирает сохранённое раньше', async () => {
+  const before = { id: 's1', name: 'Старый', query: 'tag:old' };
+  saved = [before];
+  const loading = loadSavedSearches();
+  const created = await addSavedSearch('Новый', 'tag:new');
+  await loading;
+  assert.deepEqual(saved, [before, created]);
+});
+
+test('список не загрузился: правка читает его заново, а без него ничего не пишет', async () => {
+  const before = { id: 's1', name: 'Старый', query: 'tag:old' };
+  saved = [before];
+  const serve = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => (options.method === 'PUT' ? serve(url, options) : new Response('{"detail":"down"}', { status: 400 }));
+  await loadSavedSearches();
+  await assert.rejects(addSavedSearch('Новый', 'tag:new'), /down/);
+  assert.deepEqual(writes, []);
+  globalThis.fetch = serve;
+  const created = await addSavedSearch('Новый', 'tag:new');
+  assert.deepEqual(saved, [before, created]);
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { translations, defaultLocale, isSupportedLocale, localeOptions } from './strings.js';
+import fs, { readFileSync } from 'node:fs';
+import { translations, defaultLocale, isSupportedLocale, localeOptions, uiText } from './strings.js';
 
 test('translations содержит en и ru', () => {
   assert.ok(translations.en);
@@ -239,4 +239,28 @@ function flattenValues(obj, prefix = '') {
 test('enText и ruText не содержат пустых строк', () => {
   assert.deepEqual(flattenValues(translations.en).filter((k) => k.value === '').map((k) => k.path), []);
   assert.deepEqual(flattenValues(translations.ru).filter((k) => k.value === '').map((k) => k.path), []);
+});
+
+// A label that does not exist is drawn as nothing: an input lost its placeholder that way, and no check said so.
+test('every string a component asks for exists', () => {
+  const src = new URL('../', import.meta.url);
+  const at = (path) => path.split('.').filter(Boolean).reduce((node, key) => node?.[key], uiText);
+  const missing = [];
+  for (const file of fs.readdirSync(src, { recursive: true }).filter((name) => name.endsWith('.svelte'))) {
+    const code = fs.readFileSync(new URL(file, src), 'utf8');
+    const check = (path, name) => {
+      const value = at(path.replace(/\.(?:length|map|replace|toLowerCase|toUpperCase|slice|split)$/, ''));
+      if (value === undefined) missing.push(`${file}: ${name || path.slice(1)}`);
+    };
+    for (const [, path] of code.matchAll(/\$localizedText((?:\.\w+)+)/g)) check(path);
+    // `$: labels = $localizedText.a.b` and `$: labels = { ...$localizedText.a.b, own: … }`
+    for (const [, name, own, path, rest] of code.matchAll(/\$: (\w+) = (\{\s*\.\.\.)?\$localizedText((?:\.\w+)+)([^;]*);/g)) {
+      const ownKeys = own ? [...rest.matchAll(/^\s*(\w+):/gm)].map((match) => match[1]) : [];
+      if (!own && rest.trim()) continue;
+      for (const [, key] of code.matchAll(new RegExp(`(?<![\\w.$])${name}\\.(\\w+)`, 'g'))) {
+        if (!ownKeys.includes(key)) check(`${path}.${key}`, `${name}.${key}`);
+      }
+    }
+  }
+  assert.deepEqual([...new Set(missing)], []);
 });

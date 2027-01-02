@@ -4,7 +4,7 @@
  * Both are plain Markdown constructs that a CommonMark parser does not know
  * about, so the conversion in `markdown-extras.js` turns them into these nodes
  * on the way in, and the `markdown.serialize` specs below turn them back on the
- * way out. The round trip is what keeps a note readable in git: a formula stays
+ * way out. The round trip is what keeps a note readable anywhere: a formula stays
  * `$…$`, a diagram stays a ```mermaid fence.
  *
  * Rendering is done in NodeViews rather than in `renderHTML` for two reasons:
@@ -708,7 +708,7 @@ export const Callouts = Extension.create({
 // A PDF from the note's attachments, shown as a frame of its pages with a way to open it whole. In the app
 // that way is the system's own viewer: a page-in-a-window is what the app does not do. In a browser there is
 // no shell, so the same words are a link to the document itself. The node writes `![[name.pdf]]` back, so the
-// note reads the same in git as the embed it came from.
+// note reads the same anywhere as the embed it came from.
 export const PdfEmbed = Node.create({
   name: 'pdfEmbed',
   group: 'block',

@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { getVaultRuntime } from './vault/runtime.js';
 
 function requireTemplateRuntime() {
@@ -9,7 +9,7 @@ function requireTemplateRuntime() {
 
 let templateSettingsLoaded = false;
 let templateSettingsLoading = null;
-let suppressSave = false;
+let loadError = null;
 
 function uniqueId() {
   return `custom-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.floor(Math.random() * 10000)}`}`;
@@ -42,23 +42,28 @@ export const customNoteTemplates = writable([]);
 export const templateSettingsReady = writable(false);
 
 function snapshotStores() {
-  let customTemplates = [];
-  let hiddenIds = new Set();
-  customNoteTemplates.subscribe((value) => { customTemplates = value; })();
-  hiddenLibraryTemplateIds.subscribe((value) => { hiddenIds = value; })();
   return {
-    customTemplates: customTemplates.map(normalizeCustomTemplate),
-    hiddenLibraryTemplateIds: [...hiddenIds],
+    customTemplates: get(customNoteTemplates).map(normalizeCustomTemplate),
+    hiddenLibraryTemplateIds: [...get(hiddenLibraryTemplateIds)],
   };
 }
 
-async function saveTemplateSettings({ force = false } = {}) {
-  if ((!templateSettingsLoaded && !force) || suppressSave) return;
-  await requireTemplateRuntime().adapter.cloudPut('/api/cloud/templates', snapshotStores());
+// Both lists are written back whole, so a change waits for what it changes: one made before they arrived, or
+// after they failed to, would leave the vault with that one template. A change that was not stored is undone.
+async function change(update) {
+  if (!templateSettingsLoaded) await loadTemplateSettings();
+  if (!templateSettingsLoaded) throw loadError;
+  const custom = get(customNoteTemplates);
+  const hidden = get(hiddenLibraryTemplateIds);
+  update();
+  try {
+    await requireTemplateRuntime().adapter.cloudPut('/api/cloud/templates', snapshotStores());
+  } catch (error) {
+    customNoteTemplates.set(custom);
+    hiddenLibraryTemplateIds.set(hidden);
+    throw error;
+  }
 }
-
-hiddenLibraryTemplateIds.subscribe(() => { void saveTemplateSettings().catch(() => {}); });
-customNoteTemplates.subscribe(() => { void saveTemplateSettings().catch(() => {}); });
 
 export function seedTemplateSettings(remote) {
   if (!remote || typeof remote !== 'object') return;
@@ -66,10 +71,8 @@ export function seedTemplateSettings(remote) {
     .map(normalizeCustomTemplate)
     .filter((template) => template.title);
   const nextHidden = Array.isArray(remote?.hiddenLibraryTemplateIds) ? remote.hiddenLibraryTemplateIds : [];
-  suppressSave = true;
   customNoteTemplates.set(nextCustom);
   hiddenLibraryTemplateIds.set(new Set(nextHidden));
-  suppressSave = false;
   templateSettingsLoaded = true;
   templateSettingsReady.set(true);
 }
@@ -79,11 +82,10 @@ export async function loadTemplateSettings() {
   templateSettingsLoading = (async () => {
     try {
       seedTemplateSettings(await requireTemplateRuntime().adapter.cloudGet('/api/cloud/templates') ?? {});
-    } catch {
-      templateSettingsLoaded = true;
+    } catch (error) {
+      loadError = error;
       templateSettingsReady.set(true);
     } finally {
-      suppressSave = false;
       templateSettingsLoading = null;
     }
   })();
@@ -91,33 +93,25 @@ export async function loadTemplateSettings() {
 }
 
 export async function hideLibraryTemplate(templateId) {
-  hiddenLibraryTemplateIds.update((ids) => new Set([...ids, templateId]));
-  await saveTemplateSettings({ force: true });
+  await change(() => hiddenLibraryTemplateIds.update((ids) => new Set([...ids, templateId])));
 }
 
 export async function showLibraryTemplate(templateId) {
-  hiddenLibraryTemplateIds.update((ids) => {
-    const next = new Set(ids);
-    next.delete(templateId);
-    return next;
-  });
-  await saveTemplateSettings({ force: true });
+  await change(() => hiddenLibraryTemplateIds.update((ids) => new Set([...ids].filter((id) => id !== templateId))));
 }
 
 export async function saveCustomTemplate(template) {
   const normalized = normalizeCustomTemplate(template);
   if (!normalized.title) return null;
-  customNoteTemplates.update((templates) => {
+  await change(() => customNoteTemplates.update((templates) => {
     const exists = templates.some((item) => item.id === normalized.id);
     return exists
       ? templates.map((item) => item.id === normalized.id ? { ...normalized, createdAt: item.createdAt } : item)
       : [normalized, ...templates];
-  });
-  await saveTemplateSettings({ force: true });
+  }));
   return normalized;
 }
 
 export async function deleteCustomTemplate(templateId) {
-  customNoteTemplates.update((templates) => templates.filter((template) => template.id !== templateId));
-  await saveTemplateSettings({ force: true });
+  await change(() => customNoteTemplates.update((templates) => templates.filter((template) => template.id !== templateId)));
 }

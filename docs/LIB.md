@@ -91,8 +91,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `wiki-link-decorations.test.js` | Positions across marks, code and inline nodes; found, ambiguous and missing answers; folder and heading in a new note's name |
 | `card-excerpt.js` | `cardExcerpt(markdown)` — the words a note card shows: Markdown removed, a heading followed by a colon, list items by commas |
 | `card-excerpt.test.js` | Lists, headings, tables, code, callouts, links and long text |
-| `conflict-properties.js` | `frontmatterEnd`, `propertyEntries`, `mergeProperties`, `describeProperties` — a conflict inside the properties block: shown as named values, "both" merges by key |
-| `conflict-properties.test.js` | Block end with markers inside, readable values, tag union, two dates refused |
 | `strings-coverage.test.js` | Every `$localizedText` key a component asks for exists in every language: a missing one renders as "undefined" |
 | `notes-events.js` | `listenForNoteChanges` — files changed outside Monos (an agent) arrive over `/api/events`; the open note rereads, the board and tree refresh |
 | `notes-events.test.js` | Change events reach the app, malformed ones are ignored, no EventSource is harmless |
@@ -159,8 +157,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `editor-save-lifecycle.test.js` | Controller tests with fake save and tiny delays: autosave arm/fire-once/guards/cancel, saved-message fade and reset, flush ordering, conflict refusal, in-flight wait and deadline, failed save |
 | `editor-save-writer.js` | The note writer lifted out of `Editor.svelte`: saveContent's guard order (path, flush, dirty, saving, conflict), tab normalisation before the snapshot, snapshot adoption shared with the destroy-time final save (no messages/normalisation/rescheduling there), and the image-rename save (server-rewrote read-back vs local link replacement through the shared write tail); server write and clock arrive as hooks |
 | `editor-save-writer.test.js` | Writer tests with a fake write and fixed clock: guard order and refusals, happy-path ordering and adoption, tab normalisation into the snapshot, typing/note-switch during save not overwritten, failure/rethrow, destroy guards and silent write, image-rename guards/server-rewrote/local branches and failures |
-| `editor-load-lifecycle.js` | The note-opening gauntlet, the reload-after-pull watcher and the metadata save lifted out of `Editor.svelte`: request ids with staleness checks after every await, previous-note save gate, locked-conflict and 423 branches, conflict knowledge before text is shown, only the latest request clearing loading; reload guarded before and after the read (dirty/saving/note-switch/version), 404-while-open goes home; debounced frontmatter metadata save with 409-combine; fetches and state writes arrive as hooks |
-| `editor-load-lifecycle.test.js` | Fake-fetch lifecycle tests: start guards, happy-path adoption, previous-save gate, mid-load note switch, locked conflict, 423 vs generic failure, superseded request not clearing loading, raw-mode/conflict-state/fileInfo pure decisions, metadata debounce/guards/adoption/409 |
+| `editor-load-lifecycle.js` | The note-opening lifecycle, the reload after a change on another device and the metadata save lifted out of `Editor.svelte`: request ids with staleness checks after every await, previous-note save gate, one `readNote` snapshot, the locked and 423 branches, only the latest request clearing loading; reload guarded before and after the read (dirty/saving/note-switch/version), 404-while-open goes home; debounced frontmatter metadata save that hands a 409 to the conflict modal; fetches and state writes arrive as hooks |
+| `editor-load-lifecycle.test.js` | Fake-fetch lifecycle tests: start guards, snapshot adoption, previous-save gate, mid-load note switch, locked note, 423 vs generic failure, superseded request not clearing loading, raw mode for HTML, metadata debounce/guards/adoption/409 |
 | `property-panels.test.js` | Controller transitions: toggle open/close with focus-restore intent, switch committing the outgoing panel first, outside-press rules, silent reset on note change, subscribe/unsubscribe |
 | `rich-editor-suggestions.js` | Pure cores of the slash and wiki suggestion menus lifted out of `RichEditor.svelte`: slash query matching (substring + subsequence over id/shortcut/localized label), trigger recovery and query reading over the document, the `[[…` context parse, shared menu-placement maths, suggestion stepping, the latest-only suggestions fetch guard, slash-query advance decisions, wiki refresh predicate, picked-suggestion range, active-index clamp, the wiki-link bar's show-decision and position, and the slash/wiki open-close-step state controllers the component mirrors, plus the slash query-refresh sequencing (refreshSlashQuery: trigger recovery, caret-backtrack close, advance with hasMatches) |
 | `rich-editor-suggestions.test.js` | Slash matching incl. Cyrillic labels, trigger walk-back, wiki context validity window, menu placement (below/above/capped/clamped), index stepping wrap, stale-fetch discard and error-to-empty |
@@ -259,8 +257,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `frontmatter.js` | YAML frontmatter helpers: `splitFrontmatter`, `parseFrontmatter`, `upsertFrontmatter`, `setFrontmatterKey`, plus the due-date helpers `dueStatus` and `dueLabel` |
 | `due-input.js` | `parseDueInput(text)` accepts an ISO (`2026-12-24`) or dotted (`24.12.2026`) date and returns the stored `YYYY-MM-DD`, or refuses it; `formatDueInput(due, locale)` is the reverse for the field |
 | `due-input.test.js` | Dotted and ISO input, two-digit years, impossible dates, leap years, the display form per language |
-| `git-history.js` | Note history served by git: list the revisions of a note, read one with its diff, restore one (`noteHistoryRequest`, `noteRevisionRequest`, `restoreNoteRevisionRequest`) |
-| `git-history.test.js` | Request paths and methods, error text taken from the backend |
+| `note-history.js` | Note history served by the API: list the revisions of a note, read one with its diff, restore one (`noteHistoryRequest`, `noteRevisionRequest`, `restoreNoteRevisionRequest`) |
+| `note-history.test.js` | Request paths and methods, error text taken from the backend |
 | `markdown-extras.js` | Turns TipTap math and Mermaid nodes back into markdown (`convertMarkdownExtras`) and finds inline `$…$` formulas (`findInlineMath`) |
 | `markdown-extended.js` | markdown-it plugins for what CommonMark leaves as text: `==highlight==`, `H~2~O`, `x^2^` and footnotes (`[^1]`, `[^1]: text`); shared by the editor's parser and the block splitter in `note-source.js` |
 | `extended-markdown-nodes.js` | TipTap marks (highlight, subscript, superscript) and nodes (footnote reference and definition) with the serializers that write them back as `==x==`, `~x~`, `^x^`, `[^1]` and `[^1]: text` |
@@ -286,8 +284,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `print.test.js` | Request shapes, desktop-only error, print-view URLs |
 | `palette-keywords.js` | Words people search a command by when its label does not contain them — «граф» finds the map, «preferences» finds Settings |
 | `design-tokens.test.js` | Design-system guard: control, icon, spacing, radius and stroke scales |
-| `conflict-markers.js` | Detects and resolves git merge-conflict markers inside a note's raw Markdown |
-| `conflict-markers.test.js` | Region parsing, zdiff3 base section, resolution, setext false positive |
 
 ## Icons and visual
 

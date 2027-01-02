@@ -39,9 +39,9 @@
       return '';
     }
   })();
-  /** False while the note is in a sync conflict: there is no outline to show then. */
+  /** False while the conflict modal is open: there is no outline to show then. */
   export let outlineAvailable = true;
-  /** The note is in a sync conflict: renaming it would move a file git is still merging. */
+  /** The conflict modal is open: a rename would race the version the person is choosing. */
   export let titleLocked = false;
   export let onBack = () => {};
   /** The text below is scrolled: the title rides in the top row and the rest folds away. */

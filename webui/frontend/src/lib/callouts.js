@@ -1,5 +1,5 @@
 // Obsidian callouts: a quote whose first line is a marker, `> [!warning] Careful`. The text stays a quote
-// in the file; the editor only draws it as a callout, so the note reads the same in git.
+// in the file; the editor only draws it as a callout, so the note reads the same anywhere.
 
 const MARKER = /^\[!([A-Za-z][\w-]*)\][+-]?\s*(.*)$/;
 

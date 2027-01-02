@@ -23,11 +23,8 @@
   let newNoteCategory = category;
   let isCreating = false;
   let createError = '';
-  // Set only when the backend refused the name (409): the note that already has it.
-  let duplicatePath = '';
-  // Set when the name belongs to a note in the Trash: it can be restored, or the new note takes another name.
-  let trashedPath = '';
-  let restoring = false;
+  // The typed name belongs to another note: it can be opened, or this one takes a number.
+  let nameTaken = false;
   let titleInput;
   let didFocus = false;
   $: if (titleInput) {
@@ -58,17 +55,12 @@
     newNoteCategory = '';
     isCreating = false;
     createError = '';
-    duplicatePath = '';
-    trashedPath = '';
-    restoring = false;
+    nameTaken = false;
   }
 
   // A taken name is refused by the backend (409). Today's note opens the one that
   // already exists; any other name stays in the field with the reason shown.
-  const isTrashedClash = (err) => err?.status === 409 && err.body?.code === 'trashed' && Boolean(err.body?.path);
-
   function createFailureText(err) {
-    if (isTrashedClash(err)) return $localizedText.sidebar.errors.trashedNote;
     return err.status === 409 ? $localizedText.sidebar.errors.duplicateNote : $localizedText.sidebar.errors.createNote(err.message);
   }
 
@@ -101,14 +93,14 @@
     throw Object.assign(new Error('No free name'), { status: 409 });
   }
 
-  async function submitCreateNote() {
+  async function submitCreateNote({ openIfExists = false } = {}) {
     if (isCreating || blockedName) return;
     const typed = newNoteTitle.trim();
     try {
       isCreating = true;
       createError = '';
       if (typed) {
-        const data = await createNoteRequest({ title: typed, category: newNoteCategory, tags: [], content: '' });
+        const data = await createNoteRequest({ title: typed, category: newNoteCategory, tags: [], content: '', ...(openIfExists && { openIfExists }) });
         onClose();
         onCreated(data, typed);
         return;
@@ -118,16 +110,11 @@
       onCreated(data, title);
     } catch (err) {
       createError = createFailureText(err);
-      trashedPath = '';
-      duplicatePath = '';
+      nameTaken = Boolean(typed) && err.status === 409;
     } finally {
       isCreating = false;
     }
   }
-
-  async function openExistingNote() {}
-
-  async function restoreTrashedNote() {}
 
   async function createNumberedCopy() {
     if (isCreating) return;
@@ -186,7 +173,7 @@
         bind:inputEl={titleInput}
         type="text"
         bind:value={newNoteTitle}
-        on:input={() => { createError = ''; duplicatePath = ''; trashedPath = ''; }}
+        on:input={() => { createError = ''; nameTaken = false; }}
         placeholder={$localizedText.sidebar.modals.noteTitlePlaceholder}
       />
       <p class="mt-2 text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.titleHint}</p>
@@ -195,15 +182,10 @@
       {/if}
       {#if createError}
         <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{createError}</p>
-        {#if trashedPath}
+        {#if nameTaken}
           <div class="mt-2 flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={restoreTrashedNote} disabled={restoring} data-testid="restore-trashed-note">{$localizedText.sidebar.modals.restoreIt}</Button>
-            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={createNumberedCopy} data-testid="create-another-name">{$localizedText.sidebar.modals.createAnotherName(`${newNoteTitle.trim()} 2`)}</Button>
-          </div>
-        {:else if duplicatePath}
-          <div class="mt-2 flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={openExistingNote}>{$localizedText.sidebar.modals.openExisting}</Button>
-            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
+            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" disabled={isCreating} on:click={() => submitCreateNote({ openIfExists: true })}>{$localizedText.sidebar.modals.openExisting}</Button>
+            <Button variant="secondary" size="sm" class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal" disabled={isCreating} on:click={createNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${newNoteTitle.trim()} 2`)}</Button>
           </div>
         {/if}
       {/if}
@@ -239,7 +221,7 @@
         variant="primary"
         size="sm"
         class="h-8 px-3 text-xs font-semibold normal-case tracking-normal"
-        on:click={submitCreateNote}
+        on:click={() => submitCreateNote()}
         disabled={isCreating || blockedName}
       >
         {isCreating ? $localizedText.sidebar.modals.creating : $localizedText.sidebar.modals.create}

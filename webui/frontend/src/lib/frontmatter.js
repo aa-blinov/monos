@@ -1,15 +1,15 @@
 /**
  * Reading and writing the YAML frontmatter of a note.
  *
- * The note is a Markdown file on disk, so the frontmatter is not decoration:
- * whatever the UI does with it ends up in git. That shapes two rules here.
+ * The note is a portable Markdown file, so the frontmatter is not decoration:
+ * whatever the UI does with it ends up in that file. That shapes two rules here.
  *
  * 1. Unknown keys are never dropped. `upsertFrontmatter` only rewrites the keys
  *    it owns (title, category, tags, pinned, and due when a caller names it) and
  *    passes everything else through byte-for-byte, so a key someone added by hand
  *    survives editing in the app.
  * 2. Dates are stored plain (`2026-10-20`) rather than quoted, because that is
- *    what other Markdown tools read and what git diff shows legibly.
+ *    what other Markdown tools read and what the version history shows legibly.
  */
 
 /**
@@ -43,7 +43,7 @@ function unquoteYamlString(value) {
  * Keep a note's byte-level conventions: its BOM and its line endings.
  *
  * A note is a file someone may have written on Windows. Emitting LF into a CRLF
- * file (or dropping a BOM) makes git redraw the whole file as rewritten, which
+ * file (or dropping a BOM) makes the version history show the whole file as rewritten, which
  * buries the real change in noise — so both are detected and reproduced.
  */
 function fileConventions(content) {

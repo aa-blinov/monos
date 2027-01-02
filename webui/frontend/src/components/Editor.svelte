@@ -12,7 +12,7 @@
   import { buildFooterMenuItems, runFooterMenuPick, saveLineIsError, saveLineText } from '../lib/editor-footer-menu.js';
   import { createSaveLifecycleController } from '../lib/editor-save-lifecycle.js';
   import { createSaveWriter } from '../lib/editor-save-writer.js';
-  import { createLoadLifecycle, createMetadataSaver, createReloadAfterPull, conflictStateFrom } from '../lib/editor-load-lifecycle.js';
+  import { createLoadLifecycle, createMetadataSaver, createReloadAfterPull } from '../lib/editor-load-lifecycle.js';
   import NoteTagsPanel from './NoteTagsPanel.svelte';
   import CategoryPanel from './CategoryPanel.svelte';
   import ColorPanel from './ColorPanel.svelte';
@@ -66,7 +66,6 @@
     linkMentionRequest,
     loadBacklinksRequest,
     loadFileContent,
-    loadFileInfo,
     loadNeighborsRequest,
     loadUnlinkedMentionsRequest,
     renameAttachment,
@@ -93,7 +92,6 @@
   } from '../lib/attachments.js';
   import { displayFolderName, localizedText, locale } from '../lib/strings.js';
   import { taskProgress as taskProgressOf, wordStats } from '../lib/note-stats.js';
-  import { summarizeConflicts } from '../lib/conflict-markers.js';
 
   import { ALargeSmall, Check, Columns2, Copy, Download, History, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Pencil, Share2, Trash2, FileText, Focus, Pin, Star } from 'lucide-svelte';
 
@@ -153,8 +151,8 @@
 
   let content = '';
   let editedContent = '';
-  // Raw Markdown view: the note *is* a file in git, so seeing exactly the bytes
-  // that will be committed matters — not only what the rich editor rebuilds.
+  // Raw Markdown view: the note is a Markdown file, so seeing exactly the text that is
+  // stored matters, not only what the rich editor rebuilds.
   let rawMode = $noteMode === 'source';
   let splitMode = $noteMode === 'split';
   let splitEditor = null;
@@ -417,7 +415,7 @@
     void tick().then(() => startDictation());
   }
   // Дедлайн заметки живёт в YAML-шапке и потому переживает перезагрузку,
-  // экспорт в PDF и попадает в git как обычная строка. В поле его можно печатать
+  // экспорт и другие программы как обычная строка. В поле его можно печатать
   // в привычной записи, а в файл всегда пишется ISO (YYYY-MM-DD).
   let dueDate = '';
   let dueText = '';
@@ -577,7 +575,6 @@
   let isSaving = false;
   let isDeleting = false;
   let wordCharStats = '';
-  let conflictCount = 0;
   // The Cloud stale-write boundary: a 409 note_changed suspends saving and opens
   // the explicit conflict modal. Nothing merges, retries or autosaves while open.
   let cloudConflict = null;
@@ -590,18 +587,9 @@
   let cloudResolvedSource = null;
   /** The version of the text on disk this editor started from; sent with every save (see saveFileContent). */
   let diskVersion = '';
-  /** Who wrote each side of this note's conflict, and when; null until known. */
-  let conflictSides = null;
-  /** One device deleted the note and the other changed it: `{ deletedHere }`, or null. */
-  let deletedConflict = null;
-  /** A locked note in a sync conflict (its entry from the conflict list), or null: see LockedConflictView. */
-  let lockedConflictEntry = null;
-  /** The note last loaded while the conflict list already named it: a later arrival of that list reloads once. */
-  let conflictCheckedFor = null;
-  // In conflict either way: markers in the text, a deletion against a change, a sealed note,
-  // an open Cloud stale-write conflict (nothing saves while its modal is open), or the
-  // save-as-copy handoff (nothing targets the original until the copy snapshot is adopted).
-  $: inConflict = conflictCount > 0 || Boolean(deletedConflict) || Boolean(lockedConflictEntry) || Boolean(cloudConflict) || Boolean(cloudCopyHandoff);
+  // An open Cloud stale-write conflict (nothing saves while its modal is open), or the save-as-copy
+  // handoff (nothing targets the original until the copy snapshot is adopted).
+  $: inConflict = Boolean(cloudConflict) || Boolean(cloudCopyHandoff);
 
   let showHistory = false;
   let historyNote = null;
@@ -674,7 +662,7 @@
     flushEditor: flushEditorMarkdown,
     normalizeTabs: (text) => replaceTabs(text, get(tabsToSpaces)),
     // Transport hooks receive the whole ref; the writer's display state keeps paths.
-    write: (path, text, opts) => saveOrCombine(refForPath(path), text, opts),
+    write: (path, text, opts) => writeNote(refForPath(path), text, opts),
     isUnloading: () => isPageUnloading,
     onLocked: (filePath, error) => {
       if (error?.status !== 423) return false;
@@ -722,7 +710,6 @@
   const loadLifecycle = createLoadLifecycle({
     getCurrentFile: () => currentFile,
     getLoadedFilePath: () => loadedFilePath,
-    isConflicted: () => false,
     peekSyncSnapshot: (noteRef) => {
       const snapshot = initialSnapshot;
       if (!snapshot || snapshot === consumedSnapshot) return null;
@@ -754,8 +741,6 @@
     setLoadingFilePath: (p) => { loadingFilePath = p; },
     setFailedLoadPath: (p) => { failedLoadPath = p; },
     setIsLoading: (v) => { isLoading = v; },
-    setLockedConflictEntry: (e) => { lockedConflictEntry = e; },
-    setConflictCheckedFor: (p) => { conflictCheckedFor = p; },
     setLockedFilePath: (p) => { lockedFilePath = p; },
     setLoadedFilePath: (p) => {
       const changed = Boolean(p && p !== loadedFilePath);
@@ -775,9 +760,6 @@
       rawModeBeforeHtml = s.rawModeBeforeHtml;
       if (s.rawForHtml) splitMode = false;
     },
-    setConflictCount: (n) => { conflictCount = n; },
-    setDeletedConflict: (v) => { deletedConflict = v; },
-    applyConflictEntry,
     setFileInfo: (f) => { fileInfo = f; },
     setCurrentNoteColor: (c) => { currentNoteColor = c; },
     setEditableTags: (t) => { editableTags = t; },
@@ -798,9 +780,7 @@
     },
     logError: (message, error) => console.error(message, error),
     savePendingLoadedFile,
-    fetchConflictEntry,
     loadFileContent: (path) => loadFileContent(refForPath(path)),
-    loadFileInfo: (path) => loadFileInfo(refForPath(path)),
     fetchBacklinks,
     fetchConnections,
     loadCloudConnections: can('links.resolve') || can('map')
@@ -834,25 +814,15 @@
     getPinned: () => noteIsPinned(),
     baseFor: (p) => baseFor(p),
     saveFileMetadata: (path, payload) => saveFileMetadata(refForPath(path), payload),
-    // A Cloud 409 note_changed never combines silently: the conflict boundary opens.
+    // A 409 note_changed never combines silently: the conflict boundary opens.
     onNoteChanged: () => { void enterCloudConflict(refForPath(loadedFilePath || currentFile?.path)); },
     setTitle: (t) => { title = t; },
     setEditableTags: (t) => { editableTags = t; },
     setFileInfo: (f) => { fileInfo = f; },
     setContent: (t) => { content = t; },
     setDiskVersion: (v) => { diskVersion = v; },
-    saveOrCombine: (path, text) => saveOrCombine(refForPath(path), text),
-    markFileSaved: (path, saved) => markFileSaved(refForPath(path), saved),
     logError: (message, error) => console.error(message, error),
   });
-  const conflictResolver = {
-    fetchConflictEntry: async () => null,
-    loadConflictSides: async () => null,
-    resolveLocked: async () => {},
-    resolveDeleted: async () => {},
-    sendResolution: async () => {},
-    applyResolution: async () => {},
-  };
   // Reloading the open note after a sync pulled changes (guarded before and after the read) lives
   // in the same tested module as the load lifecycle.
   const reloadAfterPullCtl = createReloadAfterPull({
@@ -877,11 +847,6 @@
     setContent: (t) => { content = t; },
     setEditedContent: (t) => { editedContent = t; },
     setDiskVersion: (v) => { diskVersion = v; },
-    setConflictCount: (n) => { conflictCount = n; },
-    isConflicted: () => false,
-    fetchConflictEntry,
-    applyEntry: applyConflictEntry,
-    loadFileInfo: (path) => loadFileInfo(refForPath(path)),
     setFileInfo: (f) => { fileInfo = f; },
     setEditableTags: (t) => { editableTags = t; },
     setEditableCategory: (c) => { editableCategory = c; },
@@ -1577,55 +1542,18 @@
     return saveLifecycle.flushPending();
   }
 
-  /**
-   * Apply per-region choices made in the conflict view.
-   *
-   * The result is composed from the raw file text, never from the editor, so
-   * everything outside a conflict survives byte-for-byte. The backend writes it
-   * and stages the path so git can finish the merge.
-   */
   const baseFor = (filePath) => (loadedFilePath === filePath ? diskVersion : '');
 
   /**
-   * Save, and when a sync changed the file since this editor read it, combine the two instead of writing
-   * over the other device's edit: parts changed on one side are taken, parts changed on both become a
-   * conflict to resolve. `content` is the text the edit started from.
-   *
-   * Cloud never takes that merge branch: a 409 note_changed is refused explicitly — the save
-   * lifecycle suspends and the conflict modal opens (enterCloudConflict). No automatic retry,
-   * last-write-wins or silent merge exists there.
+   * Save against the version this editor read. A 409 note_changed is never merged or retried here:
+   * the save lifecycle suspends and the conflict modal opens (enterCloudConflict).
    */
-  async function saveOrCombine(ref, text, options = {}) {
-    const filePath = pathOfRef(ref);
+  async function writeNote(ref, text, options = {}) {
     try {
-        return await saveFileContent(ref, text, baseFor(filePath), options);
-      } catch (error) {
-        if (isNoteChangedError(error)) void enterCloudConflict(ref);
-        throw error;
-      }
-    try {
-      return await saveFileContent(ref, text, baseFor(filePath), options);
+      return await saveFileContent(ref, text, baseFor(pathOfRef(ref)), options);
     } catch (error) {
-      if (error?.status !== 409 || !error.body?.changed) throw error;
-      // The marker lines carry the device names too, so the file itself says whose each side is.
-      const sides = error.body.sides || null;
-      const merged = mergeThreeWay(content, text, error.body.content, {
-        ours: sides?.ours?.device || 'this device',
-        theirs: sides?.theirs?.device || 'synced',
-      });
-      const saved = await saveFileContent(ref, merged.text, error.body.version);
-      if (loadedFilePath === filePath) {
-        content = merged.text;
-        // Typing that arrived while the save was out is not dropped: it is applied on top only if nothing else changed.
-        editedContent = editedContent === text ? merged.text : editedContent;
-        diskVersion = saved?.version || '';
-        conflictCount = summarizeConflicts(content).count;
-        if (conflictCount > 0) conflictSides = sides;
-        const other = sides?.theirs?.device || '';
-        showToast(conflictCount > 0 ? $localizedText.editor.syncedWhileOpenConflict(other) : $localizedText.editor.syncedWhileOpenMerged(other), 7000);
-      }
-      void refreshConflicts();
-      return saved;
+      if (isNoteChangedError(error)) void enterCloudConflict(ref);
+      throw error;
     }
   }
 
@@ -1670,7 +1598,6 @@
     editedContent = nextContent;
     diskVersion = snapshot?.version ?? snapshot?.ref?.version ?? '';
     if (snapshot?.info) fileInfo = snapshot.info;
-    conflictCount = summarizeConflicts(nextContent).count;
     if (snapshot?.ref) loadedRef = snapshot.ref;
   }
 
@@ -1844,42 +1771,15 @@
     }
   }
 
-  /** After a sync: the open note reads its file again, unless it holds edits not yet saved (those combine on save). */
+  /** After a sync: the open note reads its file again, unless it holds edits not yet saved. */
   async function reloadAfterPull() {
     return reloadAfterPullCtl.reloadAfterPull();
   }
-
-  /** This note's entry in the server's conflict list, or null. */
-  async function fetchConflictEntry(filePath) {
-    return conflictResolver.fetchConflictEntry(filePath);
-  }
-
-  function applyConflictEntry(entry) {
-    const state = conflictStateFrom(entry);
-    conflictSides = state.sides;
-    deletedConflict = state.deletedConflict;
-  }
-
-  async function loadConflictSides(filePath) {
-    return conflictResolver.loadConflictSides(filePath);
-  }
-
-  /** A locked note's conflict: keep one sealed side whole, or save the merged text (sealed by the server). */
-
-  /** Keep the note or let the deletion stand (ConflictDeletedView), then send the result. */
 
   function showToast(message, ms = 3000) {
     formatToast = message;
     if (formatToastTimer) clearTimeout(formatToastTimer);
     formatToastTimer = setTimeout(() => formatToast = '', ms);
-  }
-
-  /**
-   * A resolved conflict is only half done until the other devices have it. When sync sends changes on its
-   * own, the result goes out now; otherwise the person is told when it will.
-   */
-  async function sendResolution(whole) {
-    return conflictResolver.sendResolution(whole);
   }
 
   // One line for six different refusals said nothing: the server named the reason, and it was thrown away.

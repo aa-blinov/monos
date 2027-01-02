@@ -627,9 +627,7 @@ findColumn: 'Find a field',
       opened: 'Opened',
       modified: 'Modified',
       today: 'Today',
-      conflict: 'Conflict',
       pinned: 'Pinned',
-      conflictHint: 'This note changed on two devices. Open it to pick a version',
       yesterday: 'Yesterday',
       columns(count) {
         return `${count} columns`;
@@ -922,9 +920,6 @@ findColumn: 'Find a field',
         return `Create as ${name}`;
       },
       restoreIt: 'Restore it',
-      createAnotherName(name) {
-        return `Create with another name (${name})`;
-      },
       todayNote: 'Today’s note',
       fromTemplate: 'Note from template',
       title: 'Name',
@@ -954,7 +949,6 @@ findColumn: 'Find a field',
         return `Failed to create note: ${message}`;
       },
       duplicateNote: 'A note with this name already exists in this folder. Choose another name',
-      trashedNote: 'A note with this name is in the Trash',
       trashedName: 'A note with this name is in the Trash. Restore it, or choose another name',
       restoreFailed(message) {
         return `Could not restore the note: ${message}`;
@@ -1180,11 +1174,8 @@ findColumn: 'Find a field',
     favoriteRemove: 'Remove from favorites',
     favoriteToast: 'Added to favorites. They are under Tools, Favorites',
     unfavoriteToast: 'Removed from favorites',
-    syncedWhileOpenMerged: (name) => `This note changed on ${name || 'another device'} while it was open. Both edits are in the text now`,
-    syncedWhileOpenConflict: (name) => `This note changed on ${name || 'another device'} in the same place you edited. Pick a version below`,
     deletedElsewhere: 'This note was deleted on another device',
     conflictPropertiesLocked: 'Available once the conflict is resolved',
-    conflictHint: 'Keep one version for the whole note, or pick for each part below and apply. Changed words are highlighted. Until the conflict is resolved the note is read-only',
     deleteError(message) {
       return `Could not move the note to trash: ${message}`;
     },
@@ -1939,9 +1930,7 @@ findColumn: 'Найти поле',
       opened: 'Открыта',
       modified: 'Изменена',
       today: 'Сегодня',
-      conflict: 'Конфликт',
       pinned: 'Закреплена',
-      conflictHint: 'Заметку изменили на двух устройствах. Откройте её, чтобы выбрать версию',
       yesterday: 'Вчера',
       columns(count) {
         const mod10 = count % 10;
@@ -2261,9 +2250,6 @@ findColumn: 'Найти поле',
         return `Создать как ${name}`;
       },
       restoreIt: 'Восстановить',
-      createAnotherName(name) {
-        return `Создать с другим именем (${name})`;
-      },
       todayNote: 'Заметка на сегодня',
       fromTemplate: 'Заметка из шаблона',
       title: 'Название',
@@ -2293,7 +2279,6 @@ findColumn: 'Найти поле',
         return `Не удалось создать заметку: ${message}`;
       },
       duplicateNote: 'Заметка с таким названием уже есть в этой папке. Выберите другое название',
-      trashedNote: 'Заметка с таким названием лежит в корзине',
       trashedName: 'Заметка с таким названием лежит в корзине. Восстановите её или выберите другое название',
       restoreFailed(message) {
         return `Не удалось восстановить заметку: ${message}`;
@@ -2525,11 +2510,8 @@ findColumn: 'Найти поле',
     favoriteRemove: 'Убрать из избранного',
     favoriteToast: 'Добавлено в избранное. Список лежит в «Инструментах», пункт «Избранное»',
     unfavoriteToast: 'Убрано из избранного',
-    syncedWhileOpenMerged: (name) => `Заметку изменили ${name ? `на устройстве «${name}»` : 'на другом устройстве'}, пока она была открыта. Обе правки теперь в тексте`,
-    syncedWhileOpenConflict: (name) => `Заметку изменили ${name ? `на устройстве «${name}»` : 'на другом устройстве'} в том же месте, что и вы. Выберите версию ниже`,
     deletedElsewhere: 'Эту заметку удалили на другом устройстве',
     conflictPropertiesLocked: 'Станет доступно, когда конфликт будет разобран',
-    conflictHint: 'Оставьте одну версию на всю заметку или выберите для каждой части ниже и примените. Изменённые слова подсвечены. Пока конфликт не разобран, заметка только для чтения',
     deleteError(message) {
       return `Ошибка при удалении: ${message}`;
     },

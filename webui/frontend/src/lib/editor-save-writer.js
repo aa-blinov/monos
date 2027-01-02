@@ -8,9 +8,8 @@
 //
 // Guard order in saveContent is behaviour, not accident: the file path first (nothing to write
 // to), then flush the editor's Markdown (even a clean check must see fresh text), then dirty →
-// saving → conflict. A note with conflict markers is refused outright: it cannot survive the
-// editor round-trip (`marked` turns the `=======` separator into a setext underline and the
-// markers are gone), and writing would put that damage over the file.
+// saving → conflict. While a person chooses between two versions nothing is written: a save would
+// make the choice for them.
 //
 // saveImageRename shares the write tail (saving → write → adopt → mark → stamp → noteSaved) but
 // adopts differently: it has just rewritten the editor text itself, so for the same loaded note
@@ -118,8 +117,7 @@ export function createSaveWriter(deps) {
      * Returns whether a write was started; it settles in the background.
      */
     saveOnDestroy() {
-      // Same guard as saveContent: a note with conflict markers must not be written back from the
-      // editor, where the markers no longer survive the round-trip.
+      // Same guard as saveContent: nothing is written while a conflict is being resolved.
       const filePath = deps.getLoadedFilePath();
       if (!filePath || !deps.hasUnsavedChanges() || deps.isSaving() || deps.inConflict()) return false;
       const savedContent = deps.getEditedContent();

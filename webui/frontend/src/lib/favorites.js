@@ -1,6 +1,6 @@
 /**
  * Favourites: notes the person marks to come back to, apart from the pinned ones (pins lead the board and the sidebar).
- * A favourite is the note's own property `monos-favorite: true`, so it travels with the file to every device and into git,
+ * A favourite is the note's own property `monos-favorite: true`, so it travels with the file to every device and into an export,
  * and the list is the property table filtered by it.
  */
 import { loadPropertyTableRequest, setPropertyRequest } from './editor-api.js';

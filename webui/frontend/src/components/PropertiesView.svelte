@@ -116,9 +116,10 @@
     load();
   }
 
-  function ariaSort(column) {
-    if (sort !== column) return 'none';
-    return dir === 'asc' ? 'ascending' : 'descending';
+  // The order comes as arguments: the template re-reads a call when its arguments change, not what it looks at inside.
+  function ariaSort(column, by, direction) {
+    if (by !== column) return 'none';
+    return direction === 'asc' ? 'ascending' : 'descending';
   }
 
   // Collapsed: the most used keys and every chosen one; open: all of them, narrowed by what is typed.
@@ -483,7 +484,7 @@
         <table class="w-full min-w-max border-collapse text-left text-xs">
           <thead class="sticky top-0 z-[3] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
             <tr>
-              <th class="sticky left-0 z-[4] bg-[var(--bg-secondary)] px-3 py-2 font-medium" aria-sort={ariaSort('title')}>
+              <th class="sticky left-0 z-[4] bg-[var(--bg-secondary)] px-3 py-2 font-medium" aria-sort={ariaSort('title', sort, dir)}>
                 <Button variant="quiet" size="sm" class="font-medium normal-case tracking-normal" on:click={() => sortBy('title')}>
                   <span>{$localizedText.properties.noteColumn}</span>
                   {#if sort === 'title'}
@@ -492,7 +493,7 @@
                 </Button>
               </th>
               {#each columns || [] as key (key)}
-                <th class="px-1 py-2 font-medium" aria-sort={ariaSort(key)}>
+                <th class="px-1 py-2 font-medium" aria-sort={ariaSort(key, sort, dir)}>
                   <Button variant="quiet" size="sm" class="px-2 font-medium normal-case tracking-normal" on:click={() => sortBy(key)}>
                     <span>{columnLabel(key)}</span>
                     {#if sort === key}
@@ -501,7 +502,7 @@
                   </Button>
                 </th>
               {/each}
-              <th class="px-1 py-2 font-medium" aria-sort={ariaSort('modified')}>
+              <th class="px-1 py-2 font-medium" aria-sort={ariaSort('modified', sort, dir)}>
                 <Button variant="quiet" size="sm" class="px-2 font-medium normal-case tracking-normal" on:click={() => sortBy('modified')}>
                   <span>{$localizedText.properties.modified}</span>
                   {#if sort === 'modified'}

@@ -221,8 +221,8 @@
       notesSignature = nextSignature;
       // A reset (a pin toggled, a note changed) keeps the excerpts already read for the cards.
       const loaded = new Map(orderedNotes.filter(hasRealExcerpt).map((note) => [noteKey(note), note.excerpt]));
-      // What reading a card's note taught (locked, conflicted) is kept the same way, until the list says it itself.
-      const learned = new Map(orderedNotes.filter((note) => note.locked || note.conflict).map((note) => [noteKey(note), { locked: note.locked, conflict: note.conflict }]));
+      // What reading a card's note taught (it is locked) is kept the same way, until the list says it itself.
+      const learned = new Map(orderedNotes.filter((note) => note.locked).map((note) => [noteKey(note), { locked: note.locked }]));
       orderedNotes = notes.map((note) => {
         const withExcerpt = !hasRealExcerpt(note) && loaded.has(noteKey(note)) ? { ...note, excerpt: loaded.get(noteKey(note)) } : note;
         return learned.has(noteKey(note)) ? { ...learned.get(noteKey(note)), ...withExcerpt } : withExcerpt;

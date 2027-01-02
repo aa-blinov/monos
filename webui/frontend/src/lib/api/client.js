@@ -145,7 +145,9 @@ export async function request(path, init = {}) {
       } catch {
         body = await response.text().catch(() => null);
       }
-      throw new ApiError(response.status, body, `HTTP ${response.status}`);
+      // The server says why in `detail`; a bare "HTTP 500" is left for an answer that is not ours.
+      const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
+      throw new ApiError(response.status, body, detail || `HTTP ${response.status}`);
     }
 
     // A 204 or an empty success body carries nothing to parse: resolve to null

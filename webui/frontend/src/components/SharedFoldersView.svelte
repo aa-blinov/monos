@@ -1190,8 +1190,8 @@
                 class="w-full"
               />
               <FieldControl variant="boxed" size="md" type="text" bind:value={pubTitle} placeholder={labels.publishTitle} class="w-full" />
-              <FieldControl variant="boxed" size="md" type="password" bind:value={pubPassword} placeholder={labels.publishPassword} class="w-full" />
-              <FieldControl variant="boxed" size="md" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.publishDays} class="w-full" />
+              <FieldControl variant="boxed" size="md" type="password" bind:value={pubPassword} placeholder={labels.passwordPlaceholder} class="w-full" />
+              <FieldControl variant="boxed" size="md" type="number" min="1" max="3650" bind:value={pubDays} placeholder={labels.daysPlaceholder} class="w-full" />
               <FieldControl
                 as="select"
                 variant="boxed"

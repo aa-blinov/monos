@@ -861,7 +861,7 @@ export default defineConfig(() => {
       setupFiles: ["./src/test/setup.js"],
       deps: { inline: [/monos-test-kit/] },
       // Report-only until now had no floor: these thresholds sit a few points under the measured
-      // component-suite coverage (lines and statements 68.5, branches 60.7, functions 44.7) so a drop
+      // component-suite coverage (lines and statements 71.5, branches 73.8, functions 60.8) so a drop
       // fails CI without demanding heroics from ordinary changes. Raise them as coverage grows.
       // App.test.js is not in this run: the thresholds were measured on the components suite alone,
       // and App.svelte's shell is exercised behaviourally by e2e. CI still runs App.test.js, without
@@ -872,7 +872,7 @@ export default defineConfig(() => {
         // does not cover, and Web Worker scripts under src/workers/ cannot execute
         // inside jsdom component tests (they are exercised against real WASM/Chrome).
         exclude: [...coverageConfigDefaults.exclude, "**/dist-cloud/**", "**/src/workers/**"],
-        thresholds: { lines: 60, branches: 50, functions: 38, statements: 60 },
+        thresholds: { lines: 68, branches: 70, functions: 57, statements: 68 },
       },
     },
     // Dynamic routes in Svelte markup are invisible to the dependency scanner.

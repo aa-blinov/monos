@@ -27,7 +27,7 @@
   let templateQuery = '';
   let templateTitle = '';
   let templateError = '';
-  let templateDuplicatePath = '';
+  let nameTaken = false;
   let templateCategory = '';
   let templateLocale = '';
   let isCreating = false;
@@ -61,7 +61,7 @@
     lastInitId = initialTemplateId;
     templateQuery = '';
     templateError = '';
-    templateDuplicatePath = '';
+    nameTaken = false;
     templateLocale = $locale;
     const template = getTemplateCatalogById(initialTemplateId, $locale, $hiddenLibraryTemplateIds, $customNoteTemplates);
     selectedTemplateId = template?.id || '';
@@ -84,39 +84,32 @@
     dispatch('created', { path: data.path, name: title, isDir: false });
   }
 
-  async function createWithTitle(title) {
+  async function createWithTitle(title, options = {}) {
     const data = await createNoteRequest({
       title,
       category: templateCategory,
       tags: selectedTemplate.tags || [],
       content: buildRuntimeTemplateContent(selectedTemplate, title, new Date(), $locale),
+      ...options,
     });
     await finishTemplateCreate(data, title);
   }
 
-  async function createNoteFromTemplate() {
+  async function createNoteFromTemplate(options = {}) {
     if (!selectedTemplate || !templateTitle.trim() || templateTitleProblem) return;
     try {
       isCreating = true;
       templateError = '';
-      templateDuplicatePath = '';
-      await createWithTitle(templateTitle.trim());
+      nameTaken = false;
+      await createWithTitle(templateTitle.trim(), options);
     } catch (err) {
-      templateDuplicatePath = err.status === 409 && err.body?.path ? err.body.path : '';
+      nameTaken = err.status === 409;
       templateError = err.status === 409
         ? $localizedText.sidebar.errors.duplicateNote
         : $localizedText.sidebar.errors.createNote(err.message);
     } finally {
       isCreating = false;
     }
-  }
-
-  async function openExistingTemplateNote() {
-    const path = templateDuplicatePath;
-    const title = templateTitle.trim();
-    templateError = '';
-    templateDuplicatePath = '';
-    await finishTemplateCreate({ path }, title);
   }
 
   async function createTemplateNumberedCopy() {
@@ -202,7 +195,7 @@
             id="template-title"
             type="text"
             bind:value={templateTitle}
-            on:input={() => { templateError = ''; templateDuplicatePath = ''; }}
+            on:input={() => { templateError = ''; nameTaken = false; }}
           />
           {#if templateTitleProblem && templateTitleProblem !== 'empty'}
             <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(templateTitleProblem)}</p>
@@ -259,9 +252,9 @@
       {#if templateError}
         <div role="alert" class="rounded-ui mt-6 border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-4 py-3">
           <p class="text-sm leading-relaxed text-[var(--red-text)]">{templateError}</p>
-          {#if templateDuplicatePath}
+          {#if nameTaken}
             <div class="mt-3 flex flex-wrap justify-end gap-3">
-              <Button variant="secondary" size="md" on:click={openExistingTemplateNote}>{$localizedText.sidebar.modals.openExisting}</Button>
+              <Button variant="secondary" size="md" disabled={isCreating} on:click={() => createNoteFromTemplate({ openIfExists: true })}>{$localizedText.sidebar.modals.openExisting}</Button>
               <Button variant="secondary" size="md" disabled={isCreating} on:click={createTemplateNumberedCopy}>{$localizedText.sidebar.modals.createNumbered(`${templateTitle.trim()} 2`)}</Button>
             </div>
           {/if}
@@ -272,7 +265,7 @@
         <Button
           variant="primary"
           size="md"
-          on:click={createNoteFromTemplate}
+          on:click={() => createNoteFromTemplate()}
           style="white-space: nowrap;"
           disabled={isCreating || !templateTitle.trim() || Boolean(templateTitleProblem)}
         >

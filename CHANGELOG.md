@@ -22,11 +22,18 @@ All notable changes to monos. Versions are ordered newest first. From 2027 a ver
 ### Removed
 
 - The leftovers of the retired local version: its terminal, git and Finder branches, its settings and its Help, which still sat in the app unseen.
+- The handling of git merge conflicts in the editor and on the board. Two edits of one note still meet in the window that offers the newer version, a copy or a merge by hand.
 
 ### Fixed
 
 - The Help no longer sends people to a desktop version that keeps notes on the computer.
 - A hovered card on the board no longer loses its top edge and its shadow.
+- Saved searches and your own templates are no longer overwritten when you save one before the list has loaded or after it failed to load.
+- A taken note name offers a way out again, in a new note and in a template: open the note that has the name, or take the next number.
+- Moving files to the trash no longer claims that some of them stayed behind when all of them moved.
+- A refusal is shown in the server's words instead of a bare "HTTP 500", and a template that could not be stored stays in its form with the reason.
+- The open note is marked among the tabs again, and the password and expiry fields of a published section have their hints back.
+- A screen reader hears the current sort order of the properties table.
 
 ## 1.30.0 — 2026-12-30
 

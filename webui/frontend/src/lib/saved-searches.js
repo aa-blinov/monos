@@ -14,9 +14,11 @@ export const savedSearches = writable([]);
 export const savedSearchesReady = writable(false);
 
 let loading = null;
+let loadError = null;
 
 export function seedSavedSearches(data) {
   if (!Array.isArray(data)) return;
+  loadError = null;
   savedSearches.set(data);
   savedSearchesReady.set(true);
 }
@@ -28,7 +30,9 @@ export async function loadSavedSearches() {
       const cloud = cloudRuntimeFor('savedSearches');
       const data = await cloud.adapter.cloudGet(CLOUD_ENDPOINT);
       savedSearches.set(Array.isArray(data) ? data : []);
-    } catch {
+      loadError = null;
+    } catch (error) {
+      loadError = error;
       savedSearches.set([]);
     } finally {
       savedSearchesReady.set(true);
@@ -36,6 +40,14 @@ export async function loadSavedSearches() {
     }
   })();
   return loading;
+}
+
+// The whole list is written back, so a change waits for the list it changes: one made before the list arrived,
+// or after it failed to, would leave the vault with that one entry.
+async function currentList() {
+  if (loading || loadError) await loadSavedSearches();
+  if (loadError) throw loadError;
+  return get(savedSearches);
 }
 
 async function persist(next) {
@@ -64,7 +76,7 @@ export async function addSavedSearch(name, query) {
   if (!cleanQuery) return null;
   const cleanName = String(name || '').trim() || cleanQuery.slice(0, 40);
 
-  const current = get(savedSearches);
+  const current = await currentList();
   const existing = current.find((s) => s.query === cleanQuery);
   if (existing) {
     if (existing.name === cleanName) return existing;
@@ -81,10 +93,10 @@ export async function addSavedSearch(name, query) {
 export async function renameSavedSearch(id, name) {
   const clean = String(name || '').trim();
   if (!clean) return;
-  const next = get(savedSearches).map((s) => (s.id === id ? { ...s, name: clean } : s));
+  const next = (await currentList()).map((s) => (s.id === id ? { ...s, name: clean } : s));
   await persist(next);
 }
 
 export async function removeSavedSearch(id) {
-  await persist(get(savedSearches).filter((s) => s.id !== id));
+  await persist((await currentList()).filter((s) => s.id !== id));
 }

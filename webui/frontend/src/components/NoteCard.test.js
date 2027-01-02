@@ -17,12 +17,6 @@ const note = {
   modified: new Date().toISOString(),
 };
 
-test('заметка с конфликтом показывает состояние «Конфликт», а не строки <<<<<<<', () => {
-  render(NoteCard, { note: { ...note, conflict: true, excerpt: '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> origin' } });
-  expect(screen.getByTestId('card-conflict-excerpt').textContent).toContain('Conflict');
-  expect(document.body.textContent).not.toContain('<<<<<<<');
-});
-
 test('закрытая заметка говорит, что она закрыта, а не «пустая»', () => {
   render(NoteCard, { note: { ...note, locked: true, excerpt: '' } });
   expect(screen.getByTestId('card-locked-excerpt').textContent).toBe('This note is locked');
@@ -76,7 +70,6 @@ test('Cloud ref: карточка показывает имя, папку, те�
     expect(card.textContent).not.toContain('Work/Alpha.md');
     expect(card.textContent).toContain('#work');
     expect(card.textContent).toContain('alpha body');
-    expect(screen.queryByTestId('card-conflict')).toBeNull();
     expect(container.querySelector('time')).not.toBeNull();
   } finally {
     globalThis.fetch = originalFetch;

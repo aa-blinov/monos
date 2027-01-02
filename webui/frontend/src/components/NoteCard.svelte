@@ -72,10 +72,6 @@
     dispatch('context', { note, x, y, byKeyboard: false, opener: target });
   }
 
-  // The list says it (`conflict`), the sync's own list says it, and an excerpt that still carries the markers says it:
-  // raw `<<<<<<<` lines are never shown as the note's text. The stores key by the
-  // note identity (the ref id).
-  $: inConflict = note?.conflict === true;
   $: hasCustomColor = Boolean(note?.color);
   $: accent = note?.color || 'var(--border-subtle)';
   $: tags = Array.isArray(note?.tags) ? note.tags : [];
@@ -179,9 +175,7 @@
   {/if}
 
   <span class="relative mt-2 block shrink-0 font-note-body {compact ? 'compact-excerpt text-xs leading-relaxed' : 'desktop-excerpt text-sm leading-normal'} text-[var(--text-secondary)] break-anywhere">
-    {#if inConflict}
-      <span data-testid="card-conflict-excerpt"><span class="font-bold uppercase text-[var(--red-text)] tracking-[0.12em]">{$localizedText.app.board.conflict}</span> {$localizedText.app.board.conflictHint}</span>
-    {:else if note?.locked === true}
+    {#if note?.locked === true}
       <span class="italic text-[var(--text-tertiary)]" data-testid="card-locked-excerpt">{$localizedText.lock.lockedTitle}</span>
     {:else if visibleExcerpt}
       {#if highlight && query}
@@ -224,7 +218,7 @@
       </span>
     {/if}
   {:else if !compact}
-    {#if visibleTags.length > 0 || openedDate || inConflict}
+    {#if visibleTags.length > 0 || openedDate}
       <span class="relative mt-auto flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-2 pt-2">
         {#if visibleTags.length > 0}
           <span class="flex max-h-6 max-w-full shrink-0 flex-wrap items-center gap-1.5 overflow-hidden">
@@ -239,10 +233,6 @@
               </span>
             {/if}
           </span>
-        {/if}
-        {#if inConflict}
-          <!-- A note that changed on two devices says so on the board, not only once it is opened. -->
-          <span class="shrink-0 text-[length:var(--text-whisper)] uppercase text-[var(--red-text)] tracking-[0.12em]" data-testid="card-conflict" title={$localizedText.app.board.conflictHint}>{$localizedText.app.board.conflict}</span>
         {/if}
         {#if openedDate}
           <time

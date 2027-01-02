@@ -3,8 +3,7 @@
  *
  * A pin lives in the note's own frontmatter (`pinned: true`), not in the
  * browser. The old localStorage list looked fine on one machine and was wrong
- * everywhere else: it did not follow the note to another device, never reached
- * git, and vanished with the browser data — and nothing told the person why.
+ * everywhere else: it did not follow the note to another device and vanished with the browser data — and nothing told the person why.
  * The note is the product, so the pin is part of the note.
  *
  * The list itself comes from the lazy tree root response, so a pin in an

@@ -1,16 +1,14 @@
 <script>
   /**
-   * Note history, read from git.
+   * Note history, served by the API: every save is its own stored version.
    *
-   * The notes folder is the repository, so every version of a note already
-   * exists — this only surfaces it. Restoring writes the old text back to the
-   * file and stages it; history is never rewritten, so the act of restoring is
-   * itself visible the next time the note syncs.
+   * Restoring writes the old text as a new version, so history is never rewritten
+   * and the act of restoring is itself visible in the list.
    */
   import { createEventDispatcher } from 'svelte';
   import { Button, Modal, Portal } from '@monos/ui';
   import { locale, localizedText } from '../lib/strings.js';
-  import { noteHistoryRequest, noteRevisionRequest, restoreNoteRevisionRequest, revisionTitle, groupRevisionsByDay, relativeDay } from '../lib/git-history.js';
+  import { noteHistoryRequest, noteRevisionRequest, restoreNoteRevisionRequest, revisionTitle, groupRevisionsByDay, relativeDay } from '../lib/note-history.js';
 
   export let notePath = '';
   export let noteRef = null;
@@ -89,7 +87,7 @@
     }
   }
 
-  // Diff lines arrive pre-rendered by git; colour them by meaning.
+  // Diff lines arrive pre-rendered by the server; colour them by meaning.
   function lineClass(line) {
     if (line.startsWith('+++') || line.startsWith('---')) return 'text-[var(--text-tertiary)]';
     if (line.startsWith('@@')) return 'text-[var(--blue)]';

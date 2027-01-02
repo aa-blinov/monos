@@ -92,3 +92,18 @@ test('TemplateManager creates custom templates and hides library templates', asy
     .map((template) => template.id);
   expect(visibleIds).not.toContain([...get(hiddenLibraryTemplateIds)][0]);
 });
+
+test('a template that could not be stored stays in its form with the reason', async () => {
+  render(TemplateManager);
+  const answer = globalThis.fetch.getMockImplementation();
+  globalThis.fetch.mockImplementation(async (url, init = {}) => (init.method === 'PUT'
+    ? new Response(JSON.stringify({ detail: 'Storage is full', code: 'quota' }), { status: 507 })
+    : answer(url, init)));
+  await fireEvent.click(screen.getByRole('button', { name: uiText.templates.newTemplate }));
+  const title = screen.getByLabelText(uiText.templates.templateTitle);
+  await fireEvent.input(title, { target: { value: 'Mine' } });
+  await fireEvent.click(screen.getByRole('button', { name: uiText.templates.createTemplate }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Storage is full');
+  expect(title.value).toBe('Mine');
+  expect(get(customNoteTemplates)).toHaveLength(0);
+});

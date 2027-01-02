@@ -74,13 +74,24 @@
 
   function closeForm() {
     showFormModal = false;
+    problem = '';
     form = { ...emptyForm };
   }
 
+  // What could not be stored is said next to what was pressed, and a typed template stays in its form.
+  let problem = '';
+  async function stored(change) {
+    problem = '';
+    try {
+      return await change();
+    } catch (error) {
+      problem = `${$localizedText.editor.saveFailed}: ${error.message}`;
+      return null;
+    }
+  }
+
   async function submitTemplate() {
-    const saved = await saveCustomTemplate(form);
-    if (!saved) return;
-    closeForm();
+    if (await stored(() => saveCustomTemplate(form))) closeForm();
   }
 
   function requestRemoveCustomTemplate(template) {
@@ -95,14 +106,13 @@
   async function removeCustomTemplate(template) {
     if (!template?.id) return;
     pendingDelete = null;
-    await deleteCustomTemplate(template.id);
+    await stored(() => deleteCustomTemplate(template.id));
     if (form.id === template.id) closeForm();
   }
 
   async function toggleLibraryTemplate(template) {
     if (!template?.id) return;
-    if (template.hidden) await showLibraryTemplate(template.id);
-    else await hideLibraryTemplate(template.id);
+    await stored(() => (template.hidden ? showLibraryTemplate(template.id) : hideLibraryTemplate(template.id)));
   }
 
   let isPhone = false;
@@ -133,6 +143,10 @@
           </Button>
         {/if}
       </div>
+
+    {#if problem && !showFormModal}
+      <p role="alert" class="mb-4 text-sm leading-relaxed text-[var(--red-text)]">{problem}</p>
+    {/if}
 
     <div class="mb-6">
       <SearchField bind:value={query} placeholder={$localizedText.templates.searchPlaceholder} label={$localizedText.templates.searchPlaceholder} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" />
@@ -286,6 +300,9 @@
       </div>
     </div>
 
+    {#if problem}
+      <p role="alert" class="mt-4 shrink-0 text-sm leading-relaxed text-[var(--red-text)]">{problem}</p>
+    {/if}
     <div class="mt-6 flex shrink-0 justify-end gap-3">
       <Button variant="secondary" size="md" on:click={closeForm}>
         {$localizedText.sidebar.modals.cancel}

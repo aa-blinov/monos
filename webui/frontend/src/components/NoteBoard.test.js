@@ -282,14 +282,6 @@ test('NoteBoard подсвечивает совпадение в заголов�
   expect(mark?.textContent).toBe('Предложение по дем');
 });
 
-test('NoteBoard помечает заметку с конфликтом синхронизации', () => {
-  render(NoteBoard, { notes: [{ ...notes[0], conflict: true }, notes[1]] });
-  const alpha = screen.getByRole('button', { name: /Alpha/ });
-  const beta = screen.getByRole('button', { name: /Beta/ });
-  expect(alpha.textContent).toContain(uiText.app.board.conflict);
-  expect(beta.textContent).not.toContain(uiText.app.board.conflict);
-});
-
 test('NoteBoard выбирает порядок тематическим меню, а не системной выпадашкой', async () => {
   render(NoteBoard, { notes });
 

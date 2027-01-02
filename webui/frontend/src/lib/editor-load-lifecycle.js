@@ -1,16 +1,13 @@
 // The note-opening lifecycle and the metadata save lifted out of Editor.svelte. Opening a note is
 // a gauntlet of awaits where every step must re-check that the user is still looking at the note
-// being loaded (the previous note is saved first; a locked note in conflict never opens with its
-// passphrase screen; conflict knowledge arrives before the text is shown so a conflicted note
-// never opens editable for a moment; backlinks/connections load in parallel). That sequencing —
-// request ids, staleness checks, the locked/conflict/error branches, and only the latest request
-// clearing the loading state — is here. The fetches and every state write arrive as hooks; the
-// pure decisions (raw-mode transition for HTML notes, conflict entry shape, the rebuilt fileInfo
-// after a metadata save) are exported and tested directly.
+// being loaded: the previous note is saved first, then one readNote snapshot brings the text, the
+// version and the details together. That sequencing (request ids, staleness checks, the locked and
+// error branches, and only the latest request clearing the loading state) is here. The fetches and
+// every state write arrive as hooks; the pure decisions (raw-mode transition for HTML notes, the
+// rebuilt fileInfo after a metadata save) are exported and tested directly.
 
 import { parseFrontmatter, upsertFrontmatter } from './frontmatter.js';
 import { hasRawHtml } from './raw-html.js';
-import { summarizeConflicts } from './conflict-markers.js';
 import { isNoteChangedError } from './vault/conflict.js';
 
 export const METADATA_DELAY = 1200;
@@ -25,16 +22,6 @@ export function rawModeTransition({ hasHtml, rawForHtml, rawModeBeforeHtml, rawM
   }
   if (rawForHtml) return { rawMode: rawModeBeforeHtml, rawModeBeforeHtml, rawForHtml: false };
   return { rawMode, rawModeBeforeHtml, rawForHtml: false };
-}
-
-/** The conflict view's state from a server conflict entry: its sides, and the deleted-side marker. */
-export function conflictStateFrom(entry) {
-  return {
-    sides: entry?.sides || null,
-    deletedConflict: entry && !entry.binary && (!entry.oursExists || !entry.theirsExists)
-      ? { deletedHere: !entry.oursExists }
-      : null,
-  };
 }
 
 /** The fileInfo after a metadata save: the returned metadata merged over what was there. */
@@ -83,125 +70,52 @@ export function createLoadLifecycle(deps) {
           ? deps.peekSyncSnapshot(current.ref ?? current)
           : null;
         if (!syncSnapshot) deps.setIsLoading(true);
-        deps.setLockedConflictEntry(null);
-        deps.setConflictCheckedFor(deps.isConflicted(filePath) ? filePath : null);
 
-        // Cloud: one readNote snapshot — content, version and info adopted
-        // together — and no backlinks/connections/conflict/lock request follows
-        // it. The whole ref is the identity; the optional collections stay empty
-        // because this vault grants no capability that could fill them.
-        if (typeof deps.readNote === 'function') {
-          const snapshot = await deps.readNote(current.ref ?? current);
-          if (!isCurrentLoad(requestId, filePath)) return;
-          const nextContent = snapshot?.content ?? '';
-          const nextFileInfo = snapshot?.info ?? null;
-          const nextTitle = nextFileInfo?.metadata?.title || fileName.replace('.md', '');
-          deps.setDiskVersion(snapshot?.version ?? snapshot?.ref?.version ?? '');
-          deps.setFileInfo(nextFileInfo);
-          deps.setCurrentNoteColor(nextFileInfo?.color || '');
-          deps.setBacklinks([]);
-          deps.setUnlinkedMentions([]);
-          deps.setNeighborhood({ nodes: [], edges: [] });
-          deps.setLinkMentionFailed(false);
-          deps.applyConflictEntry(null);
-          if (nextFileInfo?.locked && !nextFileInfo?.unlocked) {
-            deps.setContent('');
-            deps.setEditedContent('');
-            deps.setConflictCount(0);
-            deps.setTitle(nextTitle);
-            deps.setEditedTitle(nextTitle);
-            deps.setEditableTags([]);
-            deps.setEditableCategory('');
-            deps.setLockedFilePath(filePath);
-            deps.setLoadedFilePath(null);
-            deps.setFailedLoadPath(filePath);
-            deps.setDisplayedFile({ ...deps.getCurrentFile() });
-            return;
-          }
-          deps.setContent(nextContent);
-          deps.setEditedContent(nextContent);
-          deps.setRawModeState(rawModeTransition({
-            hasHtml: hasRawHtml(nextContent),
-            ...deps.getRawModeState(),
-          }));
-          deps.setConflictCount(summarizeConflicts(nextContent).count);
+        // One snapshot: content, version and info are adopted together. The whole ref is the identity;
+        // links and mentions start empty and arrive later through loadCloudConnections.
+        const snapshot = await deps.readNote(current.ref ?? current);
+        if (!isCurrentLoad(requestId, filePath)) return;
+        const nextContent = snapshot?.content ?? '';
+        const nextFileInfo = snapshot?.info ?? null;
+        const nextTitle = nextFileInfo?.metadata?.title || fileName.replace('.md', '');
+        deps.setDiskVersion(snapshot?.version ?? snapshot?.ref?.version ?? '');
+        deps.setFileInfo(nextFileInfo);
+        deps.setCurrentNoteColor(nextFileInfo?.color || '');
+        deps.setBacklinks([]);
+        deps.setUnlinkedMentions([]);
+        deps.setNeighborhood({ nodes: [], edges: [] });
+        deps.setLinkMentionFailed(false);
+        if (nextFileInfo?.locked && !nextFileInfo?.unlocked) {
+          deps.setContent('');
+          deps.setEditedContent('');
           deps.setTitle(nextTitle);
           deps.setEditedTitle(nextTitle);
-          deps.setEditableTags(nextFileInfo?.metadata?.tags || []);
-          deps.setEditableCategory(nextFileInfo?.metadata?.category || '');
-          deps.setLoadedFilePath(filePath);
-          deps.setLockedFilePath(null);
+          deps.setEditableTags([]);
+          deps.setEditableCategory('');
+          deps.setLockedFilePath(filePath);
+          deps.setLoadedFilePath(null);
+          deps.setFailedLoadPath(filePath);
           deps.setDisplayedFile({ ...deps.getCurrentFile() });
-          deps.dispatchOpened(filePath);
-          deps.focusNoteBodyIf(filePath);
-          if (typeof deps.loadCloudConnections === 'function') {
-            void deps.loadCloudConnections(current.ref ?? current, requestId, filePath);
-          }
           return;
         }
-
-        // A locked note in conflict is not opened with its own passphrase screen: that would show
-        // this device's version alone and let it be edited, while the other one waits unseen.
-        if (deps.isConflicted(filePath)) {
-          const entry = await deps.fetchConflictEntry(filePath);
-          if (!isCurrentLoad(requestId, filePath)) return;
-          if (entry?.locked) {
-            deps.setLockedConflictEntry(entry);
-            deps.setLockedFilePath(null);
-            deps.setLoadedFilePath(filePath);
-            deps.setDisplayedFile({ ...deps.getCurrentFile() });
-            deps.setTitle(fileName.replace('.md', ''));
-            deps.setEditedTitle(fileName.replace('.md', ''));
-            deps.setContent('');
-            deps.setEditedContent('');
-            deps.setConflictCount(0);
-            deps.setDeletedConflict(null);
-            return;
-          }
-        }
-        const data = await deps.loadFileContent(filePath);
-        if (!isCurrentLoad(requestId, filePath)) return;
-        const nextContent = data.content;
-
-        const nextFileInfo = await deps.loadFileInfo(filePath);
-        if (!isCurrentLoad(requestId, filePath)) return;
-        const [nextBacklinks, nextConnections] = await Promise.all([
-          deps.fetchBacklinks(filePath),
-          deps.fetchConnections(filePath),
-        ]);
-        if (!isCurrentLoad(requestId, filePath)) return;
-
-        // Known before the text is shown, so a note in conflict never opens editable for a moment.
-        const conflictEntry = summarizeConflicts(nextContent).count > 0 || deps.isConflicted(filePath)
-          ? await deps.fetchConflictEntry(filePath)
-          : null;
-        if (!isCurrentLoad(requestId, filePath)) return;
-
         deps.setContent(nextContent);
         deps.setEditedContent(nextContent);
         deps.setRawModeState(rawModeTransition({
           hasHtml: hasRawHtml(nextContent),
           ...deps.getRawModeState(),
         }));
-        deps.setDiskVersion(data.version || '');
-        deps.setConflictCount(summarizeConflicts(nextContent).count);
-        deps.applyConflictEntry(conflictEntry);
-        deps.setFileInfo(nextFileInfo);
-        deps.setCurrentNoteColor(nextFileInfo.color || '');
-        const nextTitle = nextFileInfo.metadata?.title || fileName.replace('.md', '');
         deps.setTitle(nextTitle);
         deps.setEditedTitle(nextTitle);
-        deps.setEditableTags(nextFileInfo.metadata?.tags || []);
-        deps.setEditableCategory(nextFileInfo.metadata?.category || '');
-        deps.setBacklinks(nextBacklinks);
-        deps.setUnlinkedMentions(nextConnections.mentions);
-        deps.setNeighborhood(nextConnections.graph);
-        deps.setLinkMentionFailed(false);
+        deps.setEditableTags(nextFileInfo?.metadata?.tags || []);
+        deps.setEditableCategory(nextFileInfo?.metadata?.category || '');
         deps.setLoadedFilePath(filePath);
         deps.setLockedFilePath(null);
         deps.setDisplayedFile({ ...deps.getCurrentFile() });
         deps.dispatchOpened(filePath);
         deps.focusNoteBodyIf(filePath);
+        if (typeof deps.loadCloudConnections === 'function') {
+          void deps.loadCloudConnections(current.ref ?? current, requestId, filePath);
+        }
       } catch (error) {
         if (!isCurrentLoad(requestId, filePath)) return;
         if (error?.status === 423) {
@@ -243,11 +157,10 @@ export function createLoadLifecycle(deps) {
 }
 
 /**
- * After a sync pulled changes: re-read the open note's file — unless it holds edits not yet saved
- * (those combine on save instead), and re-checking after the read because typing or a note switch
- * may have landed while it was in flight. A file that is gone (404) while still on screen sends
- * the person home; the conflict entry is re-read before the text counts as settled, and the
- * details refresh is best-effort — the text is what matters.
+ * The note changed on another device: read the open one again, unless it holds edits not yet saved
+ * (the save then meets the newer version and asks the person). Checked again after the read, because
+ * typing or a note switch may have landed while it was in flight. A note that is gone (404) while
+ * still on screen sends the person home.
  *
  * @param {object} deps hooks into the editor's state and fetches
  * @returns {{reloadAfterPull: () => Promise<void>}}
@@ -276,32 +189,18 @@ export function createReloadAfterPull(deps) {
       deps.setEditedContent(data.content);
       deps.setDiskVersion(data.version);
       deps.showInEditor?.(data.content);
-      const count = summarizeConflicts(data.content).count;
-      deps.setConflictCount(count);
-      deps.applyEntry(count > 0 || deps.isConflicted(filePath) ? await deps.fetchConflictEntry(filePath) : null);
-      if (data.info) {
-        deps.setFileInfo(data.info);
-        deps.setEditableTags(data.info.metadata?.tags || []);
-        deps.setEditableCategory(data.info.metadata?.category || '');
-        deps.setCurrentNoteColor(data.info.color || '');
-        return;
-      }
-      try {
-        const info = await deps.loadFileInfo(filePath);
-        deps.setFileInfo(info);
-        deps.setEditableTags(info.metadata?.tags || []);
-        deps.setEditableCategory(info.metadata?.category || '');
-        deps.setCurrentNoteColor(info.color || '');
-      } catch { /* the text is what matters; details refresh on the next open */ }
+      if (!data.info) return;
+      deps.setFileInfo(data.info);
+      deps.setEditableTags(data.info.metadata?.tags || []);
+      deps.setEditableCategory(data.info.metadata?.category || '');
+      deps.setCurrentNoteColor(data.info.color || '');
     },
   };
 }
 
 /**
  * The debounced metadata save: title/tags/category/pinned ride the frontmatter write, and the
- * server's answer is adopted back (a 409 whose body carries the other side's change is combined
- * through the normal write instead of failing). A note in conflict is never written — the rewrite
- * would drop the merge markers in its properties.
+ * server's answer is adopted back. While the conflict modal is open nothing is written.
  *
  * @param {object} deps hooks into the editor's state and fetches
  * @param {number} [deps.delay] debounce pause before saving
@@ -358,21 +257,9 @@ export function createMetadataSaver(deps) {
       }
       if (meta.version) deps.setDiskVersion(meta.version);
     } catch (error) {
-      // Cloud stale write: the note changed elsewhere. Never merged silently —
-      // the editor suspends the save lifecycle and asks the person. This branch
-      // runs before the combine below, whose 409 shape (body.changed) is a
-      // different conflict entirely.
+      // The note changed elsewhere. Never merged silently: the editor suspends saving and asks the person.
       if (typeof deps.onNoteChanged === 'function' && isNoteChangedError(error)) {
         deps.onNoteChanged(error);
-        return;
-      }
-      // A sync changed the note since it was read: the property change is combined with it like any edit.
-      if (error?.status === 409 && error.body?.changed) {
-        try {
-          deps.markFileSaved(filePath, await deps.saveOrCombine(filePath, nextContent));
-        } catch (combineError) {
-          deps.logError('Metadata save failed:', combineError);
-        }
         return;
       }
       deps.logError('Metadata save failed:', error);

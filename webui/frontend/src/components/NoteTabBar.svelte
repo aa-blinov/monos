@@ -15,9 +15,10 @@
     return String(p || '').replace(/^notes\/?/, '').trim();
   }
 
-  function isActive(tab) {
-    if (activeId && tab.id && tab.id === activeId) return true;
-    const ap = normPath(activePath);
+  // Both come as arguments: the template reads a call's arguments, not what the function looks at inside.
+  function isActive(tab, id, path) {
+    if (id && tab.id && tab.id === id) return true;
+    const ap = normPath(path);
     const tp = normPath(tab.path);
     return Boolean(ap && tp && tp === ap);
   }
@@ -50,7 +51,7 @@
     class="flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2 max-sm:h-auto max-sm:min-h-[calc(2.75rem+var(--safe-top))] max-sm:pt-[var(--safe-top)]"
   >
     {#each $openTabs as tab (tab.id || tab.path)}
-      {@const active = isActive(tab)}
+      {@const active = isActive(tab, activeId, activePath)}
       <div
         animate:listFlip in:fade out:fade
         class="group relative flex h-7 max-w-[13rem] shrink-0 items-center border-b-2 border-transparent px-2 text-xs transition max-sm:h-10 {active ? 'bg-[var(--bg-primary)] font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] hover:text-[var(--text-primary)]'}"
