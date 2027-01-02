@@ -6,7 +6,7 @@
   import PageLoader from './PageLoader.svelte';
   import RichEditor from './RichEditor.svelte';
   import OutlinePanel from './OutlinePanel.svelte';
-  import { scrollBehavior } from '../lib/motion.js';
+  import { fade, pop, scrollBehavior, TOAST } from '../lib/motion.js';
   import DuePanel from './DuePanel.svelte';
   import NoteFooter from './NoteFooter.svelte';
   import { createPropertyPanelController } from '../lib/property-panels.js';
@@ -2276,6 +2276,14 @@
   let collabReady = false;
   let pendingCollabSeed = null;
   let commentsOpen = false;
+  // Held in a variable, not awaited in the markup: inside `{#await}` the panel's exit belongs to a block that is thrown
+  // away whole, so it vanished where it had slid in.
+  let CommentsPanelComp = null;
+  $: if (commentsOpen && !CommentsPanelComp) {
+    import('./CommentsPanel.svelte')
+      .then((module) => { CommentsPanelComp = module.default; })
+      .catch(() => { commentsOpen = false; });
+  }
   let commentsCount = 0;
   let commentsRefreshTick = 0;
   let commentsQuote = '';
@@ -3269,35 +3277,33 @@
     on:close={() => { lightboxState = null; }}
   />
 {/if}
-{#if displayedFile && !displayedFile.isDir && !focusMode && !inConflict && commentsOpen && showCommentsButton}
-  {#await import('./CommentsPanel.svelte') then commentsMod}
-    <svelte:component
-      this={commentsMod.default}
-      noteId={activeCloudNoteId}
-      canWrite={true}
-      selectedQuote={commentsQuote}
-      {highlightCommentId}
-      refreshTick={commentsRefreshTick}
-      on:count={(e) => { commentsCount = e.detail; }}
-      on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
-      on:jumpQuote={(e) => {
-        if (rawMode || splitMode) {
-          const rawEl = document.querySelector('[data-testid="raw-source"]');
-          const needle = String(e.detail || '').trim();
-          if (rawEl && needle) {
-            const idx = String(rawEl.value ?? '').toLowerCase().indexOf(needle.toLowerCase());
-            if (idx >= 0) {
-              rawEl.focus();
-              rawEl.setSelectionRange(idx, idx + needle.length);
-            }
+{#if displayedFile && !displayedFile.isDir && !focusMode && !inConflict && commentsOpen && showCommentsButton && CommentsPanelComp}
+  <svelte:component
+    this={CommentsPanelComp}
+    noteId={activeCloudNoteId}
+    canWrite={true}
+    selectedQuote={commentsQuote}
+    {highlightCommentId}
+    refreshTick={commentsRefreshTick}
+    on:count={(e) => { commentsCount = e.detail; }}
+    on:quotes={(e) => { commentQuotes = Array.isArray(e.detail) ? e.detail : []; }}
+    on:jumpQuote={(e) => {
+      if (rawMode || splitMode) {
+        const rawEl = document.querySelector('[data-testid="raw-source"]');
+        const needle = String(e.detail || '').trim();
+        if (rawEl && needle) {
+          const idx = String(rawEl.value ?? '').toLowerCase().indexOf(needle.toLowerCase());
+          if (idx >= 0) {
+            rawEl.focus();
+            rawEl.setSelectionRange(idx, idx + needle.length);
           }
-        } else {
-          richEditor?.findText?.(e.detail);
         }
-      }}
-      onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
-    />
-  {/await}
+      } else {
+        richEditor?.findText?.(e.detail);
+      }
+    }}
+    onClose={() => { commentsOpen = false; highlightCommentId = ''; }}
+  />
 {/if}
 </div>
 
@@ -3337,7 +3343,7 @@
 
 {#if formatToast}
   <!-- Above the note's bottom bar, not over its Export button. -->
-  <div class="safe-toast-bottom fixed bottom-16 right-6 z-[200] animate-toast-in max-sm:left-4 max-sm:right-4" role="status" data-testid="editor-toast">
+  <div in:pop={TOAST} out:fade class="safe-toast-bottom fixed bottom-16 right-6 z-[200] max-sm:left-4 max-sm:right-4" role="status" data-testid="editor-toast">
     <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 max-w-xs text-sm shadow-2xl max-sm:max-w-none">
       {formatToast}
     </div>

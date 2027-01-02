@@ -1,4 +1,5 @@
 <script>
+  import { collapse, pop } from '../lib/motion.js';
   import { onMount, createEventDispatcher, tick } from 'svelte';
   import { Button, IconButton, Sidebar as KitSidebar, SidebarItem } from '@monos/ui';
   import { announceTrashed, trashedNote } from '../lib/trash-undo.js';
@@ -296,12 +297,12 @@
   async function adjustContextMenuPosition() {
     await tick();
     if (!contextMenu.show || !contextMenuEl) return;
-    const rect = contextMenuEl.getBoundingClientRect();
     const next = computeContextMenuPosition({
       x: contextMenu.x,
       y: contextMenu.y,
-      menuWidth: rect.width,
-      menuHeight: rect.height,
+      // The layout box: the menu is still growing to its size, and its rect is smaller than where it lands.
+      menuWidth: contextMenuEl.offsetWidth,
+      menuHeight: contextMenuEl.offsetHeight,
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       margin: CONTEXT_MENU_MARGIN,
@@ -1552,7 +1553,7 @@
             </button>
           </div>
           {#if workspaceExpanded}
-            <div class="space-y-0.5">
+            <div in:collapse out:collapse class="space-y-0.5">
               <SidebarItem
                 active={currentPlace === 'openShared'}
                 data-testid="open-shared"
@@ -1623,7 +1624,7 @@
                 <span class="truncate">{$locale === 'ru' ? 'Ещё' : 'More'}</span>
               </SidebarItem>
               {#if workspaceMoreExpanded}
-                <div id="cloud-workspace-more-list" data-testid="cloud-workspace-more-list" class="space-y-0.5 pl-4">
+                <div in:collapse out:collapse id="cloud-workspace-more-list" data-testid="cloud-workspace-more-list" class="space-y-0.5 pl-4">
                   <SidebarItem
                     active={currentPlace === 'openMap'}
                     data-testid="open-map"
@@ -1987,7 +1988,7 @@
 
   <!-- Context Menu -->
   {#if contextMenu.show}
-    <div
+    <div in:pop={{ side: 'point' }} out:pop={{ side: 'point' }}
       bind:this={contextMenuEl}
       role="menu"
       tabindex="-1"

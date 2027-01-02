@@ -1,4 +1,5 @@
 <script>
+  import { collapse } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button, IconButton, SidebarItem } from '@monos/ui';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
@@ -152,7 +153,7 @@
 
 </script>
 
-<div class="group text-sm {cloudScale ? '' : 'lg:text-xs'}">
+<div in:collapse out:collapse class="group text-sm {cloudScale ? '' : 'lg:text-xs'}">
   <div
     class="touch-row group/row flex min-w-0 items-center gap-0.5"
     role="presentation"
@@ -179,7 +180,7 @@
     <span slot="icon" class="flex shrink-0 items-center gap-2">
       {#if node.is_dir}
         <span class="flex h-4 w-4 items-center justify-center" style="color: {node.color || ''}">
-          <Icon.ChevronRight class="{cloudScale ? 'h-3.5 w-3.5' : 'h-3 w-3'} transition-transform duration-200 {isExpanded ? 'rotate-90' : ''}" strokeWidth="1.7" aria-hidden="true" />
+          <Icon.ChevronRight class="{cloudScale ? 'h-3.5 w-3.5' : 'h-3 w-3'} transition-transform {isExpanded ? 'rotate-90' : ''}" strokeWidth="1.7" aria-hidden="true" />
         </span>
         {#if isEmojiIcon(node.icon)}
           <span class="monos-emoji flex h-4 w-4 items-center justify-center text-sm leading-none" aria-hidden="true" data-testid="tree-node-emoji">{node.icon}</span>
@@ -230,7 +231,7 @@
   </div>
 
   {#if node.is_dir && isExpanded && node.children}
-    <div class="ml-2.5 border-l border-[var(--monos-hairline)] pl-1.5 lg:ml-3 lg:pl-2">
+    <div in:collapse out:collapse class="ml-2.5 border-l border-[var(--monos-hairline)] pl-1.5 lg:ml-3 lg:pl-2">
       <!-- A refresh keeps stale rows usable; only an empty folder needs the placeholder. -->
       {#if node.children_loading && node.children.length === 0}
         <div class="px-2 py-1 text-xs text-[var(--text-tertiary)]" role="status">{$localizedText.sidebar.loading}</div>

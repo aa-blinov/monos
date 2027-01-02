@@ -1,4 +1,5 @@
 <script>
+  import { fade, listFlip } from '../lib/motion.js';
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button } from '@monos/ui';
   import ConfirmModal from './ConfirmModal.svelte';
@@ -161,16 +162,16 @@
         <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => void loadTrash()}>{$localizedText.cloud.retry}</Button>
       </div>
     {:else if notes.length === 0}
-      <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center">
+      <div in:fade class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center">
         <div class="font-serif text-xl tracking-tight">{$localizedText.trash.emptyTitle}</div>
         <p class="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">
           {$localizedText.trash.emptyHint}
         </p>
       </div>
     {:else}
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div in:fade class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {#each notes as note (keyOf(note))}
-          <article class="group flex min-h-48 flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4 [box-shadow:var(--monos-card-shadow)]">
+          <article animate:listFlip in:fade out:fade class="group flex min-h-48 flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4 [box-shadow:var(--monos-card-shadow)]">
             <div class="min-w-0">
               <h2 class="truncate font-serif text-lg font-medium tracking-tight sm:text-xl">{note.name}</h2>
               {#if pathLabel(note)}

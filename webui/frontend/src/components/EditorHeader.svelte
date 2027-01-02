@@ -646,7 +646,7 @@
                 aria-valuenow={taskProgress.percent}
               >
                 <span
-                  class="block h-full rounded-ui transition-[width] duration-300"
+                  class="block h-full rounded-ui transition-[width] duration-base"
                   class:bg-[var(--green)]={taskProgress.isComplete}
                   class:bg-[var(--monos-cta)]={!taskProgress.isComplete}
                   style={`width: ${taskProgress.percent}%`}
@@ -780,7 +780,7 @@
                         aria-valuenow={taskProgress.percent}
                       >
                         <span
-                          class="block h-full rounded-ui transition-[width] duration-300"
+                          class="block h-full rounded-ui transition-[width] duration-base"
                           class:bg-[var(--green)]={taskProgress.isComplete}
                           class:bg-[var(--text-tertiary)]={!taskProgress.isComplete}
                           style={`width: ${taskProgress.percent}%`}
@@ -955,14 +955,14 @@
 
 <style>
   .header-root {
-    transition: padding-bottom 320ms cubic-bezier(0.4, 0, 0.2, 1), border-color 260ms ease;
+    transition: padding-bottom var(--motion-surface), border-color var(--motion-surface);
   }
   .header-fold-shell {
     display: grid;
     grid-template-rows: 1fr;
     opacity: 1;
     will-change: grid-template-rows, opacity;
-    transition: grid-template-rows 320ms cubic-bezier(0.4, 0, 0.2, 1), opacity 240ms ease;
+    transition: grid-template-rows var(--motion-surface), opacity var(--motion-surface);
   }
   .header-fold-shell[data-folded='true'] {
     grid-template-rows: 0fr;
@@ -972,23 +972,13 @@
   .header-fold-content {
     transform: translateY(0);
     will-change: transform;
-    transition: transform 320ms cubic-bezier(0.4, 0, 0.2, 1);
+    transition: transform var(--motion-surface);
   }
   .header-fold-shell[data-folded='true'] .header-fold-content {
     transform: translateY(-24px);
   }
-  @keyframes compact-title-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
   .header-compact-title {
-    animation: compact-title-in 280ms cubic-bezier(0.4, 0, 0.2, 1);
+    animation: motion-enter var(--ui-duration-base) var(--ui-ease-out);
   }
   @media (prefers-reduced-motion: reduce) {
     .header-root,

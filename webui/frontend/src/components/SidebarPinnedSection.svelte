@@ -1,4 +1,5 @@
 <script>
+  import { collapse } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button, SidebarItem, SidebarSection } from '@monos/ui';
   import { ChevronRight, Pin } from 'lucide-svelte';
@@ -30,7 +31,7 @@
         <span class="truncate">{$localizedText.sidebar.pinned}</span>
       </button>
       {#if !collapsed}
-        <div data-testid="pinned-list" class="space-y-0.5">
+        <div in:collapse out:collapse data-testid="pinned-list" class="space-y-0.5">
           {#each visibleNotes as note (note.path)}
             <SidebarItem
               draggable="true"

@@ -109,4 +109,5 @@ The landing page states it plainly: "A calm, self-hosted cloud workspace for not
 - Responsive layouts verified across narrow mobile (`390×844`), desktop, and ultrawide viewports.
 - WCAG AA 4.5:1 contrast enforced across all 12 palette/mode pairs by automated tests.
 - Keyboard shortcuts, command palette (`Cmd/Ctrl+K`), quick switcher (`Cmd/Ctrl+O`), and reduced-motion support are first-class.
+- One motion system for the app and the landing page: what opens also closes visibly, a menu grows from what opened it, a page and a folder arrive the same way, lists glide to their new order, and a drawer on a phone slides from the edge it belongs to. Under "reduce motion" everything still opens, and nothing moves.
 - Open: there is no formal accessibility statement, and physical iOS/Android hardware validation remains outstanding.

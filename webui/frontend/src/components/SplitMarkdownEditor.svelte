@@ -1,4 +1,5 @@
 <script>
+  import ViewTabs from './ViewTabs.svelte';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { IconButton } from '@monos/ui';
   import {
@@ -302,23 +303,7 @@
 
 <div class="flex h-full min-h-0 w-full flex-col">
   <div class="shrink-0 border-t border-b border-[var(--monos-hairline)] bg-[var(--note-page-bg)] px-4 py-1 md:hidden">
-    <div
-      role="tablist"
-      aria-label={$localizedText.editor.splitMode}
-      data-testid="split-mobile-tabs"
-      class="grid w-full grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-0.5"
-    >
-      {#each mobileTabs as tab (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={narrowTab === tab.id}
-          data-testid={tab.testid}
-          class="inline-flex h-8 items-center justify-center rounded-ui text-xs font-medium normal-case tracking-normal transition {narrowTab === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-          on:click={() => { narrowTab = tab.id; }}
-        >{tab.label}</button>
-      {/each}
-    </div>
+    <ViewTabs tabs={mobileTabs} bind:active={narrowTab} ariaLabel={$localizedText.editor.splitMode} testid="split-mobile-tabs" fullWidth />
   </div>
 
   <div

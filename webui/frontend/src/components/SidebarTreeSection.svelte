@@ -1,4 +1,5 @@
 <script>
+  import { collapse } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button } from '@monos/ui';
   import FileTree from './FileTree.svelte';
@@ -23,6 +24,7 @@
 </script>
 
 <div
+  in:collapse out:collapse
   data-testid="tree-drop-zone"
   class="{cloudScale ? 'rounded-ui' : 'h-full overflow-y-auto overscroll-contain pr-2'}"
   class:bg-[var(--border-subtle)]={isDragOverRoot}

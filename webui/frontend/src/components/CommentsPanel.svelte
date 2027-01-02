@@ -8,7 +8,8 @@
   import { cloudSession } from '../lib/cloud/session.js';
   import { locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { scrollBehavior } from '../lib/motion.js';
+  import { collapse, fade, listFlip, scrollBehavior, sidePanel } from '../lib/motion.js';
+  import ViewTabs from './ViewTabs.svelte';
   import { shortcutLabel } from '../lib/shortcut-label.js';
 
   export let noteId = '';
@@ -355,6 +356,7 @@
 
 <svelte:window on:keydown={handleKeydown} />
 <aside
+  in:sidePanel out:sidePanel
   class="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-[var(--monos-hairline)] bg-[var(--bg-primary)] max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-l-0 max-md:pt-[var(--safe-top)] max-md:pb-[var(--safe-bottom)]"
   data-testid="comments-panel"
   aria-label={labels.title}
@@ -373,28 +375,15 @@
   </div>
 
   <div class="shrink-0 border-b border-[var(--monos-hairline)] px-4 py-2.5">
-    <div class="grid grid-cols-2 gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={filter === 'open'}
-        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'open' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-        on:click={() => { filter = 'open'; }}
-      >
-        <span>{labels.openTab}</span>
-        <span class="tabular-nums text-[var(--text-tertiary)]">{openRoots.length}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={filter === 'resolved'}
-        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'resolved' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-        on:click={() => { filter = 'resolved'; }}
-      >
-        <span>{labels.resolvedTab}</span>
-        <span class="tabular-nums text-[var(--text-tertiary)]">{resolvedRoots.length}</span>
-      </button>
-    </div>
+    <ViewTabs
+      tabs={[
+        { id: 'open', label: labels.openTab, count: openRoots.length },
+        { id: 'resolved', label: labels.resolvedTab, count: resolvedRoots.length },
+      ]}
+      bind:active={filter}
+      ariaLabel={labels.title}
+      fullWidth
+    />
   </div>
 
   {#if error}
@@ -410,7 +399,7 @@
     {:else if error && visibleRoots.length === 0}
       <div></div>
     {:else if visibleRoots.length === 0}
-      <div class="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">
+      <div in:fade class="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">
         <span class="inline-flex h-10 w-10 items-center justify-center rounded-ui bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
           <MessageSquare size="20" strokeWidth="1.7" aria-hidden="true" />
         </span>
@@ -425,6 +414,7 @@
         {@const authorName = collabDisplayName(comment.authorEmail || '?')}
         {@const threadReplies = repliesByParent[comment.id] || []}
         <div
+          animate:listFlip in:fade out:fade
           class="space-y-3 rounded-ui border p-3 transition [box-shadow:var(--monos-card-shadow)] {highlightCommentId === comment.id ? 'border-[var(--monos-cta)] bg-[color-mix(in_srgb,var(--monos-cta)_8%,var(--monos-card-bg))]' : 'border-[var(--monos-card-border)] bg-[var(--monos-card-bg)]'}"
           data-testid="comment-thread"
           data-comment-id={comment.id}
@@ -474,7 +464,7 @@
               {#each threadReplies as reply (reply.id)}
                 {@const replyColor = collabColorFor(reply.authorEmail || reply.id)}
                 {@const replyName = collabDisplayName(reply.authorEmail || '?')}
-                <div class="space-y-1.5 border-l-2 border-[var(--border-subtle)] pl-2.5">
+                <div in:collapse out:collapse class="space-y-1.5 border-l-2 border-[var(--border-subtle)] pl-2.5">
                   <div class="flex items-center gap-2">
                     <span
                       class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[length:var(--text-whisper)] font-semibold text-[var(--monos-avatar-ink)]"

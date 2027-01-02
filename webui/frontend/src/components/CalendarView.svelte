@@ -1,4 +1,5 @@
 <script>
+  import { fade } from '../lib/motion.js';
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button, IconButton } from '@monos/ui';
   import { CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat } from 'lucide-svelte';
@@ -154,7 +155,7 @@
       {#if error}
         <p class="text-sm text-[var(--red-text)]" role="alert">{error}</p>
       {/if}
-      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div in:fade class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 sm:p-4">
           <div class="mb-3 flex items-center justify-between">
             <span class="text-sm font-semibold capitalize text-[var(--text-primary)]">{monthTitle}</span>

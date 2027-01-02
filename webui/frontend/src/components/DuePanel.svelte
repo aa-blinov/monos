@@ -1,4 +1,5 @@
 <script>
+  import { panelSide, pop } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
   import { CalendarDays, X } from 'lucide-svelte';
@@ -64,7 +65,7 @@
   ];
 </script>
 
-<div use:focusAction role="dialog" aria-label={$localizedText.editor.propertyDue} data-testid="property-panel" data-panel="due" class="{panelClass} sm:left-auto sm:right-0">
+<div in:pop={{ side: panelSide(panelClass) }} out:pop={{ side: panelSide(panelClass) }} use:focusAction role="dialog" aria-label={$localizedText.editor.propertyDue} data-testid="property-panel" data-panel="due" class="{panelClass} sm:left-auto sm:right-0">
   <p class={labelClass}>{$localizedText.editor.propertyDue}</p>
   <div class="flex items-center gap-2">
     <div class="relative flex min-w-0 flex-1 items-center">

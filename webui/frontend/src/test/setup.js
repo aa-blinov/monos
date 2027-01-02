@@ -75,6 +75,8 @@ if (typeof Element.prototype.animate !== 'function') {
     oncancel: null,
   });
 }
+// `animate:` asks the element whether a transition is already running on it before it measures the move.
+if (typeof Element.prototype.getAnimations !== 'function') Element.prototype.getAnimations = () => [];
 
 // jsdom lays nothing out and has no `ResizeObserver`; Svelte 5 implements `bind:clientWidth` with it.
 if (typeof globalThis.ResizeObserver === 'undefined') {

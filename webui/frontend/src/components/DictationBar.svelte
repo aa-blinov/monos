@@ -153,7 +153,7 @@
           aria-valuenow={state.progress || 0}
         >
           <div
-            class="h-full rounded-ui bg-[var(--monos-cta)] transition-[width] duration-150"
+            class="h-full rounded-ui bg-[var(--monos-cta)] transition-[width]"
             style={`width: ${Math.max(0, Math.min(100, state.progress || 0))}%`}
           ></div>
         </div>
@@ -200,7 +200,7 @@
           <span class={isBar ? 'truncate text-xs text-[var(--text-tertiary)]' : 'text-xs text-[var(--text-tertiary)] max-md:hidden'}>{$localizedText.dictation.micSilent}</span>
         {:else}
           <span
-            class="h-2 w-2 shrink-0 rounded-full bg-[var(--red)] transition-transform duration-75"
+            class="h-2 w-2 shrink-0 rounded-full bg-[var(--red)] transition-transform"
             style={`transform: scale(${dotScale.toFixed(2)})`}
             aria-hidden="true"
           ></span>

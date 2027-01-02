@@ -13,6 +13,7 @@
 </script>
 
 <script>
+  import { fade, pop } from '../lib/motion.js';
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Button, FieldControl, SearchField } from '@monos/ui';
   import FilterSheet from './FilterSheet.svelte';
@@ -334,7 +335,7 @@
               data-testid="properties-query"
             />
             {#if searchFocused && (suggestions.length > 0 || $localizedText.properties.syntaxHint)}
-              <div class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-overlay" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
+              <div in:pop out:pop class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-overlay" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
                 {#if suggestions.length > 0}
                   <ul class="flex flex-wrap gap-1.5">
                     {#each suggestions as item (item.text)}
@@ -363,7 +364,7 @@
                 <span>{$localizedText.properties.columns} ({columns?.length || 0})</span>
               </Button>
               {#if columnsMenuOpen && !$phoneViewport}
-                <div class="rounded-ui absolute right-0 top-full z-30 mt-1.5 w-64 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-2xl" role="dialog" aria-label={$localizedText.properties.columns}>
+                <div in:pop out:pop class="rounded-ui absolute right-0 top-full z-30 mt-1.5 w-64 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-2xl" role="dialog" aria-label={$localizedText.properties.columns}>
                   {#if keys.length > 6}
                     <div class="mb-2">
                       <SearchField
@@ -486,7 +487,7 @@
             data-testid="properties-query"
           />
           {#if suggestions.length > 0 && searchFocused}
-            <ul class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-overlay" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
+            <ul in:pop out:pop class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-overlay" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
               {#each suggestions as item (item.text)}
                 <li>
                   <span role="presentation" on:mousedown|preventDefault><Button variant="secondary" size="sm" data-testid="properties-suggestion" class="normal-case" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
@@ -551,7 +552,7 @@
     {:else if rows.length === 0}
       <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.properties.emptyTable}</p>
     {:else}
-      <div class="relative">
+      <div in:fade class="relative">
       <div class="rounded-ui max-h-[68vh] overflow-auto border border-[var(--border-subtle)]" bind:this={scroller} on:scroll={updateFade} data-testid="properties-scroller">
         <table class="w-full min-w-max border-collapse text-left text-xs">
           <thead class="sticky top-0 z-[3] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">

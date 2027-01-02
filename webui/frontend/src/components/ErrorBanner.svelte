@@ -1,4 +1,5 @@
 <script>
+  import { collapse } from '../lib/motion.js';
   import { Button } from '@monos/ui';
 
   export let message = '';
@@ -10,6 +11,7 @@
 
 {#if message}
   <div
+    in:collapse out:collapse
     class="flex items-center justify-between gap-3 rounded-ui border border-[color-mix(in_srgb,var(--red)_45%,var(--border-subtle))] bg-[color-mix(in_srgb,var(--red)_10%,var(--bg-primary))] text-[var(--red-text)] {compact ? 'px-2.5 py-2 text-xs' : 'px-3 py-2.5 text-sm'} leading-relaxed"
     role="alert"
     data-testid={testid || undefined}

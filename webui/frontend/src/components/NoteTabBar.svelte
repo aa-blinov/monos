@@ -1,4 +1,5 @@
 <script>
+  import { createIndicator, fade, listFlip } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { X } from 'lucide-svelte';
   import { openTabs } from '../lib/open-tabs.js';
@@ -8,6 +9,7 @@
   export let activePath = '';
 
   const dispatch = createEventDispatcher();
+  const { send, receive } = createIndicator();
 
   function normPath(p) {
     return String(p || '').replace(/^notes\/?/, '').trim();
@@ -50,9 +52,13 @@
     {#each $openTabs as tab (tab.id || tab.path)}
       {@const active = isActive(tab)}
       <div
-        class="group flex h-7 max-w-[13rem] shrink-0 items-center border-b-2 px-2 text-xs transition max-sm:h-10 {active ? 'border-[var(--monos-cta)] bg-[var(--bg-primary)] font-medium text-[var(--text-primary)]' : 'border-transparent text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] hover:text-[var(--text-primary)]'}"
+        animate:listFlip in:fade out:fade
+        class="group relative flex h-7 max-w-[13rem] shrink-0 items-center border-b-2 border-transparent px-2 text-xs transition max-sm:h-10 {active ? 'bg-[var(--bg-primary)] font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] hover:text-[var(--text-primary)]'}"
         on:auxclick={(e) => handleAuxClick(e, tab)}
       >
+        {#if active}
+          <span in:receive={{ key: 'tab' }} out:send={{ key: 'tab' }} class="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--monos-cta)]" aria-hidden="true"></span>
+        {/if}
         <button
           type="button"
           role="tab"

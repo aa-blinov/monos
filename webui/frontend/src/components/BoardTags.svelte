@@ -4,12 +4,13 @@
    * Opens a searchable list of every tag with counts; when a tag is active on desktop,
    * an active removable chip sits right beside the button.
    */
+  import { pop } from '../lib/motion.js';
   import { createEventDispatcher, tick } from 'svelte';
   import { Check, ChevronDown, Tag, X } from 'lucide-svelte';
   import { boardTag, homeTags } from '../lib/dashboard.js';
   import { filterTagStats } from '../lib/tags.js';
   import { localizedText } from '../lib/strings.js';
-  import { Button, FilterChip, SearchField, pop } from '@monos/ui';
+  import { Button, FilterChip, SearchField } from '@monos/ui';
 
   const dispatch = createEventDispatcher();
 

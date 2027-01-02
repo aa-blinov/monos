@@ -5,6 +5,7 @@
 </script>
 
 <script>
+  import { fade, listFlip, pop, TOAST } from '../lib/motion.js';
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { Check, ChevronLeft, ChevronRight, FileText, ImageOff, Music, SlidersHorizontal, Trash2, Video } from 'lucide-svelte';
   import { localizedText, locale } from '../lib/strings.js';
@@ -534,9 +535,9 @@
         <p class="text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.noMatches}</p>
       {:else}
         <Button variant="text" size="sm" data-testid="attachments-skip" on:click={skipToEnd} class="sr-only focus:not-sr-only">{$localizedText.attachments.skipToEnd}</Button>
-        <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="attachments-grid">
+        <ul in:fade class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="attachments-grid">
           {#each shown as item (item.path)}
-            <li class="rounded-ui relative flex min-w-0 flex-col overflow-hidden border bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)] {selected.has(item.path) ? 'border-accent-text' : 'border-[var(--monos-card-border)]'}" data-testid="attachment-card">
+            <li animate:listFlip in:fade out:fade class="rounded-ui relative flex min-w-0 flex-col overflow-hidden border bg-[var(--monos-card-bg)] [box-shadow:var(--monos-card-shadow)] {selected.has(item.path) ? 'border-accent-text' : 'border-[var(--monos-card-border)]'}" data-testid="attachment-card">
               <Button variant="text" size="sm"
                 type="button"
                 data-testid="attachment-open"
@@ -639,6 +640,7 @@
     on:mouseleave={() => { toastHover = false; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { notice = null; }, 6000); }}
     on:focusin={() => clearTimeout(noticeTimer)}
     on:focusout={() => { if (!toastHover) { clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { notice = null; }, 6000); } }}
+    in:pop={TOAST} out:fade
     class="rounded-ui safe-toast-bottom fixed inset-x-4 z-[120] mx-auto flex max-w-xl flex-wrap items-center gap-3 border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-xs text-[var(--text-secondary)] shadow-2xl"
   >
     <span class="min-w-0 flex-1">{notice.text}</span>
@@ -706,7 +708,7 @@
             </div>
           {:else if viewing.kind === 'image' && !broken.has(viewing.path)}
             <IconButton bare tooltipText="" label={zoomed ? $localizedText.attachments.zoomOut : $localizedText.attachments.zoomIn} data-testid="attachment-zoom" class="m-0 {zoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'}" on:click={() => { zoomed = !zoomed; }}>
-              <img src={rawUrl(viewing)} alt={viewing.name} decoding="async" on:load={(event) => { viewerAspect = event.currentTarget.naturalWidth / (event.currentTarget.naturalHeight || 1); viewerLoaded = true; }} on:error={() => { broken = new Set([...broken, viewing.path]); viewerLoaded = true; }} class="{zoomed ? 'max-w-none' : viewerAspect < 0.5 ? 'h-auto w-full' : 'max-h-[55vh] max-w-full object-contain'} transition-opacity duration-150 {viewerLoaded ? 'opacity-100' : 'opacity-0'}" />
+              <img src={rawUrl(viewing)} alt={viewing.name} decoding="async" on:load={(event) => { viewerAspect = event.currentTarget.naturalWidth / (event.currentTarget.naturalHeight || 1); viewerLoaded = true; }} on:error={() => { broken = new Set([...broken, viewing.path]); viewerLoaded = true; }} class="{zoomed ? 'max-w-none' : viewerAspect < 0.5 ? 'h-auto w-full' : 'max-h-[55vh] max-w-full object-contain'} transition-opacity {viewerLoaded ? 'opacity-100' : 'opacity-0'}" />
             </IconButton>
           {:else if viewing.kind === 'image'}
             <p class="p-8 text-xs text-[var(--text-tertiary)]">{$localizedText.attachments.brokenImage}</p>

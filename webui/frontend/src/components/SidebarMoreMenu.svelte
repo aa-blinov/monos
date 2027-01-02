@@ -12,6 +12,7 @@
    * mark with it: App clears currentPlace on the settings route, so at most one foot row is filled at a time
    * (the terminal's pressed fill is a panel state, not a place, and may stand beside it).
    */
+  import { collapse } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Icon } from '../lib/tree-icons.js';
   import { locale, localizedText } from '../lib/strings.js';
@@ -103,6 +104,7 @@
   </SidebarItem>
   {#if expanded}
     <div
+      in:collapse out:collapse
       id="library-places"
       data-testid="more-menu"
       role="group"

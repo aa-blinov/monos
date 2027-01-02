@@ -1,4 +1,5 @@
 <script>
+  import { fade, listFlip } from '../lib/motion.js';
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button } from '@monos/ui';
   import { Star } from 'lucide-svelte';
@@ -87,11 +88,11 @@
     {:else if rows.length === 0}
       <EmptyState title={$localizedText.favorites.emptyTitle} hint={isCloud ? $localizedText.favorites.cloudEmpty : $localizedText.favorites.empty} />
     {:else}
-      <ul class="rounded-ui divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)]" data-testid="favorites-list">
+      <ul in:fade class="rounded-ui divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)]" data-testid="favorites-list">
         {#each rows as row (row.path)}
           {@const folderLabel = row.category ? displayFolderName(row.category, $localizedText) : ''}
           {@const dayLabel = row.modified ? relativeDay(row.modified, $locale, { today: $localizedText.app.board.today, yesterday: $localizedText.app.board.yesterday }) : ''}
-          <li class="flex items-center gap-1" data-testid="favorite-row">
+          <li animate:listFlip in:fade out:fade class="flex items-center gap-1" data-testid="favorite-row">
             <Button variant="text" size="md"
               type="button"
               class="min-h-11 min-w-0 flex-1 justify-start border-0 bg-transparent px-4 py-2 text-left normal-case tracking-normal transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]"

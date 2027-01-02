@@ -1,4 +1,5 @@
 <script>
+  import { panelSide, pop } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button } from '@monos/ui';
   import { ArrowLeft, ArrowLeftRight, ArrowRight, Waypoints } from 'lucide-svelte';
@@ -23,7 +24,7 @@
   const relationText = (relation) => relation === 'both' ? $localizedText.editor.relationBoth : relation === 'out' ? $localizedText.editor.relationOut : $localizedText.editor.relationIn;
 </script>
 
-<div use:focusAction role="dialog" aria-label={$localizedText.editor.localNavigation} data-testid="property-panel" data-panel="related" class="{panelClass} max-h-[70vh] overflow-y-auto">
+<div in:pop={{ side: panelSide(panelClass) }} out:pop={{ side: panelSide(panelClass) }} use:focusAction role="dialog" aria-label={$localizedText.editor.localNavigation} data-testid="property-panel" data-panel="related" class="{panelClass} max-h-[70vh] overflow-y-auto">
   <p class={labelClass}>{$localizedText.editor.localNavigation}</p>
   <ul class="-mx-1 max-h-64 overflow-y-auto">
     {#each items as item (item.path)}

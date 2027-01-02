@@ -459,6 +459,14 @@ docs/                 # Документация и docs-freshness.test.js
     заметки по книге, исследовательская заметка), иначе «Тема / MOC» и «Zettel» занимали первый экран, а глава
     уезжала за край. Полоса «Этот компьютер» в настройках — имя для строки с папкой и репозиторием: без него на
     телефоне «Данные» стояли над строкой, пока список отмечал «Внешний вид»
+59. **Движение одно на всё приложение и на лендинг, и берут его в двух местах.** `lib/motion.js` (`pop` для меню, `rise`
+    для диалога и папки, `fade`, `collapse`, `listFlip`, `sidePanel`) и классы `motion-*` в `app.css`: своей длительности,
+    кривой и keyframes в компоненте нет, `motion.test.js` на них падает. Пишут парой `in:`/`out:`, выход короче входа.
+    Переход Svelte локален: внутри блока, который появился вместе с ним, он молча не играет, поэтому диалоги кита
+    получают `|global` в `svelte.config.js`, а меню остаются локальными, иначе уходящая страница ждала бы их закрытия
+    рядом с новой. Страница приходит по `.motion-pages`, старая уходит сразу. Ряд вкладок — это `ViewTabs` со
+    скользящей плашкой, а не свой набор кнопок. Играет ли движение на самом деле, проверяет
+    `e2e/cloud-motion.spec.js` по `document.getAnimations()`, а не по классам в разметке
 
 - **MCP is local-only and shares the note service.** `/mcp` is mounted before LAN/page auth and checks its own `mcp_` token plus a direct loopback address; LAN, clipper and phone tokens never authorize it. REST and MCP both call `note-service.js`. MCP writes prepare the agent-review checkpoint before changing the file, while ordinary REST saves must not be marked as agent changes. Locked notes never inherit an unlock session. The user and protocol contract is `docs/MCP.md`.
 - **The stdio MCP command is a bridge, not a second backend.** `Monos --mcp-stdio` skips the single-instance lock and window, reads the owner-only `.data/mcp-endpoint.json` written after a successful bind, and forwards to the running app. Do not start SQLite or a watcher in that mode. Remove discovery only when its instance id still belongs to the stopping process.

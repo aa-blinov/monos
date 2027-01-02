@@ -3,7 +3,7 @@
   import { Button, IconButton, SearchField } from '@monos/ui';
   import { searchQuery, searchResults, searchHasMore, searchTotal, searchError, isSearching } from '../stores.js';
   import { runSearch, clearSearchResults } from '../lib/search-results.js';
-  import { pop } from '@monos/ui';
+  import { pop } from '../lib/motion.js';
   import { loadTagsRequest } from '../lib/sidebar-api.js';
   import { localizedText } from '../lib/strings.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';

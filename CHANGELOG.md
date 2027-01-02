@@ -13,6 +13,14 @@ All notable changes to monos. Versions are ordered newest first.
 
 ## Unreleased
 
+### Added
+
+- **One motion system across the app and the landing page.** Dialogs, the command palette, menus, side panels, folders, pages, tabs, lists and toasts now open and close with the same few durations and curves; before, most of them appeared and vanished in one frame. On a phone the sidebar, the outline and the comments slide from their edge. With "reduce motion" on, nothing moves.
+
+### Fixed
+
+- A hovered card on the board no longer loses its top edge and its shadow.
+
 ## 1.30.0 — 2026-12-30
 
 ### Added

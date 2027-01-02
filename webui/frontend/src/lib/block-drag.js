@@ -109,7 +109,7 @@ export const BlockDragHandle = Extension.create({
           gripEl.setAttribute('aria-label', get(localizedText).richEditor.reorderBlock);
           gripEl.setAttribute('data-testid', 'block-drag-grip');
           gripEl.className = 'monos-block-grip';
-          gripEl.style.cssText = 'position:absolute;z-index:20;opacity:0;cursor:grab;padding:2px 4px;border-radius:4px;font-size:12px;line-height:1;color:var(--text-tertiary);background:transparent;border:none;transition:opacity 120ms ease;';
+          gripEl.style.cssText = 'position:absolute;z-index:20;opacity:0;cursor:grab;padding:2px 4px;border-radius:4px;font-size:12px;line-height:1;color:var(--text-tertiary);background:transparent;border:none;transition:opacity var(--ui-duration-fast) var(--ui-ease-out);';
 
           dropLineEl = document.createElement('div');
           dropLineEl.style.cssText = 'position:absolute;z-index:21;height:2px;left:16px;right:16px;background:var(--monos-cta);pointer-events:none;display:none;border-radius:2px;';

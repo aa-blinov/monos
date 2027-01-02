@@ -17,7 +17,7 @@
   import { applyUrlPrompt as applyUrlPromptTo, urlPromptCopy, createUrlPromptController } from '../lib/rich-editor-input.js';
   import { matchesSlashQuery, wikiLinkContextAt, refreshSlashQuery, createLatestSuggestionFetcher, shouldRefreshWikiSuggestions, createSlashMenuController, createWikiSuggestionController } from '../lib/rich-editor-suggestions.js';
   import { findHeadingPos } from '../lib/outline.js';
-  import { scrollBehavior } from '../lib/motion.js';
+  import { pop, scrollBehavior } from '../lib/motion.js';
   import { insertImageFile as insertImageFileInto, insertNoteLink as insertNoteLinkAt, handlePaste as pasteIntoEditor, handleDrop as dropIntoEditor, dragKind } from '../lib/rich-editor-clipboard.js';
   import {
     findStateOf,
@@ -412,7 +412,7 @@
           try {
             const domAt = view.domAtPos(pos);
             const el = domAt?.node?.nodeType === 1 ? domAt.node : domAt?.node?.parentElement;
-            el?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+            el?.scrollIntoView?.({ block: 'center', behavior: scrollBehavior() });
           } catch { /* ignore */ }
         }
       }
@@ -1303,7 +1303,7 @@
     data-testid="rich-editor-surface"
   >
   {#if bubbleVisible && ((bubbleToolbar && editable) || commentSelectionEnabled)}
-    <div
+    <div in:pop={{ side: 'top' }} out:pop={{ side: 'top' }}
       bind:this={bubbleEl}
       role="toolbar"
       aria-label={$locale === 'ru' ? 'Форматирование выделения' : 'Selection formatting'}
@@ -1405,7 +1405,7 @@
       [&_.ProseMirror_td]:px-3 [&_.ProseMirror_td]:py-2"
   ></div>
   {#if selectedImg && editable}
-    <div
+    <div in:pop out:pop
       data-testid="image-resize-pill"
       role="toolbar"
       aria-label={$locale === 'ru' ? 'Размер изображения' : 'Image size'}
@@ -1459,7 +1459,7 @@
   /* A link to another note reads as a link: the faint hairline vanished next to the text, and "See also Welcome"
      then looked like a sentence about a word rather than a door. The brackets are hidden, so the line is what
      says a note is behind the name. */
-  :global(.ProseMirror .wiki-link) { color: var(--ui-accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ui-accent) 65%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1.5px; border-radius: var(--radius); transition: background-color 120ms ease; }
+  :global(.ProseMirror .wiki-link) { color: var(--ui-accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ui-accent) 65%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1.5px; border-radius: var(--radius); transition: background-color var(--ui-duration-fast) var(--ui-ease-out); }
   :global(.ProseMirror .wiki-link:hover) { background: color-mix(in srgb, var(--ui-accent) 12%, transparent); }
   :global(.ProseMirror .external-link) { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-primary) 40%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
   /* A path in the text: dotted, because a file on this computer is neither a note nor a web page, and
@@ -1510,7 +1510,7 @@
     border-radius: var(--radius);
     background: var(--note-page-panel, var(--bg-primary));
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    transition: background var(--ui-duration-fast) var(--ui-ease-out), border-color var(--ui-duration-fast) var(--ui-ease-out), box-shadow var(--ui-duration-fast) var(--ui-ease-out);
   }
   :global(.ProseMirror ul[data-type='taskList'] > li[data-checked] input[type='checkbox']:hover) {
     border-color: var(--note-accent, var(--monos-cta));

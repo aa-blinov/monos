@@ -1,10 +1,9 @@
 <script>
   import { extractOutline, withOccurrences, clampOutlineWidth, OUTLINE_WIDTH } from '../lib/outline.js';
   import { outlineWidth } from '../stores.js';
-  import { scrollBehavior } from '../lib/motion.js';
+  import { fade, scrollBehavior } from '../lib/motion.js';
   import { localizedText } from '../lib/strings.js';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
-  import { fade } from 'svelte/transition';
   import { X } from 'lucide-svelte';
   import { Button, IconButton } from '@monos/ui';
   import { attachSwipeDismiss } from '../lib/mobile-gestures.js';
@@ -121,7 +120,7 @@
 
 {#if open}
   <button
-    transition:fade={{ duration: 150 }}
+    in:fade out:fade
     type="button"
     tabindex="-1"
     aria-label={$localizedText.editor.closeOutline}
@@ -131,7 +130,7 @@
 {/if}
 
 <aside
-  class="{open ? 'safe-drawer-y fixed inset-y-0 right-0 top-[var(--window-overlay-top,0px)] z-50 flex flex-col w-64 max-w-[85vw] overflow-y-auto shadow-2xl' : 'hidden w-56'} {collapsed ? 'lg:hidden' : 'lg:flex lg:flex-col'} min-h-0 shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-6 text-xs lg:relative lg:z-auto lg:w-[var(--outline-width)] lg:max-w-none lg:overflow-visible lg:shadow-none {outlineDragX !== 0 ? 'transition-none' : 'transition-transform duration-200 ease-out'}"
+  class="safe-drawer-y fixed inset-y-0 right-0 top-[var(--window-overlay-top,0px)] z-50 w-64 max-w-[85vw] overflow-y-auto shadow-2xl {open ? 'flex flex-col' : 'hidden translate-x-full lg:translate-x-0'} {collapsed ? 'lg:hidden' : 'lg:flex lg:flex-col'} min-h-0 shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-6 text-xs lg:relative lg:z-auto lg:w-[var(--outline-width)] lg:max-w-none lg:overflow-visible lg:shadow-none {outlineDragX !== 0 ? 'transition-none' : 'motion-drawer'}"
   style="--outline-width: min({$outlineWidth}px, 45vw){open && outlineDragX !== 0 ? `; transform: translateX(${outlineDragX}px)` : ''}"
   use:swipeDismissOutline
   data-testid="outline-panel"

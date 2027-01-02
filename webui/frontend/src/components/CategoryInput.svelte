@@ -1,6 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { FieldControl } from '@monos/ui';
+  import { fade } from '../lib/motion.js';
   import { canonicalCategory, filterCategories } from '../lib/categories.js';
 
   /** The category stored for the note. Updated when the user commits a value. */
@@ -126,6 +127,7 @@
     <!-- The list is part of the panel it sits in, not a second popup over it: the panel opens upward from
          the bottom bar, so a list hanging below it would cover the bar. -->
     <ul
+      in:fade out:fade
       id={listId}
       role="listbox"
       aria-label={listLabel}

@@ -325,7 +325,7 @@
   .help-keys :global(table) { width: 100%; max-width: 40rem; margin-bottom: var(--ui-space-comfortable); }
   @media (min-width: 640px) { .help-keys :global(th:first-child) { width: 13rem; } }
   .help-keys :global(p) { margin: var(--ui-space-comfortable) 0 var(--ui-space-field); color: var(--text-primary); }
-  :global(.help-item) { transition: background-color 0.6s ease; }
+  :global(.help-item) { transition: background-color var(--motion-surface); }
   :global(.help-item.help-flash) { background: color-mix(in srgb, var(--yellow) 18%, transparent); }
   :global([data-testid="help-results"] mark),
   :global([data-testid="help-view"] mark) { background: color-mix(in srgb, var(--yellow) 35%, transparent); color: inherit; border-radius: var(--radius); }

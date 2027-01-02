@@ -51,7 +51,7 @@
           <div class="mt-1 text-sm text-[var(--text-secondary)]" role="status">{$localizedText.searchResults.matches(total || results.length, query)}</div>
         </div>
       </div>
-      <div class="transition-opacity duration-150 {isSearching ? 'opacity-60' : 'opacity-100'}">
+      <div class="transition-opacity {isSearching ? 'opacity-60' : 'opacity-100'}">
         <NoteBoard
           notes={results}
           {query}

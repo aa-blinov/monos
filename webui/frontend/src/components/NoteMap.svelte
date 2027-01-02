@@ -5,6 +5,7 @@
    * a note ("Show on the map") it centres on that note and keeps its neighbours clear. The page is drawn on a
    * canvas (thousands of dots), so the search and its list are the way to a note without a pointer.
    */
+  import { pop } from '../lib/motion.js';
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { Button, Checkbox, IconButton, SearchField } from '@monos/ui';
   import PageLoader from './PageLoader.svelte';
@@ -442,7 +443,7 @@
         on:keydown={onSearchKeydown}
       />
       {#if query.trim()}
-        <ul class="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 shadow-overlay" data-testid="map-results">
+        <ul in:pop out:pop class="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 shadow-overlay" data-testid="map-results">
           {#each matchList as node (node.path)}
             <li>
               <Button variant="text" size="md"

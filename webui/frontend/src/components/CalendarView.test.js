@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { expect, test, vi } from 'vitest';
 import CalendarView from './CalendarView.svelte';
+import { isoDate } from '../lib/date-format.js';
 import { configureVaultRuntime, createCloudRuntime, getVaultRuntime } from '../lib/vault/runtime.js';
 
 test('CalendarView loads Daily notes and tasks into the monthly grid', async () => {
@@ -13,7 +14,7 @@ test('CalendarView loads Daily notes and tasks into the monthly grid', async () 
   globalThis.fetch = async (url) => {
     const s = String(url);
     if (s.includes('/api/cloud/tasks')) {
-      return new Response(JSON.stringify({ items: [{ id: 't1', title: 'Demo task', path: 'notes/Demo.md', due: '2027-01-01', dueStatus: 'today', repeat: 'daily' }] }), { status: 200 });
+      return new Response(JSON.stringify({ items: [{ id: 't1', title: 'Demo task', path: 'notes/Demo.md', due: isoDate(new Date()), dueStatus: 'today', repeat: 'daily' }] }), { status: 200 });
     }
     return new Response(JSON.stringify({ notes: [], total: 0 }), { status: 200 });
   };

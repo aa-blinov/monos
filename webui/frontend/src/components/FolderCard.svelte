@@ -77,8 +77,8 @@
     ? `--folder-accent: ${accent}; --folder-tint: color-mix(in srgb, ${accent} 12%, transparent); --folder-glow: color-mix(in srgb, ${accent} 18%, transparent);`
     : `--folder-accent: ${accent};`;
   $: cardClass = compact
-    ? 'folder-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,var(--monos-card-bg))] px-3 py-3 text-left [box-shadow:var(--monos-card-shadow)] transition'
-    : 'folder-card group relative flex h-52 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,var(--monos-card-bg))] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay';
+    ? 'folder-card group relative flex h-48 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,var(--monos-card-bg))] px-3 py-3 text-left [box-shadow:var(--monos-card-shadow)] transition active:scale-[0.98] motion-reduce:active:scale-100'
+    : 'folder-card group relative flex h-52 w-full flex-col overflow-hidden rounded-ui border border-[var(--monos-card-border)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,var(--monos-card-bg))] px-4 py-4 text-left [box-shadow:var(--monos-card-shadow)] transition active:scale-[0.98] motion-reduce:active:scale-100 sm:hover:-translate-y-0.5 sm:motion-reduce:hover:translate-y-0 sm:hover:shadow-overlay';
 </script>
 
 <div
@@ -155,6 +155,8 @@
 <style>
   .touch-card {
     content-visibility: auto;
+    /* The lift and the shadow of a hovered card step outside its box, and the containment would cut them off. */
+    overflow-clip-margin: 24px;
     contain-intrinsic-size: auto 208px;
     contain: layout style;
   }

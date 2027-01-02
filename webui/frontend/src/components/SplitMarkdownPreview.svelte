@@ -277,7 +277,7 @@
     border-radius: var(--radius);
     background: var(--note-page-panel, var(--bg-primary));
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
+    transition: background var(--ui-duration-fast) var(--ui-ease-out), border-color var(--ui-duration-fast) var(--ui-ease-out);
   }
   :global(.monos-split-preview input[type='checkbox']:hover) {
     border-color: var(--note-accent, var(--monos-cta));

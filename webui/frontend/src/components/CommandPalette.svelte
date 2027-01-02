@@ -1,4 +1,5 @@
 <script>
+  import { fade, rise } from '../lib/motion.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { Button, SearchField } from '@monos/ui';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
@@ -422,13 +423,15 @@
 <svelte:window on:keydown={handleWindowKeydown} />
 
 {#if open}
-  <div class="fixed inset-0 z-[300] flex items-start justify-center bg-scrim px-4 pt-[12vh] backdrop-blur-sm" role="presentation">
+  <div class="fixed inset-0 z-[300] flex items-start justify-center px-4 pt-[12vh]" role="presentation">
+    <div in:fade|global out:fade|global class="absolute inset-0 bg-scrim backdrop-blur-sm" aria-hidden="true"></div>
     <Button variant="text" size="sm" class="absolute inset-0 cursor-default" tabindex="-1" aria-label={$localizedText.commandPalette.close} on:click={close}></Button>
 
     <!-- The field is the dialog's only tab stop (the results are chosen with the arrows, by aria-activedescendant), so
          Tab stays on it; Esc is heard wherever focus is (the window handler above). -->
     <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
     <div
+      in:rise|global out:rise|global
       bind:this={dialogEl}
       class="relative w-full max-w-xl overflow-hidden rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl"
       role="dialog"

@@ -1,4 +1,5 @@
 <script>
+  import { fade, listFlip, PAGE, pop, rise, TOAST } from '../lib/motion.js';
   import { cardExcerpt } from '../lib/card-excerpt.js';
   import { folderBreadcrumbs, groupNotesByFolder, parentBoardFolder } from '../lib/board-groups.js';
   import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
@@ -21,7 +22,7 @@
   import { boardBrowseFolders, boardColumns, boardGroupByColor, boardGroupByFolder, activeTheme } from '../stores.js';
   import { computeContextMenuPosition } from '../lib/context-menu-position.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { Button, IconButton, Menu, SearchField, pop } from '@monos/ui';
+  import { Button, IconButton, Menu, SearchField } from '@monos/ui';
   import { get as getStore } from 'svelte/store';
   import { sidebarOpen, sidebarWidth } from '../lib/sidebar.js';
 
@@ -170,12 +171,12 @@
   async function adjustContextMenuPosition() {
     await tick();
     if (!contextMenu.show || !contextMenuEl) return;
-    const rect = contextMenuEl.getBoundingClientRect();
     const next = computeContextMenuPosition({
       x: contextMenu.x,
       y: contextMenu.y,
-      menuWidth: rect.width,
-      menuHeight: rect.height,
+      // The layout box: the menu is still growing to its size, and its rect is smaller than where it lands.
+      menuWidth: contextMenuEl.offsetWidth,
+      menuHeight: contextMenuEl.offsetHeight,
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       margin: CONTEXT_MENU_MARGIN,
@@ -1057,7 +1058,7 @@
   {#if ptrDistance > 8 || ptrRefreshing}
     <div
       data-testid="board-ptr-indicator"
-      class="flex items-center justify-center overflow-hidden text-xs text-[var(--text-secondary)] transition-[height] duration-150"
+      class="flex items-center justify-center overflow-hidden text-xs text-[var(--text-secondary)] transition-[height]"
       style={`height: ${ptrRefreshing ? 36 : ptrDistance}px;`}
     >
       {ptrRefreshing
@@ -1067,6 +1068,9 @@
           : ($locale === 'ru' ? 'Потяните вниз для обновления' : 'Pull down to refresh')}
     </div>
   {/if}
+  <!-- A folder is a place: entering one and leaving it both arrive as a page does. -->
+  {#key currentFolder}
+  <div in:rise={PAGE} class="space-y-8">
   {#if currentFolder && !showFolderTiles && visibleNotes.length === 0 && !query.trim() && !$homeRecentLoading && !$boardFolderSwitching}
     <div class="flex min-h-48 flex-col items-center justify-center gap-3 rounded-ui border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center" data-testid="board-folder-empty">
       <p class="font-serif text-lg font-bold tracking-tight text-[var(--text-primary)]">{$localizedText.app.board.emptyFolder}</p>
@@ -1088,7 +1092,7 @@
     </div>
   {:else}
   {#each displayGroups as group, groupIndex (group.id)}
-    <section class="space-y-3">
+    <section in:fade class="space-y-3">
       {#if group.showHeading}
         <div class="flex items-center gap-2.5 text-xs font-semibold tracking-normal text-[var(--text-secondary)]">
           <span
@@ -1103,6 +1107,8 @@
       <div class={gridClass} style={gridStyle} role="list">
         {#if showFolderTiles && groupIndex === 0}
           {#each folders as folder (folder.path)}
+            <!-- A card glides to its new place when its neighbours change; `animate:` works on an element only. -->
+            <div class="h-full w-full min-w-0" animate:listFlip in:fade out:fade>
             <FolderCard
               {folder}
               compact={mobile}
@@ -1112,6 +1118,7 @@
               on:context={handleFolderContext}
               on:dropNotes={handleDropNotesOnFolder}
             />
+            </div>
           {/each}
         {/if}
         {#if showCreateCard && !mobile && !shouldGroupByFolder && group.id === createGroupId && !query.trim() && caps.create}
@@ -1134,6 +1141,7 @@
           </Button>
         {/if}
         {#each group.notes as note (noteKey(note))}
+          <div class="h-full w-full min-w-0" animate:listFlip in:fade out:fade>
           <NoteCard
             {note}
             {query}
@@ -1147,15 +1155,19 @@
             on:open={(event) => openFull(event.detail)}
             on:context={handleCardContext}
           />
+          </div>
         {/each}
       </div>
     </section>
   {/each}
   {/if}
+  </div>
+  {/key}
 </div>
 
 {#if selectMode}
   <div
+    in:pop={TOAST} out:fade
     data-testid="board-bulk-bar"
     class="fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 shadow-2xl"
   >
@@ -1184,22 +1196,22 @@
       <p class="w-full text-xs text-[var(--red-text)]" role="alert" data-testid="board-bulk-error">{bulkError}</p>
     {/if}
     {#if bulkMode === 'delete'}
-      <div class="flex w-full items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5 text-xs">
+      <div in:fade class="flex w-full items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5 text-xs">
         <span class="text-[var(--text-secondary)]">{$locale === 'ru' ? `Переместить в корзину: ${selectedKeys.size}?` : `Move ${selectedKeys.size} note(s) to trash?`}</span>
         <Button variant="danger" size="sm" disabled={bulkBusy} class="h-7 px-2.5 text-xs normal-case tracking-normal" on:click={() => void runBulkAction('delete')}>{$locale === 'ru' ? 'Подтвердить' : 'Confirm'}</Button>
       </div>
     {:else if bulkMode === 'move'}
-      <form class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('move', { targetFolder: bulkMoveFolder })}>
+      <form in:fade class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('move', { targetFolder: bulkMoveFolder })}>
         <input type="text" bind:value={bulkMoveFolder} placeholder={$locale === 'ru' ? 'Папка (пусто = корень)' : 'Folder (empty = root)'} class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
         <Button variant="primary" size="sm" type="submit" disabled={bulkBusy} class="h-7 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Перенести' : 'Apply'}</Button>
       </form>
     {:else if bulkMode === 'tag'}
-      <form class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('tag', { tag: bulkTagInput })}>
+      <form in:fade class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('tag', { tag: bulkTagInput })}>
         <input type="text" bind:value={bulkTagInput} placeholder={$locale === 'ru' ? 'Имя тега' : 'Tag name'} class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
         <Button variant="primary" size="sm" type="submit" disabled={bulkBusy || !bulkTagInput.trim()} class="h-7 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Добавить' : 'Apply'}</Button>
       </form>
     {:else if bulkMode === 'color'}
-      <div class="flex w-full flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5">
+      <div in:fade class="flex w-full flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5">
         <button type="button" class="h-6 rounded-ui border border-[var(--border-subtle)] px-2 text-xs" on:click={() => void runBulkAction('color', { color: null })}>{$locale === 'ru' ? 'Без цвета' : 'None'}</button>
         {#each colorOptions as opt (opt.value)}
           <button type="button" class="h-6 w-6 rounded-full border border-[var(--border-subtle)]" style={`background:${opt.value}`} aria-label={opt.label || opt.value} on:click={() => void runBulkAction('color', { color: opt.value })}></button>
@@ -1209,7 +1221,7 @@
   </div>
 {/if}
 {#if folderContextMenu.show && folderContextMenu.folder}
-  <div
+  <div in:pop={{ side: 'point' }} out:pop={{ side: 'point' }}
     bind:this={folderContextMenuEl}
     class="fixed z-[130] w-56 max-sm:w-72 max-h-[70dvh] overflow-y-auto {menuPanelClass}"
     style="left: {folderContextMenuPos.x}px; top: {folderContextMenuPos.y}px;"
@@ -1241,7 +1253,7 @@
 {/if}
 
 {#if contextMenu.show}
-  <div
+  <div in:pop={{ side: 'point' }} out:pop={{ side: 'point' }}
     bind:this={contextMenuEl}
     class="fixed z-[130] w-56 max-sm:w-72 max-h-[70dvh] overflow-y-auto {menuPanelClass}"
     style="left: {contextMenuPos.x}px; top: {contextMenuPos.y}px;"

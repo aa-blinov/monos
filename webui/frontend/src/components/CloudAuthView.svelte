@@ -1,4 +1,5 @@
 <script>
+  import { collapse } from '../lib/motion.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import {
     Button,
@@ -348,7 +349,7 @@
       </div>
     </div>
 
-    <Card padding="none" bare class="monos-auth-fields flex flex-col gap-6 rounded-ui sm:border sm:border-[var(--monos-card-border)] sm:bg-[var(--monos-card-bg)] sm:p-6 sm:[box-shadow:var(--monos-card-shadow)]">
+    <Card padding="none" bare class="monos-auth-fields motion-pages flex flex-col gap-6 rounded-ui sm:border sm:border-[var(--monos-card-border)] sm:bg-[var(--monos-card-bg)] sm:p-6 sm:[box-shadow:var(--monos-card-shadow)]">
       {#if initialError}
         <div class="space-y-3">
           <Notice tone="danger">{cloudErrorText(initialError, $localizedText)}</Notice>
@@ -708,7 +709,7 @@
         </div>
 
         {#if serverOpen}
-          <form class="flex flex-wrap items-end justify-end gap-2 text-left" on:submit|preventDefault={submitServerSwitch}>
+          <form in:collapse out:collapse class="flex flex-wrap items-end justify-end gap-2 text-left" on:submit|preventDefault={submitServerSwitch}>
             <div class="min-w-48 flex-1">
               <TextField
                 id="cloud-auth-server-url"

@@ -1,4 +1,5 @@
 <script>
+  import { collapse } from '../lib/motion.js';
   import { ChevronRight } from 'lucide-svelte';
 
   export let open = false;
@@ -34,6 +35,6 @@
     <ChevronRight size="16" strokeWidth="1.7" class="shrink-0 text-ink-faint transition-transform {open ? 'rotate-90' : ''}" aria-hidden="true" />
   </button>
   {#if open}
-    <slot />
+    <div in:collapse out:collapse><slot /></div>
   {/if}
 </div>

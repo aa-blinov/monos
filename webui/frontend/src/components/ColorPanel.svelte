@@ -1,4 +1,5 @@
 <script>
+  import { panelSide, pop } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button, IconButton } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
@@ -17,7 +18,7 @@
   const dispatch = createEventDispatcher();
 </script>
 
-<div use:focusAction role="group" aria-label={$localizedText.editor.noteColor} data-testid="property-panel" data-panel="color" class="{panelClass} sm:left-auto sm:right-0">
+<div in:pop={{ side: panelSide(panelClass) }} out:pop={{ side: panelSide(panelClass) }} use:focusAction role="group" aria-label={$localizedText.editor.noteColor} data-testid="property-panel" data-panel="color" class="{panelClass} sm:left-auto sm:right-0">
   <div class="mb-2 flex items-center justify-between gap-2">
     <p class="{labelClass} !mb-0">{$localizedText.editor.noteColor}</p>
     <Button

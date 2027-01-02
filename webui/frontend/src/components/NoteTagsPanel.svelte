@@ -1,4 +1,5 @@
 <script>
+  import { panelSide, pop } from '../lib/motion.js';
   import { TagInput as KitTagInput } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
 
@@ -12,7 +13,7 @@
   export let focusAction;
 </script>
 
-<div use:focusAction role="dialog" aria-label={$localizedText.editor.propertyTags} data-testid="property-panel" data-panel="tags" class="{panelClass} sm:left-auto sm:right-0">
+<div in:pop={{ side: panelSide(panelClass) }} out:pop={{ side: panelSide(panelClass) }} use:focusAction role="dialog" aria-label={$localizedText.editor.propertyTags} data-testid="property-panel" data-panel="tags" class="{panelClass} sm:left-auto sm:right-0">
   <p class={labelClass}>{$localizedText.editor.propertyTags}</p>
   <KitTagInput
     bind:tags

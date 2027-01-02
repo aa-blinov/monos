@@ -10,8 +10,8 @@
 </script>
 
 <script>
+  import { fade, pop, TOAST } from './lib/motion.js';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { fade } from 'svelte/transition';
   import { FilePlus, FolderPlus, Plus } from 'lucide-svelte';
 import { get } from 'svelte/store';
   import { location as routerLocation, navigate, noteRouteParam, syncLocation } from './lib/router.js';
@@ -1738,7 +1738,7 @@ import { pickAndImport } from './lib/backup.js';
     <div class="flex flex-1 overflow-hidden relative lg:bg-[var(--monos-substrate-bg)]" class:invisible={bootCurtainActive}>
       {#if caps.tree && isMobile && $sidebarOpen}
         <button
-          transition:fade={{ duration: 150 }}
+          in:fade out:fade
           class="fixed inset-0 bg-scrim z-40"
           on:click={toggleSidebar}
           aria-label={$localizedText.app.closeMenu}
@@ -1749,13 +1749,13 @@ import { pickAndImport } from './lib/backup.js';
       <nav
         aria-label={$localizedText.app.sidebarLabel}
         class="{isMobile ? 'fixed inset-y-0 left-0 z-50 w-full sm:w-80 sm:max-w-[85vw] flex flex-col' : 'relative shrink-0 flex flex-col'}
-               {isMobile ? (sidebarDragX !== 0 ? 'transition-none' : 'transition-transform duration-200 ease-out') : ''}
+               {isMobile ? (sidebarDragX !== 0 ? 'transition-none' : 'motion-sheet') : ($isResizingSidebar ? '' : 'motion-column')}
                {!$sidebarOpen ? (isMobile ? '-translate-x-full' : 'w-0') : ''}
                overflow-hidden"
         data-testid="sidebar-shell"
         inert={!$sidebarOpen}
         use:sidebarSwipeDismissAction
-        style={!isMobile && $sidebarOpen ? `width: ${$sidebarWidth}px;` : (isMobile && $sidebarOpen && sidebarDragX !== 0 ? `transform: translateX(${sidebarDragX}px);` : '')}
+        style={!isMobile ? `--column-width: ${$sidebarWidth}px;${$sidebarOpen ? ` width: ${$sidebarWidth}px;` : ''}` : (isMobile && $sidebarOpen && sidebarDragX !== 0 ? `transform: translateX(${sidebarDragX}px);` : '')}
       >
         <Sidebar
           bind:this={sidebarComponent}
@@ -1815,7 +1815,7 @@ import { pickAndImport } from './lib/backup.js';
 
       <!-- The sidebar runs the full height on every page; the bar above the content belongs to the content
            column, so opening a note (which brings its own header) does not shift the tree. -->
-      <div class="flex min-w-0 flex-1 flex-col overflow-hidden {$sidebarOpen ? 'lg:py-2 lg:pr-2 lg:pl-0' : 'lg:p-2'}">
+      <div class="flex min-w-0 flex-1 flex-col overflow-hidden transition-[padding] duration-base ease-ui-in-out {$sidebarOpen ? 'lg:py-2 lg:pr-2 lg:pl-0' : 'lg:p-2'}">
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-primary)] lg:rounded-ui lg:border lg:border-[var(--monos-hairline)] lg:[box-shadow:var(--monos-sheet-shadow)]" data-testid="cloud-inset-sheet">
         <!-- A note brings its own header (back, sidebar, trash beside the folder path); the app bar is for the rest. -->
         {#if !isNoteOpen && !isSharedNoteOpen}
@@ -1839,7 +1839,7 @@ import { pickAndImport } from './lib/backup.js';
           on:openInbox={openInbox}
         />
         {/if}
-      <main id="main-content" tabindex="-1" class="flex flex-1 flex-col overflow-hidden relative outline-none" data-has-tabs={showNoteTabs ? 'true' : undefined}>
+      <main id="main-content" tabindex="-1" class="motion-pages flex flex-1 flex-col overflow-hidden relative outline-none" data-has-tabs={showNoteTabs ? 'true' : undefined}>
         {#if showNoteTabs}
           <NoteTabBar
             activeId={noteRouteParam(routePath) || ''}
@@ -2113,6 +2113,7 @@ import { pickAndImport } from './lib/backup.js';
             <div class="safe-fab-bottom pointer-events-none fixed inset-x-4 z-40 flex flex-col items-end gap-2 sm:hidden">
               {#if mobileFabMenuOpen}
                 <div
+                  in:pop={{ side: 'top' }} out:pop={{ side: 'top' }}
                   role="menu"
                   data-testid="mobile-fab-menu"
                   class="pointer-events-auto flex min-w-44 flex-col gap-1 rounded-ui border border-[var(--monos-hairline)] bg-[var(--bg-primary)] p-1.5 shadow-overlay"
@@ -2155,7 +2156,7 @@ import { pickAndImport } from './lib/backup.js';
                   else openNewNoteFlow({ detail: { category: $boardFolder } });
                 }}
               >
-                <Plus size="20" strokeWidth="1.7" class="transition-transform duration-150 {mobileFabMenuOpen ? 'rotate-45' : ''}" aria-hidden="true" />
+                <Plus size="20" strokeWidth="1.7" class="transition-transform {mobileFabMenuOpen ? 'rotate-45' : ''}" aria-hidden="true" />
               </Button>
             </div>
           {/if}
@@ -2242,7 +2243,8 @@ import { pickAndImport } from './lib/backup.js';
     <div class="safe-toast-bottom pointer-events-none fixed inset-x-4 sm:bottom-16 z-[200] flex flex-col items-center gap-2" data-testid="notices">
       {#if $trashedNotice || undoTrashError}
         <div
-          class="pointer-events-auto w-full max-w-sm animate-toast-in"
+          in:pop|global={TOAST} out:fade|global
+          class="pointer-events-auto w-full max-w-sm"
           role="status"
           on:mouseenter={() => trashNoticeHeld = true}
           on:mouseleave={() => trashNoticeHeld = false}
@@ -2261,7 +2263,7 @@ import { pickAndImport } from './lib/backup.js';
         </div>
       {/if}
       {#if notice}
-        <div class="pointer-events-auto max-w-sm animate-toast-in" role="status">
+        <div in:pop|global={TOAST} out:fade|global class="pointer-events-auto max-w-sm" role="status">
           <div class="flex items-center gap-3 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 text-sm shadow-2xl">
             <span class="min-w-0 flex-1">{notice}</span>
             {#if noticeAction}

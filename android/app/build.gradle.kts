@@ -37,8 +37,8 @@ android {
         applicationId = "monster.blinov.monos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13101
-        versionName = "1.31.1"
+        versionCode = 13200
+        versionName = "1.32.0"
 
         buildConfigField("String", "MONOS_BASE_URL", "\"https://monos.blinov.monster\"")
         buildConfigField("String", "MONOS_HOST", "\"monos.blinov.monster\"")

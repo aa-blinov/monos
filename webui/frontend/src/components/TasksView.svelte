@@ -1,4 +1,6 @@
 <script>
+  import { fade, listFlip, MARK, pop } from '../lib/motion.js';
+  import ViewTabs from './ViewTabs.svelte';
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button } from '@monos/ui';
   import FilterSheet from './FilterSheet.svelte';
@@ -173,7 +175,6 @@
     return true;
   });
 
-  const TASK_TABS = ['all', 'overdue', 'today', 'upcoming', 'completed'];
   $: taskTabs = [
     { id: 'all', label: labels.all, count: items.length },
     { id: 'overdue', label: labels.overdue, count: overdueItemsCount },
@@ -182,20 +183,6 @@
     { id: 'completed', label: labels.completed, count: completedItemsCount },
   ];
   $: activeTaskTab = taskTabs.find((tab) => tab.id === filter) || taskTabs[0];
-
-  function handleTabKeydown(event) {
-    const idx = TASK_TABS.indexOf(filter);
-    if (idx < 0) return;
-    let next = -1;
-    if (event.key === 'ArrowRight') next = (idx + 1) % TASK_TABS.length;
-    else if (event.key === 'ArrowLeft') next = (idx - 1 + TASK_TABS.length) % TASK_TABS.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = TASK_TABS.length - 1;
-    if (next < 0) return;
-    event.preventDefault();
-    filter = TASK_TABS[next];
-    event.currentTarget?.querySelectorAll?.('[role="tab"]')[next]?.focus?.();
-  }
 
   onMount(() => { void loadTasks(); });
 </script>
@@ -252,22 +239,7 @@
         </div>
       </FilterSheet>
     {:else}
-    <div class="flex max-w-full flex-wrap items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1 sm:flex-nowrap" role="tablist" aria-label={labels.title} tabindex="-1" on:keydown={handleTabKeydown}>
-      {#each taskTabs as tab (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === tab.id}
-          class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-ui px-2 text-xs font-medium normal-case tracking-normal transition sm:h-7 sm:px-2.5 {filter === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-          on:click={() => { filter = tab.id; }}
-        >
-          <span>{tab.label}</span>
-          {#if !loading || items.length > 0}
-            <span class="tabular-nums text-[var(--text-tertiary)]">{tab.count}</span>
-          {/if}
-        </button>
-      {/each}
-    </div>
+    <ViewTabs tabs={taskTabs.map((tab) => ({ ...tab, count: !loading || items.length > 0 ? tab.count : null }))} bind:active={filter} ariaLabel={labels.title} />
     {/if}
   </div>
 
@@ -283,13 +255,13 @@
   {:else if error && items.length === 0}
     <div></div>
   {:else if filtered.length === 0}
-    <div class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center">
+    <div in:fade class="rounded-ui border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center">
       <p class="mx-auto max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">{items.length > 0 ? labels.emptyFiltered : labels.empty}</p>
     </div>
   {:else}
-    <div class="space-y-3">
+    <div in:fade class="space-y-3">
       {#each filtered as item (item.id)}
-        <article class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4">
+        <article animate:listFlip in:fade out:fade class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4">
           <div class="flex min-w-0 items-start gap-2.5">
             {#if item.todo}
               <button
@@ -299,7 +271,7 @@
                 on:click={() => toggleTodoDone(item)}
               >
                 {#if item.todoCompleted}
-                  <CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" />
+                  <span class="inline-flex" in:pop={MARK}><CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" /></span>
                 {:else}
                   <Square size="16" strokeWidth="1.7" />
                 {/if}
@@ -339,7 +311,7 @@
                     on:click={() => toggleChecklist(item, task)}
                   >
                     {#if task.checked}
-                      <CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" />
+                      <span class="inline-flex" in:pop={MARK}><CheckSquare size="16" strokeWidth="1.7" class="text-[var(--monos-cta)]" /></span>
                     {:else}
                       <Square size="16" strokeWidth="1.7" />
                     {/if}

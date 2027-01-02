@@ -2,6 +2,7 @@
   // The formatting panel over the text: everyday tools in a scrolling row, the rarer ones by name in
   // "More tools", table/code tools while the caret is in such a block, and the view of the text at the
   // right edge. The editor owns the document and the commands; this panel owns fitting the row to the room.
+  import { pop } from '../lib/motion.js';
   import { onMount, tick } from 'svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
   import { menuItemClass, menuPanelClass } from '../lib/menu-style.js';
@@ -199,7 +200,7 @@
 </script>
 
 <svelte:window on:click={closeMoreOnOutsideClick} on:keydown={closeMoreOnEscape} />
-<div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel,var(--bg-primary))] transition-opacity duration-200 {focused || moreOpen || viewPanel ? 'opacity-100' : 'opacity-75 hover:opacity-100 focus-within:opacity-100'}" role="presentation" on:mousedown|preventDefault data-more-tools>
+<div class="relative flex items-center gap-1 px-4 py-1.5 short:py-0.5 lg:py-2 border-b border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel,var(--bg-primary))] transition-opacity {focused || moreOpen || viewPanel ? 'opacity-100' : 'opacity-75 hover:opacity-100 focus-within:opacity-100'}" role="presentation" on:mousedown|preventDefault data-more-tools>
   <div class="relative min-w-0 flex-1">
   {#if toolbarRunsPast}
     <span class="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[var(--note-page-panel,var(--bg-primary))] to-transparent lg:hidden" aria-hidden="true" data-testid="toolbar-more-hint"></span>
@@ -287,7 +288,7 @@
         <svelte:component this={control.icon} size="16" strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
       {#if viewPanel === control.id}
-        <div use:fitMenuHeight class="absolute right-0 top-full z-30 mt-1 w-56 {menuPanelClass}" role="menu" aria-label={control.label} tabindex="-1" on:keydown={(e) => handleMenuKeydown(e, () => { viewPanel = null; }, `[data-view-panel="${control.id}"] button`)}>
+        <div in:pop out:pop use:fitMenuHeight class="absolute right-0 top-full z-30 mt-1 w-56 {menuPanelClass}" role="menu" aria-label={control.label} tabindex="-1" on:keydown={(e) => handleMenuKeydown(e, () => { viewPanel = null; }, `[data-view-panel="${control.id}"] button`)}>
           {#each control.options as option (option.value)}
             <Button
               variant="quiet"
@@ -323,7 +324,7 @@
   </IconButton>
 
   {#if moreOpen}
-    <div use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.allTools} tabindex="-1" on:keydown={(e) => handleMenuKeydown(e, () => { moreOpen = false; }, '[data-testid="toolbar-more"]')}>
+    <div in:pop out:pop use:fitMenuHeight class="absolute right-2 top-full z-30 mt-1 w-72 {menuPanelClass}" role="menu" aria-label={$localizedText.richEditor.allTools} tabindex="-1" on:keydown={(e) => handleMenuKeydown(e, () => { moreOpen = false; }, '[data-testid="toolbar-more"]')}>
       {#each menuTools as tool (tool.id)}
         <Button variant="quiet" size="md" role="menuitem" class="{menuItemClass} {tool.on ? 'ui-selected' : ''}" on:click={() => runMore(tool.run)}>
           <svelte:component this={tool.icon} size="16" strokeWidth="1.7" aria-hidden="true" />{tool.label}

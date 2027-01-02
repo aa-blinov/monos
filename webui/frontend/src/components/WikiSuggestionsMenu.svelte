@@ -1,4 +1,5 @@
 <script>
+  import { pop } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
@@ -15,7 +16,7 @@
   const dispatch = createEventDispatcher();
 </script>
 
-<div
+<div in:pop out:pop
   id="wiki-suggestions-menu"
   bind:this={el}
   class="absolute z-20 max-h-56 w-[min(28rem,calc(100%-1rem))] overflow-y-auto rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 text-left shadow-overlay"

@@ -1,4 +1,5 @@
 <script>
+  import { panelSide, pop } from '../lib/motion.js';
   import { createEventDispatcher, onDestroy } from 'svelte';
   import { Button, Spinner } from '@monos/ui';
   import { Globe, Link2, UserPlus, Users } from 'lucide-svelte';
@@ -221,7 +222,7 @@
   }
 </script>
 
-<div use:focusAction role="dialog" aria-label={labels.noteTitle} data-testid="property-panel" data-panel="share" class="{panelClass} max-h-[70vh] overflow-y-auto w-80 max-sm:w-auto sm:left-auto sm:right-0">
+<div in:pop={{ side: panelSide(panelClass) }} out:pop={{ side: panelSide(panelClass) }} use:focusAction role="dialog" aria-label={labels.noteTitle} data-testid="property-panel" data-panel="share" class="{panelClass} max-h-[70vh] overflow-y-auto w-80 max-sm:w-auto sm:left-auto sm:right-0">
   <p class="{labelClass} flex items-center gap-1.5"><Link2 size="12" strokeWidth="1.7" class="shrink-0" aria-hidden="true" /><span>{labels.noteTitle}</span></p>
 
   <div class="mb-3">

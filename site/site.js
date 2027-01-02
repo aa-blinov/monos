@@ -404,6 +404,12 @@
     document.body.removeChild(area);
   }
 
+  function crossfade(change) {
+    var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (document.startViewTransition && !calm) document.startViewTransition(change);
+    else change();
+  }
+
   function bindEvents() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-lang-btn]'), function (btn) {
       btn.addEventListener('click', function () {
@@ -413,20 +419,20 @@
 
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-btn]'), function (btn) {
       btn.addEventListener('click', function () {
-        applyTheme(btn.getAttribute('data-theme-btn'));
+        crossfade(function () { applyTheme(btn.getAttribute('data-theme-btn')); });
       });
     });
 
     Array.prototype.forEach.call(document.querySelectorAll('[data-mode-btn]'), function (btn) {
       btn.addEventListener('click', function () {
-        applyMode(btn.getAttribute('data-mode-btn'));
+        crossfade(function () { applyMode(btn.getAttribute('data-mode-btn')); });
       });
     });
 
     var quickToggle = document.getElementById('mode-quick-toggle');
     if (quickToggle) {
       quickToggle.addEventListener('click', function () {
-        applyMode(effectiveMode() === 'dark' ? 'light' : 'dark');
+        crossfade(function () { applyMode(effectiveMode() === 'dark' ? 'light' : 'dark'); });
       });
     }
 

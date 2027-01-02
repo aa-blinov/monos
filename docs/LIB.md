@@ -250,8 +250,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `related-notes.js` | The rows of a note's Related panel: each linked note with the direction of the link (out, in, both) |
 | `related-notes.test.js` | Order, backlinks the graph left out, old answers without a relation |
 | `outline.test.js` | Nested headings, empty documents, heading-level edges |
-| `motion.js` | `scrollBehavior()`: `auto` when the user asked for reduced motion, `smooth` otherwise |
-| `motion.test.js` | Smooth by default, instant under `prefers-reduced-motion` |
+| `motion.js` | The app's one door to motion: the kit's `pop`, `rise`, `fade`, `collapse`, `listFlip`, `createIndicator`, the app's `sidePanel`, `panelSide`, `MARK`, `TOAST`, and `scrollBehavior()` (`auto` when the user asked for reduced motion, `smooth` otherwise) |
+| `motion.test.js` | The side a panel grows from, a side panel as a column and as a sheet, kit dialogs that animate under any parent, instant under `prefers-reduced-motion`, and no component with a duration, a curve or keyframes of its own |
 | `scroll-spy.js` | Area-based, rAF-throttled scroll-spy (`findMostVisibleSection`, `createScrollSpy`) for Settings and CloudSettings navigation |
 | `scroll-spy.test.js` | Largest-visible-section choice, rAF batching, click lock, and destroy cleanup |
 | `categories.js` | Category field helpers: `normalizeCategory`, `canonicalCategory` (reuses an existing spelling, ignoring case) and `filterCategories` for the suggestions |

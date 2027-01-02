@@ -1,4 +1,5 @@
 <script>
+  import { collapse } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button, FieldControl, IconButton } from '@monos/ui';
   import { Search, ChevronUp, ChevronDown, ChevronRight, X } from 'lucide-svelte';
@@ -43,7 +44,7 @@
   }
 </script>
 
-<div role="presentation" class="flex flex-col gap-1.5 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))] px-4 py-1.5 lg:py-2" data-testid="note-find" on:keydown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); dispatch('close'); } }}>
+<div in:collapse out:collapse role="presentation" class="flex flex-col gap-1.5 border-b border-[var(--note-page-border,var(--border-subtle))] bg-[var(--note-page-panel,var(--bg-primary))] px-4 py-1.5 lg:py-2" data-testid="note-find" on:keydown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); dispatch('close'); } }}>
   <div class="flex flex-wrap items-center gap-2">
     {#if editable}
       <IconButton

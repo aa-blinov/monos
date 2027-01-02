@@ -1,4 +1,5 @@
 <script>
+  import { fade } from '../lib/motion.js';
   import { createEventDispatcher, onMount } from 'svelte';
   import { ChevronLeft, ChevronRight, Download, Minus, Plus, X } from 'lucide-svelte';
   import { IconButton } from '@monos/ui';
@@ -61,6 +62,7 @@
 
 {#if current}
   <div
+    in:fade|global out:fade|global
     bind:this={rootEl}
     tabindex="-1"
     role="dialog"
@@ -130,7 +132,7 @@
         src={current.src}
         alt={current.alt || ''}
         style="transform: scale({zoom}); transform-origin: center;"
-        class="max-h-full max-w-full select-none object-contain transition-transform duration-150 {zoom > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'}"
+        class="max-h-full max-w-full select-none object-contain transition-transform {zoom > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'}"
         on:click={() => setZoom(zoom > 1 ? 1 : 2)}
       />
     </div>

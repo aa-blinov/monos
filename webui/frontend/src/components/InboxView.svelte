@@ -1,4 +1,6 @@
 <script>
+  import { fade, listFlip } from '../lib/motion.js';
+  import ViewTabs from './ViewTabs.svelte';
   import { createEventDispatcher, onMount } from 'svelte';
   import { Button, IconButton } from '@monos/ui';
   import PageLoader from './PageLoader.svelte';
@@ -186,16 +188,6 @@
     void reload();
     return () => { mq?.removeEventListener?.('change', syncPhone); };
   });
-  function handleInboxTabKeydown(event) {
-    const next = event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'Home' || event.key === 'End';
-    if (!next) return;
-    event.preventDefault();
-    if (event.key === 'Home') filter = 'unread';
-    else if (event.key === 'End') filter = 'all';
-    else filter = filter === 'unread' ? 'all' : 'unread';
-    const targetId = filter === 'unread' ? 'inbox-tab-unread' : 'inbox-tab-all';
-    event.currentTarget?.querySelector?.(`[data-testid="${targetId}"]`)?.focus?.();
-  }
 </script>
 
 <div class="flex h-full w-full flex-col" data-testid="inbox-view">
@@ -212,30 +204,14 @@
           <span>{labels.markAll}</span>
         </Button>
       {/if}
-      <div class="inline-flex items-center gap-1 rounded-ui border border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-1" role="tablist" aria-label={labels.title} tabindex="-1" on:keydown={handleInboxTabKeydown}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === 'unread'}
-          data-testid="inbox-tab-unread"
-          class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'unread' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-          on:click={() => { filter = 'unread'; }}
-        >
-          <span>{labels.unreadTab}</span>
-          <span class="tabular-nums text-[var(--text-tertiary)]">{$cloudUnreadCount}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === 'all'}
-          data-testid="inbox-tab-all"
-          class="inline-flex h-9 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-ui px-3 text-xs font-medium normal-case tracking-normal transition sm:h-7 {filter === 'all' ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-          on:click={() => { filter = 'all'; }}
-        >
-          <span>{labels.allTab}</span>
-          <span class="tabular-nums text-[var(--text-tertiary)]">{allItems.length}</span>
-        </button>
-      </div>
+      <ViewTabs
+        tabs={[
+          { id: 'unread', label: labels.unreadTab, count: $cloudUnreadCount, testid: 'inbox-tab-unread' },
+          { id: 'all', label: labels.allTab, count: allItems.length, testid: 'inbox-tab-all' },
+        ]}
+        bind:active={filter}
+        ariaLabel={labels.title}
+      />
     </div>
   </div>
 
@@ -251,7 +227,7 @@
   {:else if error && visibleItems.length === 0}
     <div></div>
   {:else if visibleItems.length === 0}
-    <div class="flex flex-col items-center justify-center gap-2 py-8 text-center" data-testid="inbox-empty">
+    <div class="flex flex-col items-center justify-center gap-2 py-8 text-center" in:fade data-testid="inbox-empty">
       <span class="inline-flex h-10 w-10 items-center justify-center rounded-ui bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
         <Bell size="20" strokeWidth="1.7" aria-hidden="true" />
       </span>
@@ -261,12 +237,13 @@
       <p class="max-w-sm text-xs leading-relaxed text-[var(--text-tertiary)]">{labels.emptyHint}</p>
     </div>
   {:else}
-    <div class="space-y-2">
+    <div in:fade class="space-y-2">
       {#each visibleItems as item (item.id)}
         {@const avatarColor = collabColorFor(item.actorEmail || item.id)}
         {@const initial = collabDisplayName(item.actorEmail || '?').slice(0, 1).toUpperCase()}
         {@const snippet = excerptOf(item)}
         <div
+          animate:listFlip in:fade out:fade
           class="flex items-start gap-3 rounded-ui border border-[var(--border-subtle)] px-4 py-3 transition hover:bg-[var(--bg-secondary)] {item.readAt ? 'bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)]' : 'bg-[var(--bg-primary)]'}"
           data-testid="inbox-item"
           data-unread={item.readAt ? 'false' : 'true'}

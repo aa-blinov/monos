@@ -1,4 +1,5 @@
 <script>
+  import { createIndicator } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
 
   /** @type {Array<{ id: string, label: string, count?: number | null, testid?: string }>} */
@@ -9,6 +10,7 @@
   export let fullWidth = false;
 
   const dispatch = createEventDispatcher();
+  const { send, receive } = createIndicator();
 
   function selectTab(id) {
     if (id === active) return;
@@ -45,10 +47,14 @@
       aria-selected={active === tab.id}
       tabindex={active === tab.id ? 0 : -1}
       data-testid={tab.testid || undefined}
-      class="inline-flex h-7 max-sm:min-h-10 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal whitespace-nowrap transition {active === tab.id ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+      class="relative isolate inline-flex h-7 max-sm:min-h-11 items-center justify-center gap-1 rounded-ui px-2 text-xs font-medium normal-case tracking-normal whitespace-nowrap transition {active === tab.id ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
       on:click={() => selectTab(tab.id)}
       on:keydown={(e) => handleKeydown(e, idx)}
     >
+      {#if active === tab.id}
+        <!-- One plate for the row: it glides to the chosen tab. -->
+        <span in:receive={{ key: 'tab' }} out:send={{ key: 'tab' }} class="absolute inset-0 -z-10 rounded-ui bg-[var(--bg-primary)] shadow-sm" aria-hidden="true"></span>
+      {/if}
       <slot name="icon" {tab} />
       <span class="truncate">{tab.label}</span>
       {#if tab.count !== undefined && tab.count !== null}

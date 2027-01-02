@@ -1,6 +1,7 @@
 <script>
+  import { pop } from '../lib/motion.js';
   import { createEventDispatcher, tick } from 'svelte';
-  import { Avatar, Button, Modal, Notice, Portal, TextField, pop } from '@monos/ui';
+  import { Avatar, Button, Modal, Notice, Portal, TextField } from '@monos/ui';
   import { Bell, ChevronDown, LogOut, Settings, UserPlus } from 'lucide-svelte';
   import { menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { locale, localizedText } from '../lib/strings.js';

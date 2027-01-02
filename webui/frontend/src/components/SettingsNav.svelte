@@ -6,6 +6,7 @@
    * where a row that scrolls sideways says nothing about what it holds. On a wide window they are one column beside
    * the page. Both stay in sight while the page scrolls.
    */
+  import { createIndicator } from '../lib/motion.js';
   import { createEventDispatcher, onMount } from 'svelte';
   import { localizedText } from '../lib/strings.js';
 
@@ -14,6 +15,7 @@
   export let active = '';
 
   const dispatch = createEventDispatcher();
+  const { send, receive } = createIndicator();
 
   // The strip is taller on a narrow window, where its buttons take two or three rows: the page reads its height from
   // this variable, so a part opened from the strip lands below the strip and not under it.
@@ -43,9 +45,9 @@
       aria-current={active === item.id ? 'true' : undefined}
       data-nav-id={item.id}
       on:click={() => dispatch('go', item.id)}
-      class="inline-flex shrink-0 items-center justify-start rounded-ui border-0 px-2.5 py-1.5 text-left text-xs font-medium normal-case tracking-normal transition max-sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm {active === item.id
-        ? 'bg-[color-mix(in_srgb,var(--ui-accent)_14%,transparent)] font-semibold text-[var(--text-primary)]'
+      class="relative isolate inline-flex shrink-0 items-center justify-start rounded-ui border-0 px-2.5 py-1.5 text-left text-xs font-medium normal-case tracking-normal transition max-sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm {active === item.id
+        ? 'font-semibold text-[var(--text-primary)]'
         : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)]'}"
-    >{item.label}</button>
+    >{#if active === item.id}<span in:receive={{ key: 'part' }} out:send={{ key: 'part' }} class="absolute inset-0 -z-10 rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_14%,transparent)]" aria-hidden="true"></span>{/if}{item.label}</button>
   {/each}
 </nav>

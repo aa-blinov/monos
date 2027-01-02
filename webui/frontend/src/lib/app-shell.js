@@ -1,3 +1,4 @@
+import { DURATION, EASE_CSS, reducedMotion } from '@monos/ui/motion';
 import { themes, codeColorRoles, normalizeThemeName } from './themes.js';
 import { UI_FONT_FAMILY } from './fonts.js';
 
@@ -108,5 +109,15 @@ export function hasBootSplash(doc = typeof document !== 'undefined' ? document :
 
 /** Remove the initial HTML boot splash overlay once the app is ready to paint. */
 export function dismissBootSplash(doc = typeof document !== 'undefined' ? document : null) {
-  doc?.getElementById?.('boot-splash')?.remove?.();
+  const splash = doc?.getElementById?.('boot-splash');
+  if (!splash) return;
+  const leaving = reducedMotion() ? null : splash.animate?.({ opacity: [1, 0] }, { duration: DURATION.base, easing: EASE_CSS.out });
+  if (!leaving) {
+    splash.remove();
+    return;
+  }
+  // Gone for everyone who asks (and for the pointer) from this moment; only its picture stays for the fade.
+  splash.removeAttribute('id');
+  splash.style.pointerEvents = 'none';
+  leaving.onfinish = () => splash.remove();
 }

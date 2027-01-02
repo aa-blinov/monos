@@ -1,4 +1,5 @@
 <script>
+  import { panelSide, pop } from '../lib/motion.js';
   import CategoryInput from './CategoryInput.svelte';
   import { localizedText } from '../lib/strings.js';
 
@@ -12,7 +13,7 @@
   export let focusAction;
 </script>
 
-<div use:focusAction role="dialog" aria-label={$localizedText.editor.propertyCategory} data-testid="property-panel" data-panel="category" class={panelClass}>
+<div in:pop={{ side: panelSide(panelClass) }} out:pop={{ side: panelSide(panelClass) }} use:focusAction role="dialog" aria-label={$localizedText.editor.propertyCategory} data-testid="property-panel" data-panel="category" class={panelClass}>
   <p class={labelClass}>{$localizedText.editor.propertyCategory}</p>
   <CategoryInput
     {value}

@@ -585,4 +585,4 @@ The editor renders Markdown constructs that a CommonMark parser does not know, a
 - **Don't** use pure white or pure black as surfaces, and don't reach for neutral greys, because the palette is warm paper by construction.
 - **Don't** give a permanent surface a resting shadow. Depth is a state response.
 - **Don't** use a functional accent color for decoration. Clay Red, Ember Orange, and Ochre Yellow mean error, warning, and pending; spending them on style spends their meaning.
-- **Don't** add animation that isn't a state change. The system moves at `duration-200` on `transition-colors` and goes no further.
+- **Don't** add animation that isn't a state change, and don't time one by hand. Movement says what opened, left or changed places, through `lib/motion.js` and the motion classes in `app.css`: 150ms for something small, 200ms for a page, a dialog or a disclosure, 110ms for leaving, 340/260ms for a drawer on a phone. The landing page copies the same tokens.

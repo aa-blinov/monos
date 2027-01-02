@@ -1,4 +1,5 @@
 <script>
+  import { pop } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button } from '@monos/ui';
   import { ArrowUpRight, FilePlus } from 'lucide-svelte';
@@ -16,7 +17,7 @@
   const dispatch = createEventDispatcher();
 </script>
 
-<div
+<div in:pop out:pop
   bind:this={el}
   class="absolute z-20 w-max min-w-60 sm:min-w-72 max-w-[min(28rem,calc(100%-1rem))] rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-1 text-left shadow-overlay"
   style="left: {position.left}px; top: {position.top}px"

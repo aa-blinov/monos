@@ -274,7 +274,7 @@
 button, a, input, select, textarea, summary,
 [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemradio'],
 [role='switch'], [role='checkbox'], [role='radio'] {
-  @apply transition-colors duration-150;
+  @apply transition-colors;
 }
 
 .monos-theme-switching,
@@ -376,13 +376,56 @@ html {
 .hljs-emphasis { @apply italic; }
 .hljs-strong { @apply font-bold; }
 
-.animate-toast-in { animation: toastIn 0.3s ease-out; }
-@keyframes toastIn { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-/* Без движения: тост только проявляется, без сдвига. Подтверждение остаётся видимым. */
-@media (prefers-reduced-motion: reduce) {
-  .animate-toast-in { animation-name: toastFade; }
+/* Motion. The kit's tokens (--ui-duration-*, --ui-ease-*) time everything small, and lib/motion.js mirrors them for
+   Svelte transitions. A surface the size of the screen (a drawer, a folding header) needs more time than a menu to read
+   as one movement, so it has its own pair, the same as the kit's sheets. Nothing else in the app names a duration. */
+:root {
+  --motion-surface: 340ms cubic-bezier(0.32, 0.72, 0, 1);
+  --motion-surface-exit: 260ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-@keyframes toastFade { from { opacity: 0; } to { opacity: 1; } }
+
+@keyframes motion-enter {
+  from { opacity: 0; translate: 0 8px; }
+}
+
+/* A page arrives: a CSS animation starts by itself on every element inserted here, so a view needs nothing of its own.
+   The page being left goes at once: two pages in one column for the length of an exit would push each other around. */
+/* A backdrop (a button over the page) is not a page: it fades by its own helper. */
+.motion-pages > :not(button) {
+  animation: motion-enter var(--ui-duration-base) var(--ui-ease-out);
+}
+
+/* The drawer that stays in the page (the sidebar on a phone): it is out of sight by a transform, and inert then. */
+.motion-sheet { transition: transform var(--motion-surface); }
+.motion-sheet[inert] { transition: transform var(--motion-surface-exit); }
+
+/* The same surface as a column on a wide window: the width folds, the content keeps its own and is covered, not squeezed. */
+.motion-column { transition: width var(--ui-duration-base) var(--ui-ease-in-out); }
+.motion-column > :first-child { min-width: var(--column-width); }
+
+/* The outline is hidden with `display`, so its exit waits for the slide; an engine without discrete transitions hides it
+   at once. On a wide window it is a column and only fades in. */
+@media (max-width: 1023px) {
+  .motion-drawer { transition: transform var(--motion-surface); }
+  .motion-drawer.hidden { transition: transform var(--motion-surface-exit), display 260ms allow-discrete; }
+  @starting-style {
+    .motion-drawer { transform: translateX(100%); }
+  }
+}
+@media (min-width: 1024px) {
+  .motion-drawer { animation: motion-enter var(--ui-duration-base) var(--ui-ease-out); }
+}
+
+/* Native <details> opens to its own height like every other disclosure. */
+:root { interpolate-size: allow-keywords; }
+details::details-content {
+  height: 0;
+  opacity: 0;
+  transition: height var(--ui-duration-base) var(--ui-ease-out), opacity var(--ui-duration-base) var(--ui-ease-out),
+    content-visibility var(--ui-duration-base) allow-discrete;
+}
+details:not([open])::details-content { overflow-y: clip; }
+details[open]::details-content { height: auto; opacity: 1; }
 
 /* Live collaboration carets (Yjs + TipTap CollaborationCaret) */
 .collaboration-carets__caret {
@@ -949,13 +992,12 @@ textarea::placeholder,
   background: color-mix(in srgb, var(--yellow) 44%, transparent);
 }
 
-@keyframes monos-loader-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
+/* A loader shows only when the wait is long enough to notice. */
 .monos-loader-fade {
-  animation: monos-loader-in 150ms ease-out 180ms both;
+  animation: motion-loader var(--ui-duration-fast) var(--ui-ease-out) 180ms backwards;
+}
+@keyframes motion-loader {
+  from { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

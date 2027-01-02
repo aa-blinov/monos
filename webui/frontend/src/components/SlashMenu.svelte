@@ -1,4 +1,5 @@
 <script>
+  import { pop } from '../lib/motion.js';
   import { createEventDispatcher } from 'svelte';
   import { Button } from '@monos/ui';
   import { localizedText } from '../lib/strings.js';
@@ -15,7 +16,7 @@
   const dispatch = createEventDispatcher();
 </script>
 
-<div
+<div in:pop out:pop
   bind:this={el}
   class="absolute z-20 w-64 overflow-y-auto overscroll-contain rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] shadow-2xl p-1"
   style="left: {position.left}px; top: {position.top}px;{position.maxHeight ? ` max-height: ${position.maxHeight}px` : ''}"

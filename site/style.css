@@ -608,9 +608,71 @@ html {
   font-size: 16px;
 }
 
+/* --- Motion --- */
+
+/* The same tokens and values as the app (@monos/ui): everything on the page moves on these and on nothing else. */
+:root {
+  --ui-duration-fast: 150ms;
+  --ui-duration-base: 200ms;
+  --ui-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes motion-enter {
+  from { opacity: 0; translate: 0 8px; }
+}
+
+/* A note opened in the preview arrives as a page does in the app. */
+.ws-note-panel,
+.hero-copy {
+  animation: motion-enter var(--ui-duration-base) var(--ui-ease-out);
+}
+
+/* Cards settle while they come into view. The scroll itself drives it, so there is no script to fail and nothing is
+   hidden in an engine without scroll timelines. */
+@supports (animation-timeline: view()) {
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .note-card,
+    .palette-grid > *,
+    .deploy-card {
+      animation: motion-enter linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+}
+
+.btn:active,
+.btn-icon:active {
+  scale: 0.98;
+}
+
+/* The palette and the mode change as one picture instead of colour by colour. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--ui-duration-base);
+  animation-timing-function: var(--ui-ease-out);
+}
+
+:root { interpolate-size: allow-keywords; }
+details::details-content {
+  height: 0;
+  opacity: 0;
+  overflow-y: clip;
+  transition: height var(--ui-duration-base) var(--ui-ease-out), opacity var(--ui-duration-base) var(--ui-ease-out),
+    content-visibility var(--ui-duration-base) allow-discrete;
+}
+details[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  :root {
+    --ui-duration-fast: 0s;
+    --ui-duration-base: 0s;
   }
 }
 
@@ -716,7 +778,7 @@ code, pre {
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
+  transition: scale var(--ui-duration-fast) var(--ui-ease-out), background-color var(--ui-duration-fast) var(--ui-ease-out), border-color var(--ui-duration-fast) var(--ui-ease-out), box-shadow var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .btn-sm {
@@ -762,7 +824,7 @@ code, pre {
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .btn-ghost:hover {
@@ -778,7 +840,7 @@ code, pre {
   height: 34px;
   border-radius: var(--radius-ui);
   color: var(--ui-ink-soft);
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .btn-icon:hover {
@@ -838,7 +900,7 @@ code, pre {
   font-size: 13.5px;
   font-weight: 500;
   color: var(--ui-ink-soft);
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .site-nav a:hover {
@@ -873,7 +935,7 @@ code, pre {
   font-weight: 600;
   line-height: 1.3;
   color: var(--ui-ink-soft);
-  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out), box-shadow var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .segmented button:hover {
@@ -1031,7 +1093,7 @@ code, pre {
   color: var(--ui-ink-faint);
   border: 1px solid var(--hairline);
   background-color: var(--card-bg);
-  transition: color 150ms ease, border-color 150ms ease;
+  transition: color var(--ui-duration-fast) var(--ui-ease-out), border-color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .ws-new-btn:hover {
@@ -1060,7 +1122,7 @@ code, pre {
   font-weight: 500;
   color: var(--ui-ink-soft);
   text-align: left;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .ws-nav-item svg,
@@ -1350,7 +1412,7 @@ code, pre {
   height: 100%;
   border-radius: 999px;
   background-color: var(--cta);
-  transition: width 220ms ease;
+  transition: width var(--ui-duration-base) var(--ui-ease-out);
 }
 
 .ws-progress-label {
@@ -1403,7 +1465,7 @@ code, pre {
   font-size: 14.5px;
   line-height: 1.5;
   color: var(--ui-ink);
-  transition: color 150ms ease;
+  transition: color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .ws-task-box {
@@ -1418,7 +1480,7 @@ code, pre {
   background-color: var(--card-bg);
   color: transparent;
   flex-shrink: 0;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out), border-color var(--ui-duration-fast) var(--ui-ease-out), color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .ws-task-btn:hover .ws-task-box {
@@ -1452,7 +1514,7 @@ code, pre {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--ui-accent) 45%, transparent);
   text-underline-offset: 3px;
-  transition: text-decoration-color 150ms ease;
+  transition: text-decoration-color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .ws-wiki-link:hover {
@@ -1570,7 +1632,7 @@ code, pre {
   background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   box-shadow: var(--card-shadow);
-  transition: border-color 160ms ease, transform 160ms ease;
+  transition: border-color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .note-card:hover {
@@ -1655,7 +1717,7 @@ code, pre {
   border: 1px solid var(--hairline);
   background-color: var(--bg);
   text-align: left;
-  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color var(--ui-duration-fast) var(--ui-ease-out), background-color var(--ui-duration-fast) var(--ui-ease-out), box-shadow var(--ui-duration-fast) var(--ui-ease-out);
 }
 
 .swatch-card:hover {

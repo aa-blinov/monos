@@ -1,6 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, Checkbox, FieldControl, SelectField } from '@monos/ui';
+  import { collapse } from '../lib/motion.js';
   import { ChevronRight, Copy, ExternalLink, Trash2 } from 'lucide-svelte';
   import { localizedText } from '../lib/strings.js';
 
@@ -71,7 +72,7 @@
         <ChevronRight size="14" strokeWidth="1.7" class="shrink-0 transition-transform {optionsOpen ? 'rotate-90' : ''}" aria-hidden="true" />
       </button>
       {#if optionsOpen}
-        <div class="mt-2 {isFolder ? 'space-y-2.5' : 'space-y-2'}">
+        <div in:collapse out:collapse class="mt-2 {isFolder ? 'space-y-2.5' : 'space-y-2'}">
           {#if isFolder}
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <FieldControl variant="boxed" size="sm" type="password" bind:value={password} placeholder={s.passwordPlaceholder} class="w-full" />
