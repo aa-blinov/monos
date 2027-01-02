@@ -1,90 +1,27 @@
 # Monos Web UI
 
-The web UI contains the local API and Svelte application used by the Electron desktop app.
+The Svelte 5 client of Monos Cloud. The browser, the installable PWA, the Android app and the desktop client all run this build.
 
-## Stack
+- **Entry:** `frontend/cloud.html`, built into `frontend/dist-cloud/` and served by the API
+- **Stack:** Svelte 5, Vite, Tailwind, TipTap, `@monos/ui`
+- **Server:** [`cloud/api`](../cloud/api/README.md), reached through `/api/cloud/*`
 
-- **Backend**: Node.js, Express, better-sqlite3
-- **Frontend**: Svelte 4, Vite, Tailwind CSS, TipTap
-- **Database**: SQLite cache/index
-- **Notes**: Markdown files in the runtime `notes/` directory
+## Development
 
-## Local Development
+From the repository root, `npm run dev:cloud` starts the API, a mail outbox for sign-up codes and the web client on `http://localhost:5174`.
 
-Install dependencies:
-
-```bash
-npm --prefix backend install
-npm --prefix frontend install
-```
-
-Start the backend:
-
-```bash
-cd backend
-node index.js
-```
-
-Start the frontend:
-
-```bash
-cd frontend
-npm run dev
-```
-
-The frontend proxies `/api/*` requests to `http://localhost:8000`.
-
-## Backend
-
-The backend provides:
-
-- file tree and note CRUD
-- Markdown formatting
-- full-text search
-- backlinks and wiki link resolution
-- recent notes and board ordering
-- attachment uploads
-- settings persistence
-- optional Git sync
-
-Relevant files:
-
-- `backend/index.js`: Express app and route registration
-- `backend/indexing.js`: filesystem indexing
-- `backend/database.js`: SQLite schema and connection
-- `backend/search.js`: search ranking and frontmatter parsing
-- `backend/routes/`: API route groups
-
-## Frontend
-
-The frontend provides:
-
-- responsive shell and navigation
-- board/dashboard view
-- editor and rich formatting toolbar
-- search panel and highlighted results
-- settings and Git configuration
-- mobile and desktop layouts
-
-Relevant files:
-
-- `frontend/src/App.svelte`: application shell
-- `frontend/src/components/`: UI components
-- `frontend/src/lib/`: shared helpers and API wrappers
-- `frontend/e2e/`: Playwright tests
-
-A separate Cloud Vite mode (`frontend/cloud.html` → `dist-cloud/`) builds the in-development Cloud web entry independently of the Local web UI and desktop app.
+| Path | What it holds |
+| --- | --- |
+| `frontend/src/App.svelte` | The application shell and routes |
+| `frontend/src/components/` | Interface components |
+| `frontend/src/lib/` | Shared helpers, mapped in [docs/LIB.md](../docs/LIB.md) |
+| `frontend/e2e/` | Playwright tests against the real development stand |
 
 ## Checks
 
-From the repository root:
-
 ```bash
-npm run check:backend
-npm run test:backend
 npm run check:frontend
 npm run test:frontend
 npm run build:cloud
-npm --prefix webui/frontend run test:e2e:cloud
-npm run test:scale
+npm run test:e2e:cloud
 ```

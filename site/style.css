@@ -1401,6 +1401,7 @@ code, pre {
 }
 
 .ws-progress-track {
+  display: block;
   width: 84px;
   height: 5px;
   border-radius: 999px;
@@ -1409,6 +1410,7 @@ code, pre {
 }
 
 .ws-progress-fill {
+  display: block;
   height: 100%;
   border-radius: 999px;
   background-color: var(--cta);

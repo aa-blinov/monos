@@ -309,6 +309,8 @@ async function main() {
       localStorage.setItem('darkMode', 'false');
       localStorage.setItem('noteView', 'board');
       localStorage.setItem('boardColumns', '3');
+      // The pictures promise notes as cards, and by default the board shows folders first.
+      localStorage.setItem('boardBrowseFolders', 'false');
       localStorage.setItem('editMode', 'rich');
     });
 
@@ -387,7 +389,7 @@ async function main() {
     // 8. Mobile (390×844)
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${WEB_URL}/`);
-    await page.getByTestId('mobile-fab-new-note').waitFor({ timeout: 20_000 });
+    await page.getByTestId('mobile-fab-create').waitFor({ timeout: 20_000 });
     await page.mouse.move(4, 420);
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(outputDir, 'monos-mobile.png'), fullPage: false });

@@ -36,7 +36,7 @@ Three defining qualities:
 - **Privacy-respecting by default.** Invite-only accounts with Argon2id password hashing, optional AES-256-GCM note locking (ephemeral in-memory unlock never cached in plaintext), zero telemetry, and self-hosted fonts with no external CDN requests.
 - **Built for collaboration and publishing.** Share folders with granular permissions, co-edit notes live across API replicas, discuss with comments, and publish single notes or whole sections to clean public links.
 
-The landing page states it plainly: "A calm, self-hosted cloud workspace for notes that stay yours."
+The product is cloud-first: one account opens the same notes in a browser, on Android and on the desktop, and there is no separate Local version. The landing page states it plainly: "Your notes, on every device, on your terms."
 
 ## Operating Context
 

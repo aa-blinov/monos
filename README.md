@@ -1,6 +1,6 @@
 # Monos
 
-Monos is a self-hosted Cloud notes workspace built with Svelte 5, a horizontally scalable Node.js/Express API (`cloud/api`), PostgreSQL 16 with Drizzle ORM and `pg_trgm` trigram search, S3-compatible object storage (SeaweedFS), Redis 7 pub/sub and rate limiting, and a dedicated BullMQ worker for OCR, thumbnails, reminders, and garbage collection. The optional Electron desktop app (`electron/main.cjs`) connects directly to your Monos Cloud server with no local backend.
+Monos is a calm, cloud-first workspace for notes. Write in a browser, on a phone or in the desktop app: it is the same account, the same notes, and they keep working when the connection does not. The server is open source, so the cloud can be yours too.
 
 ![The Monos Cloud board with recent notes as cards](site/media/monos-dashboard.png)
 
@@ -11,7 +11,12 @@ Monos is a self-hosted Cloud notes workspace built with Svelte 5, a horizontally
 
 ## Quick start
 
-Use the web app and installable PWA at [monos.blinov.monster](https://monos.blinov.monster), deploy your own instance with Docker Compose, or install the thin desktop client from the [latest release](https://github.com/aa-blinov/monos/releases/latest).
+| Where | How |
+| --- | --- |
+| Browser | Open [monos.blinov.monster](https://monos.blinov.monster) and, if you like, install it as an app (PWA). Accounts are by invitation. |
+| Android | Install the APK from an [Android release](https://github.com/aa-blinov/monos/releases?q=android). Later versions are offered inside the app. |
+| macOS, Windows, Linux | Install the desktop client from the [latest release](https://github.com/aa-blinov/monos/releases/latest). |
+| Your own server | Start the whole stack with Docker Compose, as below. |
 
 ### Self-host with Docker Compose
 
@@ -37,20 +42,25 @@ On macOS, you can clear the quarantine attribute from a terminal:
 xattr -dr com.apple.quarantine /Applications/Monos.app
 ```
 
-The desktop shell stores only your target server URL and window geometry locally; all notes, attachments, history, and collaboration state live on your Monos Cloud server.
+The desktop client is a window onto your server: notes, attachments and history live in the cloud, not in a local folder. It adds native menus, printing and a global quick capture shortcut.
+
+### Android app
+
+The interface ships inside the APK, so it does not load over the network on every start. The app adds a home screen widget, the system Share menu, and an optional fingerprint or face lock, and it checks for its own updates.
 
 ## What it does
 
-- **Cloud-first workspace with portable Markdown.** Notes, attachments, versions, and shares live in PostgreSQL 16 and S3-compatible object storage (SeaweedFS), while every note remains clean Markdown with YAML frontmatter and versioned ZIP export/import.
-- **Rich editor, wiki links, and backlinks.** TipTap editor with Markdown syntax, tables, task lists, callouts, code blocks, `[[Note title]]` links, automatic backlinks, unlinked mentions, and `![[Note]]` embeds.
-- **Real-time collaboration and public publishing.** Co-edit notes in real time across sessions and API replicas via Yjs and Redis pub/sub, leave comments on notes, share folders with role-based permissions, and publish individual notes or entire sections to clean public URLs.
-- **Instant search with OCR.** PostgreSQL `pg_trgm` trigram search matches inside words across titles, tags, bodies, and extracted text from uploaded PDFs and images processed by the BullMQ worker (`tesseract-ocr` and `pdftoppm`).
-- **Lockable notes and account security.** Invite-only email/password accounts with Argon2id hashing, email verification, server-side sessions, rate limiting, and opt-in AES-256-GCM note locking (ephemeral in-memory unlock cleared on logout, recovery, or restart).
-- **Templates, properties, and views.** Built-in and custom templates with placeholders (`{{title}}`, `{{date}}`, `{{time}}`), structured property tables, due-date reminders with Web Push, board/table views, favourites, pins, note colours, saved searches, and recoverable trash.
-- **Installable PWA with offline mirror.** Dedicated Cloud service worker (`cloud-sw.js`) and user-scoped IndexedDB offline cache/write queue; locked notes are never cached in plaintext and logout wipes offline data.
-- **Cloud MCP server (`/mcp`).** Stateless Streamable HTTP MCP endpoint for AI assistants with per-account hashed bearer tokens, full audit logging, and strict exclusion of locked notes and destructive operations. See [docs/MCP.md](docs/MCP.md).
-- **Web Clipper and Email-to-Note.** Manifest V3 browser extension (`clipper/`) saves articles, selections, bookmarks, and screenshots directly into S3-backed notes via `/api/cloud/clip`. Inbound email webhooks (`/api/cloud/inbound-email/receive/:token`) turn forwarded messages and attachments into notes.
-- **Six editorial palettes and two languages.** Washi, Canvas, Fjord, Grove, Indigo, and Clay in light and dark modes, paired with complete English and Russian interfaces and bundled Cyrillic/Latin typography (`Golos Text`, `JetBrains Mono`, `IBM Plex Sans`, `Manrope`, `Source Serif 4`).
+- **One workspace on every device.** Changes appear live in other tabs and devices. When two edits collide, Monos shows both instead of overwriting one.
+- **Works offline.** The web app and the Android app keep a copy of your notes and a queue of edits, and send them when the connection returns. Password-locked notes are never stored in plain text, and signing out clears the device.
+- **Rich editor over plain Markdown.** Tables, task lists, callouts, code, `[[wiki links]]`, backlinks, unlinked mentions and `![[embeds]]`, find and replace. Under the hood every note is Markdown with YAML frontmatter.
+- **Work together and publish.** Co-edit in real time, comment, share a note or a folder to read, comment or write, and publish a note or a whole section at a clean public address.
+- **Search that reads your files.** Finds parts of words in titles, tags and text, including text inside PDFs and screenshots, and adds notes related by meaning.
+- **Calendar, tasks and reminders.** Daily notes, due dates, repeating tasks and push reminders.
+- **Private by choice.** Two-factor sign-in and passkeys, a password on a single note, and optional end-to-end encryption whose key never reaches the server. End-to-end encrypted notes cannot be searched or read by the server, so server search, OCR and MCP do not see their text.
+- **Templates, properties and views.** Your own and built-in templates, a properties table, a board, a note map, saved searches, version history and a trash you can restore from.
+- **Open to your tools.** An [MCP server](docs/MCP.md) for AI apps with OAuth, scopes and an activity log, a [browser clipper](clipper/), and an email address that turns letters into notes.
+- **Never locked in.** Export and import everything as a ZIP of Markdown files and attachments, at any time.
+- **Quiet by design.** Six palettes in light and dark, English and Russian, one motion system that respects "reduce motion", no telemetry and no remote fonts.
 
 ## Screenshots
 
@@ -69,13 +79,13 @@ The same board in a narrow window:
 ## Architecture
 
 ```
-Browser / PWA / Electron thin shell (electron/main.cjs)
+Browser / PWA / Android (android/) / Electron thin shell (electron/main.cjs)
   HTTPS → reverse proxy / Traefik / Caddy
 API replicas ×2 (cloud/api/src/server.js, port 8001)
   Express, Drizzle ORM, Yjs collab hub, /mcp, SSE /api/cloud/events, serves dist-cloud/
 BullMQ Worker (cloud/api/src/worker.js, health port 8002)
   OCR (tesseract-ocr / poppler-utils), WebP/PDF thumbnails, due reminders, GC
-PostgreSQL 16 (pg_trgm)  ·  Redis 7 (pub/sub, locks, rate limits)  ·  SeaweedFS S3
+PostgreSQL 16 (pg_trgm), Redis 7 (pub/sub, locks, rate limits), SeaweedFS S3
 ```
 
 The UI is built with Svelte 5 and [`@monos/ui`](https://github.com/aa-blinov/monos-ui), which supplies the semantic token layer and primitives (`Button`, `IconButton`, `FilterChip`, `FieldControl`, `Checkbox`, `Menu`, `Card`, `Sidebar`, `TagInput`, `Modal`, `Tabs`). No analytics, telemetry, or remote CDN fonts are used.
@@ -114,6 +124,7 @@ npm run dist:mac          # or dist:win / dist:linux
 | `cloud/api/` | Express API, Drizzle ORM schema/migrations, PostgreSQL/Redis/S3 adapters, Yjs collab, MCP, and BullMQ worker. |
 | `webui/frontend/` | Svelte 5 + Vite + Tailwind + TipTap SPA (`cloud.html` → `dist-cloud/`) and Playwright Cloud E2E suite. |
 | `electron/` | Thin Cloud desktop shell (`main.cjs`, `cloud-preload.cjs`, `cloud-offline.html`, native menus, window state). |
+| `android/` | Android app: the web client with the interface bundled in the APK, widget, Share menu, biometric lock and updater. |
 | `shared/` | Shared filename, markdown, and note-rendering utilities. |
 | `clipper/` | Manifest V3 Web Clipper targeting Monos Cloud. |
 | `cloud/deploy/` | Self-contained Docker Compose + Caddy TLS deployment template. |

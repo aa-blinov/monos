@@ -73,11 +73,12 @@ test('expired session keeps the unsent edit', async ({ page, context }) => {
   await context.clearCookies();
   await context.setOffline(false);
   await expect(page.locator('input[type="password"]').first()).toBeVisible({ timeout: 30000 });
-  const after = await queue();
-  expect(after.length).toBe(1);
+  // An expired session reloads the document right after the form shows up, and a read can land on that reload.
+  await expect(async () => expect(await queue()).toHaveLength(1)).toPass({ timeout: 10000 });
   await signIn();
   await expect.poll(async () => (await (await page.request.get(`/api/cloud/notes/${n.id}`)).json()).note.content, { timeout: 30000 }).toContain('офлайн правка');
-  expect(await queue()).toEqual([]);
+  // The queue drops the edit only after the server has answered, so the server can show it a moment earlier.
+  await expect.poll(queue).toEqual([]);
 });
 
 test('two-factor sign-in and passkeys: the password guards the change, a typo does not end the sign-in', async ({ page, context }) => {

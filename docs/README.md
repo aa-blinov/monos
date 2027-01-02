@@ -1,22 +1,21 @@
 # Documentation
 
-The documents for Monos, a desktop notes app that keeps every note as a
-plain Markdown file on the computer of the person who wrote it.
+The documents for Monos, a cloud-first notes workspace: one server, and a
+browser, an Android app and a desktop client that open it.
 
 | Document | What it covers |
 | --- | --- |
-| [architecture.md](architecture.md) | The system architecture: the modules, the data flow, the theme system, the sync, the boundaries and the test strategy. |
-| [API.md](API.md) | Every Local backend route registered in `webui/backend/`. |
+| [architecture.md](architecture.md) | The system architecture: the Cloud layers first, then the theme system, the frontend modules and the history of the retired Local version. |
+| [API.md](API.md) | Every route registered in `cloud/api/src/`. |
 | [CLOUD-API.md](CLOUD-API.md) | The Cloud identity and personal vault API contract. |
-| [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md) | Self-hosting Monos Cloud in production with SQLite, filesystem storage, SMTP/webhook mail, Docker, and Caddy. |
+| [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md) | Self-hosting Monos Cloud in production with Docker Compose, PostgreSQL, Redis, S3 storage, mail, backups and TLS. |
 | [../cloud/api/README.md](../cloud/api/README.md) | The Cloud API production runtime, development stand, environment and boundaries. |
 | [STATE.md](STATE.md) | Where the state lives, who owns it and how it flows. |
 | [LIB.md](LIB.md) | Every pure helper in the frontend, grouped by what it does. |
-| [FRONTMATTER.md](FRONTMATTER.md) | The metadata a note may carry at the top of its file. |
+| [FRONTMATTER.md](FRONTMATTER.md) | The metadata a note may carry at the top of its text. |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | The workflow and the conventions of a change. |
 | [PUBLISHING.md](PUBLISHING.md) | How to make the repository public without leaking the notes. |
-| [ACCESS.md](ACCESS.md) | How to open Monos from a phone or another computer. |
-| [MCP.md](MCP.md) | Local AI connections over Streamable HTTP and stdio: setup, tools, resources, prompts, security and troubleshooting. |
+| [MCP.md](MCP.md) | Connecting AI apps to the Cloud: sign-in, tokens and scopes, tools, security and troubleshooting. |
 | [RELEASE-QA.md](RELEASE-QA.md) | The list of checks that has to pass before a release goes out. |
 | [screenshots/README.md](screenshots/README.md) | The eight pictures of the interface and how each one was taken. |
 | [index.html](../site/index.html) | The landing page. |
@@ -32,9 +31,7 @@ New here: [../README.md](../README.md), then
 [architecture.md](architecture.md) for how the pieces fit together.
 
 Changing the code: [architecture.md](architecture.md), then
-[../AGENTS.md](../AGENTS.md) for the traps. The traps cover the port of
-the packaged app, the file being the truth and the index being a cache,
-the trigram tokenizer, and the terminal staying out of the API.
+[../AGENTS.md](../AGENTS.md) for the conventions and the traps.
 
 Working on the interface: [../DESIGN.md](../DESIGN.md) holds the tokens,
 and [LIB.md](LIB.md) lists the helpers the frontend has, so that a

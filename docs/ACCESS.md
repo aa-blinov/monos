@@ -1,5 +1,7 @@
 # Access From Other Devices
 
+> **Retired.** This page describes the former Local version, where Monos ran on one computer. In Monos Cloud a phone or another computer simply signs in to the same address: see [the README](../README.md#quick-start).
+
 Monos runs on one computer and keeps the notes there. By default only that computer can reach it.
 
 To open Monos from a phone or another computer on the same network, turn on **Settings → Phone and other devices → Allow access from other devices**. The page then lists the addresses this computer has on the network, each with the access token in the link. Restart Monos once after turning access on or off: the server listens on the network only from the start.

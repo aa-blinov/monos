@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Monos Cloud — a calm cloud space for notes that stay yours</title>
-  <meta name="description" content="Monos Cloud is a self-hosted notes workspace powered by PostgreSQL 16, S3 storage, Redis, and BullMQ with real-time collaboration, public publishing, OCR search, lockable notes, PWA, and MCP.">
+  <title>Monos: your notes, on every device</title>
+  <meta name="description" content="Monos is a calm, open source cloud workspace for notes: browser, Android and desktop, offline editing, real-time collaboration, publishing, search inside PDFs, and a server you can run yourself.">
   <meta name="theme-color" content="#fbf8f1">
-  <meta property="og:title" content="Monos Cloud">
-  <meta property="og:description" content="A calm cloud space for notes that stay yours.">
+  <meta property="og:title" content="Monos">
+  <meta property="og:description" content="Your notes, on every device, on your terms.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="media/monos-dashboard.png">
+  <meta property="og:image" content="https://aa-blinov.github.io/monos/media/monos-dashboard.png">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="media/icon.svg?v=4" type="image/svg+xml">
   <link rel="preload" href="fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -78,15 +78,15 @@
           <span data-i18n="eyebrowLicense">Open source MIT</span>
         </div>
 
-        <h1 id="hero-title" data-i18n="heroTitle">A calm cloud space for notes that stay yours</h1>
-        <p class="hero-lede" data-i18n="heroLede">Write in Markdown, co-edit in real time, publish whole sections, and search inside PDFs on your own PostgreSQL, Redis, and S3 stack.</p>
+        <h1 id="hero-title" data-i18n="heroTitle">Your notes, on every device, on your terms</h1>
+        <p class="hero-lede" data-i18n="heroLede">A calm cloud workspace for writing. Open it in a browser, on a phone or on the desktop, keep writing without a connection, and run the server yourself if you want to.</p>
 
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://monos.blinov.monster" data-i18n="heroPrimary">Open Monos Cloud</a>
           <a class="btn btn-secondary" href="#deploy" data-i18n="heroSecondary">Self-host with Docker</a>
         </div>
 
-        <p class="hero-fine" data-i18n="heroFine">Free under MIT license (browser PWA, Docker Compose, thin desktop app)</p>
+        <p class="hero-fine" data-i18n="heroFine">Free and open source under MIT (browser, Android, macOS, Windows, Linux)</p>
       </div>
 
       <div class="workspace-wrap">
@@ -258,7 +258,7 @@
 
                 <div class="ws-body">
                   <h3 data-i18n="launchSubhead">Monos Cloud release</h3>
-                  <p data-i18n="launchIntro">Ship a calm, self-hosted cloud notes workspace backed by PostgreSQL 16, Redis 7, SeaweedFS S3, and a dedicated BullMQ worker.</p>
+                  <p data-i18n="launchIntro">Ship a calm cloud workspace where the same notes open in a browser, on a phone and on the desktop.</p>
 
                   <ul class="ws-tasks" role="group" aria-label="Launch checklist" data-i18n-aria="launchChecklistAria">
                     <li>
@@ -266,7 +266,7 @@
                         <span class="ws-task-box" aria-hidden="true">
                           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                         </span>
-                        <span class="ws-task-text" data-i18n="task1">Multi-replica API behind Traefik with Redis pub/sub</span>
+                        <span class="ws-task-text" data-i18n="task1">Changes appear live on every device</span>
                       </button>
                     </li>
                     <li>
@@ -274,7 +274,7 @@
                         <span class="ws-task-box" aria-hidden="true">
                           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                         </span>
-                        <span class="ws-task-text" data-i18n="task2">Automated off-site Backblaze B2 backups</span>
+                        <span class="ws-task-text" data-i18n="task2">Writing continues without a connection</span>
                       </button>
                     </li>
                     <li>
@@ -341,7 +341,7 @@
                       </svg>
                       <span data-i18n="propScope">Scope</span>
                     </span>
-                    <span class="ws-prop-val" data-i18n="scopeValue">Web / PWA / Desktop</span>
+                    <span class="ws-prop-val" data-i18n="scopeValue">Web, Android, Desktop</span>
                   </div>
                 </div>
 
@@ -402,13 +402,13 @@
                 </div>
 
                 <div class="ws-body">
-                  <p data-i18n="ocrBody1">Uploaded PDFs and screenshots are queued on BullMQ and extracted asynchronously by the worker using tesseract-ocr and pdftoppm, then indexed alongside titles, tags, and Markdown bodies.</p>
+                  <p data-i18n="ocrBody1">Text inside uploaded PDFs and screenshots is recognised in the background and becomes searchable together with titles, tags and notes.</p>
 
                   <div class="ws-attachment">
                     <span class="ws-attachment-badge">PDF</span>
                     <div class="ws-attachment-meta">
                       <div class="ws-attachment-name">architecture-notes.pdf</div>
-                      <div class="ws-attachment-hint" data-i18n="attachmentHint">Indexed text ready in PostgreSQL</div>
+                      <div class="ws-attachment-hint" data-i18n="attachmentHint">Text recognised and searchable</div>
                     </div>
                   </div>
 
@@ -431,7 +431,7 @@
     <section class="section wrap" id="features" aria-labelledby="features-title">
       <div class="section-head">
         <h2 id="features-title" data-i18n="featuresTitle">Everything you need, nothing loud</h2>
-        <p data-i18n="featuresLede">Built as a focused workspace for personal thinking, small-team collaboration, and clean public writing.</p>
+        <p data-i18n="featuresLede">One cloud for personal thinking, work with others and clean public writing</p>
       </div>
 
       <div class="bento-grid">
@@ -443,7 +443,7 @@
             </svg>
           </div>
           <h3 data-i18n="feat1Title">Editor &amp; wiki links</h3>
-          <p data-i18n="feat1Body">TipTap editor with clean Markdown and YAML frontmatter underneath, [[wiki links]], backlinks, embeds, templates, and property tables.</p>
+          <p data-i18n="feat1Body">A rich editor over clean Markdown: [[wiki links]], backlinks, embeds, tables, templates and properties.</p>
           <div class="note-card-tags">
             <span class="ws-tag">#tiptap</span>
             <span class="ws-tag">#links</span>
@@ -458,10 +458,10 @@
               <path d="m21 21-4.3-4.3"/>
             </svg>
           </div>
-          <h3 data-i18n="feat2Title">Search &amp; worker OCR</h3>
-          <p data-i18n="feat2Body">PostgreSQL pg_trgm substring search across titles, tags, notes, and text extracted from PDFs and screenshots by the BullMQ worker.</p>
+          <h3 data-i18n="feat2Title">Search inside files</h3>
+          <p data-i18n="feat2Body">Finds parts of words in titles, tags and text, reads PDFs and screenshots, and suggests notes related by meaning.</p>
           <div class="note-card-tags">
-            <span class="ws-tag">#pg_trgm</span>
+            <span class="ws-tag">#search</span>
             <span class="ws-tag">#ocr</span>
             <span class="ws-tag">#pdf</span>
           </div>
@@ -477,7 +477,7 @@
             </svg>
           </div>
           <h3 data-i18n="feat3Title">Co-editing &amp; publishing</h3>
-          <p data-i18n="feat3Body">Real-time Yjs collaboration over Redis pub/sub, shared folders with roles, comments, and public links for notes or whole sections.</p>
+          <p data-i18n="feat3Body">Write together in real time, comment, share folders with roles, and publish a note or a whole section.</p>
           <div class="note-card-tags">
             <span class="ws-tag">#yjs</span>
             <span class="ws-tag">#redis</span>
@@ -493,11 +493,11 @@
             </svg>
           </div>
           <h3 data-i18n="feat4Title">Privacy &amp; encryption</h3>
-          <p data-i18n="feat4Body">Invite-only Argon2id accounts, optional AES-256-GCM note locking held in memory only, zero telemetry, and full Markdown ZIP export.</p>
+          <p data-i18n="feat4Body">Two-factor sign-in, passkeys, a password on a note, and optional end-to-end encryption whose key never reaches the server. No telemetry.</p>
           <div class="note-card-tags">
-            <span class="ws-tag">#argon2id</span>
-            <span class="ws-tag">#aes-256</span>
-            <span class="ws-tag">#zip</span>
+            <span class="ws-tag">#passkeys</span>
+            <span class="ws-tag">#e2ee</span>
+            <span class="ws-tag">#no-telemetry</span>
           </div>
         </article>
 
@@ -508,11 +508,11 @@
               <path d="M12 18h.01"/>
             </svg>
           </div>
-          <h3 data-i18n="feat5Title">Offline PWA &amp; desktop</h3>
-          <p data-i18n="feat5Body">Installable mobile and desktop PWA with IndexedDB caching plus a thin Electron shell for macOS, Windows, and Linux.</p>
+          <h3 data-i18n="feat5Title">Every device, even offline</h3>
+          <p data-i18n="feat5Body">Browser, Android and desktop open the same notes. The web and Android apps save edits offline and send them when the connection returns.</p>
           <div class="note-card-tags">
             <span class="ws-tag">#pwa</span>
-            <span class="ws-tag">#electron</span>
+            <span class="ws-tag">#android</span>
             <span class="ws-tag">#offline</span>
           </div>
         </article>
@@ -525,8 +525,8 @@
               <path d="m14.5 4-5 16"/>
             </svg>
           </div>
-          <h3 data-i18n="feat6Title">MCP, clipper &amp; email</h3>
-          <p data-i18n="feat6Body">Stateless /mcp endpoint with hashed bearer tokens for AI tools, Manifest V3 Web Clipper, and inbound email-to-note webhooks.</p>
+          <h3 data-i18n="feat6Title">AI apps, clipper and email</h3>
+          <p data-i18n="feat6Body">Connect AI apps over MCP with the rights you choose, clip pages from the browser, and turn forwarded letters into notes.</p>
           <div class="note-card-tags">
             <span class="ws-tag">#mcp</span>
             <span class="ws-tag">#clipper</span>
@@ -641,8 +641,8 @@
 
     <section class="section wrap" id="deploy" aria-labelledby="deploy-title">
       <div class="section-head">
-        <h2 id="deploy-title" data-i18n="deployTitle">Run it anywhere you own</h2>
-        <p data-i18n="deployLede">Self-host the full scalable stack with Docker Compose, or connect through the thin desktop client.</p>
+        <h2 id="deploy-title" data-i18n="deployTitle">Open the cloud, or run your own</h2>
+        <p data-i18n="deployLede">Install the app on your devices, or start the whole server with one command</p>
       </div>
 
       <div class="deploy-grid">
@@ -684,10 +684,14 @@
         </article>
 
         <article class="deploy-card">
-          <h3 data-i18n="desktopTitle">Thin desktop client</h3>
-          <p class="deploy-desc" data-i18n="desktopDesc">Connects directly to your Monos Cloud server with native menus, system printing, and offline fallback while storing no notes locally.</p>
+          <h3 data-i18n="desktopTitle">Apps for your devices</h3>
+          <p class="deploy-desc" data-i18n="desktopDesc">Each one opens the same cloud account. In a browser Monos also installs as an app.</p>
 
           <ul class="info-list">
+            <li>
+              <span class="info-key">Android</span>
+              <span class="info-val" data-i18n="platAndroid">APK with a widget, the Share menu and a fingerprint lock, updates itself</span>
+            </li>
             <li>
               <span class="info-key">macOS</span>
               <span class="info-val" data-i18n="platMac">.dmg for Apple silicon and Intel (Open Anyway once while unsigned)</span>
@@ -711,8 +715,8 @@
           </details>
 
           <div class="deploy-actions">
-            <a class="btn-ghost" href="https://github.com/aa-blinov/monos/blob/master/docs/MCP.md" data-i18n="mcpGuideBtn">MCP guide</a>
-            <a class="btn btn-primary btn-sm" href="https://github.com/aa-blinov/monos/releases/latest" data-i18n="latestReleaseBtn">Latest release</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/aa-blinov/monos/releases?q=android" data-i18n="androidReleaseBtn">Android app</a>
+            <a class="btn btn-primary btn-sm" href="https://github.com/aa-blinov/monos/releases/latest" data-i18n="latestReleaseBtn">Desktop release</a>
           </div>
         </article>
       </div>
