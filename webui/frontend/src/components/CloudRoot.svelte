@@ -29,6 +29,9 @@
   import { copyPathCandidates, isNoteExistsError } from '../lib/vault/conflict.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { announceNotesPulled } from '../lib/note-refresh.js';
+  import { pageIsBusy, watchForUpdate } from '../lib/app-update.js';
+  import { getActiveE2eePassphrase } from '../lib/cloud/e2ee.js';
+  import { editorState } from '../stores.js';
 
   // The Cloud root gate. It boots the session, shows the auth surfaces while
   // anonymous or unverified, and mounts App — dynamically imported, embedded
@@ -414,11 +417,16 @@
     if (import.meta.env.PROD) void registerCloudServiceWorker();
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', revalidate);
+    const stopWatchingForUpdate = watchForUpdate({
+      // The phrase of the encrypted notes lives in memory only: a reload would ask for it again.
+      isBusy: () => get(editorState).dirty || get(editorState).saving || Boolean(getActiveE2eePassphrase()) || pageIsBusy(),
+    });
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
 
     return () => {
       clearSyncRetry();
+      stopWatchingForUpdate();
       if (window.__monosOnOnline === onOnline) delete window.__monosOnOnline;
       if (window.__monosOnOffline === onOffline) delete window.__monosOnOffline;
       window.removeEventListener('monos:open-offline-conflicts', onOpenConflicts);

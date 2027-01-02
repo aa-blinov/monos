@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to monos. Versions are ordered newest first.
+All notable changes to monos. Versions are ordered newest first. From 2027 a version is the day of the release (2027.1.2); earlier ones are semver.
 
 <!--
   The format is Keep a Changelog. Each entry says what changed and why it
@@ -16,6 +16,7 @@ All notable changes to monos. Versions are ordered newest first.
 ### Added
 
 - **One motion system across the app and the landing page.** Dialogs, the command palette, menus, side panels, folders, pages, tabs, lists and toasts now open and close with the same few durations and curves; before, most of them appeared and vanished in one frame. On a phone the sidebar, the outline and the comments slide from their edge. With "reduce motion" on, nothing moves.
+- **The site says which version it is and keeps itself current.** Settings and the landing page show the day and the commit of the build. An open page moves to a new version on its own while nobody is using it: after a minute in the background or ten quiet minutes on screen, never over unsaved text, an open dialog, a field in use, a recording or unlocked encrypted notes.
 
 ### Fixed
 

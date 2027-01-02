@@ -4,6 +4,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +52,35 @@ function kitCacheFresh() {
 // should. In development it would also block design-review overlays and other dev
 // tools that load scripts from localhost, so the dev server serves no policy.
 export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws://127.0.0.1:* ws://localhost:*; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'";
+
+// The version is the day and the commit, "2027.1.2 (af2cf2f)": nobody bumps it, so it cannot go stale.
+// It lives in the page and in version.json, not in a script, or every chunk would get a new name on each deploy.
+export function buildVersion(cwd = import.meta.dirname) {
+  try {
+    return execFileSync("git", ["log", "-1", "--abbrev=7", "--date=format-local:%Y.%-m.%-d", "--format=%cd (%h)"], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, TZ: "UTC" },
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    const now = new Date();
+    return `${now.getUTCFullYear()}.${now.getUTCMonth() + 1}.${now.getUTCDate()}`;
+  }
+}
+
+function appVersion() {
+  const version = buildVersion();
+  return {
+    name: "monos-app-version",
+    transformIndexHtml(html) {
+      return html.replace("</head>", `  <meta name="monos-version" content="${version}" />\n  </head>`);
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "version.json", source: `${JSON.stringify({ version })}\n` });
+    },
+  };
+}
 
 function contentSecurityPolicy() {
   return {
@@ -256,7 +286,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp' || url.pathname.startsWith('/oauth/') || url.pathname === '/oauth' || url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/s/') || url.pathname.startsWith('/f/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/version.json' || url.pathname === '/mcp' || url.pathname.startsWith('/oauth/') || url.pathname === '/oauth' || url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/s/') || url.pathname.startsWith('/f/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
@@ -797,7 +827,7 @@ function cloudArtifactBoundary() {
 // keeps the Local entry (index.html -> dist) exactly as it was.
 export default defineConfig(() => {
   return {
-    plugins: [svelte(), ...(process.env.VITEST ? [svelteTesting({ autoCleanup: false })] : []), contentSecurityPolicy(), cloudHistoryFallback(), cloudArtifactBoundary()],
+    plugins: [svelte(), ...(process.env.VITEST ? [svelteTesting({ autoCleanup: false })] : []), contentSecurityPolicy(), appVersion(), cloudHistoryFallback(), cloudArtifactBoundary()],
     // Under vitest, Svelte would resolve to its server build, where onMount never runs.
     // Components in jsdom must get the browser build, as they do in the app.
     resolve: process.env.VITEST

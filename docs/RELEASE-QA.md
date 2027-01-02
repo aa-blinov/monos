@@ -19,11 +19,15 @@ Branch pushes run `ci.yml`; they do not build desktop installers. A `v*` tag run
 
 `release.yml` is manual recovery only: it attaches artefacts from an already successful Desktop Builds run to an existing tag. It never rebuilds and never creates a second release on a branch push.
 
-Android has its own releases: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, then run
-`scripts/release-android.sh --publish`. The script refuses an APK signed with another key. Installed apps find the
+Versions are dates, not semver. The site and the landing page name themselves after the commit they were built from,
+`2027.1.2 (af2cf2f)`, and nobody bumps anything. A desktop release takes the day: the same `2027.1.2` in `package.json`,
+`package-lock.json`, the `CHANGELOG.md` heading and the `v2027.1.2` tag, one release a day at most.
+
+Android has its own releases and takes the version from the commit too (`2027.1.2.342`, the day and the UTC time): commit,
+then run `scripts/release-android.sh --publish`. The script refuses an APK signed with another key. Installed apps find the
 release on their own, and it never becomes the repository's latest release.
 
-The server needs no release: a push to `master` deploys it. After that, open the site and check `/api/cloud/ready`.
+The server needs no release: a push to `master` deploys it, and open pages move to it on their own. After that, open the site and check `/api/cloud/ready`.
 
 ## Not covered by a script
 

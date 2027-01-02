@@ -138,6 +138,7 @@
       footGitHub: 'GitHub',
       footDeploy: 'Deploy',
       footReleases: 'Releases',
+      footVersion: 'Version',
     },
     ru: {
       pageTitle: 'Monos: ваши заметки на всех устройствах',
@@ -256,6 +257,7 @@
       footGitHub: 'GitHub',
       footDeploy: 'Запуск',
       footReleases: 'Релизы',
+      footVersion: 'Версия',
     },
   };
 

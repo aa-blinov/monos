@@ -29,6 +29,11 @@ val bundleWeb = tasks.register<Sync>("bundleWeb") {
 }
 tasks.named("preBuild") { dependsOn(bundleWeb) }
 
+fun commitDate(format: String): String = providers.exec {
+    commandLine("git", "log", "-1", "--date=format-local:$format", "--format=%cd")
+    environment("TZ", "UTC")
+}.standardOutput.asText.get().trim()
+
 android {
     namespace = "monster.blinov.monos"
     compileSdk = 35
@@ -37,8 +42,9 @@ android {
         applicationId = "monster.blinov.monos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13200
-        versionName = "1.32.0"
+        // The commit names the build: 2027.1.2.342 is the day and the UTC time. The code counts minutes, so it only grows.
+        versionCode = commitDate("%s").toInt() / 60
+        versionName = commitDate("%Y.%-m.%-d.%-H%M")
 
         buildConfigField("String", "MONOS_BASE_URL", "\"https://monos.blinov.monster\"")
         buildConfigField("String", "MONOS_HOST", "\"monos.blinov.monster\"")

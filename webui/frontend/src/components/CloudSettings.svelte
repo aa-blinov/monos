@@ -1,4 +1,5 @@
 <script>
+  import { pageVersion } from '../lib/app-update.js';
   import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
   import { scrollBehavior } from '../lib/motion.js';
   import {
@@ -335,6 +336,7 @@
   const passkeysSupported = isWebAuthnSupported();
 
   const androidBridge = typeof window !== 'undefined' ? window.MonosAndroid : null;
+  const siteVersion = pageVersion();
   const androidVersion = androidBridge ? navigator.userAgent.match(/MonosAndroid\/([\w.-]+)/)?.[1] || '' : '';
   let androidBioAvailable = Boolean(androidBridge?.isBiometricAvailable?.());
   let androidBioEnabled = Boolean(androidBridge?.isBiometricLockEnabled?.());
@@ -2958,6 +2960,10 @@
               {/if}
             </Card>
           </section>
+        {/if}
+
+        {#if siteVersion}
+          <p class="text-center text-xs text-ink-soft" data-testid="cloud-site-version">{$localizedText.cloud.settings.version(siteVersion)}</p>
         {/if}
       </div>
     </div>

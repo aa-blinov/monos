@@ -35,6 +35,8 @@ class UpdateCheckerTest {
 
     @Test
     fun `versions compare by number`() {
+        assertTrue(UpdateChecker.compareSemver("2027.1.2.343", "1.32.0") > 0)
+        assertTrue(UpdateChecker.compareSemver("2027.1.2.1005", "2027.1.2.959") > 0)
         assertTrue(UpdateChecker.compareSemver("1.31.10", "1.31.9") > 0)
         assertEquals(0, UpdateChecker.compareSemver("v1.31.0", "1.31.0-debug"))
         assertFalse(UpdateChecker.isSafeApkUrl("https://github.com/aa-blinov/monos/releases/download/v1/x.exe"))

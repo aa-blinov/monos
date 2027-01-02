@@ -11,7 +11,7 @@ set +a
 (cd webui/frontend && npm run build:cloud)
 (cd android && ./gradlew testReleaseUnitTest assembleRelease)
 
-version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+version=$(TZ=UTC git log -1 --date=format-local:%Y.%-m.%-d.%-H%M --format=%cd)
 apk="android/app/build/outputs/apk/release/monos-android-v$version.apk"
 cp android/app/build/outputs/apk/release/app-release.apk "$apk"
 

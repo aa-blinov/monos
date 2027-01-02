@@ -132,6 +132,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `document-title.js` | The browser tab's title per route ("Trash — Monos", "CV — Monos") |
 | `search-field.js` | `SEARCH_INPUT_CLASS`, `SEARCH_ICON_CLASS`, `SEARCH_BUTTON_CLASS`, `SEARCH_CLEAR_CLASS`, and `*_COMPACT_CLASS` a size down — the board search's look, shared by every search box (`SearchField.svelte`, the header, the palette, the find panel of a note) |
 | `search-field.test.js` | The board look, and every search box in the app built from it |
+| `app-update.js` | The page's version (`pageVersion`, from the build's commit) and `watchForUpdate`, which reloads an open page onto a new deploy while nobody is using it and nothing would be lost |
+| `app-update.test.js` | When an open page reloads: away or idle, never over unsaved text, a dialog, a field or a recording |
 | `chunk-reload.js` | One-shot lazy-chunk load error detection and cooldown-guarded page reload (`isChunkLoadError`, `tryChunkReloadOnce`) for stale deploy chunks |
 | `chunk-reload.test.js` | Tests chunk error matching, offline guard, 30s reload cooldown, and storage error handling |
 | `callouts.test.js` | Marker type and title, plain quotes and link-like brackets not taken for callouts, tone by type, escaped markers restored on save |

@@ -126,6 +126,7 @@ const enText = {
     },
     settings: {
       title: 'Cloud settings',
+      version: (v) => `Version ${v}`,
       hint: 'Appearance, archive transfer and account settings for this Cloud vault',
       sections: {
         appearance: 'Appearance',
@@ -1931,6 +1932,7 @@ const ruText = {
     },
     settings: {
       title: 'Настройки облака',
+      version: (v) => `Версия ${v}`,
       hint: 'Внешний вид, перенос архивов и настройки аккаунта для этого облачного хранилища',
       sections: {
         appearance: 'Внешний вид',

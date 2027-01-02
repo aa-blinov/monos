@@ -10,6 +10,8 @@ RUN npm --prefix webui/frontend ci
 
 COPY package.json ./
 COPY webui/frontend ./webui/frontend
+# The build names itself after the commit; the config stays out, it may hold a clone token.
+COPY .git ./.git
 RUN NODE_OPTIONS=--max-old-space-size=2048 npm --prefix webui/frontend run build:cloud
 
 FROM node:22-slim AS deps

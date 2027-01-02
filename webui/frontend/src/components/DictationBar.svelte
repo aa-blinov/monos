@@ -120,6 +120,7 @@
 
 {#if active}
   <div
+    data-keep-page="true"
     class={isBar
       ? 'flex h-11 w-full min-w-0 items-center justify-between gap-2 px-1'
       : 'inline-flex h-8 shrink-0 items-center gap-1'}

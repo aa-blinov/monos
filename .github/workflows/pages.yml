@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - master
-    paths:
-      - site/**
-      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
@@ -24,6 +21,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The same version the app shows: the day and the commit, see buildVersion in webui/frontend/vite.config.js.
+      - name: Write the version into the page
+        run: |
+          version=$(TZ=UTC git log -1 --abbrev=7 --date=format-local:%Y.%-m.%-d --format='%cd (%h)')
+          sed -i "s|<span id=\"site-version\">dev</span>|<span id=\"site-version\">$version</span>|" site/index.html
+          grep -qF "$version" site/index.html
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:

@@ -1,4 +1,4 @@
-.git
+.git/config
 .github
 .data
 node_modules

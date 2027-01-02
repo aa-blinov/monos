@@ -97,7 +97,7 @@
 </script>
 
 {#if supported}
-  <div class="inline-flex items-center gap-1">
+  <div class="inline-flex items-center gap-1" data-keep-page={recording}>
     <IconButton
       bare
       type="button"
