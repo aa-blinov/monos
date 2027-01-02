@@ -11,7 +11,7 @@ All notable changes to monos. Versions are ordered newest first. From 2027 a ver
   works on the code next.
 -->
 
-## Unreleased
+## 2027.1.2 — 2027-01-02
 
 ### Added
 
