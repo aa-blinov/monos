@@ -8,30 +8,17 @@ Install dependencies from the repository root:
 
 ```bash
 npm install
-npm --prefix webui/backend install
 npm --prefix webui/frontend install
 npm --prefix cloud/api install
 ```
 
-Run the backend:
-
-```bash
-cd webui/backend
-node index.js
-```
-
-Run the frontend:
-
-```bash
-cd webui/frontend
-npm run dev
-```
-
-Run the in-development Cloud loopback stand (web on `5174`, API on `8001`, dev outbox on `8002`):
+Start everything on your machine (web on `5174`, API on `8001`, dev outbox with the sign-in codes on `8002`):
 
 ```bash
 npm run dev:cloud
 ```
+
+The stand keeps its data in memory: stop it and the notes are gone.
 
 ## Conventions
 
@@ -40,11 +27,11 @@ npm run dev:cloud
 - **Components** go in `webui/frontend/src/components/` — one `.svelte` per concern, plus an optional `.test.js` next to it.
 - **Pure JS helpers** go in `webui/frontend/src/lib/` — one `feature.js` (or `feature/index.js` for larger features) plus `feature.test.js`.
 - **Global state** lives in `webui/frontend/src/stores.js` or its own module under `lib/stores/`.
-- **Backend routes** live in `webui/backend/routes/` and are wired up in `webui/backend/index.js`.
+- **API routes** live in `cloud/api/src/` (`auth/`, `vault/`, `mcp/`). Every route has a row in `docs/API.md`, and a test compares the two.
 
 ### Naming
 
-- `kebab-case.svelte` for components (`quick-note-saved-modal.svelte` → class `QuickNoteSavedModal`).
+- `PascalCase.svelte` for components (`QuickNoteSavedModal.svelte`).
 - `kebab-case.js` for lib modules.
 - Reactivity helpers in `lib/stores/persisted.js` use camelCase.
 - CSS classes come from Tailwind utilities, `@monos/ui` primitives, or `lib/note-colors.js` — never hardcode the same style in two places.
@@ -107,20 +94,16 @@ Never put a user-facing string directly in a Svelte template.
 Run the checks that match your change:
 
 ```bash
-npm run check:deps
-npm run check:backend
-npm run test:backend
+npm run check:shared && npm run test:shared
 npm run test:electron
 npm run test:docs
 npm run test:release
 npm run check:frontend
 npm run test:frontend
-npm run test:scale
-npm run build:frontend
 npm run check:cloud
 npm run test:cloud
 npm run build:cloud
-npm --prefix webui/frontend run test:e2e:cloud
+npm run test:e2e:cloud
 ```
 
 For desktop packaging changes, also run the platform build available on your OS:
@@ -135,10 +118,7 @@ macOS installers should be built on macOS. Windows installers should be built on
 
 ## Notes and Privacy
 
-Do not commit personal note content. The repository intentionally ignores `notes/`; local user data belongs in the app data directory:
-
-- Windows: `%APPDATA%/Monos/MonosData`
-- macOS: `~/Library/Application Support/Monos/MonosData`
+Do not commit personal note content, tokens or `.env` files.
 
 Use small synthetic notes in tests and fixtures.
 
@@ -149,4 +129,4 @@ Use small synthetic notes in tests and fixtures.
 - Prefer existing local patterns over new dependencies.
 - Avoid UI churn unless the change improves a concrete workflow.
 - Keep user data migrations conservative and reversible when possible.
-- Run `npm run check:deps`, `npm run check:backend`, `npm run test:backend`, `npm run test:electron`, `npm run test:docs`, `npm run check:frontend`, `npm run test:frontend` and `npm run build:frontend` from the root before opening the PR.
+- Run the checks above from the root before opening the PR.

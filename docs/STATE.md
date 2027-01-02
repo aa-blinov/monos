@@ -69,7 +69,7 @@ Most components keep their own state locally:
 - `Sidebar.svelte` owns the tree, expanded folders, and the search query.
 - `Editor.svelte` owns the draft, current attachments, and the in-flight save.
 - `NoteBoard.svelte` owns its hover/scroll position.
-- `Settings.svelte` owns the dirty flag for the settings form.
+- `CloudSettings.svelte` owns the dirty flag for the settings form.
 
 This is intentional. A feature's state should be readable in one file, with no `store.update()` spread across the codebase.
 

@@ -40,9 +40,9 @@ paths.
   adapters, `createApp` before `listen`, optional `host`, `staticDir`, `onStop`) and a CLI `main`. In
   non-production, `main` selects the development memory/outbox adapters only after exactly
   `CLOUD_ALLOW_DEV_ADAPTERS=1`. In `NODE_ENV=production`, `main` ignores `CLOUD_ALLOW_DEV_ADAPTERS`,
-  requires both `CLOUD_DATA_DIR` and mail configuration (else refuses before listen with
-  `production_entry_point_unavailable`), composes the SQLite/filesystem/SMTP-or-webhook adapters under
-  `cloud/api/src/adapters/`, and serves `dist-cloud/cloud.html` with strict CSP and HSTS when present.
+  requires PostgreSQL, Redis, S3 and mail configuration (else refuses before listen with
+  `production_entry_point_unavailable`), composes the PostgreSQL repositories and the Redis, S3 and
+  SMTP-or-webhook adapters, and serves `dist-cloud/cloud.html` with strict CSP and HSTS when present.
 
 ## Route summary
 

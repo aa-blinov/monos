@@ -5,7 +5,7 @@ browser, an Android app and a desktop client that open it.
 
 | Document | What it covers |
 | --- | --- |
-| [architecture.md](architecture.md) | The system architecture: the Cloud layers first, then the theme system, the frontend modules and the history of the retired Local version. |
+| [architecture.md](architecture.md) | The system architecture: the server, the data flow, the frontend modules, the theme system and packaging. |
 | [API.md](API.md) | Every route registered in `cloud/api/src/`. |
 | [CLOUD-API.md](CLOUD-API.md) | The Cloud identity and personal vault API contract. |
 | [CLOUD-DEPLOY.md](CLOUD-DEPLOY.md) | Self-hosting Monos Cloud in production with Docker Compose, PostgreSQL, Redis, S3 storage, mail, backups and TLS. |

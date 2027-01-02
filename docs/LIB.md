@@ -130,7 +130,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `tinyasr.test.js` | Tests for single download caching, streaming events, final callback, mic-denial error mapping, and relaxed-SIMD fallback |
 | `markdown-fidelity.js` | Serializer overrides that escape only what would read back as something else (`[^1]`, `a < b`, `~sub~`, `\|` in tables) and keep list start, `)` delimiter, bullet marker and tightness |
 | `document-title.js` | The browser tab's title per route ("Trash — Monos", "CV — Monos") |
-| `search-field.js` | `SEARCH_INPUT_CLASS`, `SEARCH_ICON_CLASS`, `SEARCH_BUTTON_CLASS`, `SEARCH_CLEAR_CLASS`, and `*_COMPACT_CLASS` a size down — the board search's look, shared by every search box (`SearchField.svelte`, the header, the palette, the terminal's find bar) |
+| `search-field.js` | `SEARCH_INPUT_CLASS`, `SEARCH_ICON_CLASS`, `SEARCH_BUTTON_CLASS`, `SEARCH_CLEAR_CLASS`, and `*_COMPACT_CLASS` a size down — the board search's look, shared by every search box (`SearchField.svelte`, the header, the palette, the find panel of a note) |
 | `search-field.test.js` | The board look, and every search box in the app built from it |
 | `chunk-reload.js` | One-shot lazy-chunk load error detection and cooldown-guarded page reload (`isChunkLoadError`, `tryChunkReloadOnce`) for stale deploy chunks |
 | `chunk-reload.test.js` | Tests chunk error matching, offline guard, 30s reload cooldown, and storage error handling |
@@ -287,7 +287,7 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `note-export.test.js` | File names from titles, plain text from Markdown (headings, lists, task marks, code, tables), the print view request and its errors |
 | `print.test.js` | Request shapes, desktop-only error, print-view URLs |
 | `folder-path.js` | `readablePath`: a folder as a person reads it — the last steps of the path, the whole one in the tooltip, never `/var/folders/…` in full |
-| `palette-keywords.js` | Words people search a command by when its label does not contain them — «коммит» finds Sync, «shell» finds the terminal |
+| `palette-keywords.js` | Words people search a command by when its label does not contain them — «граф» finds the map, «preferences» finds Settings |
 | `design-tokens.test.js` | Design-system guard: control, icon, spacing, radius and stroke scales |
 | `conflict-markers.js` | Detects and resolves git merge-conflict markers inside a note's raw Markdown |
 | `conflict-markers.test.js` | Region parsing, zdiff3 base section, resolution, setext false positive |

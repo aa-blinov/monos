@@ -111,4 +111,4 @@ While a note is locked its text is not indexed, so search does not find it, and 
 
 ## Storage
 
-Frontmatter is part of the Markdown file and remains portable. The SQLite database only caches parsed metadata and can be rebuilt from the files.
+Frontmatter is part of the Markdown file and remains portable. The database only caches parsed metadata and can be rebuilt from the notes.
