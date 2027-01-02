@@ -68,7 +68,8 @@ export function registerNotesRoutes(router, { service, session, verified, origin
   router.get('/notes/suggest', session, verified, asyncRoute(async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : (typeof req.query.query === 'string' ? req.query.query : '');
     const limit = req.query.limit ? Number(req.query.limit) : 15;
-    res.json(await service.suggest({ userId: req.auth.user.id, query: q, limit, sessionKey: sessionKeyOf(req) }));
+    const exclude = typeof req.query.exclude === 'string' ? req.query.exclude : '';
+    res.json(await service.suggest({ userId: req.auth.user.id, query: q, limit, exclude, sessionKey: sessionKeyOf(req) }));
   }));
 
   router.get('/notes/resolve-link', session, verified, asyncRoute(async (req, res) => {

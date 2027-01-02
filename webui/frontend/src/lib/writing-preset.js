@@ -17,14 +17,25 @@ export const WRITING_PRESET = {
   lineHeight: 'normal',
 };
 
+const FONT_SIZE_ORDER = ['xs', 'sm', 'md', 'lg', 'xl'];
+
 /**
  * Выставить пресет в переданные сторы. Ключи пресета и сторы названы одинаково, и это единственное место, где
  * перечислены его части: новая часть появляется здесь, а оба нажатия получают её сами.
+ * Крупный кегль (lg/xl), уже выбранный пользователем, не уменьшается до среднего.
  *
- * @param {{ [K in keyof WritingPreset]: Writable }} stores
+ * @param {{ [K in keyof WritingPreset]: Writable & { subscribe?: Function } }} stores
  */
 export function applyWritingPreset(stores) {
   for (const [key, value] of Object.entries(WRITING_PRESET)) {
-    stores[key]?.set(value);
+    const store = stores[key];
+    if (!store) continue;
+    if (key === 'editorFontSize' && typeof store.subscribe === 'function') {
+      let current = null;
+      const unsub = store.subscribe((v) => { current = v; });
+      unsub?.();
+      if (FONT_SIZE_ORDER.indexOf(current) > FONT_SIZE_ORDER.indexOf(value)) continue;
+    }
+    store.set(value);
   }
 }

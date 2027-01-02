@@ -16,11 +16,13 @@
  * @param {boolean} [input.metaKey]
  * @param {boolean} [input.ctrlKey]
  * @param {boolean} [input.altKey]
+ * @param {boolean} [input.inCodeBlock]
+ * @param {boolean} [input.canOpenSlash] true when '/' stands at block start or after whitespace (not mid-word or after '/')
  * @returns {string|null} one of `close-wiki`, `wiki-step-down`, `wiki-step-up`, `wiki-select`,
  *   `close-slash`, `slash-step-down`, `slash-step-up`, `slash-execute`, `open-slash`;
  *   null when the editor should handle the key itself
  */
-export function editorKeydownAction({ key, wikiOpen = false, slashOpen = false, metaKey = false, ctrlKey = false, altKey = false, inCodeBlock = false }) {
+export function editorKeydownAction({ key, wikiOpen = false, slashOpen = false, metaKey = false, ctrlKey = false, altKey = false, inCodeBlock = false, canOpenSlash = true }) {
   if (wikiOpen) {
     if (key === 'Escape') return 'close-wiki';
     if (key === 'ArrowDown') return 'wiki-step-down';
@@ -35,7 +37,7 @@ export function editorKeydownAction({ key, wikiOpen = false, slashOpen = false, 
     if (key === 'Enter' || key === 'Tab') return 'slash-execute';
   }
 
-  if (key === '/' && !metaKey && !ctrlKey && !altKey && !inCodeBlock) return 'open-slash';
+  if (key === '/' && !metaKey && !ctrlKey && !altKey && !inCodeBlock && canOpenSlash) return 'open-slash';
   return null;
 }
 

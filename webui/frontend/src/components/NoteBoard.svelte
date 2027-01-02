@@ -3,9 +3,9 @@
   import { folderBreadcrumbs, groupNotesByFolder, parentBoardFolder } from '../lib/board-groups.js';
   import { menuItemClass, menuPanelClass } from '../lib/menu-style.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
-  import { boardColumnCount, boardFolderBrowseMode, boardFolderSwitching, boardSort, boardTag, fittingColumnCounts, homeRecentLoading, homeRecentTotal, homeTags, invalidateBoardFolderCache, loadHomeRecentNotes, loadHomeTags, noteKey, prefetchBoardFolder } from '../lib/dashboard.js';
+  import { boardColumnCount, boardFolderBrowseMode, boardFolderSwitching, boardSort, boardTag, boardTree, fittingColumnCounts, homeRecentLoading, homeRecentTotal, homeTags, invalidateBoardFolderCache, loadHomeRecentNotes, loadHomeTags, noteKey, prefetchBoardFolder } from '../lib/dashboard.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal, X } from 'lucide-svelte';
+  import { ArrowLeft, Check, CheckSquare, ChevronDown, ChevronRight, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, FolderTree, Palette, PanelTop, Pin, Plus, SlidersHorizontal, Trash2, X } from 'lucide-svelte';
   import { pinNote, unpinNote } from '../lib/sidebar-pinned.js';
   import { writeNoteDragPayload } from '../lib/drag-payload.js';
   import { createIsPhoneStore } from '../lib/viewport.js';
@@ -214,6 +214,16 @@
     : 0;
 
   $: colorOptions = getNoteColorOptions($activeTheme);
+  function collectTreeFolders(node, prefix = '', acc = []) {
+    for (const child of node?.children || []) {
+      if (!child?.is_dir || !child.name) continue;
+      const next = prefix ? `${prefix}/${child.name}` : child.name;
+      acc.push(next);
+      collectTreeFolders(child, next, acc);
+    }
+    return acc;
+  }
+  $: bulkFolderChoices = Array.from(new Set(collectTreeFolders($boardTree)));
 
   $: {
     const nextSignature = notes.map((note) => `${noteKey(note)}:${note.modified || note.lastOpened || ''}:${note.pinned ? 'p' : ''}`).join('|');
@@ -244,7 +254,7 @@
   $: shouldGroupByFolder = $boardGroupByFolder && !query.trim();
   $: shouldGroupByColor = $boardGroupByColor && !query.trim() && !shouldGroupByFolder;
   $: visibleGroups = shouldGroupByFolder
-    ? groupNotesByFolder(visibleNotes, { noFolder: $localizedText.app.board.noFolderGroup })
+    ? groupNotesByFolder(visibleNotes, { noFolder: $localizedText.app.board.noFolderGroup }, (top) => displayFolderName(top, $localizedText))
     : groupNotesByColor(visibleNotes, shouldGroupByColor);
   // "Pinned" and the rest get their own headings once something is pinned; without pins the board needs none, and a
   // grouping of its own is a heading already.
@@ -461,15 +471,29 @@
 
   async function recolorNote(note, color) {
     if (!noteKey(note)) return;
+    const nextColor = color && note.color === color ? null : color;
     try {
-      await setItemColorRequest(note, color);
-      const nextNote = { ...note, color };
+      await setItemColorRequest(note, nextColor);
+      const nextNote = { ...note, color: nextColor };
       orderedNotes = orderedNotes.map((item) => noteKey(item) === noteKey(note) ? nextNote : item);
       invalidateBoardFolderCache();
       closeContextMenu();
       dispatch('noteTouched', nextNote);
     } catch (error) {
       console.error('Failed to recolor note:', error);
+    }
+  }
+
+  async function trashFromMenu(note) {
+    if (!note?.id) return;
+    closeContextMenu();
+    try {
+      await bulkNoteActionRequest([note.id], { action: 'delete' });
+      invalidateBoardFolderCache();
+      await loadHomeRecentNotes({ queueIfBusy: true });
+      dispatch('treeChanged');
+    } catch (error) {
+      console.error('Failed to trash note:', error);
     }
   }
 
@@ -480,6 +504,7 @@
   function handleCardDragStart(event, note) {
     if (!caps.move || !noteKey(note)) return;
     writeNoteDragPayload(event.dataTransfer, [note.path]);
+    event.dataTransfer?.setData?.('application/x-monos-source', 'board');
   }
 
   // Pin or unpin from the board itself; the sidebar's list and the card's mark follow through the shared store.
@@ -591,7 +616,7 @@
         data-testid="board-filters-trigger"
         aria-haspopup="dialog"
         aria-expanded={filterSheetOpen}
-        class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {mobileFilterCount > 0 ? 'monos-pill-active text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center gap-1.5 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {mobileFilterCount > 0 ? 'monos-pill-active text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         on:click={() => {
           filterSheetOpen = true;
           mobileTagQuery = '';
@@ -1151,22 +1176,22 @@
     <span class="text-xs font-semibold tabular-nums text-[var(--text-primary)]">
       {$locale === 'ru' ? `Выбрано: ${selectedKeys.size}` : `Selected: ${selectedKeys.size}`}
     </span>
-    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" on:click={selectAllVisible}>
+    <Button variant="quiet" size="sm" class="h-7 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal" on:click={selectAllVisible}>
       {$locale === 'ru' ? 'Все' : 'All'}
     </Button>
-    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'move' ? '' : 'move'; }}>
+    <Button variant="quiet" size="sm" class="h-7 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'move' ? '' : 'move'; }}>
       {$locale === 'ru' ? 'В папку' : 'Move'}
     </Button>
-    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'tag' ? '' : 'tag'; }}>
+    <Button variant="quiet" size="sm" class="h-7 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'tag' ? '' : 'tag'; }}>
       {$locale === 'ru' ? 'Тег' : 'Tag'}
     </Button>
-    <Button variant="quiet" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'color' ? '' : 'color'; }}>
+    <Button variant="quiet" size="sm" class="h-7 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'color' ? '' : 'color'; }}>
       {$locale === 'ru' ? 'Цвет' : 'Color'}
     </Button>
-    <Button variant="text" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal !text-[var(--red-text)]" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'delete' ? '' : 'delete'; }}>
+    <Button variant="text" size="sm" class="h-7 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal !text-[var(--red-text)]" disabled={selectedKeys.size === 0 || bulkBusy} on:click={() => { bulkMode = bulkMode === 'delete' ? '' : 'delete'; }}>
       {$locale === 'ru' ? 'В корзину' : 'Trash'}
     </Button>
-    <Button variant="text" size="sm" class="h-7 px-2 text-xs normal-case tracking-normal" on:click={clearSelection}>
+    <Button variant="text" size="sm" class="h-7 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal" on:click={clearSelection}>
       {$locale === 'ru' ? 'Отмена' : 'Cancel'}
     </Button>
     {#if bulkError}
@@ -1175,23 +1200,28 @@
     {#if bulkMode === 'delete'}
       <div in:fade class="flex w-full items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5 text-xs">
         <span class="text-[var(--text-secondary)]">{$locale === 'ru' ? `Переместить в корзину: ${selectedKeys.size}?` : `Move ${selectedKeys.size} note(s) to trash?`}</span>
-        <Button variant="danger" size="sm" disabled={bulkBusy} class="h-7 px-2.5 text-xs normal-case tracking-normal" on:click={() => void runBulkAction('delete')}>{$locale === 'ru' ? 'Подтвердить' : 'Confirm'}</Button>
+        <Button variant="danger" size="sm" disabled={bulkBusy} class="h-7 max-sm:min-h-11 px-2.5 text-xs normal-case tracking-normal" on:click={() => void runBulkAction('delete')}>{$locale === 'ru' ? 'Подтвердить' : 'Confirm'}</Button>
       </div>
     {:else if bulkMode === 'move'}
       <form in:fade class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('move', { targetFolder: bulkMoveFolder })}>
-        <input type="text" bind:value={bulkMoveFolder} placeholder={$locale === 'ru' ? 'Папка (пусто = корень)' : 'Folder (empty = root)'} class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
-        <Button variant="primary" size="sm" type="submit" disabled={bulkBusy} class="h-7 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Перенести' : 'Apply'}</Button>
+        <input type="text" list="board-bulk-folders" bind:value={bulkMoveFolder} placeholder={$locale === 'ru' ? 'Папка (пусто = корень)' : 'Folder (empty = root)'} class="h-7 max-sm:min-h-11 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
+        <datalist id="board-bulk-folders">
+          {#each bulkFolderChoices as folderPath (folderPath)}
+            <option value={folderPath}></option>
+          {/each}
+        </datalist>
+        <Button variant="primary" size="sm" type="submit" disabled={bulkBusy} class="h-7 max-sm:min-h-11 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Перенести' : 'Apply'}</Button>
       </form>
     {:else if bulkMode === 'tag'}
       <form in:fade class="flex w-full items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5" on:submit|preventDefault={() => void runBulkAction('tag', { tag: bulkTagInput })}>
-        <input type="text" bind:value={bulkTagInput} placeholder={$locale === 'ru' ? 'Имя тега' : 'Tag name'} class="h-7 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
-        <Button variant="primary" size="sm" type="submit" disabled={bulkBusy || !bulkTagInput.trim()} class="h-7 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Добавить' : 'Apply'}</Button>
+        <input type="text" bind:value={bulkTagInput} placeholder={$locale === 'ru' ? 'Имя тега' : 'Tag name'} class="h-7 max-sm:min-h-11 flex-1 rounded-ui border border-[var(--border-subtle)] bg-transparent px-2 text-xs outline-none" />
+        <Button variant="primary" size="sm" type="submit" disabled={bulkBusy || !bulkTagInput.trim()} class="h-7 max-sm:min-h-11 px-2.5 text-xs normal-case tracking-normal">{$locale === 'ru' ? 'Добавить' : 'Apply'}</Button>
       </form>
     {:else if bulkMode === 'color'}
       <div in:fade class="flex w-full flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5">
-        <button type="button" class="h-6 rounded-ui border border-[var(--border-subtle)] px-2 text-xs" on:click={() => void runBulkAction('color', { color: null })}>{$locale === 'ru' ? 'Без цвета' : 'None'}</button>
-        {#each colorOptions as opt (opt.value)}
-          <button type="button" class="h-6 w-6 rounded-full border border-[var(--border-subtle)]" style={`background:${opt.value}`} aria-label={opt.label || opt.value} on:click={() => void runBulkAction('color', { color: opt.value })}></button>
+        <button type="button" class="h-6 max-sm:min-h-11 rounded-ui border border-[var(--border-subtle)] px-2 text-xs" on:click={() => void runBulkAction('color', { color: null })}>{$locale === 'ru' ? 'Без цвета' : 'None'}</button>
+        {#each colorOptions as color (color)}
+          <button type="button" class="h-6 w-6 max-sm:h-11 max-sm:w-11 rounded-full border border-[var(--border-subtle)]" style="background: {color};" aria-label={$localizedText.app.board.applyColor(color)} on:click={() => void runBulkAction('color', { color })}></button>
         {/each}
       </div>
     {/if}
@@ -1253,11 +1283,24 @@
     <Button variant="quiet" size="md" role="menuitem" on:click={() => copyPath(contextMenu.note)} class={menuItemClass}>
       <Copy size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.copyPath}
     </Button>
+    <Button variant="quiet" size="md" role="menuitem" data-testid="card-select-toggle" on:click={() => { const n = contextMenu.note; closeContextMenu(); toggleCardSelect(n); }} class={menuItemClass}>
+      <CheckSquare size="14" strokeWidth="1.7" aria-hidden="true" /> {$locale === 'ru' ? 'Выбрать' : 'Select'}
+    </Button>
+    {#if contextMenu.note?.id}
+      <Button variant="quiet" size="md" role="menuitem" data-testid="card-trash" on:click={() => void trashFromMenu(contextMenu.note)} class="{menuItemClass} !text-[var(--red-text)]">
+        <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.editor.moveToTrash}
+      </Button>
+    {/if}
 
     {#if caps.color}
     <div class="mt-1 border-t border-line px-4 py-2">
-      <div class="mb-2 flex items-center gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">
-        <Palette size="12" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.color}
+      <div class="mb-2 flex items-center justify-between gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">
+        <span class="flex items-center gap-2"><Palette size="12" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.color}</span>
+        {#if contextMenu.note?.color}
+          <button type="button" data-testid="card-color-clear" class="text-[length:var(--text-whisper)] normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] max-sm:min-h-11 max-sm:px-2" on:click={() => void recolorNote(contextMenu.note, null)}>
+            {$locale === 'ru' ? 'Без цвета' : 'None'}
+          </button>
+        {/if}
       </div>
       <div class="grid grid-cols-5 gap-1.5">
         {#each colorOptions as color}

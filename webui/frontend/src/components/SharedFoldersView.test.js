@@ -62,7 +62,7 @@ test('a person without an account can be invited by the owner right there', asyn
   const email = screen.getByLabelText(text.emailLabel);
   await fireEvent.input(email, { target: { value: 'new@example.com' } });
   await fireEvent.submit(email.closest('form'));
-  expect((await screen.findByRole('alert')).textContent).toContain('No such user');
+  expect((await screen.findByRole('alert')).textContent).toContain(uiText.cloud.errors.user_not_found);
   await fireEvent.click(screen.getByTestId('shared-invite-fallback'));
   await waitFor(() => expect(calls.some((call) => call.body?.email === 'new@example.com' && call.key !== `POST ${FOLDERS}`)).toBe(true));
 });

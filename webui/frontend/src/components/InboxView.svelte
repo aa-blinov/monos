@@ -18,6 +18,12 @@
   import { interfaceDateTime } from '../lib/date-format.js';
   import { navigate } from '../lib/router.js';
   import { locale, localizedText } from '../lib/strings.js';
+  import { cloudErrorCode } from '../lib/cloud/session.js';
+  const notifError = (err, fallback) => {
+    const code = cloudErrorCode(err);
+    if (code !== 'unknown' && $localizedText.cloud.errors?.[code]) return $localizedText.cloud.errors[code];
+    return err?.body?.detail || err?.message || fallback;
+  };
 
   const dispatch = createEventDispatcher();
 
@@ -133,7 +139,7 @@
         filter = 'all';
       }
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errLoad;
+      error = notifError(err, labels.errLoad);
     } finally {
       loading = false;
       emitReady();
@@ -158,7 +164,7 @@
     try {
       await markCloudNotificationRead(item.id);
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUpdate;
+      error = notifError(err, labels.errUpdate);
     } finally {
       busy = false;
     }
@@ -171,7 +177,7 @@
     try {
       await markAllCloudNotificationsRead();
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUpdate;
+      error = notifError(err, labels.errUpdate);
     } finally {
       busy = false;
     }

@@ -622,3 +622,28 @@ test('NoteBoard: отпущенный и отменённый жест не ос
     view.unmount();
   }
 });
+
+test('NoteBoard применяет массовый цвет из списка строк без падения', async () => {
+  const fetchMock = vi.fn(async (input) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url === '/api/cloud/notes/bulk-action') return jsonResponse({ ok: true, count: 2 });
+    return jsonResponse({}, false);
+  });
+  globalThis.fetch = fetchMock;
+  window.fetch = fetchMock;
+  render(NoteBoard, { notes });
+
+  await fireEvent.click(screen.getByTestId('board-select-toggle'));
+  const bar = screen.getByTestId('board-bulk-bar');
+  await fireEvent.click(within(bar).getByRole('button', { name: 'All' }));
+  await fireEvent.click(within(bar).getByRole('button', { name: 'Color' }));
+  await fireEvent.click(within(bar).getByRole('button', { name: uiText.app.board.applyColor('#4d8f75') }));
+
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+    '/api/cloud/notes/bulk-action',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ ids: [UUID_ALPHA, UUID_BETA], action: 'color', color: '#4d8f75' }),
+    }),
+  ));
+});

@@ -5,7 +5,12 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { collabColorFor, collabDisplayName } from '../lib/cloud/collab-identity.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
-  import { cloudSession } from '../lib/cloud/session.js';
+  import { cloudErrorCode, cloudSession } from '../lib/cloud/session.js';
+  const commentError = (err, fallback) => {
+    const code = cloudErrorCode(err);
+    if (code !== 'unknown' && $localizedText.cloud.errors?.[code]) return $localizedText.cloud.errors[code];
+    return err?.body?.detail || err?.message || fallback;
+  };
   import { locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
   import { collapse, fade, listFlip, scrollBehavior, sidePanel } from '../lib/motion.js';
@@ -18,6 +23,7 @@
   export let canWrite = true;
   export let selectedQuote = '';
   export let highlightCommentId = '';
+  export let isOwnerOverride = null;
   export let refreshTick = 0;
   export let onClose = () => {};
 
@@ -105,7 +111,7 @@
 
   $: effectiveCanWrite = Boolean(canWrite && serverCanWrite);
   $: myUserId = $cloudSession.user?.id || '';
-  $: isOwner = !shareId && !noteShareId;
+  $: isOwner = isOwnerOverride !== null ? Boolean(isOwnerOverride) : (!shareId && !noteShareId);
 
   $: if (selectedQuote && selectedQuote !== lastSelectedQuote) {
     lastSelectedQuote = selectedQuote;
@@ -167,7 +173,7 @@
       dispatch('count', openList.length);
       dispatch('quotes', openList.filter((c) => c.quote).map((c) => ({ id: c.id, quote: c.quote })));
     } catch (err) {
-      if (seq === loadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
+      if (seq === loadSeq) error = commentError(err, labels.errLoad);
     } finally {
       if (seq === loadSeq) loading = false;
     }
@@ -242,7 +248,7 @@
       filter = 'open';
       await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errPost;
+      error = commentError(err, labels.errPost);
     } finally {
       busy = false;
     }
@@ -263,7 +269,7 @@
       replyToId = '';
       await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errReply;
+      error = commentError(err, labels.errReply);
     } finally {
       busy = false;
     }
@@ -280,7 +286,7 @@
       });
       await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUpdate;
+      error = commentError(err, labels.errUpdate);
     } finally {
       busy = false;
     }
@@ -295,7 +301,7 @@
       await runtime.adapter.cloudDel(`${endpointBase(noteId, shareId, noteShareId)}/${encodeURIComponent(comment.id)}`);
       await loadComments(noteId, shareId, noteShareId, { manual: true });
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errDelete;
+      error = commentError(err, labels.errDelete);
     } finally {
       busy = false;
     }

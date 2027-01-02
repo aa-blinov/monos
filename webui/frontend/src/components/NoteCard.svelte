@@ -159,7 +159,7 @@
   </span>
   {#if note?.matchKind === 'semantic'}
     <span data-testid="card-semantic-badge" class="relative mt-1 inline-flex w-fit shrink-0 items-center rounded-ui bg-[color-mix(in_srgb,var(--yellow)_16%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--yellow-text)]">
-      {$localizedText.searchResults.heading === 'Search results' ? 'Semantic match' : 'По смыслу'}
+      {$localizedText.searchResults.semanticBadge}
     </span>
   {:else if note?.matchKind === 'e2ee'}
     <span data-testid="card-e2ee-badge" class="relative mt-1 inline-flex w-fit shrink-0 items-center rounded-ui bg-[color-mix(in_srgb,var(--ui-accent)_14%,transparent)] px-1.5 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">
@@ -175,7 +175,7 @@
   {/if}
 
   <span class="relative mt-2 block shrink-0 font-note-body {compact ? 'compact-excerpt text-xs leading-relaxed' : 'desktop-excerpt text-sm leading-normal'} text-[var(--text-secondary)] break-anywhere">
-    {#if note?.locked === true}
+    {#if note?.locked === true && note?.unlocked !== true}
       <span class="italic text-[var(--text-tertiary)]" data-testid="card-locked-excerpt">{$localizedText.lock.lockedTitle}</span>
     {:else if visibleExcerpt}
       {#if highlight && query}

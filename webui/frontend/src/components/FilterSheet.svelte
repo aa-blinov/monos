@@ -36,7 +36,7 @@
             size="sm"
             type="button"
             data-testid={`${testId}-reset`}
-            class="min-h-9 font-medium normal-case tracking-normal text-[var(--text-secondary)]"
+            class="min-h-9 max-sm:min-h-11 font-medium normal-case tracking-normal text-[var(--text-secondary)]"
             on:click={() => dispatch('reset')}
           >{resetLabel || $localizedText.app.board.resetFilters}</Button>
         {/if}
@@ -45,7 +45,7 @@
           size="sm"
           type="button"
           data-testid={`${testId}-done`}
-          class="min-h-9 px-4 font-medium normal-case tracking-normal"
+          class="min-h-9 max-sm:min-h-11 px-4 font-medium normal-case tracking-normal"
           on:click={() => { open = false; dispatch('close'); }}
         >{doneLabel || $localizedText.editor.mobileDone}</Button>
       </svelte:fragment>

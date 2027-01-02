@@ -145,8 +145,9 @@
       isDragOver = false;
       const sourcePath = e.dataTransfer.getData('text/plain');
       const sourcePaths = readNoteDragPayload(e.dataTransfer, sourcePath);
+      const fromBoard = e.dataTransfer?.getData?.('application/x-monos-source') === 'board';
       if (sourcePath !== node.path) {
-        dispatch('moveFile', { sourcePath, sourcePaths, targetPath: node.path });
+        dispatch('moveFile', { sourcePath, sourcePaths, targetPath: node.path, fromBoard });
       }
     }
   }
@@ -222,7 +223,6 @@
     type="button"
     data-testid="tree-row-actions"
     label={$localizedText.sidebar.context.actionsFor(fileName)}
-    tooltipText=""
     class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] lg:h-7 lg:w-0 lg:overflow-hidden lg:opacity-0 lg:pointer-events-none lg:group-hover/row:w-7 lg:group-hover/row:opacity-100 lg:group-hover/row:pointer-events-auto lg:focus-visible:w-7 lg:focus-visible:opacity-100 lg:focus-visible:pointer-events-auto"
     on:click={openRowActions}
   >

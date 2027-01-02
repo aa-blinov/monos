@@ -1,5 +1,5 @@
 <script>
-  import { localizedText } from '../lib/strings.js';
+  import { displayFolderName, localizedText } from '../lib/strings.js';
   import { isoDate } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { createNoteRequest } from '../lib/sidebar-api.js';
@@ -9,6 +9,7 @@
 
   export let open = false;
   export let category = '';
+  export let directoryList = [''];
   export let onClose = () => {};
   export let onCreated = () => {};
   export let onPickTemplate = () => {};
@@ -146,7 +147,13 @@
     onPickTemplate();
   }
 
-  // Название станет именем файла: то, что ОС не создаст, называем до отправки.
+  $: folderChoices = Array.from(new Set(['', newNoteCategory || '', ...(directoryList || [])]))
+    .map((dir) => ({
+      value: dir,
+      label: dir
+        ? dir.split('/').map((seg, idx) => (idx === 0 ? displayFolderName(seg, $localizedText) : seg)).join(' / ')
+        : $localizedText.sidebar.modals.root,
+    }));
   $: titleProblem = fileNameProblem(newNoteTitle);
   // An empty name is fine (the note becomes "Untitled"); only an unusable name blocks Create.
   $: blockedName = Boolean(titleProblem) && titleProblem !== 'empty';
@@ -177,6 +184,19 @@
         placeholder={$localizedText.sidebar.modals.noteTitlePlaceholder}
       />
       <p class="mt-2 text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.sidebar.modals.titleHint}</p>
+      {#if folderChoices.length > 1}
+        <div class="mt-3">
+          <label for="create-note-folder" class="mb-1 block text-xs font-medium text-[var(--text-secondary)]">{$localizedText.sidebar.templateFolder}</label>
+          <FieldControl
+            as="select"
+            id="create-note-folder"
+            size="sm"
+            bind:value={newNoteCategory}
+            class="appearance-none cursor-pointer select-chevron max-sm:min-h-11"
+            options={folderChoices}
+          />
+        </div>
+      {/if}
       {#if titleProblem && titleProblem !== 'empty'}
         <p role="alert" class="mt-2 text-xs leading-relaxed text-[var(--red-text)]">{$localizedText.sidebar.nameProblem(titleProblem)}</p>
       {/if}
@@ -194,7 +214,7 @@
           type="button"
           variant="secondary"
           size="sm"
-          class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal"
+          class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal max-sm:min-h-11"
           on:click={createToday}
           disabled={isCreating}
         >
@@ -206,7 +226,7 @@
             type="button"
             variant="secondary"
             size="sm"
-            class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal"
+            class="h-7 px-2.5 text-xs font-medium normal-case tracking-normal max-sm:min-h-11"
             on:click={pickTemplate}
           >
             <LayoutTemplate size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -216,11 +236,11 @@
       </div>
     </div>
     <div class="mt-6 flex items-center justify-end gap-2">
-      <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
+      <Button variant="secondary" size="sm" class="h-8 px-3 text-xs font-medium normal-case tracking-normal max-sm:min-h-11" on:click={onClose}>{$localizedText.sidebar.modals.cancel}</Button>
       <Button
         variant="primary"
         size="sm"
-        class="h-8 px-3 text-xs font-semibold normal-case tracking-normal"
+        class="h-8 px-3 text-xs font-semibold normal-case tracking-normal max-sm:min-h-11"
         on:click={() => submitCreateNote()}
         disabled={isCreating || blockedName}
       >

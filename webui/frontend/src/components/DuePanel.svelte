@@ -114,7 +114,7 @@
         aria-pressed={parsedDue.date === isoDayFromToday(days)}
         variant={parsedDue.date === isoDayFromToday(days) ? 'secondary' : 'quiet'}
         size="sm"
-        class="h-7 w-full justify-start px-2 text-xs font-medium normal-case tracking-normal {parsedDue.date === isoDayFromToday(days) ? 'ui-selected' : ''}"
+        class="h-7 max-sm:min-h-11 w-full justify-start px-2 text-xs font-medium normal-case tracking-normal {parsedDue.date === isoDayFromToday(days) ? 'ui-selected' : ''}"
         on:click={() => pickDate(isoDayFromToday(days))}
       >{$localizedText.editor.dueQuick[days]}</Button>
     {/each}
@@ -124,7 +124,7 @@
         data-testid="due-calendar"
         variant="quiet"
         size="sm"
-        class="h-7 w-full justify-start px-2 text-xs font-medium normal-case tracking-normal"
+        class="h-7 max-sm:min-h-11 w-full justify-start px-2 text-xs font-medium normal-case tracking-normal"
         on:click={openCalendar}
       ><CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />{$localizedText.editor.dueCalendar}</Button>
       <FieldControl
@@ -171,7 +171,7 @@
         type="button"
         variant="quiet"
         size="sm"
-        class="h-7 px-1 text-xs font-medium normal-case tracking-normal"
+        class="h-7 max-sm:min-h-11 px-1 text-xs font-medium normal-case tracking-normal"
         on:click={() => { timeOpen = true; }}
       >{$locale === 'ru' ? '+ Время' : '+ Time'}</Button>
     </div>

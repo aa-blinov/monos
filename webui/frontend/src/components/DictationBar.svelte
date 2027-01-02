@@ -101,12 +101,12 @@
   $: langHint = `${$localizedText.dictation.langLabel} (${shortcutLabel('Alt+L')})`;
   $: doneHint = `${$localizedText.dictation.done} (${shortcutLabel('Alt+M')})`;
   $: cancelHint = `${$localizedText.dictation.cancel} (Esc)`;
-  $: iconBtnSize = isBar ? 'h-9 w-9' : 'h-8 w-8';
+  $: iconBtnSize = isBar ? 'h-9 w-9 max-sm:h-11 max-sm:w-11' : 'h-8 w-8';
   $: langBtnClass = isBar
-    ? 'inline-flex h-9 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]'
+    ? 'inline-flex h-9 max-sm:min-h-11 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]'
     : 'inline-flex h-8 items-center gap-1 rounded-ui px-2 text-xs font-medium normal-case text-[var(--text-secondary)] outline-none transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] focus-visible:bg-[color-mix(in_srgb,var(--bg-secondary)_80%,transparent)] focus-visible:text-[var(--text-primary)]';
   $: doneBtnClass = isBar
-    ? 'inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-3 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90'
+    ? 'inline-flex h-9 max-sm:min-h-11 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-3 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90'
     : 'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-ui bg-[var(--monos-cta)] px-2 text-xs font-medium normal-case text-[var(--monos-cta-ink)] outline-none transition hover:opacity-90 focus-visible:opacity-90 sm:px-2.5';
 
   function handleWindowKeydown(event) {

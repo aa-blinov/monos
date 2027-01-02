@@ -316,9 +316,20 @@ import { get } from 'svelte/store';
   $: printAppearance = capturePrintAppearance({
     theme: $activeTheme,
     font: $fontFamily,
+    fontSize: $editorFontSize,
     lineHeight: $lineHeight,
     locale: $locale,
   });
+  function collectBoardDirs(node, prefix = '', acc = []) {
+    for (const child of node?.children || []) {
+      if (!child?.is_dir || !child.name) continue;
+      const next = prefix ? `${prefix}/${child.name}` : child.name;
+      acc.push(next);
+      collectBoardDirs(child, next, acc);
+    }
+    return acc;
+  }
+  $: boardDirectoryList = ['', ...Array.from(new Set(collectBoardDirs($boardTree)))];
   // An emptied search field ends the search. The query from the URL only seeds the
   // field on first load (below); falling back to it here kept old results on screen.
   // Without the search capability no search surface renders at all.
@@ -922,7 +933,13 @@ import { get } from 'svelte/store';
   }
 
   function openNewNoteFlow(event = null) {
-    createNoteInitialCategory = event?.detail?.category ?? (isDashboardRoute ? $boardFolder : '');
+    let fallbackFolder = isDashboardRoute ? $boardFolder : '';
+    if (!fallbackFolder && isNoteOpen && $menuState.notePath) {
+      const clean = String($menuState.notePath).replace(/^notes\//, '');
+      const parts = clean.split('/');
+      if (parts.length > 1) fallbackFolder = parts.slice(0, -1).join('/');
+    }
+    createNoteInitialCategory = event?.detail?.category ?? fallbackFolder;
     showCreateNoteModal = true;
   }
 
@@ -1038,10 +1055,6 @@ import { get } from 'svelte/store';
   }
 
   async function handlePickTemplate() {
-    if (isMobile) {
-      setSidebarOpen(true);
-      await tick();
-    }
     sidebarComponent?.openTemplates();
   }
 
@@ -1388,11 +1401,11 @@ import { get } from 'svelte/store';
   }
 
   /** Запуск сохранённого поиска: кладём запрос в строку и уходим на доску. */
-  function runSavedSearch(event) {
+  async function runSavedSearch(event) {
     const query = String(event?.detail?.query || '').trim();
     if (!query) return;
     savedSearchPanelOpen = false;
-    showDashboard({ closeSidebar: true });
+    await showDashboard({ closeSidebar: true });
     searchQuery.set(query);
     // The header searches as you type; a query put in from here has to be run, or the board shows
     // "nothing found" for notes that are there.
@@ -1400,9 +1413,9 @@ import { get } from 'svelte/store';
   }
 
   /** Клик по тегу в панели ведёт в поиск по нему — панель это вход, а не тупик. */
-  function searchByTag(event) {
+  async function searchByTag(event) {
     tagPanelOpen = false;
-    showDashboard({ closeSidebar: true });
+    await showDashboard({ closeSidebar: true });
     const query = `#${event.detail.tag}`;
     searchQuery.set(query);
     void runSearch(query);
@@ -1577,6 +1590,11 @@ import { get } from 'svelte/store';
     }
     closeCommandPalette();
     if (event.detail === 'continueWork') openContinueWork();
+    if (event.detail === 'openBoard') void showDashboard({ resetFolder: true, closeSidebar: isMobile });
+    if (event.detail === 'openInbox') void openInbox();
+    if (event.detail === 'openTasks') void openTasks();
+    if (event.detail === 'openShared') void openShared();
+    if (event.detail === 'findInNote') editorAction.set('find');
     if (event.detail === 'openSettings') openSettings();
     if (event.detail === 'toggleSidebar') toggleSidebar();
     if (event.detail === 'newNote') openNewNoteFlow();
@@ -1678,6 +1696,7 @@ import { get } from 'svelte/store';
         this={paletteModule}
         open={$commandPaletteOpen}
         mode={$commandPaletteMode}
+        hasOpenNote={Boolean($menuState.hasNote && isNoteOpen)}
         on:close={closeCommandPalette}
         on:command={handlePaletteCommand}
         on:openNote={(e) => handleNavigate({ detail: e.detail })}
@@ -1726,10 +1745,18 @@ import { get } from 'svelte/store';
           onPrefetch={prefetchView}
           on:navigate={handleNavigate}
           on:ready={() => { bootSidebarReady = true; }}
-          on:itemsDeleted={(event) => dropFromBoard(event.detail)}
-          on:fileDeleted={() => showDashboard({ replace: true, closeSidebar: false, skipFlush: true })}
+          on:itemsDeleted={(event) => {
+            const list = Array.isArray(event.detail) ? event.detail : [];
+            for (const item of list) closeTab(item);
+            dropFromBoard(event.detail);
+          }}
+          on:fileDeleted={(event) => {
+            if (event.detail) closeTab(event.detail);
+            showDashboard({ replace: true, closeSidebar: false, skipFlush: true });
+          }}
           on:folderCreated={() => { invalidateBoardFolderCache(); void loadBoardTree(); }}
           on:openSettings={openSettings}
+          on:openHelp={openHelp}
           on:openTrash={openTrash}
           on:openTags={openTagPanel}
           on:openProperties={openPropertiesView}
@@ -1797,6 +1824,7 @@ import { get } from 'svelte/store';
           on:saveSearch={openSavedSearchPanel}
           on:openSettings={openSettings}
           on:openInbox={openInbox}
+          on:openHelp={openHelp}
         />
         {/if}
       <main id="main-content" tabindex="-1" class="motion-pages flex flex-1 flex-col overflow-hidden relative outline-none" data-has-tabs={showNoteTabs ? 'true' : undefined}>
@@ -1861,7 +1889,12 @@ import { get } from 'svelte/store';
               on:renamed={handleNoteRenamed}
               on:openSettings={openSettings}
               on:openInbox={openInbox}
-              on:fileDeleted={() => showDashboard({ refreshTree: true, replace: true, closeSidebar: false, skipFlush: true })}
+              on:openHelp={openHelp}
+              on:fileDeleted={() => {
+                const deletedId = noteRouteParam(routePath);
+                if (deletedId) closeTab({ id: deletedId, path: $menuState.notePath });
+                showDashboard({ refreshTree: true, replace: true, closeSidebar: false, skipFlush: true });
+              }}
               on:fileOpened={(e) => {
                 markBootRouteReady();
                 const detail = e.detail;
@@ -1912,6 +1945,7 @@ import { get } from 'svelte/store';
             <svelte:component
               this={loadedViews.tasks}
               on:ready={markBootRouteReady}
+              on:openCalendar={openCalendar}
               on:openNote={(event) => handleNavigate({ detail: { id: event.detail.id, path: event.detail.path, name: event.detail.name, isDir: false } })}
             />
           {:else}
@@ -1935,7 +1969,7 @@ import { get } from 'svelte/store';
           {/if}
         {:else if routePath === '/shared' || routePath.startsWith('/shared/')}
           {#if loadedViews.shared}
-            <svelte:component this={loadedViews.shared} {routePath} showCloudAccount={!sidebarShowsAccountMenu} on:ready={markBootRouteReady} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} on:openInbox={openInbox} />
+            <svelte:component this={loadedViews.shared} {routePath} showCloudAccount={!sidebarShowsAccountMenu} on:ready={markBootRouteReady} on:sharesChanged={() => sidebarComponent?.refreshShares?.()} on:openSettings={openSettings} on:openInbox={openInbox} on:openHelp={openHelp} />
           {:else}
             <PageLoader />
           {/if}
@@ -2045,6 +2079,7 @@ import { get } from 'svelte/store';
                   showCreateCard={false}
                   on:openFolder={(e) => openBoardFolder(e.detail)}
                   on:folderMutated={() => { invalidateBoardFolderCache(); void loadBoardTree(); void sidebarComponent?.loadTree?.(); }}
+                  on:treeChanged={() => { invalidateBoardFolderCache(); void loadBoardTree(); void sidebarComponent?.loadTree?.(); void loadHomeTags({ force: true }); }}
                   on:createFolder={(e) => sidebarComponent?.openNewFolder?.(e.detail?.parent || '')}
                   on:createNote={openNewNoteFlow}
                   on:openFull={(e) => openRecentNote(e.detail)}
@@ -2134,6 +2169,7 @@ import { get } from 'svelte/store';
     <CreateNoteModal
       open={showCreateNoteModal}
       category={createNoteInitialCategory}
+      directoryList={boardDirectoryList}
       onClose={() => showCreateNoteModal = false}
       onCreated={handleNoteCreated}
       onPickTemplate={handlePickTemplate}

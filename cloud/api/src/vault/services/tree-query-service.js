@@ -500,8 +500,8 @@ export function createTreeQueryService(ctx) {
       };
     },
 
-    async suggest({ userId, query = '', limit = 15, sessionKey = '' }) {
-      return suggestNotes(await loadNotesForQuery(await ensureVaultId(userId), sessionKey), query, limit);
+    async suggest({ userId, query = '', limit = 15, exclude = '', sessionKey = '' }) {
+      return suggestNotes(await loadNotesForQuery(await ensureVaultId(userId), sessionKey), query, limit, exclude);
     },
 
     async resolveLink({ userId, name, sessionKey = '' }) {

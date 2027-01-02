@@ -122,6 +122,7 @@
         on:goHome={() => dispatch('goHome')}
         on:openSettings={() => dispatch('openSettings')}
         on:openInbox={() => dispatch('openInbox')}
+        on:openHelp={() => dispatch('openHelp')}
         on:renamed={(e) => dispatch('renamed', e.detail)}
         on:fileDeleted={() => dispatch('fileDeleted')}
         on:fileOpened={(e) => { emitReady(); dispatch('fileOpened', e.detail); }}

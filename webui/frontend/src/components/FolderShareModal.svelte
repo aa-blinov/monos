@@ -3,7 +3,12 @@
   import { Button, Modal, Portal, Spinner } from '@monos/ui';
   import { Globe, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { cloudSession, invite } from '../lib/cloud/session.js';
+  import { cloudErrorCode, cloudSession, invite } from '../lib/cloud/session.js';
+  const shareError = (err, fallback) => {
+    const code = cloudErrorCode(err);
+    if (code !== 'unknown' && $localizedText.cloud.errors?.[code]) return $localizedText.cloud.errors[code];
+    return err?.body?.detail || err?.message || fallback;
+  };
   import { locale, localizedText } from '../lib/strings.js';
   import ViewTabs from './ViewTabs.svelte';
   import ErrorBanner from './ErrorBanner.svelte';
@@ -70,7 +75,7 @@
         pubLang = isRu ? 'ru' : 'en';
       }
     } catch (err) {
-      if (seq === loadFolderSeq) error = err?.body?.detail || err?.message || labels.errLoad;
+      if (seq === loadFolderSeq) error = shareError(err, labels.errLoad);
     } finally {
       if (seq === loadFolderSeq) loading = false;
     }
@@ -106,7 +111,7 @@
       if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
         inviteCandidateEmail = email;
       }
-      error = err?.body?.detail || err?.message || labels.errShareFolder;
+      error = shareError(err, labels.errShareFolder);
     } finally {
       busy = false;
     }
@@ -122,7 +127,7 @@
       status = labels.invited(inviteCandidateEmail);
       inviteCandidateEmail = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errInvite;
+      error = shareError(err, labels.errInvite);
     } finally {
       inviting = false;
     }
@@ -139,7 +144,7 @@
       outgoing = outgoing.map((s) => (s.id === id ? { ...s, permission } : s));
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUpdate;
+      error = shareError(err, labels.errUpdate);
     } finally {
       busy = false;
     }
@@ -153,7 +158,7 @@
       await loadFolderShares();
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errRemoveShare;
+      error = shareError(err, labels.errRemoveShare);
     }
   }
 
@@ -180,7 +185,7 @@
       await loadFolderShares();
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errPublish;
+      error = shareError(err, labels.errPublish);
     } finally {
       busy = false;
     }
@@ -196,7 +201,7 @@
       await loadFolderShares();
       dispatch('changed');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUnpublish;
+      error = shareError(err, labels.errUnpublish);
     } finally {
       busy = false;
     }
@@ -262,6 +267,7 @@
           shared={Boolean(publicShare)}
           url={publicShare?.url || ''}
           hasPassword={Boolean(publicShare?.hasPassword)}
+          expiresAt={publicShare?.expiresAt || null}
           customDomain={publicShare?.customDomain || ''}
           {copied}
           {busy}

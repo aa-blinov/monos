@@ -60,9 +60,11 @@ export function fuzzyScore(query, target) {
     }
   }
 
-  // если ни один char из q не нашёлся в t → 0
+  // Require all characters of the query to match when the target is at least as long
+  // (prevents 'kubernetes' from matching 'Kitchen' on the first letter alone).
   if (matchedCount === 0) return 0;
-  // штраф за несовпавшие chars из q (partial match)
+  if (q.length <= t.length && matchedCount < q.length) return 0;
+  if (q.length > t.length && (matchedCount < t.length || t.length < 3)) return 0;
   score -= (q.length - matchedCount) * 2;
   return Math.max(0, score);
 }

@@ -25,7 +25,8 @@
 
   function handleKeydown(event) {
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const digit = Number(event.key);
+    const codeMatch = /^Digit([1-9])$/.exec(String(event.code || ''));
+    const digit = codeMatch ? Number(codeMatch[1]) : Number(event.key);
     if (!Number.isInteger(digit) || digit < 1 || digit > 9) return;
     const tab = $openTabs[digit - 1];
     if (!tab) return;

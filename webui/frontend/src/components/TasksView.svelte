@@ -10,6 +10,7 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { displayFolderName, localizedText, locale } from '../lib/strings.js';
+  import { cloudErrorText } from '../lib/cloud/session.js';
   import { dueLabel } from '../lib/frontmatter.js';
 
   const dispatch = createEventDispatcher();
@@ -35,7 +36,7 @@
   $: labels = isRu
     ? {
         title: 'Задачи и сроки',
-        empty: 'Нет задач или заметок со сроком. Добавьте чекбокс «- [ ]» или дату срока в заметку',
+        empty: 'Нет задач или заметок со сроком. Добавьте список задач через панель форматирования или дату срока в заметку',
         all: 'Все',
         overdue: 'Просрочено',
         today: 'Сегодня',
@@ -55,7 +56,7 @@
       }
     : {
         title: 'Tasks and due dates',
-        empty: 'No tasks or due notes yet. Add a "- [ ]" checklist or due date inside any note',
+        empty: 'No tasks or due notes yet. Add a checklist from the formatting bar or a due date inside any note',
         all: 'All',
         overdue: 'Overdue',
         today: 'Today',
@@ -93,7 +94,7 @@
       counts = data?.counts || counts;
       setViewCache('tasks', { items, counts });
     } catch (err) {
-      if (seq === loadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
+      if (seq === loadSeq) error = cloudErrorText(err, $localizedText) || labels.errLoad;
     } finally {
       if (seq === loadSeq) {
         loading = false;
@@ -125,7 +126,7 @@
     } catch (err) {
       items = prevItems;
       counts = prevCounts;
-      error = err?.body?.detail || err?.message || labels.errUpdate;
+      error = cloudErrorText(err, $localizedText) || labels.errUpdate;
     }
   }
 
@@ -141,7 +142,7 @@
       await loadTasks({ silent: true });
     } catch (err) {
       items = prevItems;
-      error = err?.body?.detail || err?.message || labels.errUpdate;
+      error = cloudErrorText(err, $localizedText) || labels.errUpdate;
     }
   }
 
@@ -190,13 +191,25 @@
         {#if !loading || items.length > 0}{labels.openItems(counts.openChecklists)}{/if}
       </p>
     </div>
-    {#if $phoneViewport}
+    <div class="flex shrink-0 items-center gap-1.5">
+      <Button
+        variant="quiet"
+        size="sm"
+        type="button"
+        data-testid="tasks-open-calendar"
+        class="h-9 max-sm:min-h-11 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium normal-case tracking-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        on:click={() => dispatch('openCalendar')}
+      >
+        <CalendarDays size="14" strokeWidth="1.7" aria-hidden="true" />
+        <span>{$localizedText.sidebar.calendar}</span>
+      </Button>
+      {#if $phoneViewport}
       <button
         type="button"
         data-testid="tasks-filters-trigger"
         aria-haspopup="dialog"
         aria-expanded={filterSheetOpen}
-        class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {filter !== 'all' ? 'monos-pill-active text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="inline-flex h-9 max-sm:min-h-11 shrink-0 items-center gap-1.5 rounded-ui px-2.5 text-xs font-medium normal-case tracking-normal transition {filter !== 'all' ? 'monos-pill-active text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         on:click={() => { filterSheetOpen = true; }}
       >
         <SlidersHorizontal size="14" strokeWidth="1.7" aria-hidden="true" />
@@ -216,7 +229,7 @@
               role="radio"
               aria-checked={filter === tab.id}
               data-testid={`tasks-filter-option-${tab.id}`}
-              class="flex h-10 w-full items-center justify-between gap-2 rounded-ui px-3 text-left text-xs font-medium transition {filter === tab.id ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+              class="flex h-10 max-sm:min-h-11 w-full items-center justify-between gap-2 rounded-ui px-3 text-left text-xs font-medium transition {filter === tab.id ? 'monos-pill-active font-semibold text-[var(--text-primary)]' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
               on:click={() => { filter = tab.id; filterSheetOpen = false; }}
             >
               <span>{tab.label}</span>
@@ -232,9 +245,10 @@
           {/each}
         </div>
       </FilterSheet>
-    {:else}
-    <ViewTabs tabs={taskTabs.map((tab) => ({ ...tab, count: !loading || items.length > 0 ? tab.count : null }))} bind:active={filter} ariaLabel={labels.title} />
-    {/if}
+      {:else}
+      <ViewTabs tabs={taskTabs.map((tab) => ({ ...tab, count: !loading || items.length > 0 ? tab.count : null }))} bind:active={filter} ariaLabel={labels.title} />
+      {/if}
+    </div>
   </div>
 
   {#if error}
@@ -257,7 +271,7 @@
       {#each filtered as item (item.id)}
         <article animate:listFlip in:fade out:fade class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4">
           <div class="flex min-w-0 items-start gap-2.5">
-            {#if item.todo}
+            {#if item.todo || item.due}
               <button
                 type="button"
                 class="-ml-2.5 -my-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:-ml-1 sm:my-0 sm:h-6 sm:w-6"
@@ -274,7 +288,7 @@
             <div class="min-w-0 flex-1">
               <button
                 type="button"
-                class="break-words text-left font-serif text-base font-semibold text-[var(--text-primary)] hover:underline {item.todoCompleted ? 'line-through opacity-60' : ''}"
+                class="break-words text-left font-serif text-base font-semibold text-[var(--text-primary)] hover:underline max-sm:min-h-11 max-sm:py-2 {item.todoCompleted ? 'line-through opacity-60' : ''}"
                 on:click={() => dispatch('openNote', { id: item.id, path: item.path, name: item.title })}
               >
                 {item.title}

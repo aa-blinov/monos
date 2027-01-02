@@ -10,6 +10,9 @@ import { createMemoryRateLimitStore } from '../../support/memory-rate-limit-stor
 import { createOutboxMailer } from '../../support/outbox-mailer.js';
 import { hashCode } from '../auth/codes.js';
 import { buildZipBuffer, readZipEntries } from './archive.js';
+import { resolveWikiLink, suggestNotes } from './links.js';
+import { buildPropertyTable } from './frontmatter-ops.js';
+import { markdownToSafeHtml, printAppearanceOptions } from './print.js';
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = 'http://localhost:5174';
@@ -565,4 +568,34 @@ test('custom properties parity: Cyrillic keys, spaces, checkboxes, lists, quoted
   assert.equal(r6.body.properties.find((p) => p.key === 'Старая'), undefined);
   assert.ok(!r6.body.note.content.includes('- один'));
   assert.ok(!r6.body.note.content.includes('- два'));
+});
+
+test('links, property table filters, and print embeds/widths/footnotes/fontSize regressions', () => {
+  const sampleNotes = [
+    { id: 'n1', path: 'notes/Guide.md', name: 'Guide', content: '---\nscore: 8\nstatus: in progress\n---\nBody', updatedAt: 2000 },
+    { id: 'n2', path: 'notes/Plan.md', name: 'Plan', content: '---\nscore: 3\nstatus: done\n---\nBody', updatedAt: 1000 },
+  ];
+  const resolved = resolveWikiLink(sampleNotes, 'Guide#Intro');
+  assert.equal(resolved?.id, 'n1');
+  assert.equal(resolved?.heading, 'Intro');
+  assert.deepEqual(suggestNotes(sampleNotes, '', 15, 'n1').map((n) => n.id), ['n2']);
+
+  const gt = buildPropertyTable(sampleNotes, { query: 'prop:score>=5', displayPathOf: (n) => n.path });
+  assert.deepEqual(gt.rows.map((r) => r.id), ['n1']);
+  const quoted = buildPropertyTable(sampleNotes, { query: 'prop:status="in progress"', displayPathOf: (n) => n.path });
+  assert.deepEqual(quoted.rows.map((r) => r.id), ['n1']);
+  const neg = buildPropertyTable(sampleNotes, { query: '-prop:status=done', displayPathOf: (n) => n.path });
+  assert.deepEqual(neg.rows.map((r) => r.id), ['n1']);
+
+  const rendered = markdownToSafeHtml(
+    '![[shot.png|50%]]\n\n![alt|240px](pic.png)\n\nClaim[^1].\n\n[^1]: Source note',
+    { resolveImage: (p) => `/img/${p}` },
+  );
+  assert.match(rendered, /<img src="\/img\/shot\.png"[^>]*width: 50%/);
+  assert.match(rendered, /<img src="\/img\/pic\.png"[^>]*width: 240px/);
+  assert.match(rendered, /class="fn-ref"/);
+  assert.match(rendered, /class="footnotes"[\s\S]*Source note/);
+
+  assert.match(printAppearanceOptions(JSON.stringify({ fontSize: 20 })).extraCss, /font-size: 20px/);
+  assert.doesNotMatch(printAppearanceOptions(JSON.stringify({ fontSize: 99 })).extraCss, /font-size:/);
 });

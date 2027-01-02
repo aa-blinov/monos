@@ -11,7 +11,7 @@
   import PromptModal from './PromptModal.svelte';
   import SidebarPinnedSection from './SidebarPinnedSection.svelte';
   import SidebarTreeSection from './SidebarTreeSection.svelte';
-  import { Bell, CheckSquare, ChevronRight, Copy, FilePlus, FolderPlus, List, Pencil, Pin, PinOff, Plus, Search, Smile, SquarePen, Star, Tag, Trash2, Users, Waypoints } from 'lucide-svelte';
+  import { Bell, CalendarDays, CheckSquare, ChevronRight, Copy, FilePlus, FolderPlus, HelpCircle, List, Moon, Pencil, Pin, PinOff, Plus, Search, Smile, SquarePen, Star, Sun, Tag, Trash2, Users, Waypoints } from 'lucide-svelte';
   import { cloudUnreadCount } from '../lib/cloud/notifications.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
@@ -98,7 +98,7 @@
     firstImageFileFromText,
     markdownImage,
   } from '../lib/attachments.js';
-  import { activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
+  import { activeTheme, themeMode, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
   import { isoStamp } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
@@ -1073,21 +1073,22 @@
   }
 
   async function handleMoveFile(event) {
-    const { sourcePath, sourcePaths = [], targetPath } = event.detail;
+    const { sourcePath, sourcePaths = [], targetPath, fromBoard = false } = event.detail;
     const movePaths = [...new Set((sourcePaths.length ? sourcePaths : [sourcePath]).filter(Boolean))]
       .filter((path) => path !== targetPath && !isSameOrDescendant(targetPath, path));
     if (movePaths.length === 0) return null;
-    const outcome = await treeQueue.enqueue(() => handleMoveFileUnlocked(movePaths, targetPath));
+    const outcome = await treeQueue.enqueue(() => handleMoveFileUnlocked(movePaths, targetPath, { fromBoard }));
     if (outcome?.navigation && latestSelectionIntent?.id === outcome.intentId) {
       dispatch('navigate', outcome.navigation);
     }
     return outcome;
   }
 
-  async function handleMoveFileUnlocked(movePaths, targetPath) {
+  async function handleMoveFileUnlocked(movePaths, targetPath, { fromBoard = false } = {}) {
     try {
       const movedPaths = [];
       const activeMoveIndex = selectedPath ? movePaths.indexOf(selectedPath) : -1;
+      const activeWasDir = activeMoveIndex >= 0 ? Boolean(findNode(tree, movePaths[activeMoveIndex])?.is_dir) : false;
       for (const path of movePaths) {
         const newSourcePath = movedPath(path, targetPath);
         await moveItemRequest(path, targetPath);
@@ -1095,9 +1096,10 @@
         movedPaths.push(newSourcePath);
       }
       selectedPaths = new Set(movedPaths);
+      // Dragging a card from the board onto a sidebar folder must leave the user on the board.
       const navigationPath = activeMoveIndex >= 0
-        ? movedPaths[activeMoveIndex]
-        : movedPaths.length === 1 ? movedPaths[0] : null;
+        ? (!activeWasDir ? movedPaths[activeMoveIndex] : null)
+        : (!fromBoard && movedPaths.length === 1 ? movedPaths[0] : null);
       const intent = navigationPath ? recordSelectionIntent(navigationPath) : null;
       const refreshed = await loadTreeUnlocked();
       if (refreshed?.cancelled || treeQueue.isDestroyed()) return { cancelled: true };
@@ -1137,8 +1139,9 @@
     } catch {
       sourcePaths = [];
     }
+    const fromBoard = e.dataTransfer?.getData?.('application/x-monos-source') === 'board';
     if (sourcePath) {
-      await handleMoveFile({ detail: { sourcePath, sourcePaths, targetPath: 'notes' } });
+      await handleMoveFile({ detail: { sourcePath, sourcePaths, targetPath: 'notes', fromBoard } });
     }
   }
 
@@ -1308,6 +1311,7 @@
               verified={$cloudSession.status === 'verified'}
               on:openSettings={() => dispatch('openSettings')}
               on:openInbox={() => dispatch('openInbox')}
+              on:openHelp={() => dispatch('openHelp')}
             />
           {:else}
             <button
@@ -1437,7 +1441,7 @@
               bare
               data-testid="tree-new-folder"
               on:click={() => openNewFolder()}
-              class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)] lg:h-6 lg:w-6"
+              class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] hover:text-[var(--text-primary)] lg:h-6 lg:w-6"
               label={$localizedText.app.board.newFolderAria}
               tooltipText={$localizedText.app.board.newFolderAria}
             >
@@ -1558,6 +1562,22 @@
               </SidebarItem>
               {#if workspaceMoreExpanded}
                 <div in:collapse out:collapse id="cloud-workspace-more-list" data-testid="cloud-workspace-more-list" class="space-y-0.5 pl-4">
+                  <SidebarItem
+                    active={currentPlace === 'openCalendar'}
+                    data-testid="open-calendar"
+                    on:pointerenter={() => prefetch('calendar')}
+                    on:focus={() => prefetch('calendar')}
+                    on:click={() => {
+                      dispatch('openCalendar');
+                      if (mobile) dispatch('toggleSidebar');
+                    }}
+                    class={mobile ? 'min-h-11 gap-2' : 'min-h-8 gap-2'}
+                  >
+                    <svelte:fragment slot="icon">
+                      <CalendarDays size="16" strokeWidth="1.7" class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </svelte:fragment>
+                    <span class="truncate">{$localizedText.sidebar.calendar}</span>
+                  </SidebarItem>
                   <SidebarItem
                     active={currentPlace === 'openMap'}
                     data-testid="open-map"
@@ -1708,15 +1728,39 @@
       {/if}
 
       {#if mobile}
-        <div class="safe-sidebar-footer shrink-0 border-t border-[var(--monos-hairline)] px-3 pb-6 pt-2">
-          <SidebarItem
-            label={$localizedText.sidebar.settings}
-            active={settingsOpen}
-            on:click={() => { dispatch('openSettings'); dispatch('toggleSidebar'); }}
-            class="min-h-11 gap-2"
+        <div class="safe-sidebar-footer flex shrink-0 items-center gap-1 border-t border-[var(--monos-hairline)] px-3 pb-6 pt-2">
+          <div class="min-w-0 flex-1">
+            <SidebarItem
+              label={$localizedText.sidebar.settings}
+              active={settingsOpen}
+              on:click={() => { dispatch('openSettings'); dispatch('toggleSidebar'); }}
+              class="min-h-11 gap-2"
+            >
+              <svelte:fragment slot="icon"><Icon.Settings size="16" strokeWidth="1.7" aria-hidden="true" /></svelte:fragment>
+            </SidebarItem>
+          </div>
+          <IconButton
+            bare
+            data-testid="mobile-sidebar-help"
+            on:click={() => { dispatch('openHelp'); dispatch('toggleSidebar'); }}
+            class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+            label={$localizedText.sidebar.help}
           >
-            <svelte:fragment slot="icon"><Icon.Settings size="16" strokeWidth="1.7" aria-hidden="true" /></svelte:fragment>
-          </SidebarItem>
+            <HelpCircle size="16" strokeWidth="1.7" aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            bare
+            data-testid="mobile-theme-toggle"
+            on:click={() => themeMode.set(isDark ? 'light' : 'dark')}
+            class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+            label={$localizedText.commandPalette.commands.toggleTheme}
+          >
+            {#if isDark}
+              <Sun size="16" strokeWidth="1.7" aria-hidden="true" />
+            {:else}
+              <Moon size="16" strokeWidth="1.7" aria-hidden="true" />
+            {/if}
+          </IconButton>
         </div>
       {/if}
 

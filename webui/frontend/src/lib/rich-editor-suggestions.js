@@ -11,19 +11,32 @@ export function slashSearchText(command, label) {
   return `${command.id} ${command.markdown} ${label || ''}`.toLowerCase();
 }
 
+/** Whether a `/` may open the slash menu given the text immediately before it inside the block. */
+export function isValidSlashTriggerContext(textBeforeSlash) {
+  const before = String(textBeforeSlash ?? '');
+  if (!before) return true;
+  const prev = before[before.length - 1];
+  return /\s/.test(prev);
+}
+
 /**
- * Whether a typed slash query selects this command: substring first, then subsequence —
- * 'h3' finds 'Heading 3', whose label has a space where the fingers expect none.
+ * Whether a typed slash query selects this command: substring match first, then compact word-start
+ * matching ('h3' finds 'Heading 3', while 'cd' inside 'CI/CD' does not accidentally match 'codeBlock').
  */
 export function matchesSlashQuery(command, query, label) {
   const needle = String(query || '').toLowerCase();
   if (!needle) return true;
-  const haystack = slashSearchText(command, label);
-  if (haystack.includes(needle)) return true;
-  let at = 0;
-  for (const ch of haystack) {
-    if (ch === needle[at]) at += 1;
-    if (at === needle.length) return true;
+  const parts = [String(command.id || ''), String(command.markdown || ''), String(label || '')]
+    .map((s) => s.toLowerCase())
+    .filter(Boolean);
+  if (parts.some((p) => p.includes(needle))) return true;
+  // Compact shorthand: match first letter of each word/token plus trailing digits/letters (e.g. 'h3' -> 'heading 3').
+  for (const part of parts) {
+    const words = part.split(/[\s_-]+|(?=[0-9])/).filter(Boolean);
+    const initials = words.map((w) => w[0]).join('');
+    if (initials && initials.startsWith(needle)) return true;
+    const stripped = part.replace(/[\s_-]+/g, '');
+    if (stripped.startsWith(needle)) return true;
   }
   return false;
 }
@@ -32,6 +45,7 @@ export function matchesSlashQuery(command, query, label) {
  * Recovers the '/' that opened the menu by walking back from the caret over query characters only.
  * The trigger is captured when the menu opens, on a tick after the '/' lands — a fast typist can be
  * letters past it by then, and the capture misses; this cannot drift from what is on the page.
+ * Only a '/' at the start of a block or immediately after whitespace is accepted (never CI/CD or URLs).
  *
  * @param {{ textBetween(from: number, to: number): string }} doc
  * @returns {number|null} document position of the '/', or null when the caret is not in a slash query
@@ -40,7 +54,10 @@ export function findSlashTrigger(doc, caret) {
   let pos = caret;
   while (pos > 0) {
     const ch = doc.textBetween(pos - 1, pos);
-    if (ch === '/') return pos - 1;
+    if (ch === '/') {
+      const prev = pos - 1 > 0 ? doc.textBetween(pos - 2, pos - 1) : '';
+      return isValidSlashTriggerContext(prev) ? pos - 1 : null;
+    }
     if (!ch || /\s/.test(ch)) return null;
     pos -= 1;
   }

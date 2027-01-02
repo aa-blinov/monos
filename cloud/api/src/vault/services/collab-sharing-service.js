@@ -462,7 +462,8 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
       const { share, vaultId, record, raw } = await resolveNoteAccess({ userId, noteShareId });
       const note = presentNoteDetail(record, raw);
       note.openCommentsCount = (await repo.countOpenNoteComments?.({ vaultId, noteId: record.id })) || 0;
-      return { share: { ...share, noteTitle: note.name, notePath: note.path }, note };
+      const isOwner = share.ownerUserId === userId;
+      return { share: { ...share, permission: isOwner ? 'write' : share.permission, isOwner, noteTitle: note.name, notePath: note.path }, note };
     },
 
     async updateSharedNote({ userId, noteShareId, content, baseVersion }) {
@@ -510,14 +511,16 @@ export function createCollabSharingService(ctx, { notes, attachments }) {
         const raw = await readRawContent(vaultId, rec);
         if (!isLockedNote(raw)) list.push(presentNoteSummary(rec, raw));
       }
-      return { share, notes: list };
+      const isOwner = share.ownerUserId === userId;
+      return { share: { ...share, permission: isOwner ? 'write' : share.permission, isOwner }, notes: list };
     },
 
     async readSharedFolderNote({ userId, shareId, noteId }) {
       const { share, vaultId, record, raw } = await resolveNoteAccess({ userId, shareId, noteId });
       const note = presentNoteDetail(record, raw);
       note.openCommentsCount = (await repo.countOpenNoteComments?.({ vaultId, noteId: record.id })) || 0;
-      return { share, note };
+      const isOwner = share.ownerUserId === userId;
+      return { share: { ...share, permission: isOwner ? 'write' : share.permission, isOwner }, note };
     },
 
     async updateSharedFolderNote({ userId, shareId, noteId, content, baseVersion }) {

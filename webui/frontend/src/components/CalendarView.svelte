@@ -26,15 +26,16 @@
   let tasks = [];
   let openingDaily = false;
 
+  const capFirst = (str) => (str ? str[0].toUpperCase() + str.slice(1) : '');
   $: isRu = $locale === 'ru';
   $: weekdays = isRu ? ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  $: monthTitle = new Intl.DateTimeFormat(isRu ? 'ru-RU' : 'en-US', { month: 'long', year: 'numeric' }).format(new Date(viewYear, viewMonth, 1));
+  $: monthTitle = capFirst(new Intl.DateTimeFormat(isRu ? 'ru-RU' : 'en-US', { month: 'long', year: 'numeric' }).format(new Date(viewYear, viewMonth, 1)));
   $: cells = monthGrid(viewYear, viewMonth, today);
   $: dayMap = mapNotesAndTasksByDay(notes, tasks);
   $: selectedEntry = dayMap.get(selectedDay) || { dailyNote: null, dueItems: [], hasOverdue: false };
   $: selectedLabel = (() => {
     const [y, m, d] = selectedDay.split('-').map(Number);
-    return new Intl.DateTimeFormat(isRu ? 'ru-RU' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(y, m - 1, d));
+    return capFirst(new Intl.DateTimeFormat(isRu ? 'ru-RU' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(y, m - 1, d)));
   })();
 
   function shiftMonth(delta) {
@@ -151,12 +152,12 @@
       <div in:fade class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div class="rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 sm:p-4">
           <div class="mb-3 flex items-center justify-between">
-            <span class="text-sm font-semibold capitalize text-[var(--text-primary)]">{monthTitle}</span>
+            <span class="text-sm font-semibold text-[var(--text-primary)]">{monthTitle}</span>
             <div class="flex items-center gap-1">
-              <IconButton bare tooltipText="" label={isRu ? 'Предыдущий месяц' : 'Previous month'} class="h-8 w-8 rounded-ui hover:bg-[var(--bg-secondary)]" on:click={() => shiftMonth(-1)}>
+              <IconButton bare tooltipText="" label={isRu ? 'Предыдущий месяц' : 'Previous month'} class="h-8 w-8 max-sm:h-11 max-sm:w-11 rounded-ui hover:bg-[var(--bg-secondary)]" on:click={() => shiftMonth(-1)}>
                 <ChevronLeft size="16" strokeWidth="1.7" aria-hidden="true" />
               </IconButton>
-              <IconButton bare tooltipText="" label={isRu ? 'Следующий месяц' : 'Next month'} class="h-8 w-8 rounded-ui hover:bg-[var(--bg-secondary)]" on:click={() => shiftMonth(1)}>
+              <IconButton bare tooltipText="" label={isRu ? 'Следующий месяц' : 'Next month'} class="h-8 w-8 max-sm:h-11 max-sm:w-11 rounded-ui hover:bg-[var(--bg-secondary)]" on:click={() => shiftMonth(1)}>
                 <ChevronRight size="16" strokeWidth="1.7" aria-hidden="true" />
               </IconButton>
             </div>
@@ -175,6 +176,8 @@
               <button
                 type="button"
                 data-testid="calendar-day-{cell.iso}"
+                aria-label={cell.iso}
+                aria-pressed={isSelected}
                 on:click={() => { selectedDay = cell.iso; }}
                 on:dblclick={() => void openDailyNote(cell.iso)}
                 class="flex min-h-12 flex-col items-center justify-between rounded-ui border p-1.5 text-xs transition max-sm:min-h-11 {isSelected ? 'border-[var(--text-primary)] bg-[color-mix(in_srgb,var(--bg-secondary)_75%,transparent)] font-semibold text-[var(--text-primary)]' : 'border-transparent hover:bg-[color-mix(in_srgb,var(--bg-secondary)_45%,transparent)]'} {cell.inMonth ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)] opacity-55'}"
@@ -196,7 +199,7 @@
         <aside class="space-y-4 rounded-ui border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-4">
           <div class="space-y-1">
             <div class="text-[length:var(--text-whisper)] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{selectedDay}</div>
-            <h2 class="text-sm font-semibold capitalize text-[var(--text-primary)]">{selectedLabel}</h2>
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">{selectedLabel}</h2>
           </div>
 
           <Button

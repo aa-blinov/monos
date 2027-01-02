@@ -35,3 +35,15 @@ test('стор, которого нет, не роняет нажатие', () =
   delete stores.lineHeight;
   assert.doesNotThrow(() => applyWritingPreset(stores));
 });
+
+test('пресет не уменьшает уже выбранный крупный кегль lg или xl', () => {
+  for (const current of ['lg', 'xl']) {
+    const { stores, written } = spyStores();
+    stores.editorFontSize = {
+      subscribe: (fn) => { fn(current); return () => {}; },
+      set: (value) => written.editorFontSize.push(value),
+    };
+    applyWritingPreset(stores);
+    assert.deepEqual(written.editorFontSize, [], `should preserve ${current}`);
+  }
+});

@@ -37,6 +37,9 @@ test('findSlashTrigger идёт назад от каретки только по
   assert.equal(findSlashTrigger(docOf('hello /tab'), 10), 6);
   assert.equal(findSlashTrigger(docOf('/'), 1), 0);
   assert.equal(findSlashTrigger(docOf('a/b c'), 5), null);
+  assert.equal(findSlashTrigger(docOf('CI/CD'), 5), null);
+  assert.equal(findSlashTrigger(docOf('src/lib'), 7), null);
+  assert.equal(findSlashTrigger(docOf('https://'), 8), null);
   assert.equal(findSlashTrigger(docOf('plain words'), 11), null);
   assert.equal(findSlashTrigger(docOf(''), 0), null);
 });

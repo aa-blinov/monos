@@ -35,6 +35,7 @@ export function buildFooterMenuItems({
     FileText,
     Columns2,
     Copy,
+    Search,
     Focus,
     Trash2,
   },
@@ -76,6 +77,9 @@ export function buildFooterMenuItems({
       ? { value: 'copy-path', label: text.copyNotePath, icon: Copy, testid: 'menu-copy-path' }
       : null,
     { separator: true, value: 'sep-file' },
+    Search && !locked && !inConflict && !rawMode && !splitMode
+      ? { value: 'find', label: text.findInNote || 'Find in note', icon: Search, testid: 'menu-find' }
+      : null,
     { value: 'focus', label: focusMode ? text.focusOff : text.focusOn, icon: Focus, testid: 'toggle-focus-mode' },
     { separator: true, value: 'sep-view' },
     { value: 'trash', label: text.moveToTrash, icon: Trash2, danger: true, testid: 'menu-trash' },
@@ -98,6 +102,7 @@ export function pickFooterMenuAction(value) {
     case 'share': return { type: 'panel', panel: 'share', anchor: 'share' };
     case 'export': return { type: 'panel', panel: 'export', anchor: 'export' };
     case 'color': return { type: 'panel', panel: 'color', anchor: 'color' };
+    case 'find': return { type: 'find' };
     case 'focus': return { type: 'focus' };
     case 'raw': return { type: 'raw' };
     case 'split': return { type: 'split' };
@@ -129,6 +134,7 @@ export function runFooterMenuPick(value, actions) {
       if (pick.anchor) actions.anchorPanel(pick.anchor);
       actions.togglePanel(pick.panel);
       break;
+    case 'find': actions.openFind?.(); break;
     case 'focus': actions.toggleFocus(); break;
     case 'raw': actions.flushEditor(); actions.toggleRaw(); break;
     case 'split': actions.flushEditor(); actions.toggleSplit?.(); break;

@@ -3,12 +3,14 @@
   import { Button, Checkbox, FieldControl, SelectField } from '@monos/ui';
   import { collapse } from '../lib/motion.js';
   import { ChevronRight, Copy, ExternalLink, Trash2 } from 'lucide-svelte';
-  import { localizedText } from '../lib/strings.js';
+  import { locale, localizedText } from '../lib/strings.js';
+  import { interfaceDateTime } from '../lib/date-format.js';
 
   export let shared = false;
   export let url = '';
   export let fullUrl = '';
   export let hasPassword = false;
+  export let expiresAt = null;
   export let customDomain = '';
   export let copied = false;
   export let busy = false;
@@ -33,9 +35,9 @@
     data-testid={isFolder ? 'folder-share-published-card' : undefined}
   >
     <div class="truncate rounded-ui border border-[var(--border-subtle)] font-mono text-xs text-[var(--text-primary)] {isFolder ? 'bg-[var(--bg-primary)] px-3 py-2' : 'bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-2 py-1.5'}">{displayUrl}</div>
-    {#if hasPassword || customDomain}
+    {#if hasPassword || customDomain || expiresAt}
       <p class="text-xs text-[var(--text-tertiary)]">
-        {#if customDomain}{customDomain}{/if}{#if customDomain && hasPassword}, {/if}{#if hasPassword}{s.protected}{/if}
+        {#if customDomain}{customDomain}{/if}{#if customDomain && hasPassword}, {/if}{#if hasPassword}{s.protected}{/if}{#if (customDomain || hasPassword) && expiresAt} ({$locale === 'ru' ? 'до' : 'until'} {interfaceDateTime(new Date(expiresAt), $locale)}){:else if expiresAt}{$locale === 'ru' ? 'Действует до' : 'Expires'} {interfaceDateTime(new Date(expiresAt), $locale)}{/if}
       </p>
     {/if}
     <div class="flex flex-wrap items-center justify-end {isFolder ? 'gap-2' : 'gap-1.5'}">

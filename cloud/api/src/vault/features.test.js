@@ -314,6 +314,12 @@ test('threaded comments, @mention SSE, shared-folder notes/attachments, public s
   assert.equal(ownerRead.json.note.sharedWith?.length, 1);
   assert.equal(ownerRead.json.note.sharedWith[0].email, 'bob@example.com');
 
+  // Owner opening their own outgoing shared folder retains write permission and isOwner=true.
+  const ownerSharedList = await f.req('GET', `/api/cloud/shared/${shareId}/notes`, { headers: f.headers });
+  assert.equal(ownerSharedList.status, 200);
+  assert.equal(ownerSharedList.json.share.isOwner, true);
+  assert.equal(ownerSharedList.json.share.permission, 'write');
+
   // Bob creates a note and accesses scoped attachment inside shared folder.
   const bobNote = await f.req('POST', `/api/cloud/shared/${shareId}/notes`, {
     headers: bobHeaders,

@@ -70,7 +70,8 @@ export function mapNotesAndTasksByDay(notes = [], tasks = []) {
     const day = `${m[1]}-${m[2]}-${m[3]}`;
     const bucket = ensure(day);
     bucket.dueItems.push(item);
-    if (!item.todoCompleted && item.dueStatus === 'overdue') bucket.hasOverdue = true;
+    const done = Boolean(item.todoCompleted || (Array.isArray(item.tasks) && item.tasks.length > 0 && item.tasks.every((t) => t.checked)));
+    if (!done && item.dueStatus === 'overdue') bucket.hasOverdue = true;
   }
   return byDay;
 }

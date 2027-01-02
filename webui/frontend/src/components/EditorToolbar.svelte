@@ -17,7 +17,7 @@
     Heading1, Heading2, Heading3, Heading4,
     List, ListOrdered, Quote, Code2, Minus, Link, Table2, CheckSquare,
     Highlighter, Subscript, Superscript,
-    MoreHorizontal,
+    MoreHorizontal, Paperclip,
     Maximize2, WrapText, ALargeSmall, Check, Feather,
   } from 'lucide-svelte';
 
@@ -151,6 +151,7 @@
   // what is inserted. The rare tools follow the everyday ones and go into "More tools" as the row narrows.
   $: extraTools = [
     { id: 'link', icon: Link, label: $localizedText.richEditor.addLink, run: () => run('link'), on: false },
+    { id: 'attachFile', icon: Paperclip, label: $localizedText.editor.attachFile, run: () => run('attachFile'), on: false },
     { id: 'quote', icon: Quote, label: $localizedText.richEditor.blockquote, run: () => run('toggleBlockquote'), on: active.quote },
     { id: 'codeblock', icon: Code2, label: $localizedText.richEditor.codeBlock, run: () => run('toggleCodeBlock'), on: active.codeBlock },
     { id: 'hr', icon: Minus, label: $localizedText.richEditor.horizontalRule, run: () => run('hr'), on: false },
@@ -312,7 +313,6 @@
        lists every rare tool with its name, so the toolbar can be read instead of guessed. -->
   <IconButton
     bare
-    tooltipText=""
     data-testid="toolbar-more"
     class="h-7 w-7 shrink-0 {moreOpen ? 'ui-selected' : 'text-ink-soft'}"
     label={hiddenTools > 0 ? $localizedText.richEditor.more : $localizedText.richEditor.allTools}

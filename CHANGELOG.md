@@ -15,6 +15,18 @@ All notable changes to monos. Versions are ordered newest first. From 2027 a ver
 
 ### Fixed
 
+- **Cross-audience usability fixes across desktop and mobile.**
+  - Printing and PDF export now work directly in browsers via a hidden iframe (even under strict CSP), respect note font size, render `![[embeds]]`, image widths (`|50%`), and footnotes, handle unlocked E2EE notes locally without HTTP 423 errors, and intercept `Ctrl/Cmd+P`.
+  - Attaching images and PDFs now has an explicit button in the editor toolbar, slash menu, and mobile footer (no longer paste/drop-only); PDF embeds render a preview card on phones instead of a blank iframe; the image resize pill opens the clicked image instead of the first one and downloads the original file.
+  - The `/` slash menu no longer fires mid-word (`CI/CD`, `https://`, `src/lib`) or swallows text, and now opens properly on Android IME keyboards.
+  - Help and Calendar are reachable by mouse after the first note (account menu and Workspace → More), Help and empty-state hints point to the real section names, and `Ctrl/Cmd+K` includes Board, Inbox, Tasks, Shared, and Find in note.
+  - Find in note is now available from the note's `…` menu, keyboard shortcuts work on Russian layouts (`Ctrl+H`, `Ctrl+Alt+F`, `Ctrl+G`, `Alt+1..9`), note headings scale proportionally with large font sizes, the writing preset preserves larger font choices, desktop outline persists across notes (depth H1–H4), and version history wraps long lines with localized labels.
+  - Bulk color changes on the board no longer crash Svelte 5, bulk move offers existing folders via datalist, card menus include Select, Trash, and Clear color, dragging a card to a sidebar folder keeps you on the board, and `CreateNoteModal` lets you pick a folder.
+  - Shared-note due dates and repeat rules persist through `PUT /property` while collaborating; owners opening their outgoing shares in `/shared` keep write and moderator rights; public links display expiration dates; API errors are localized in Russian.
+  - Tasks lets you complete notes with a due date (so recurring deadlines advance) and links directly to Calendar; Calendar fixes Russian capitalization and overdue parity; E2EE setup asks to confirm the passphrase and honors `note.e2ee`; unlocked E2EE search supports multi-word and `tag:` queries and displays excerpts; the MCP JSON snippet prioritizes a newly created scoped token and warns when MCP is disabled.
+  - Mobile touch targets across board filters, tasks, calendar, due dates, dictation, audio recording, offline banner, filter sheet, lightbox, and template picker are at least 44px; Focus mode on phones keeps an Edit/Done toggle; the offline banner shows the pending queue count and the mobile editor surfaces offline save status.
+  - Wiki links with `#Heading` resolve and scroll to the heading; `/notes/suggest` honors `exclude`; property table queries support quotes, `-prop:` negation, and `<`, `<=`, `>`, `>=` comparisons while hiding internal `repeat`/`todo` keys.
+  - Saved searches and tag filters run cleanly when triggered from an open note; `Cmd/Ctrl+Shift+F` toggles Focus mode back off; custom templates are localized and placed above the built-in library in both screens; card excerpts strip duplicate titles ending in punctuation.
 - A link to another note opens it again: a tap on a phone, Ctrl/⌘+click while editing. Since the first of January the press was lost.
 
 ## 2027.1.2 — 2027-01-02

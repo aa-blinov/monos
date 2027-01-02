@@ -298,6 +298,7 @@
         verified={$cloudSession.status === 'verified'}
         on:openSettings={() => dispatch('openSettings')}
         on:openInbox={() => dispatch('openInbox')}
+        on:openHelp={() => dispatch('openHelp')}
       />
     {/if}
   </div>

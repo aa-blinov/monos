@@ -4,6 +4,7 @@
   import { Button, FieldControl, IconButton } from '@monos/ui';
   import { Search, ChevronUp, ChevronDown, ChevronRight, X } from 'lucide-svelte';
   import { SEARCH_BUTTON_COMPACT_CLASS, SEARCH_ICON_COMPACT_CLASS, SEARCH_INPUT_COMPACT_CLASS } from '../lib/search-field.js';
+  import { matchesCodeOrKey } from '../lib/keyboard-shortcuts.js';
   import { locale, localizedText } from '../lib/strings.js';
 
   /** The search term, two-way: typing re-reads it here and asks the editor to re-apply the search. */
@@ -37,7 +38,7 @@
       event.preventDefault();
       event.stopPropagation();
       dispatch('close');
-    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'g') {
+    } else if ((event.metaKey || event.ctrlKey) && matchesCodeOrKey(event, 'KeyG', 'g')) {
       event.preventDefault();
       dispatch('step', { backwards: event.shiftKey });
     }
@@ -49,7 +50,6 @@
     {#if editable}
       <IconButton
         bare
-        tooltipText=""
         data-testid="note-find-toggle-replace"
         label={isRu ? 'Показать замену' : 'Toggle replace'}
         class="{SEARCH_BUTTON_COMPACT_CLASS} shrink-0"
@@ -81,9 +81,9 @@
     >Aa</button>
     <span class="shrink-0 text-xs tabular-nums text-[var(--text-tertiary)]" data-testid="note-find-count">{label}</span>
     <div class="ml-auto flex shrink-0 items-center gap-1">
-      <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findPrevious} on:click={() => dispatch('step', { backwards: true })}><ChevronUp size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
-      <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findNext} on:click={() => dispatch('step', { backwards: false })}><ChevronDown size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
-      <IconButton bare tooltipText="" class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findClose} on:click={() => dispatch('close')}><X size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
+      <IconButton bare class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findPrevious} on:click={() => dispatch('step', { backwards: true })}><ChevronUp size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
+      <IconButton bare class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findNext} on:click={() => dispatch('step', { backwards: false })}><ChevronDown size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
+      <IconButton bare class={SEARCH_BUTTON_COMPACT_CLASS} label={$localizedText.richEditor.findClose} on:click={() => dispatch('close')}><X size={14} strokeWidth="1.7" aria-hidden="true" /></IconButton>
     </div>
   </div>
   {#if editable && replaceOpen}

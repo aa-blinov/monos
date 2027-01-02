@@ -48,7 +48,9 @@
   }
 
   function onWheel(event) {
+    if (!event.ctrlKey && !event.metaKey && zoom > 1) return;
     if (!event.ctrlKey && !event.metaKey && Math.abs(event.deltaY) < 4) return;
+    event.preventDefault();
     if (event.deltaY < 0) setZoom(zoom + 0.25);
     else setZoom(zoom - 0.25);
   }
@@ -71,7 +73,7 @@
     data-testid="image-lightbox"
     class="fixed inset-0 z-50 flex flex-col bg-[color-mix(in_srgb,var(--bg-primary)_96%,transparent)] text-[var(--text-primary)] backdrop-blur-sm outline-none"
     on:click|self={close}
-    on:wheel|preventDefault={onWheel}
+    on:wheel={onWheel}
   >
     <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3">
       <div class="min-w-0 truncate text-xs text-[var(--text-secondary)]">
@@ -81,24 +83,24 @@
         <span>{current.caption || current.alt || ''}</span>
       </div>
       <div class="flex shrink-0 items-center gap-1">
-        <IconButton bare tooltipText="" label={isRu ? 'Уменьшить' : 'Zoom out'} class="h-9 w-9 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => setZoom(zoom - 0.5)}>
+        <IconButton bare tooltipText="" label={isRu ? 'Уменьшить' : 'Zoom out'} class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => setZoom(zoom - 0.5)}>
           <Minus size="16" strokeWidth="1.7" aria-hidden="true" />
         </IconButton>
-        <button type="button" class="h-9 rounded-ui px-2 text-xs tabular-nums text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => setZoom(zoom > 1 ? 1 : 2)}>
+        <button type="button" class="h-9 max-sm:h-11 rounded-ui px-2 text-xs tabular-nums text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => setZoom(zoom > 1 ? 1 : 2)}>
           {Math.round(zoom * 100)}%
         </button>
-        <IconButton bare tooltipText="" label={isRu ? 'Увеличить' : 'Zoom in'} class="h-9 w-9 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => setZoom(zoom + 0.5)}>
+        <IconButton bare tooltipText="" label={isRu ? 'Увеличить' : 'Zoom in'} class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" on:click={() => setZoom(zoom + 0.5)}>
           <Plus size="16" strokeWidth="1.7" aria-hidden="true" />
         </IconButton>
         <a
-          href={current.src}
-          download={current.alt || 'image'}
+          href={current.downloadSrc || current.src}
+          download={current.downloadName || current.alt || 'image'}
           aria-label={isRu ? 'Скачать' : 'Download'}
-          class="inline-flex h-9 w-9 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+          class="inline-flex h-9 w-9 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
         >
           <Download size="16" strokeWidth="1.7" aria-hidden="true" />
         </a>
-        <IconButton bare tooltipText="" data-testid="lightbox-close" label={isRu ? 'Закрыть' : 'Close'} class="h-9 w-9 rounded-ui text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]" on:click={close}>
+        <IconButton bare tooltipText="" data-testid="lightbox-close" label={isRu ? 'Закрыть' : 'Close'} class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]" on:click={close}>
           <X size="20" strokeWidth="1.7" aria-hidden="true" />
         </IconButton>
       </div>

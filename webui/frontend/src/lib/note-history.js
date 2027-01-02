@@ -44,12 +44,24 @@ export async function restoreNoteRevisionRequest(noteRefOrPath, sha) {
  */
 export function revisionTitle(message, words) {
   const text = String(message || '').trim();
-  if (text === 'edited' && words.edited) return words.edited;
-  if (text === 'created' && words.created) return words.created;
-  if (text === 'restored' && words.restored) return words.restored;
-  if (text === 'linked' && words.linked) return words.linked;
-  if (text === 'unlocked' && words.unlocked) return words.unlocked;
-  return text;
+  const map = {
+    edited: words.edited,
+    autosave: words.edited,
+    created: words.created,
+    restored: words.restored,
+    linked: words.linked,
+    unlocked: words.unlocked,
+    locked: words.locked,
+    property: words.property,
+    metadata: words.metadata,
+    e2ee_edited: words.e2eeEdited,
+    shared_edited: words.sharedEdited,
+    renamed: words.renamed,
+    moved: words.moved,
+    duplicated: words.duplicated,
+    imported: words.imported,
+  };
+  return (map[text]) || text;
 }
 
 /**

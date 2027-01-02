@@ -4,7 +4,12 @@
   import PageLoader from './PageLoader.svelte';
   import { ALargeSmall, ArrowLeft, Check, Copy, ExternalLink, Folder, Globe, Link2, Menu, MessageSquare, PanelLeft, Plus, Trash2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { cloudSession, invite } from '../lib/cloud/session.js';
+  import { cloudErrorCode, cloudSession, invite } from '../lib/cloud/session.js';
+  const shareError = (err, fallback) => {
+    const code = cloudErrorCode(err);
+    if (code !== 'unknown' && $localizedText.cloud.errors?.[code]) return $localizedText.cloud.errors[code];
+    return err?.body?.detail || err?.message || fallback;
+  };
   import { createViewLoader, getViewCache } from '../lib/cloud/view-cache.js';
   import { consumeCommentsQueryFlag, createCommentPreloader, flushAndDestroyCollab } from '../lib/cloud/collab-comments-controller.js';
   import ViewTabs from './ViewTabs.svelte';
@@ -323,7 +328,7 @@
       if (!state.loading && !state.refreshing && parseSharedRoute(routePath).kind === 'none') emitReady();
     },
     onError: (err) => {
-      error = err ? (err?.body?.detail || err?.message || labels.errLoad) : '';
+      error = err ? shareError(err, labels.errLoad) : '';
     },
   });
 
@@ -428,7 +433,7 @@
       startCollabForNote({ share: activeShare, note: activeNote });
     } catch (err) {
       if (seq === routeSyncSeq) {
-        error = err?.body?.detail || err?.message || labels.errOpen;
+        error = shareError(err, labels.errOpen);
       }
     } finally {
       if (seq === routeSyncSeq) emitReady();
@@ -461,7 +466,7 @@
       if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
         inviteCandidateEmail = email;
       }
-      error = err?.body?.detail || err?.message || labels.errShare;
+      error = shareError(err, labels.errShare);
     } finally {
       busy = false;
     }
@@ -477,7 +482,7 @@
       status = labels.invited(inviteCandidateEmail);
       inviteCandidateEmail = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errInvite;
+      error = shareError(err, labels.errInvite);
     } finally {
       inviting = false;
     }
@@ -494,7 +499,7 @@
       await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errRemoveShare;
+      error = shareError(err, labels.errRemoveShare);
     }
   }
 
@@ -505,7 +510,7 @@
       await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUpdateRole;
+      error = shareError(err, labels.errUpdateRole);
     }
   }
 
@@ -520,7 +525,7 @@
       await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errRemoveShare;
+      error = shareError(err, labels.errRemoveShare);
     }
   }
 
@@ -531,7 +536,7 @@
       await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUpdateRole;
+      error = shareError(err, labels.errUpdateRole);
     }
   }
 
@@ -558,7 +563,7 @@
       await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errPublish;
+      error = shareError(err, labels.errPublish);
     } finally {
       busy = false;
     }
@@ -571,7 +576,7 @@
       await loadAll({ silent: true });
       dispatch('sharesChanged');
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUnpublish;
+      error = shareError(err, labels.errUnpublish);
     }
   }
 
@@ -623,7 +628,7 @@
         navigate(`/shared/${encodeURIComponent(activeShare.id)}/${encodeURIComponent(res.note.id)}`);
       }
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errCreateNote;
+      error = shareError(err, labels.errCreateNote);
     } finally {
       creatingNote = false;
     }
@@ -665,7 +670,7 @@
       }
       status = labels.saved;
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errSave;
+      error = shareError(err, labels.errSave);
     } finally {
       savingNote = false;
     }
@@ -796,6 +801,7 @@
           verified={$cloudSession.status === 'verified'}
           on:openSettings={() => dispatch('openSettings')}
           on:openInbox={() => dispatch('openInbox')}
+          on:openHelp={() => dispatch('openHelp')}
         />
       {/if}
     </header>
@@ -898,6 +904,7 @@
             shareId={activeShare?.id || ''}
             noteShareId={activeNoteShare?.id || ''}
             canWrite={canCommentActive}
+            isOwnerOverride={Boolean(activeContext?.isOwner)}
             selectedQuote={commentsQuote}
             {highlightCommentId}
             refreshTick={commentsRefreshTick}

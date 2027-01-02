@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Menu, MessageSquare, Mic, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
+  import { ALargeSmall, ArrowLeft, CalendarDays, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Menu, MessageSquare, Mic, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pencil, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
@@ -53,7 +53,12 @@
   /** The way into text mode, beside it: the mode is worth nothing when only the menu knows it exists. */
   export let onOpenSettings = () => {};
   export let onOpenInbox = () => {};
+  export let onOpenHelp = () => {};
   export let showCloudAccount = true;
+  export let showMobileFocusEdit = false;
+  export let mobileReadMode = false;
+  export let onToggleMobileEdit = () => {};
+  export let saveOffline = false;
   // Cloud-only clean editor props: formatting toolbar toggle, clickable folder breadcrumb, inline
   // property chips, quiet save line, and top-right «…» menu with downward panels.
   export let formatToolbarOpen = false;
@@ -113,7 +118,7 @@
     propsCollapsed = false;
     splitPropsOpen = true;
   }
-  const SYSTEM_PROP_KEYS = new Set(['tags', 'title', 'pinned', 'due', 'monos-favorite', 'color', 'source', 'source_url']);
+  const SYSTEM_PROP_KEYS = new Set(['tags', 'title', 'pinned', 'due', 'monos-favorite', 'color', 'source', 'source_url', 'repeat', 'repeat_day', 'todo', 'todo_completed']);
   $: extraProps = (Array.isArray(customProperties) ? customProperties : [])
     .filter((p) => p?.key && !SYSTEM_PROP_KEYS.has(String(p.key).toLowerCase()));
   const isStatusPropKey = (key) => {
@@ -319,6 +324,21 @@
       </div>
     {/if}
     {#if focusMode}
+      {#if showMobileFocusEdit}
+        <IconButton
+          bare
+          data-testid="mobile-focus-edit-toggle"
+          class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
+          label={mobileReadMode ? $localizedText.editor.mobileEdit : $localizedText.editor.mobileDone}
+          on:click={onToggleMobileEdit}
+        >
+          {#if mobileReadMode}
+            <Pencil class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          {:else}
+            <Check class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
+          {/if}
+        </IconButton>
+      {/if}
       <Button variant="text" size="sm" data-testid="exit-focus" on:click={onExitFocus}>{$localizedText.editor.focusOff} <span class="normal-case text-[var(--text-tertiary)]">Esc</span></Button>
     {/if}
     <!-- The right column is opened and closed from here: the note's actions sit at one end of one row,
@@ -473,6 +493,7 @@
         verified={$cloudSession.status === 'verified'}
         on:openSettings={onOpenSettings}
         on:openInbox={onOpenInbox}
+        on:openHelp={onOpenHelp}
       />
     {/if}
   </div>
@@ -816,6 +837,9 @@
                   </div>
                 {/if}
               </div>
+              {#if wordCharStats}
+                <p class="mt-1.5 text-[length:var(--text-whisper)] tabular-nums text-[var(--text-tertiary)]" data-testid="editor-word-stats">{wordCharStats}</p>
+              {/if}
               {#if filledPropCount > 0}
                 <button
                   type="button"
@@ -830,8 +854,8 @@
               {/if}
             </div>
           {/if}
-          {#if saveError && saveLine}
-            <div class="mt-1 flex items-center gap-1.5 text-xs text-[var(--red-text)] md:hidden" role="status">
+          {#if (saveError || saveOffline) && saveLine}
+            <div class="mt-1 flex items-center gap-1.5 text-xs {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'} md:hidden" role="status">
               <span>{saveLine}</span>
               {#if saveFailed}
                 <Button variant="text" size="sm" class="shrink-0 font-normal normal-case max-sm:min-h-10" on:click={onRetrySave}>{$localizedText.editor.retry}</Button>

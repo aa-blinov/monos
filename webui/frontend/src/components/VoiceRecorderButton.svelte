@@ -10,6 +10,7 @@
     && Boolean(navigator.mediaDevices?.getUserMedia)
     && typeof window.MediaRecorder === 'function';
 
+  export let showMobileLabel = false;
   let recording = false;
   let elapsed = 0;
   let mediaRecorder = null;
@@ -81,6 +82,7 @@
       timer = setInterval(() => { elapsed += 1; }, 1000);
     } catch {
       cleanup();
+      dispatch('error', $localizedText.editor.micError);
     }
   }
 
@@ -105,7 +107,7 @@
       label={recording
         ? $localizedText.dictation.stopAudioFile
         : $localizedText.dictation.recordAudioFile}
-      class="inline-flex h-7 items-center gap-1 rounded-ui px-1.5 text-xs transition {recording ? 'bg-[color-mix(in_srgb,var(--red)_18%,transparent)] text-[var(--red-text)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
+      class="inline-flex h-7 max-sm:h-11 max-sm:min-w-11 {showMobileLabel ? 'max-sm:flex-col max-sm:justify-center max-sm:gap-0.5' : ''} items-center gap-1 rounded-ui px-1.5 text-xs transition {recording ? 'bg-[color-mix(in_srgb,var(--red)_18%,transparent)] text-[var(--red-text)]' : 'text-[var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'}"
       on:click={toggle}
     >
       {#if recording}
@@ -113,6 +115,9 @@
         <span class="tabular-nums">{formatTime(elapsed)}</span>
       {:else}
         <AudioLines size="14" strokeWidth="1.7" aria-hidden="true" />
+        {#if showMobileLabel}
+          <span class="hidden max-sm:inline max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$localizedText.editor.mobileAudio}</span>
+        {/if}
       {/if}
     </IconButton>
   </div>

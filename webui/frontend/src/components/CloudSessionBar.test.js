@@ -111,7 +111,7 @@ test('the menu carries no Local path, Git, or terminal action', async () => {
   render(CloudSessionBar, { user: owner, verified: true });
   await openMenu();
   const names = screen.getAllByRole('menuitem').map((b) => b.textContent.trim());
-  expect(names.sort()).toEqual(['Inbox', uiText.cloud.invite, uiText.sidebar.settings, uiText.cloud.logout].sort());
+  expect(names.sort()).toEqual(['Inbox', uiText.sidebar.help, uiText.cloud.invite, uiText.sidebar.settings, uiText.cloud.logout].sort());
   expect(screen.queryByTestId(/git|terminal|local/i)).toBeNull();
 });
 

@@ -8,6 +8,7 @@
  */
 import { marked } from 'marked';
 import { cloudRuntimeFor } from './vault/runtime.js';
+import { capturePrintAppearance } from './print.js';
 
 const cloudRuntimeForExport = () => cloudRuntimeFor('export');
 const pathOf = (refOrPath) => (typeof refOrPath === 'string' ? refOrPath : String(refOrPath?.path ?? refOrPath?.id ?? ''));
@@ -84,13 +85,14 @@ export function markdownToPlainText(markdown) {
 }
 
 /** The note as the print view renders it: one standalone HTML document. */
-export async function fetchNoteHtml(noteRefOrPath) {
+export async function fetchNoteHtml(noteRefOrPath, appearance = capturePrintAppearance()) {
   const cloud = cloudRuntimeForExport();
   const id = cloud.adapter.resolveNoteId(noteRefOrPath);
   const query = id
     ? `id=${encodeURIComponent(id)}`
     : `path=${encodeURIComponent(pathOf(noteRefOrPath))}`;
-  const response = await cloud.adapter.cloudFetchRaw(`/api/cloud/print/note?${query}`);
+  const appearanceParam = appearance ? `&appearance=${encodeURIComponent(JSON.stringify(appearance))}` : '';
+  const response = await cloud.adapter.cloudFetchRaw(`/api/cloud/print/note?${query}${appearanceParam}`);
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.detail || `HTTP ${response.status}`);

@@ -50,7 +50,20 @@ export function extractPlainExcerpt(markdown, maxLen = 180) {
   return `${cleaned.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
 }
 
-function inlineFormat(text, { resolveImage, resolveLink, resolveWikiLink } = {}) {
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
+const IMAGE_WIDTH_RE = /^(.*)\|(\d{1,4}(?:%|px))$/i;
+
+function parseImageWidth(raw) {
+  const match = IMAGE_WIDTH_RE.exec(String(raw ?? ''));
+  if (!match) return { label: String(raw ?? ''), width: '' };
+  return { label: match[1].trim(), width: match[2].toLowerCase() };
+}
+
+function footnoteSlug(id) {
+  return String(id ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'note';
+}
+
+function inlineFormat(text, { resolveImage, resolveLink, resolveWikiLink, footnotes } = {}) {
   const tokens = [];
   const stash = (html) => {
     const key = `\u0000I${tokens.length}\u0000`;
@@ -60,10 +73,33 @@ function inlineFormat(text, { resolveImage, resolveLink, resolveWikiLink } = {})
 
   let src = String(text ?? '').replace(/\u0000/g, '');
   src = src.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
-  src = src.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt, target) => {
+  src = src.replace(/!\[\[([^\]\r\n]+)\]\]/g, (_, rawTarget) => {
+    const { label: target, width } = parseImageWidth(rawTarget);
+    const cleanTarget = target.trim();
+    const imgSrc = safeImageSrc(cleanTarget, resolveImage);
+    const looksLikeImage = IMAGE_EXT_RE.test(cleanTarget) || Boolean(imgSrc && /^data:image\//i.test(imgSrc));
+    if (imgSrc && looksLikeImage) {
+      const style = width ? ` style="width: ${escapeHtml(width)}; max-width: 100%; height: auto;"` : '';
+      return stash(`<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(cleanTarget)}" loading="lazy"${style}>`);
+    }
+    const rawHref = typeof resolveLink === 'function' ? (resolveLink(cleanTarget) || imgSrc || cleanTarget) : (imgSrc || cleanTarget);
+    const href = safeHref(rawHref);
+    if (href) return stash(`<a class="embed-file" href="${escapeHtml(href)}">${escapeHtml(cleanTarget)}</a>`);
+    return stash(`<span class="embed-file">${escapeHtml(cleanTarget)}</span>`);
+  });
+  src = src.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, rawAlt, target) => {
+    const { label: alt, width } = parseImageWidth(rawAlt);
     const imgSrc = safeImageSrc(target, resolveImage);
     if (!imgSrc) return stash(escapeHtml(alt));
-    return stash(`<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(alt)}" loading="lazy">`);
+    const style = width ? ` style="width: ${escapeHtml(width)}; max-width: 100%; height: auto;"` : '';
+    return stash(`<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(alt)}" loading="lazy"${style}>`);
+  });
+  src = src.replace(/\[\^([^\]\s]+)\]/g, (_, id) => {
+    if (!footnotes) return stash(escapeHtml(`[^${id}]`));
+    if (!footnotes.order.includes(id)) footnotes.order.push(id);
+    const num = footnotes.order.indexOf(id) + 1;
+    const slug = footnoteSlug(id);
+    return stash(`<sup><a class="fn-ref" id="fnref-${escapeHtml(slug)}" href="#fn-${escapeHtml(slug)}">${num}</a></sup>`);
   });
   src = src.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, target) => {
     const rawHref = typeof resolveLink === 'function' ? (resolveLink(target) || target) : target;
@@ -195,8 +231,24 @@ const CALLOUT_TONES = {
 };
 
 export function markdownToSafeHtml(content, options = {}) {
+  const isTopLevel = !options.footnotes;
+  const footnotes = options.footnotes || { defs: new Map(), order: [] };
+  const fmtOptions = { ...options, footnotes };
   const withoutFm = splitFrontmatter(String(content ?? '')).body;
-  const lines = withoutFm.split(/\r?\n/);
+  const rawLines = withoutFm.split(/\r?\n/);
+  const lines = [];
+  let scanningCode = false;
+  for (const rawLine of rawLines) {
+    if (/^```/.test(rawLine.trim())) scanningCode = !scanningCode;
+    if (!scanningCode && isTopLevel) {
+      const fnDef = /^\[\^([^\]\s]+)\]:\s*(.*)$/.exec(rawLine);
+      if (fnDef) {
+        footnotes.defs.set(fnDef[1], fnDef[2]);
+        continue;
+      }
+    }
+    lines.push(rawLine);
+  }
   const html = [];
   let inCode = false;
   let codeLines = [];
@@ -219,7 +271,7 @@ export function markdownToSafeHtml(content, options = {}) {
       const fold = callout[2] || '';
       const heading = callout[3]?.trim() || `${callout[1].charAt(0).toUpperCase()}${callout[1].slice(1)}`;
       const innerMd = block.slice(1).join('\n');
-      const innerHtml = innerMd.trim() ? markdownToSafeHtml(innerMd, options) : '';
+      const innerHtml = innerMd.trim() ? markdownToSafeHtml(innerMd, fmtOptions) : '';
       if (fold === '+' || fold === '-') {
         const openAttr = fold === '+' ? ' open' : '';
         html.push(`<details class="callout callout-${tone}"${openAttr}><summary class="callout-title">${escapeHtml(heading)}</summary>${innerHtml ? `<div class="callout-body">${innerHtml}</div>` : ''}</details>`);
@@ -230,7 +282,7 @@ export function markdownToSafeHtml(content, options = {}) {
     }
     const nonEmpty = block.filter((l) => l.trim().length > 0);
     if (nonEmpty.length === 0) return;
-    html.push(`<blockquote>${nonEmpty.map((l) => `<p>${inlineFormat(l, options)}</p>`).join('\n')}</blockquote>`);
+    html.push(`<blockquote>${nonEmpty.map((l) => `<p>${inlineFormat(l, fmtOptions)}</p>`).join('\n')}</blockquote>`);
   };
   let codeLang = '';
   const closeCode = () => {
@@ -268,13 +320,13 @@ export function markdownToSafeHtml(content, options = {}) {
       closeQuote();
       const header = splitTableCells(line);
       html.push('<div class="table-wrap"><table><thead><tr>');
-      for (const cell of header) html.push(`<th>${inlineFormat(cell, options)}</th>`);
+      for (const cell of header) html.push(`<th>${inlineFormat(cell, fmtOptions)}</th>`);
       html.push('</tr></thead><tbody>');
       i += 2;
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
         const cells = splitTableCells(lines[i]);
         html.push('<tr>');
-        for (const cell of cells) html.push(`<td>${inlineFormat(cell, options)}</td>`);
+        for (const cell of cells) html.push(`<td>${inlineFormat(cell, fmtOptions)}</td>`);
         html.push('</tr>');
         i += 1;
       }
@@ -295,7 +347,7 @@ export function markdownToSafeHtml(content, options = {}) {
       closeList();
       closeQuote();
       const level = heading[1].length;
-      html.push(`<h${level}>${inlineFormat(heading[2], options)}</h${level}>`);
+      html.push(`<h${level}>${inlineFormat(heading[2], fmtOptions)}</h${level}>`);
       continue;
     }
 
@@ -311,21 +363,21 @@ export function markdownToSafeHtml(content, options = {}) {
     if (task) {
       if (listTag !== 'tasks') { closeList(); html.push('<ul class="tasks">'); listTag = 'tasks'; }
       const checked = task[1].toLowerCase() === 'x';
-      html.push(`<li class="task"><input type="checkbox" disabled${checked ? ' checked' : ''}><span>${inlineFormat(task[2], options)}</span></li>`);
+      html.push(`<li class="task"><input type="checkbox" disabled${checked ? ' checked' : ''}><span>${inlineFormat(task[2], fmtOptions)}</span></li>`);
       continue;
     }
 
     const ulItem = /^[-*]\s+(.+)$/.exec(line);
     if (ulItem) {
       if (listTag !== 'ul') { closeList(); html.push('<ul>'); listTag = 'ul'; }
-      html.push(`<li>${inlineFormat(ulItem[1], options)}</li>`);
+      html.push(`<li>${inlineFormat(ulItem[1], fmtOptions)}</li>`);
       continue;
     }
 
     const olItem = /^\d+[.)]\s+(.+)$/.exec(line);
     if (olItem) {
       if (listTag !== 'ol') { closeList(); html.push('<ol>'); listTag = 'ol'; }
-      html.push(`<li>${inlineFormat(olItem[1], options)}</li>`);
+      html.push(`<li>${inlineFormat(olItem[1], fmtOptions)}</li>`);
       continue;
     }
 
@@ -334,11 +386,27 @@ export function markdownToSafeHtml(content, options = {}) {
       continue;
     }
     closeList();
-    html.push(`<p>${inlineFormat(line, options)}</p>`);
+    html.push(`<p>${inlineFormat(line, fmtOptions)}</p>`);
   }
   closeList();
   closeQuote();
   closeCode();
+  if (isTopLevel && (footnotes.order.length > 0 || footnotes.defs.size > 0)) {
+    const ids = [...footnotes.order];
+    for (const id of footnotes.defs.keys()) {
+      if (!ids.includes(id)) ids.push(id);
+    }
+    const items = ids
+      .filter((id) => footnotes.defs.has(id))
+      .map((id) => {
+        const slug = footnoteSlug(id);
+        const body = inlineFormat(footnotes.defs.get(id), { ...options, footnotes: null });
+        return `<li id="fn-${escapeHtml(slug)}">${body} <a class="fn-back" href="#fnref-${escapeHtml(slug)}">↩</a></li>`;
+      });
+    if (items.length > 0) {
+      html.push(`<section class="footnotes"><hr><ol>${items.join('\n')}</ol></section>`);
+    }
+  }
   return html.join('\n');
 }
 
@@ -421,9 +489,11 @@ export function printAppearanceOptions(raw) {
   }
   const font = Object.hasOwn(NOTE_FONTS, String(value.font)) ? NOTE_FONTS[value.font] : null;
   const lineHeight = Number(value.lineHeight);
+  const fontSize = Number(value.fontSize);
   const body = [];
   if (font) body.push(`font-family: ${font.stack}`);
   if (lineHeight >= 1 && lineHeight <= 2.5) body.push(`line-height: ${lineHeight}`);
+  if (Number.isFinite(fontSize) && fontSize >= 12 && fontSize <= 24) body.push(`font-size: ${fontSize}px`);
   return {
     ...(value.locale === 'ru' || value.locale === 'en' ? { lang: value.locale } : {}),
     extraCss: [
@@ -606,6 +676,10 @@ export function wrapDocument(title, bodyHtml, {
   .share-copy-link:hover { text-decoration: underline; }
   mark { background: var(--pub-mark); color: var(--pub-mark-text); padding: 0 0.15em; border-radius: 3px; }
   .wiki { text-decoration: underline dotted; }
+  .footnotes { margin-top: 2rem; font-size: 0.9em; color: var(--pub-muted); }
+  .footnotes ol { padding-left: 1.25rem; }
+  .fn-ref, .fn-back { text-decoration: none; }
+  .embed-file { display: inline-block; padding: 0.2rem 0.5rem; border: 1px solid var(--pub-border); border-radius: 6px; background: var(--pub-surface); font-size: 0.9em; }
   .note-section { page-break-after: always; }
   .note-section:last-child { page-break-after: auto; }
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; color: var(--pub-muted); font-size: 0.82rem; margin: -0.15rem 0 1.5rem; font-family: var(--pub-font-sans); }

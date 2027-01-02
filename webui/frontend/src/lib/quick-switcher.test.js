@@ -23,6 +23,7 @@ test('fuzzyScore: chars должны идти в правильном поряд
   const ok = fuzzyScore('abc', 'aXbXc');
   const wrong = fuzzyScore('abc', 'cba');
   assert.ok(ok > wrong, 'правильный порядок должен дать более высокий score');
+  assert.equal(fuzzyScore('kubernetes', 'Kitchen'), 0);
 });
 
 test('fuzzyScore: case-insensitive', () => {

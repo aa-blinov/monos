@@ -13,6 +13,7 @@
 
   export let open = false;
   export let mode = 'commands';
+  export let hasOpenNote = false;
 
   const dispatch = createEventDispatcher();
 
@@ -100,6 +101,8 @@
         detail: displayPath(note.path),
         path: note.path,
         name: note.name,
+        tags: Array.isArray(note.tags) ? note.tags : [],
+        metadata: note.metadata || { category: note.category || '', date: note.date || note.created || '' },
       }));
     } catch {
       if (seq === recentLoadSeq && recentItems.length === 0) recentItems = [];
@@ -151,6 +154,11 @@
       { id: 'newNote', shortcut: shortcutLabel('Ctrl+N'), when: can('notes.create') },
       { id: 'quickOpen', shortcut: shortcutLabel('Ctrl+O') },
       { id: 'continueWork' },
+      { id: 'findInNote', shortcut: shortcutLabel('Ctrl+F'), when: hasOpenNote },
+      { id: 'openBoard' },
+      { id: 'openInbox', when: can('notes.read') },
+      { id: 'openTasks', when: can('notes.read') },
+      { id: 'openShared', when: can('notes.read') },
       { id: 'openTags', when: can('tags.list') },
       { id: 'openProperties', when: can('notes.properties') },
       { id: 'openMap', when: can('map') },
@@ -364,19 +372,26 @@
   }
 
   const PRIMARY_COMMAND_IDS = new Set(['newNote', 'quickOpen', 'openSettings', 'toggleSidebar', 'toggleTheme', 'continueWork']);
-  $: commandItems = mode === 'notes'
+  $: hasActiveFilters = Object.keys(parsedQuery.filters || {}).length > 0;
+  $: notesByPath = new Map(notes.map((n) => [n.path, n]));
+  $: enrichedPinnedItems = pinnedItems.map((item) => {
+    const match = notesByPath.get(item.path);
+    if (!match) return item;
+    return { ...item, tags: item.tags?.length ? item.tags : (match.tags || []), metadata: item.metadata || match.metadata || null };
+  });
+  $: commandItems = mode === 'notes' || hasActiveFilters
     ? []
     : freeTerm
       ? filterItems(commands(), freeTerm, 24)
       : commands().filter((item) => PRIMARY_COMMAND_IDS.has(item.id)).slice(0, 6);
-  $: visiblePinnedItems = filterFeatured(pinnedItems, 4, parsedQuery, freeTerm);
+  $: visiblePinnedItems = filterFeatured(enrichedPinnedItems, 4, parsedQuery, freeTerm);
   $: visibleRecentItems = filterFeatured(
     recentItems.filter((item) => !pinnedItems.some((pinned) => pinned.path === item.path)),
     4,
     parsedQuery,
     freeTerm,
   );
-  $: visibleTemplateItems = filterItems(templateItems(), freeTerm).slice(0, mode === 'notes' ? 4 : 3);
+  $: visibleTemplateItems = hasActiveFilters ? [] : filterItems(templateItems(), freeTerm).slice(0, mode === 'notes' ? 4 : 3);
   $: noteItems = mode === 'notes'
     ? rankQuickSwitcher(query, notes.filter((item) => !isFeaturedPath(item.path)))
     : filterItems(

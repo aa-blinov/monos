@@ -25,7 +25,7 @@ export function presentNoteSummary(record, content, options = {}) {
     id: record.id,
     path: record.path,
     name: frontmatter.title || stem,
-    excerpt: readable ? cardExcerpt(displayContent) : '',
+    excerpt: readable ? cardExcerpt(displayContent, undefined, frontmatter.title || stem) : '',
     category: frontmatter.category,
     tags: frontmatter.tags,
     pinned: frontmatter.pinned,

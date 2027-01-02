@@ -50,8 +50,8 @@ test('меню «…» называет все редкие инструмент
   await fireEvent.click(screen.getByRole('button', { name: uiText.richEditor.more }));
   const menu = screen.getByRole('menu');
   const items = menu.querySelectorAll('[role="menuitem"]');
-  // На широком экране undo/redo уже стоят в панели слева, поэтому в меню — только 12 редких инструментов.
-  expect(items.length).toBe(12);
+  // На широком экране undo/redo уже стоят в панели слева, поэтому в меню — только 13 редких инструментов.
+  expect(items.length).toBe(13);
   expect(screen.queryByRole('menuitem', { name: new RegExp(uiText.richEditor.undo) })).toBeNull();
   await fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(uiText.richEditor.strikethrough) }));
   expect(calls.run).toEqual([['toggleStrike', undefined]]);

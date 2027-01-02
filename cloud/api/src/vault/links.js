@@ -128,27 +128,41 @@ export function extractAttachmentRefs(content) {
 }
 
 export function resolveWikiLink(rawNotes, rawName) {
-  const query = String(rawName ?? '').replace(/^notes\/?/, '').trim();
+  const { target, heading } = parseWikiTarget(rawName);
+  const query = String(target ?? '').replace(/^notes\/?/, '').trim();
   if (!query) return null;
   const qLower = query.toLowerCase();
   const qNoExt = qLower.replace(/\.md$/i, '');
   const notes = rawNotes.map(normalizeNote);
+  const withHeading = (hit) => ({
+    id: hit.id,
+    path: hit.displayPath,
+    name: hit.title,
+    stem: hit.stem,
+    ...(heading ? { heading } : {}),
+  });
 
   const exact = notes.find((n) => n.path.toLowerCase() === qLower || stripExtPath(n.path).toLowerCase() === qNoExt);
-  if (exact) return { id: exact.id, path: exact.displayPath, name: exact.title, stem: exact.stem };
+  if (exact) return withHeading(exact);
 
   const byStem = notes.find((n) => n.stem.toLowerCase() === qNoExt);
-  if (byStem) return { id: byStem.id, path: byStem.displayPath, name: byStem.title, stem: byStem.stem };
+  if (byStem) return withHeading(byStem);
 
   const byTitle = notes.find((n) => n.title.toLowerCase() === qLower);
-  if (byTitle) return { id: byTitle.id, path: byTitle.displayPath, name: byTitle.title, stem: byTitle.stem };
+  if (byTitle) return withHeading(byTitle);
 
   return null;
 }
 
-export function suggestNotes(rawNotes, query = '', limit = 15) {
+export function suggestNotes(rawNotes, query = '', limit = 15, exclude = '') {
   const needle = String(query ?? '').trim().toLowerCase();
-  const notes = rawNotes.map(normalizeNote);
+  const excludeNorm = String(exclude ?? '').replace(/^notes\/?/, '').trim().toLowerCase();
+  const notes = rawNotes.map(normalizeNote).filter((n) => {
+    if (!excludeNorm) return true;
+    return n.id.toLowerCase() !== excludeNorm
+      && n.path.toLowerCase() !== excludeNorm
+      && n.displayPath.replace(/^notes\/?/, '').toLowerCase() !== excludeNorm;
+  });
   const filtered = needle
     ? notes.filter((n) => n.title.toLowerCase().includes(needle) || n.path.toLowerCase().includes(needle))
     : notes;

@@ -98,9 +98,12 @@ export function cardExcerpt(markdown, maxLength = 240, title = '') {
     if (out.length > maxLength) break;
   }
   if (normalizedTitle) {
-    const prefix = `${normalizedTitle}:`;
-    if (out.toLowerCase().startsWith(prefix)) {
-      const rest = out.slice(prefix.length).trimStart();
+    const colonPrefix = `${normalizedTitle}:`;
+    if (out.toLowerCase().startsWith(colonPrefix)) {
+      const rest = out.slice(colonPrefix.length).trimStart();
+      if (rest) out = rest;
+    } else if (CLOSED.test(normalizedTitle) && out.toLowerCase().startsWith(`${normalizedTitle} `)) {
+      const rest = out.slice(normalizedTitle.length).trimStart();
       if (rest) out = rest;
     }
   }

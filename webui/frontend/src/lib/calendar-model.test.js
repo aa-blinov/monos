@@ -48,4 +48,9 @@ test('calendar-model builds Monday-first 6x7 grids and resolves Daily note paths
   assert.equal(map.get('2027-01-01').dueItems.length, 2);
   assert.equal(map.get('2027-01-01').hasOverdue, true);
   assert.equal(mapNotesAndTasksByDay().size, 0);
+
+  const allChecked = mapNotesAndTasksByDay([], [
+    { id: 't4', title: 'Checklist', due: '2027-01-02', dueStatus: 'overdue', todoCompleted: false, tasks: [{ checked: true }, { checked: true }] },
+  ]);
+  assert.equal(allChecked.get('2027-01-02').hasOverdue, false);
 });

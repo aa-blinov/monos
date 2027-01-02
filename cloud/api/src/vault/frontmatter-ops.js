@@ -8,7 +8,7 @@ import {
   extractCustomProperties as extractCustomPropsShared,
 } from '../../../../shared/properties.js';
 
-const RESERVED_KEYS = new Set(['title', 'tags', 'category', 'date', 'pinned', 'favorite', 'monos-locked']);
+const RESERVED_KEYS = new Set(['title', 'tags', 'category', 'date', 'pinned', 'favorite', 'monos-locked', 'repeat', 'repeat_day', 'todo', 'todo_completed']);
 
 function splitFrontmatter(content) {
   const text = String(content ?? '');
@@ -178,15 +178,66 @@ export function applyBulkTagInContent(content, tag, remove = false) {
   return upsertFrontmatter(content, { ...parsed, tags: [...parsed.tags, tag] });
 }
 
+function tokenizeQuery(input) {
+  const tokens = [];
+  let buf = '';
+  let quote = '';
+  for (const ch of String(input ?? '')) {
+    if (quote) {
+      if (ch === quote) quote = '';
+      else buf += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (buf) { tokens.push(buf); buf = ''; }
+      continue;
+    }
+    buf += ch;
+  }
+  if (buf) tokens.push(buf);
+  return tokens;
+}
+
+function comparePropValue(actual, op, expected) {
+  const raw = String(actual ?? '').trim();
+  const exp = String(expected ?? '').trim();
+  if (op === '=') return raw.toLowerCase().includes(exp.toLowerCase());
+  const aNum = Number(raw);
+  const eNum = Number(exp);
+  const numeric = raw !== '' && exp !== '' && Number.isFinite(aNum) && Number.isFinite(eNum);
+  const cmp = numeric ? aNum - eNum : raw.toLowerCase().localeCompare(exp.toLowerCase());
+  if (op === '>=') return cmp >= 0;
+  if (op === '<=') return cmp <= 0;
+  if (op === '>') return cmp > 0;
+  if (op === '<') return cmp < 0;
+  return false;
+}
+
 export function buildPropertyTable(unlockedNotes, { query = '', sort = 'modified', dir = 'desc', displayPathOf }) {
   const propFilters = [];
   const plainTerms = [];
-  for (const token of String(query ?? '').trim().split(/\s+/).filter(Boolean)) {
-    const propMatch = /^prop:([^=]+)=(.*)$/i.exec(token);
+  for (const token of tokenizeQuery(query)) {
+    const negated = token.startsWith('-') && token.slice(1).toLowerCase().startsWith('prop:');
+    const body = negated ? token.slice(1) : token;
+    const propMatch = /^prop:([^=<>]+?)(>=|<=|>|<|=)(.*)$/i.exec(body);
     if (propMatch) {
-      propFilters.push({ key: propMatch[1].toLowerCase(), value: propMatch[2].toLowerCase() });
-    } else if (token.toLowerCase().startsWith('prop:')) {
-      propFilters.push({ key: token.slice(5).toLowerCase(), value: null });
+      propFilters.push({
+        negated,
+        key: propMatch[1].trim().toLowerCase(),
+        op: propMatch[2],
+        value: propMatch[3],
+      });
+    } else if (body.toLowerCase().startsWith('prop:')) {
+      propFilters.push({
+        negated,
+        key: body.slice(5).trim().toLowerCase(),
+        op: 'exists',
+        value: null,
+      });
     } else {
       plainTerms.push(token.toLowerCase());
     }
@@ -204,12 +255,13 @@ export function buildPropertyTable(unlockedNotes, { query = '', sort = 'modified
       if (existing) existing.count += 1;
       else keyStats.set(p.key, { key: p.key, count: 1, type: p.type });
     }
+    const propValues = Object.fromEntries(props.map((p) => [p.key.toLowerCase(), p.value]));
     const propLower = Object.fromEntries(props.map((p) => [p.key.toLowerCase(), String(p.value).toLowerCase()]));
 
-    const matchesProps = propFilters.every(({ key, value }) => {
-      if (!(key in propLower)) return false;
-      if (value === null) return true;
-      return propLower[key].includes(value);
+    const matchesProps = propFilters.every(({ negated, key, op, value }) => {
+      const exists = Object.prototype.hasOwnProperty.call(propValues, key);
+      const hit = !exists ? false : (op === 'exists' ? true : comparePropValue(propValues[key], op, value));
+      return negated ? !hit : hit;
     });
     if (!matchesProps) continue;
 

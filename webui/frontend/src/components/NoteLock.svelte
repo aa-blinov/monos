@@ -4,6 +4,8 @@
   import { flushOpenNote } from '../lib/note-refresh.js';
   import { Button, FieldControl } from '@monos/ui';
   import { lockNoteRequest, relockNoteRequest, unprotectNoteRequest } from '../lib/editor-api.js';
+  import { lockE2eeSession } from '../lib/cloud/e2ee.js';
+  import { navigate } from '../lib/router.js';
 
   // Locking controls of the open note: seal it with a passphrase, close it again, or remove the lock.
   export let filePath = '';
@@ -69,6 +71,10 @@
   <p class={labelClass}>{$localizedText.lock.title}</p>
   {#if e2ee && !locked}
     <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.lock.openForSession}</p>
+    <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+      <Button variant="quiet" size="sm" class="h-7 px-2 text-xs font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => navigate('/settings')}>{$localizedText.lock.manageE2ee}</Button>
+      <Button variant="secondary" size="sm" disabled={busy} class="h-7 px-3 text-xs font-medium normal-case tracking-normal max-sm:min-h-11" on:click={() => { lockE2eeSession(); dispatch('changed'); }}>{$localizedText.lock.lockKeyNow}</Button>
+    </div>
   {:else if !locked}
     <form class="space-y-2.5" on:submit|preventDefault={lock}>
       <p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{$localizedText.lock.lockHint}</p>

@@ -66,10 +66,10 @@ test('presentNoteSummary reads block-style tag lists from frontmatter', () => {
 });
 
 test('presentNoteSummary computes the excerpt from the Markdown body with frontmatter excluded', () => {
-  // Hand-derived through cardExcerpt: the heading opens with ": ", list items
-  // follow with ", ", and the frontmatter block never reaches the excerpt.
+  // Hand-derived through cardExcerpt: a leading heading that repeats the note
+  // title is stripped; a distinct heading opens with ": " and list items follow with ", ".
   const summary = presentNoteSummary({ ...RECORD, path: 'packing.md' }, '# Packing\n- milk\n- bread\n');
-  assert.equal(summary.excerpt, 'Packing: milk, bread');
+  assert.equal(summary.excerpt, 'milk, bread');
   const withFrontmatter = presentNoteSummary(
     RECORD,
     '---\ntitle: "T"\n---\n\n# Packing\n- milk\n- bread\n',

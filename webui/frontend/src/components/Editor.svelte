@@ -40,7 +40,7 @@
   } from '../lib/cloud/e2ee.js';
   import PromptModal from './PromptModal.svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
-  import { editorState, editorAction, noteSaveSignal, activeTheme, outlineWidth, focusNoteBody, propertiesChanged, menuState, updateMenuState, quietMode, editorViewCommand } from '../stores.js';
+  import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, menuState, updateMenuState, quietMode, editorViewCommand } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
   import { announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
@@ -60,7 +60,10 @@
   import { relatedRows } from '../lib/related-notes.js';
   import { notifyDue } from '../lib/reminders.js';
   import { downloadFile, exportFileName, fetchExportBundle, fetchNoteHtml, markdownToPlainText } from '../lib/note-export.js';
-  import { openPrintView } from '../lib/print.js';
+  import { capturePrintAppearance, openPrintView, printHtmlDocument } from '../lib/print.js';
+  import { marked } from 'marked';
+  import { sanitizePreviewHtml } from '../lib/preview-html.js';
+  import { matchesCodeOrKey } from '../lib/keyboard-shortcuts.js';
   import {
     deleteFileRequest,
     linkMentionRequest,
@@ -74,6 +77,7 @@
     saveFileContentOnLeave,
     saveFileMetadata,
     setItemColorRequest,
+    setPropertyRequest,
     uploadAttachment,
   } from '../lib/editor-api.js';
   import { isFavoriteProperties, setFavoriteRequest } from '../lib/favorites.js';
@@ -93,7 +97,7 @@
   import { displayFolderName, localizedText, locale } from '../lib/strings.js';
   import { taskProgress as taskProgressOf, wordStats } from '../lib/note-stats.js';
 
-  import { ALargeSmall, Check, Columns2, Copy, Download, History, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Pencil, Share2, Trash2, FileText, Focus, Pin, Star } from 'lucide-svelte';
+  import { ALargeSmall, Check, Columns2, Copy, Download, History, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Paperclip, Pencil, Search, Share2, Trash2, FileText, Focus, Pin, Star } from 'lucide-svelte';
 
   let richEditor;
   let rawTextareaEl = null;
@@ -395,16 +399,16 @@
       return;
     }
     if (outlineColumnShown) {
-      outlineRevealed = false;
+      outlineHidden.set(true);
     } else {
       commentsOpen = false;
-      outlineRevealed = true;
+      outlineHidden.set(false);
     }
   }
   // The native menu asked for the view to change. The id keeps the same command from running twice.
   $: if (editorCommand && editorCommand.id !== lastEditorCommandId) {
     lastEditorCommandId = editorCommand.id;
-    if (editorCommand.kind === 'focus') setFocusMode(true);
+    if (editorCommand.kind === 'focus') setFocusMode(!focusMode);
     else if (editorCommand.kind === 'outline') toggleOutline();
     else if (editorCommand.kind === 'voice') pendingVoiceNoteId = editorCommand.noteId || '';
   }
@@ -480,7 +484,7 @@
   }
   $: footerMenuItems = normalizeMenuSeparators(buildFooterMenuItems({
     text: $localizedText.editor,
-    icons: { Pin, Star, Palette, Lock, Share2, History, Download, FileText, Columns2, Copy, Focus, Trash2 },
+    icons: { Pin, Star, Palette, Lock, Share2, History, Download, FileText, Columns2, Copy, Search, Focus, Trash2 },
     pinned: pinnedNow,
     favorite: favoriteNow,
     locked: Boolean(fileInfo?.locked),
@@ -511,6 +515,7 @@
       toggleFavorite,
       anchorPanel: (name) => { propertyTriggers[name] = document.querySelector('[data-testid="editor-more"]'); },
       togglePanel: togglePropertyPanel,
+      openFind: () => { void tick().then(() => richEditor?.openFind?.()); },
       toggleFocus: () => setFocusMode(!focusMode),
       flushEditor: flushEditorMarkdown,
       toggleRaw: () => chooseRawMode(!rawMode),
@@ -560,11 +565,8 @@
     { id: 'txt', label: $localizedText.editor.exportText, extension: 'txt' },
     { id: 'pdf', label: $localizedText.editor.exportPdf, extension: 'pdf' },
   ];
-  // Asked for on this note with the button: shown even with few headings, until the next note opens.
-  // In Cloud mode the outline stays hidden by default to keep the reading canvas calm.
-  let outlineRevealed = false;
-  $: if (currentFile?.path) outlineRevealed = false;
-  $: outlineColumnShown = outlineRevealed;
+  // Desktop outline visibility is persisted across notes via outlineHidden.
+  $: outlineColumnShown = !$outlineHidden;
   $: outlineCollapsed = !outlineColumnShown;
   // The native menu draws its checkmarks from this.
   $: updateMenuState({ hasNote: Boolean(currentFile?.path), editable: !lockedFilePath && !inConflict, focus: focusMode, outline: outlineColumnShown || outlineOpen, noteId: currentFile?.id || '', notePath: currentFile?.path || '', noteTitle: title || currentFile?.name || '' });
@@ -889,9 +891,20 @@
   $: dueRepeat = parseNoteExtras(editedContent).repeat || '';
   $: currentDailyDate = dailyDateFromPath(loadedFilePath || currentFile?.portablePath || currentFile?.path || '');
 
+  async function persistCollabProperty(key, value) {
+    if (!collabSession || !currentFile) return;
+    try {
+      await setPropertyRequest(loadedRef || currentFile, value ? { key, value, type: key === 'due' ? 'date' : 'text' } : { key, remove: true });
+    } catch {
+      showToast($localizedText.cloud.errors.network);
+    }
+  }
+
   function setRepeatRule(rule) {
     if (!currentFile?.path) return;
-    editedContent = setFrontmatterKey(editedContent, 'repeat', String(rule || ''));
+    const val = String(rule || '');
+    editedContent = setFrontmatterKey(editedContent, 'repeat', val);
+    if (collabSession) void persistCollabProperty('repeat', val);
   }
 
   async function jumpDailyNote(iso) {
@@ -912,7 +925,9 @@
 
   function applyDue(value) {
     if (!currentFile?.path) return;
-    editedContent = setFrontmatterKey(editedContent, 'due', value || '');
+    const val = value || '';
+    editedContent = setFrontmatterKey(editedContent, 'due', val);
+    if (collabSession) void persistCollabProperty('due', val);
   }
 
   // Срок принимаем по Enter или при уходе из поля. Непонятную дату не угадываем: текст
@@ -932,6 +947,14 @@
     dueText = '';
     dueInvalid = false;
     applyDue('');
+    if (currentFile?.path) {
+      editedContent = setFrontmatterKey(editedContent, 'repeat', '');
+      editedContent = setFrontmatterKey(editedContent, 'repeat_day', '');
+      if (collabSession) {
+        void persistCollabProperty('repeat', '');
+        void persistCollabProperty('repeat_day', '');
+      }
+    }
   }
 
   // The quick days and the system calendar live in DuePanel; picking there lands here as an ISO date.
@@ -1008,6 +1031,18 @@
   // Focus mode leaves only the text: the sidebar closes (and comes back as it was), the bottom bar and
   // the stats go, the header folds to the title row with a way out. Escape leaves it too.
 
+  function buildLocalE2eeHtml(titleText, mdContent) {
+    const appearance = $menuState.printAppearance || capturePrintAppearance();
+    const lang = appearance?.locale === 'ru' ? 'ru' : 'en';
+    const colors = appearance?.colors || {};
+    const bodyHtml = sanitizePreviewHtml(marked.parse(splitFrontmatter(String(mdContent || '')).body));
+    const safeTitle = String(titleText || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const fontCss = appearance?.font ? `font-family: "${String(appearance.font).replace(/[^a-zA-Z0-9 -]/g, '')}", system-ui, sans-serif;` : '';
+    const sizeCss = appearance?.fontSize ? `font-size: ${Number(appearance.fontSize)}px;` : '';
+    const lhCss = appearance?.lineHeight ? `line-height: ${Number(appearance.lineHeight)};` : 'line-height: 1.625;';
+    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${safeTitle}</title><style>:root{--radius:6px}body{background:#fff;color:${colors['--text-primary'] || '#2e2925'};max-width:48rem;margin:2.5rem auto;padding:0 1.5rem;${fontCss}${sizeCss}${lhCss}}h1,h2,h3{line-height:1.25;margin-top:1.5em}pre{background:${colors['--bg-secondary'] || '#f4efe3'};padding:1rem;border-radius:var(--radius);white-space:pre-wrap}img{max-width:100%;height:auto}@media print{body{max-width:none;margin:0;padding:0}}</style></head><body><article><h1>${safeTitle}</h1>${bodyHtml}</article></body></html>`;
+  }
+
   // Экспорт сначала отдаёт правки редактора и дожидается сохранения: HTML и PDF
   // собирает сервер из файла на диске, поэтому им нужна сохранённая версия.
   async function exportNote(format) {
@@ -1029,7 +1064,12 @@
         if (bundle) downloadFile(bundle.fileName, bundle.blob);
         else downloadFile(fileName, text, format === 'md' ? 'text/markdown' : 'text/plain');
       } else if (format === 'html') {
-        downloadFile(exportFileName(name, 'html'), await fetchNoteHtml(currentFile.path), 'text/html');
+        const html = fileInfo?.e2ee
+          ? buildLocalE2eeHtml(name, editedContent)
+          : await fetchNoteHtml(currentFile.path, $menuState.printAppearance || capturePrintAppearance());
+        downloadFile(exportFileName(name, 'html'), html, 'text/html');
+      } else if (fileInfo?.e2ee) {
+        printHtmlDocument(buildLocalE2eeHtml(name, editedContent));
       } else {
         const opened = openPrintView({ scope: 'note', id: currentFile?.id || loadedRef?.id || '', path: currentFile.path, autoPrint: true, appearance: $menuState.printAppearance || undefined });
         if (!opened) {
@@ -1106,10 +1146,29 @@
       try {
         const res = await resolveWikiLink(item.target);
         if (res?.found && res?.path) {
+          const heading = res.heading || (String(item.target).includes('#') ? String(item.target).split('#').slice(1).join('#').trim() : '');
+          if (heading && typeof sessionStorage !== 'undefined') {
+            try { sessionStorage.setItem('monos:pendingHeading', JSON.stringify({ id: res.id || '', path: res.path, heading })); } catch { /* ignore */ }
+          }
           dispatch('navigate', { ...(res.id ? { id: res.id } : {}), path: res.path, name: res.name || item.target, isDir: false });
         }
       } catch { /* ignore unresolved link */ }
     }
+  }
+
+  let consumedHeadingFor = '';
+  $: if (!isLoading && richEditor && currentFile?.path && consumedHeadingFor !== currentFile.path && typeof sessionStorage !== 'undefined') {
+    consumedHeadingFor = currentFile.path;
+    try {
+      const raw = sessionStorage.getItem('monos:pendingHeading');
+      if (raw) {
+        const pending = JSON.parse(raw);
+        if ((pending.id && pending.id === currentFile.id) || (pending.path && pending.path === currentFile.path)) {
+          sessionStorage.removeItem('monos:pendingHeading');
+          void tick().then(() => { richEditor?.scrollToHeadingText?.(pending.heading, 0); });
+        }
+      }
+    } catch { /* ignore */ }
   }
 
   // The title is the file's name. Editing it and leaving the field (or pressing Enter) renames the file,
@@ -1801,7 +1860,12 @@
       || lightboxState
       || (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')),
     );
-    if (!hasOpenModal && ((e.metaKey || e.ctrlKey) && ((e.altKey && String(e.key || '').toLowerCase() === 'f') || (!e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === 'h')))) {
+    if (!hasOpenModal && typeof window !== 'undefined' && !window.monosDesktop && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && matchesCodeOrKey(e, 'KeyP', 'p') && loadedFilePath && !inConflict && !lockedFilePath) {
+      e.preventDefault();
+      void exportNote('pdf');
+      return;
+    }
+    if (!hasOpenModal && ((e.metaKey || e.ctrlKey) && ((e.altKey && matchesCodeOrKey(e, 'KeyF', 'f')) || (!e.shiftKey && !e.altKey && matchesCodeOrKey(e, 'KeyH', 'h'))))) {
       if (!rawMode && !splitMode) {
         e.preventDefault();
         richEditor?.openFindReplace?.();
@@ -2171,7 +2235,7 @@
       },
       onSaved: (msg) => {
         if (msg?.version) diskVersion = msg.version;
-        content = editedContent;
+        content = replaceFrontmatterBody(content, splitFrontmatter(editedContent).body);
         lastSaved = Date.now();
         saveMessage = $localizedText.editor.saved;
         saveFailed = false;
@@ -2358,6 +2422,11 @@
     onExitFocus={() => setFocusMode(false)}
     onOpenSettings={() => dispatch('openSettings')}
     onOpenInbox={() => dispatch('openInbox')}
+    onOpenHelp={() => dispatch('openHelp')}
+    showMobileFocusEdit={Boolean(focusMode && canMobileEditToggle)}
+    {mobileReadMode}
+    onToggleMobileEdit={() => { if (mobileReadMode) void enterMobileEditMode(); else exitMobileEditMode(); }}
+    saveOffline={Boolean(saveMessage && saveMessage === $localizedText.cloud.offline.savedOffline)}
     {showCloudAccount}
     onBack={() => dispatch('goHome')}
     onTitleInput={() => { titleTouched = true; }}
@@ -2736,9 +2805,20 @@
         />
       {:else}
       {#if !mobileReadMode && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff && can('attachments')}
+        <IconButton
+          bare
+          type="button"
+          data-testid="mobile-attach-button"
+          label={$localizedText.editor.attachFile}
+          class="inline-flex h-11 min-w-11 flex-1 basis-0 flex-col items-center justify-center gap-0.5 rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
+          on:click={() => richEditor?.pickAttachmentFile?.()}
+        >
+          <Paperclip size="16" strokeWidth="1.7" aria-hidden="true" />
+          <span class="max-w-full truncate text-[length:var(--text-whisper)] leading-none">{$localizedText.editor.mobileAttach}</span>
+        </IconButton>
         <div class="inline-flex shrink-0 items-center">
           {#key loadedFilePath}
-            <VoiceRecorderButton on:recorded={(e) => handleVoiceRecorded(e.detail)} />
+            <VoiceRecorderButton showMobileLabel={true} on:recorded={(e) => handleVoiceRecorded(e.detail)} on:error={(e) => showToast(e.detail || $localizedText.editor.micError, 4000)} />
           {/key}
         </div>
       {/if}

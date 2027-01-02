@@ -79,12 +79,21 @@ export async function searchUnlockedE2eeNotes(rawQuery, adapter = null) {
     }
   }
 
+  const rawTokens = String(rawQuery || '').trim().split(/\s+/).filter(Boolean);
+  const tagFilters = [];
+  const wordTerms = [];
+  for (const tok of rawTokens) {
+    const low = tok.toLowerCase();
+    if (low.startsWith('tag:') && tok.length > 4) tagFilters.push(low.slice(4));
+    else if (low.startsWith('#') && tok.length > 1) tagFilters.push(low.slice(1));
+    else wordTerms.push(low);
+  }
   const hits = [];
   for (const entry of decryptedIndex.values()) {
-    const titleHit = entry.title.toLowerCase().includes(query);
-    const tagHit = entry.tags.some((t) => t.toLowerCase().includes(query));
-    const bodyHit = entry.body.toLowerCase().includes(query);
-    if (!titleHit && !tagHit && !bodyHit) continue;
+    const tagsLower = entry.tags.map((t) => t.toLowerCase());
+    if (tagFilters.length > 0 && !tagFilters.every((tf) => tagsLower.some((t) => t.includes(tf)))) continue;
+    const hay = `${entry.title}\n${entry.tags.join(' ')}\n${entry.body}`.toLowerCase();
+    if (wordTerms.length > 0 && !wordTerms.every((term) => hay.includes(term))) continue;
     hits.push({
       id: entry.id,
       path: entry.path,
@@ -93,9 +102,10 @@ export async function searchUnlockedE2eeNotes(rawQuery, adapter = null) {
       tags: entry.tags,
       modified: entry.modified,
       locked: true,
+      unlocked: true,
       e2ee: true,
       matchKind: 'e2ee',
-      excerpt: makeExcerpt(entry.body, query),
+      excerpt: makeExcerpt(entry.body, wordTerms[0] || query),
     });
   }
   return hits;

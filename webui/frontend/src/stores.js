@@ -77,7 +77,7 @@ export const boardGroupByColor = persisted('boardGroupByColor', false, {
   deserialize: (s) => s === 'true',
 });
 // Оглавление на десктопе свёрнуто в узкую полоску; на телефоне не используется.
-export const outlineHidden = persisted('outlineHidden', false, {
+export const outlineHidden = persisted('outlineHidden', true, {
   server: true,
   serialize: (v) => String(v),
   deserialize: (s) => s === 'true',

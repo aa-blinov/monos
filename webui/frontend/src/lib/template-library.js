@@ -31,15 +31,38 @@ function renderCustomTemplateContent(source, ctx) {
     .replaceAll('{{time}}', ctx.time);
 }
 
-export function customTemplateToRuntime(template) {
+export const APPROACH_ORDER = ['knowledge', 'work', 'planning', 'life', 'household', 'system'];
+export const FIRST_SHEETS = ['chapter-draft', 'lecture-notes', 'book-notes', 'research-note'];
+
+const approachRank = (key) => {
+  const index = APPROACH_ORDER.indexOf(key);
+  return index === -1 ? APPROACH_ORDER.length : index;
+};
+const sheetRank = (template) => {
+  const index = FIRST_SHEETS.indexOf(template.id);
+  return index === -1 ? FIRST_SHEETS.length : index;
+};
+
+export function sortTemplateGroups(groups) {
+  return [...groups]
+    .sort((a, b) => {
+      if (a.key === 'custom' && b.key !== 'custom') return -1;
+      if (b.key === 'custom' && a.key !== 'custom') return 1;
+      return approachRank(a.key) - approachRank(b.key);
+    })
+    .map((group) => ({ ...group, templates: [...group.templates].sort((a, b) => sheetRank(a) - sheetRank(b)) }));
+}
+
+export function customTemplateToRuntime(template, currentLocale = 'en') {
   const normalized = normalizeCustomTemplate(template);
+  const isRu = currentLocale === 'ru';
   return {
     ...normalized,
     source: 'custom',
     approach: 'custom',
-    approachTitle: 'Custom',
-    approachDescription: 'Templates you created.',
-    suggestedTitle: (ctx) => normalized.title || `Note ${ctx.localDate}`,
+    approachTitle: isRu ? 'Свои шаблоны' : 'Custom',
+    approachDescription: isRu ? 'Шаблоны, которые вы создали' : 'Templates you created',
+    suggestedTitle: (ctx) => normalized.title || (isRu ? `Заметка ${ctx.localDate}` : `Note ${ctx.localDate}`),
     content: (ctx) => renderCustomTemplateContent(normalized.content || `# ${ctx.title}\n`, ctx),
   };
 }
@@ -49,7 +72,7 @@ export function getTemplateCatalog(currentLocale = 'en', hiddenIds = new Set(), 
   const libraryTemplates = getLocalizedTemplates(currentLocale)
     .map((template) => ({ ...template, source: 'library' }))
     .filter((template) => !hiddenSet.has(template.id));
-  const customRuntimeTemplates = customTemplates.map(customTemplateToRuntime);
+  const customRuntimeTemplates = customTemplates.map((template) => customTemplateToRuntime(template, currentLocale));
   return [...customRuntimeTemplates, ...libraryTemplates];
 }
 

@@ -753,24 +753,49 @@ export const PdfEmbed = Node.create({
       const open = document.createElement('a');
       open.target = '_blank';
       open.rel = 'noopener noreferrer';
+      open.className = 'min-h-11 inline-flex items-center px-2';
       open.textContent = get(localizedText).richEditor.pdfOpen;
       head.append(title, open);
 
-      const frame = document.createElement('iframe');
-      frame.className = 'pdf-embed-frame';
+      const isTouchOrPhone = typeof window !== 'undefined'
+        && (Boolean(window.matchMedia?.('(max-width: 639px), (pointer: coarse)')?.matches)
+          || /Android/i.test(navigator?.userAgent || ''));
 
-      dom.append(head, frame);
+      let frame = null;
+      let thumb = null;
+      if (isTouchOrPhone) {
+        thumb = document.createElement('img');
+        thumb.alt = '';
+        thumb.loading = 'lazy';
+        thumb.className = 'w-full max-h-80 object-contain rounded-ui bg-[var(--bg-secondary)]';
+        thumb.style.display = 'none';
+        thumb.onload = () => { thumb.style.display = 'block'; };
+        thumb.onerror = () => { thumb.style.display = 'none'; };
+        dom.append(head, thumb);
+      } else {
+        frame = document.createElement('iframe');
+        frame.className = 'pdf-embed-frame';
+        dom.append(head, frame);
+      }
 
       let lastUrl = '';
       const paint = (attrs) => {
         const url = options.resolveSrc(attrs.src);
         title.textContent = attrs.name;
-        frame.title = attrs.name;
+        open.href = url;
         if (url !== lastUrl) {
           lastUrl = url;
-          frame.src = url;
+          if (frame) {
+            frame.title = attrs.name;
+            frame.src = url;
+          } else if (thumb) {
+            thumb.style.display = 'none';
+            const cleanPath = String(attrs.src || '').replace(/^notes\/?/, '');
+            if (cleanPath && !/^https?:/i.test(cleanPath)) {
+              thumb.src = `/api/cloud/attachments/thumb?path=${encodeURIComponent(cleanPath)}&w=1000`;
+            }
+          }
         }
-        open.href = url;
       };
       paint(node.attrs);
 

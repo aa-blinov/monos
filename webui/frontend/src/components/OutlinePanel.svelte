@@ -10,8 +10,8 @@
 
   /** The markdown source to extract the outline from. */
   export let content = '';
-  /** Maximum heading level to show (1-6). Default 3 (h1-h3). */
-  export let maxLevel = 3;
+  /** Maximum heading level to show (1-6). Default 4 (h1-h4). */
+  export let maxLevel = 4;
   /**
    * Below the lg breakpoint there is no room beside the note: the panel opens
    * as an overlay over it. From lg up it is a plain column and ignores this.

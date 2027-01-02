@@ -14,10 +14,11 @@
   import { createEditorContentSync, shouldApplyExternal } from '../lib/rich-editor-content.js';
   import { markdownToEditorContent } from '../lib/markdown-editor-content.js';
   import { applyUrlPrompt as applyUrlPromptTo, urlPromptCopy, createUrlPromptController } from '../lib/rich-editor-input.js';
-  import { matchesSlashQuery, wikiLinkContextAt, refreshSlashQuery, createLatestSuggestionFetcher, shouldRefreshWikiSuggestions, createSlashMenuController, createWikiSuggestionController } from '../lib/rich-editor-suggestions.js';
+  import { matchesSlashQuery, isValidSlashTriggerContext, wikiLinkContextAt, refreshSlashQuery, createLatestSuggestionFetcher, shouldRefreshWikiSuggestions, createSlashMenuController, createWikiSuggestionController } from '../lib/rich-editor-suggestions.js';
   import { findHeadingPos } from '../lib/outline.js';
   import { pop, scrollBehavior } from '../lib/motion.js';
-  import { insertImageFile as insertImageFileInto, insertNoteLink as insertNoteLinkAt, handlePaste as pasteIntoEditor, handleDrop as dropIntoEditor, dragKind } from '../lib/rich-editor-clipboard.js';
+  import { isPdfFile } from '../lib/attachments.js';
+  import { insertImageFile as insertImageFileInto, insertPdfFile, insertAttachedFile, insertNoteLink as insertNoteLinkAt, handlePaste as pasteIntoEditor, handleDrop as dropIntoEditor, dragKind } from '../lib/rich-editor-clipboard.js';
   import {
     findStateOf,
     applyFindQueryTo,
@@ -237,6 +238,7 @@
     { id: 'codeBlock', markdown: '```', run: () => editor.chain().focus().toggleCodeBlock().run() },
     { id: 'table', markdown: '', run: () => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
     { id: 'horizontalRule', markdown: '---', run: () => editor.chain().focus().setHorizontalRule().run() },
+    ...(attachmentsEnabled ? [{ id: 'attachment', markdown: '', run: () => pickAttachmentFile() }] : []),
   ];
 
   // Typing after the '/' filters the list, as a menu opened by typing is expected to: '/tab' leaves the table,
@@ -360,14 +362,45 @@
   }
   $: if (resolveImageSrc) repaintAttachments();
 
+  let fileInputEl = null;
+
+  export function pickAttachmentFile() {
+    if (!editable || !attachmentsEnabled || !fileInputEl) return;
+    fileInputEl.value = '';
+    fileInputEl.click();
+  }
+
+  async function handlePickedFiles(event) {
+    const files = Array.from(event?.currentTarget?.files || []);
+    if (!files.length || !editor) return;
+    for (const file of files) {
+      if (file.type?.startsWith('image/')) await insertImageFile(file);
+      else if (onDocumentFile) {
+        if (isPdfFile(file)) await insertPdfFile(editor, file, null, onDocumentFile);
+        else await insertAttachedFile(editor, file, null, onDocumentFile);
+      }
+    }
+    if (event?.currentTarget) event.currentTarget.value = '';
+  }
+
   function collectNoteImages(clicked) {
     if (!editorEl) return { images: [], index: 0 };
     const els = [...editorEl.querySelectorAll('img')];
-    const images = els.map((el) => ({
-      src: el.getAttribute('src') || '',
-      alt: el.getAttribute('alt') || '',
-      caption: el.closest('.editor-image-frame')?.querySelector('.editor-image-caption')?.textContent || '',
-    }));
+    const images = els.map((el) => {
+      const attPath = el.dataset?.attachmentPath || '';
+      const rawSrc = attPath ? attachmentRawUrl(attPath) : (el.getAttribute('src') || '');
+      const fallbackName = attPath ? attPath.split('/').pop() : '';
+      const altText = el.getAttribute('alt') || '';
+      const extMatch = /\.([a-z0-9]{2,5})$/i.exec(fallbackName || '');
+      const hasExt = /\.[a-z0-9]{2,5}$/i.test(altText);
+      return {
+        src: el.getAttribute('src') || '',
+        downloadSrc: rawSrc || el.getAttribute('src') || '',
+        downloadName: fallbackName || (altText && hasExt ? altText : `${altText || 'image'}${extMatch ? `.${extMatch[1]}` : ''}`),
+        alt: altText,
+        caption: el.closest('.editor-image-frame')?.querySelector('.editor-image-caption')?.textContent || '',
+      };
+    });
     const idx = Math.max(0, els.indexOf(clicked));
     return { images, index: idx };
   }
@@ -647,6 +680,12 @@
       if (!editor) return;
       // Opening a modal must not queue an editor focus: TipTap applies it on
       // the next tick and would pull the caret out of the URL field.
+      if (method === 'attachFile') {
+        slashMenu.close();
+        wikiSuggestionsCtl.emptyList();
+        pickAttachmentFile();
+        return;
+      }
       if (method === 'link' || method === 'image') {
         slashMenu.close();
         wikiSuggestionsCtl.emptyList();
@@ -755,6 +794,7 @@
         const iRect = anyImage.getBoundingClientRect();
         selectedImg = {
           pos: foundPos,
+          el: anyImage,
           src,
           alt: anyImage.getAttribute('alt') || '',
           width: foundWidth,
@@ -884,6 +924,23 @@
     });
   }
 
+  function canOpenSlashAtCaret() {
+    if (!editor || editor.isDestroyed) return false;
+    const { $from } = editor.state.selection;
+    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+    return isValidSlashTriggerContext(before);
+  }
+
+  function maybeOpenSlashFromInput() {
+    if (!editor || editor.isDestroyed || !editable || slashMenuOpen || wikiSuggestionsOpen) return;
+    if (editor.isActive?.('codeBlock')) return;
+    const { $from } = editor.state.selection;
+    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+    if (before.endsWith('/') && isValidSlashTriggerContext(before.slice(0, -1))) {
+      void openSlashMenu();
+    }
+  }
+
   // Which open menu claims a key (wiki suggestions before the slash menu) is decided by the tested
   // classifier (lib/rich-editor-keys.js); this component only performs the action it names.
   function handleEditorKeydown(event) {
@@ -895,6 +952,7 @@
       ctrlKey: event.ctrlKey,
       altKey: event.altKey,
       inCodeBlock: Boolean(editor?.isActive?.('codeBlock')),
+      canOpenSlash: canOpenSlashAtCaret(),
     });
     if (action === 'open-slash') {
       // The slash is inserted after this keydown, so the menu is placed on the next tick, under the caret.
@@ -1364,10 +1422,10 @@
     aria-multiline="true"
     tabindex="-1"
     data-testid="rich-editor-input"
-    on:scroll={(event) => { if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); if (wikiLinkHere) updateWikiLinkHere(); dispatch('scrolled', { top: event.currentTarget.scrollTop, room: event.currentTarget.scrollHeight - event.currentTarget.clientHeight }); }}
+    on:scroll={(event) => { if (selectedImg) selectedImg = null; if (slashMenuOpen) placeSlashMenu(); if (wikiSuggestionsOpen) placeWikiMenu(); if (bubbleVisible) updateBubbleBar(); if (wikiLinkHere) updateWikiLinkHere(); dispatch('scrolled', { top: event.currentTarget.scrollTop, room: event.currentTarget.scrollHeight - event.currentTarget.clientHeight }); }}
     on:keydown|capture={handleEditorKeydown}
     on:keyup|capture={(event) => { handleEditorKeyup(event); if (wikiSuggestionsOpen && shouldRefreshWikiSuggestions(wikiSuggestionsOpen, event.key)) refreshWikiSuggestionsAfterDomUpdate(); }}
-    on:input|capture={refreshWikiSuggestionsAfterDomUpdate}
+    on:input|capture={() => { maybeOpenSlashFromInput(); refreshWikiSuggestionsAfterDomUpdate(); }}
     on:paste|capture={handlePaste}
     on:dragover|capture={handleDragOver}
     on:dragleave={() => isImageDragging = false}
@@ -1377,12 +1435,12 @@
       {isImageDragging ? 'ring-1 ring-inset ring-[color-mix(in_srgb,var(--text-secondary)_35%,transparent)]' : ''}
       [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-full [&_.ProseMirror]:max-w-[var(--content-width,56rem)] [&_.ProseMirror]:mx-auto [&_.ProseMirror_p]:my-2
       [&_.ProseMirror]:[line-height:var(--line-height,1.625)] [&_.ProseMirror]:[font-size:var(--editor-font-size,16px)]
-      [&_.ProseMirror_h1]:text-xl [&_.ProseMirror_h1]:sm:text-2xl [&_.ProseMirror_h1]:font-bold [&_.ProseMirror_h1]:my-4
-      [&_.ProseMirror_h2]:text-xl [&_.ProseMirror_h2]:font-bold [&_.ProseMirror_h2]:my-3
-      [&_.ProseMirror_h3]:text-lg [&_.ProseMirror_h3]:font-bold [&_.ProseMirror_h3]:my-2
-      [&_.ProseMirror_h4]:text-base [&_.ProseMirror_h4]:font-bold [&_.ProseMirror_h4]:my-1.5
-      [&_.ProseMirror_h5]:text-sm [&_.ProseMirror_h5]:font-bold [&_.ProseMirror_h5]:my-1.5
-      [&_.ProseMirror_h6]:text-sm [&_.ProseMirror_h6]:font-bold [&_.ProseMirror_h6]:my-1.5 [&_.ProseMirror_h6]:text-[var(--text-secondary)]
+      [&_.ProseMirror_h1]:font-bold [&_.ProseMirror_h1]:my-4
+      [&_.ProseMirror_h2]:font-bold [&_.ProseMirror_h2]:my-3
+      [&_.ProseMirror_h3]:font-bold [&_.ProseMirror_h3]:my-2
+      [&_.ProseMirror_h4]:font-bold [&_.ProseMirror_h4]:my-1.5
+      [&_.ProseMirror_h5]:font-bold [&_.ProseMirror_h5]:my-1.5
+      [&_.ProseMirror_h6]:font-bold [&_.ProseMirror_h6]:my-1.5 [&_.ProseMirror_h6]:text-[var(--text-secondary)]
       [&_.ProseMirror_ul]:list-disc [&_.ProseMirror_ul]:ml-6 [&_.ProseMirror_ol]:list-decimal [&_.ProseMirror_ol]:ml-6
       [&_.ProseMirror_ul[data-type='taskList']]:list-none [&_.ProseMirror_ul[data-type='taskList']]:ml-0
       [&_label]:flex [&_label]:mt-0.5
@@ -1418,13 +1476,23 @@
         class="rounded-ui px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
         on:mousedown|preventDefault
         on:click={() => {
-          const { images, index } = collectNoteImages(selectedImg.src);
+          const { images, index } = collectNoteImages(selectedImg.el || selectedImg.src);
           selectedImg = null;
           if (images.length > 0) dispatch('openImage', { images, index });
         }}
       >{$locale === 'ru' ? 'Открыть' : 'View'}</button>
     </div>
   {/if}
+  <input
+    bind:this={fileInputEl}
+    type="file"
+    multiple
+    accept="image/*,application/pdf,*/*"
+    class="hidden"
+    tabindex="-1"
+    aria-hidden="true"
+    on:change={handlePickedFiles}
+  />
   {#if wikiSuggestionsOpen}
     <WikiSuggestionsMenu
       suggestions={wikiSuggestions}

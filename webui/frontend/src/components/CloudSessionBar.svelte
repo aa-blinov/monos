@@ -2,7 +2,7 @@
   import { pop } from '../lib/motion.js';
   import { createEventDispatcher, tick } from 'svelte';
   import { Avatar, Button, Modal, Notice, Portal, TextField } from '@monos/ui';
-  import { Bell, ChevronDown, LogOut, Settings, UserPlus } from 'lucide-svelte';
+  import { Bell, ChevronDown, HelpCircle, LogOut, Settings, UserPlus } from 'lucide-svelte';
   import { menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
   import { locale, localizedText } from '../lib/strings.js';
   import { cloudUnreadCount } from '../lib/cloud/notifications.js';
@@ -16,6 +16,7 @@
   export let verified = false;
   export let showSettings = true;
   export let showInbox = true;
+  export let showHelp = true;
   export let variant = 'avatar'; // 'avatar' | 'workspace'
   export let isDark = false;
 
@@ -36,7 +37,10 @@
   $: canInvite = verified && user?.role === 'owner';
   $: canShowSettings = verified && showSettings;
   $: canShowInbox = verified && showInbox;
-  $: triggerLabel = user?.email || $localizedText.cloud.accountMenu;
+  $: canShowHelp = verified && showHelp;
+  $: triggerLabel = variant === 'workspace'
+    ? `${user?.email || 'Monos'} (${$localizedText.sidebar.settings})`
+    : (user?.email || $localizedText.cloud.accountMenu);
 
   function updateMenuPosition() {
     if (!triggerEl || typeof window === 'undefined') return;
@@ -139,6 +143,11 @@
   function handleOpenInbox() {
     menuOpen = false;
     dispatch('openInbox');
+  }
+
+  function handleOpenHelp() {
+    menuOpen = false;
+    dispatch('openHelp');
   }
 
   async function sendInvite() {
@@ -255,7 +264,13 @@
             {/if}
           </Button>
         {/if}
-        {#if canShowInbox || canInvite || canShowSettings}
+        {#if canShowHelp}
+          <Button variant="quiet" size="md" type="button" role="menuitem" data-testid="cloud-menu-help" class={menuItemClass} disabled={busy} on:click={handleOpenHelp}>
+            <HelpCircle size="14" strokeWidth="1.7" aria-hidden="true" />
+            <span>{$localizedText.sidebar.help}</span>
+          </Button>
+        {/if}
+        {#if canShowInbox || canInvite || canShowSettings || canShowHelp}
           <div class={menuSeparatorClass} role="separator"></div>
         {/if}
         <Button variant="quiet" size="md" type="button" role="menuitem" class={menuItemClass} disabled={busy} on:click={signOut}>

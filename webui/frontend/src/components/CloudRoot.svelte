@@ -456,7 +456,7 @@
           {#if $cloudOfflineState.syncing}
             {$localizedText.cloud.offline.syncingNotice($cloudOfflineState.pendingCount)}
           {:else if $cloudOfflineState.offline}
-            {$localizedText.cloud.offline.offlineNotice}
+            {$localizedText.cloud.offline.offlineNotice}{#if $cloudOfflineState.pendingCount > 0} ({$localizedText.cloud.offline.pendingNotice($cloudOfflineState.pendingCount)}){/if}
           {:else if $cloudOfflineState.pendingCount > 0}
             {$localizedText.cloud.offline.pendingNotice($cloudOfflineState.pendingCount)}
           {:else if $cloudOfflineState.conflictCount > 0}
@@ -464,15 +464,15 @@
           {/if}
         </span>
         {#if !$cloudOfflineState.syncing && !$cloudOfflineState.offline && $cloudOfflineState.pendingCount > 0 && $cloudSession.user?.id}
-          <Button variant="secondary" size="sm" type="button" class="h-6 px-2 text-xs normal-case tracking-normal font-medium" on:click={() => void syncOfflineQueueFor($cloudSession.user.id)}>
+          <Button variant="secondary" size="sm" type="button" class="h-6 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal font-medium" on:click={() => void syncOfflineQueueFor($cloudSession.user.id)}>
             {$localizedText.cloud.offline.syncNow}
           </Button>
         {/if}
         {#if !$cloudOfflineState.syncing && !$cloudOfflineState.offline && $cloudOfflineState.pendingCount === 0 && $cloudOfflineState.conflictCount > 0}
-          <Button variant="secondary" size="sm" type="button" class="h-6 px-2 text-xs normal-case tracking-normal font-medium" on:click={() => { conflictsModalOpen = true; }}>
+          <Button variant="secondary" size="sm" type="button" class="h-6 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal font-medium" on:click={() => { conflictsModalOpen = true; }}>
             {$localizedText.cloud.offline.reviewConflicts}
           </Button>
-          <Button variant="quiet" size="sm" type="button" class="h-6 px-2 text-xs normal-case tracking-normal" on:click={() => { conflictBannerDismissed = true; }}>
+          <Button variant="quiet" size="sm" type="button" class="h-6 max-sm:min-h-11 px-2 text-xs normal-case tracking-normal" on:click={() => { conflictBannerDismissed = true; }}>
             {$localizedText.modal.close}
           </Button>
         {/if}

@@ -13,6 +13,7 @@
     loadTemplateSettings,
     saveCustomTemplate,
     showLibraryTemplate,
+    sortTemplateGroups,
   } from '../lib/template-library.js';
   import { locale, localizedText } from '../lib/strings.js';
   import { Button, FieldControl, IconButton, SearchField, Modal, Portal } from '@monos/ui';
@@ -37,23 +38,7 @@
   $: normalizedQuery = query.trim().toLowerCase();
   $: filteredLibraryTemplates = filterTemplates(libraryTemplates, normalizedQuery);
   $: filteredCustomTemplates = filterTemplates($customNoteTemplates, normalizedQuery);
-  // The library opens with what a person writes, not with what a system of planning demands: the first screen used to
-  // be daily note, weekly review, OKR, the Eisenhower matrix and GTD, and a writer looking for a chapter turned away.
-  const APPROACH_ORDER = ['knowledge', 'work', 'planning', 'life', 'household', 'system'];
-  const approachRank = (key) => {
-    const index = APPROACH_ORDER.indexOf(key);
-    return index === -1 ? APPROACH_ORDER.length : index;
-  };
-  // Inside the first group the plain sheets come first: a chapter and a lecture note are what a person who writes asks
-  // for, and a topic map or an atomic note is a technique they reach later.
-  const FIRST_SHEETS = ['chapter-draft', 'lecture-notes', 'book-notes', 'research-note'];
-  const sheetRank = (template) => {
-    const index = FIRST_SHEETS.indexOf(template.id);
-    return index === -1 ? FIRST_SHEETS.length : index;
-  };
-  $: libraryGroups = groupTemplates(filteredLibraryTemplates, (template) => template.approach || 'system')
-    .sort((a, b) => approachRank(a.key) - approachRank(b.key))
-    .map((group) => ({ ...group, templates: [...group.templates].sort((a, b) => sheetRank(a) - sheetRank(b)) }));
+  $: libraryGroups = sortTemplateGroups(groupTemplates(filteredLibraryTemplates, (template) => template.approach || 'system'));
 
   function editTemplate(template) {
     form = {
@@ -153,6 +138,44 @@
     </div>
 
     <div class="grid gap-4">
+      {#if filteredCustomTemplates.length > 0}
+        <section>
+          <div class="mb-4">
+            <h2 class="text-sm font-semibold normal-case tracking-normal text-[var(--text-primary)]">{$localizedText.templates.myTemplates}</h2>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+            {#each filteredCustomTemplates as template (template.id)}
+              <article class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4 [box-shadow:var(--monos-card-shadow)]">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <h3 class="break-words font-serif text-lg tracking-tight">{template.title}</h3>
+                    {#if template.description}
+                      <p class="mt-1 line-clamp-1 text-xs text-[var(--text-secondary)]">{template.description}</p>
+                    {/if}
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <IconButton bare type="button" class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={$localizedText.templates.edit} on:click={() => editTemplate(template)}>
+                      <Pencil size="16" strokeWidth="1.7" aria-hidden="true" />
+                    </IconButton>
+                    <IconButton bare type="button" class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)]" label={$localizedText.templates.delete} on:click={() => requestRemoveCustomTemplate(template)}>
+                      <Trash2 size="16" strokeWidth="1.7" aria-hidden="true" />
+                    </IconButton>
+                  </div>
+                </div>
+                <div class="mt-3 flex flex-wrap gap-1.5">
+                  {#each template.tags as tag}
+                    <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">#{tag}</span>
+                  {/each}
+                </div>
+                <div class="mt-4 flex justify-end">
+                  <Button variant="text" size="sm" class="font-semibold normal-case tracking-normal" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
+                </div>
+              </article>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
       <section>
         <div class="mb-4">
           <h2 class="text-sm font-semibold normal-case tracking-normal text-[var(--text-primary)]">{$localizedText.templates.libraryTitle}</h2>
@@ -205,48 +228,16 @@
         </div>
       </section>
 
-      <section>
-        <div class="mb-4">
-          <h2 class="text-sm font-semibold normal-case tracking-normal text-[var(--text-primary)]">{$localizedText.templates.myTemplates}</h2>
-        </div>
-
-        {#if filteredCustomTemplates.length === 0}
+      {#if filteredCustomTemplates.length === 0}
+        <section>
+          <div class="mb-4">
+            <h2 class="text-sm font-semibold normal-case tracking-normal text-[var(--text-primary)]">{$localizedText.templates.myTemplates}</h2>
+          </div>
           <div class="rounded-ui border border-dashed border-[var(--monos-hairline)] px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
             {$localizedText.templates.noCustomTemplates}
           </div>
-        {:else}
-          <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-            {#each filteredCustomTemplates as template (template.id)}
-              <article class="rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-4 [box-shadow:var(--monos-card-shadow)]">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="min-w-0">
-                    <h3 class="break-words font-serif text-lg tracking-tight">{template.title}</h3>
-                    {#if template.description}
-                      <p class="mt-1 line-clamp-1 text-xs text-[var(--text-secondary)]">{template.description}</p>
-                    {/if}
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1">
-                    <IconButton bare type="button" class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]" label={$localizedText.templates.edit} on:click={() => editTemplate(template)}>
-                      <Pencil size="16" strokeWidth="1.7" aria-hidden="true" />
-                    </IconButton>
-                    <IconButton bare type="button" class="h-9 w-9 max-sm:h-11 max-sm:w-11 rounded-ui text-[var(--red-text)] hover:bg-[color-mix(in_srgb,var(--red)_12%,transparent)]" label={$localizedText.templates.delete} on:click={() => requestRemoveCustomTemplate(template)}>
-                      <Trash2 size="16" strokeWidth="1.7" aria-hidden="true" />
-                    </IconButton>
-                  </div>
-                </div>
-                <div class="mt-3 flex flex-wrap gap-1.5">
-                  {#each template.tags as tag}
-                    <span class="rounded-ui border border-transparent bg-[color-mix(in_srgb,var(--ui-accent)_10%,transparent)] px-2 py-0.5 text-[length:var(--text-whisper)] font-medium text-[var(--ui-accent-text)]">#{tag}</span>
-                  {/each}
-                </div>
-                <div class="mt-4 flex justify-end">
-                  <Button variant="text" size="sm" class="font-semibold normal-case tracking-normal" on:click={() => templateRequest.set(template.id)}>{$localizedText.templates.createNote}</Button>
-                </div>
-              </article>
-            {/each}
-          </div>
-        {/if}
-      </section>
+        </section>
+      {/if}
     </div>
   </div>
   </div>

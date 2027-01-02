@@ -29,17 +29,20 @@ export function folderOfNote(note) {
  * @param {{ noFolder: string }} labels
  * @returns {FolderGroup[]}
  */
-export function groupNotesByFolder(notes, labels) {
+export function groupNotesByFolder(notes, labels, formatTop = (name) => name) {
   /** @type {Map<string, FolderGroup>} */
   const groups = new Map();
   for (const note of notes || []) {
     const folder = folderOfNote(note);
     if (!groups.has(folder)) {
+      const displayLabel = folder
+        ? folder.split('/').map((seg, idx) => (idx === 0 ? formatTop(seg) : seg)).join('/')
+        : labels.noFolder;
       groups.set(folder, {
         id: folder || 'no-folder',
         color: null,
         // A folder can be a path ("Работа/Клиенты"): the whole path names it, not only its last part.
-        label: folder || labels.noFolder,
+        label: displayLabel,
         notes: [],
         showHeading: true,
       });

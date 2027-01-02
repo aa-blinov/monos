@@ -6,6 +6,11 @@
 // лежат в одном месте и подпись ищется ими одинаково.
 
 const keywords = {
+  openBoard: 'все заметки доска главная home board all notes',
+  openInbox: 'входящие уведомления inbox notifications mentions',
+  openTasks: 'задачи сроки чеклист tasks due todo',
+  openShared: 'общие доступ совместные shared collaborators',
+  findInNote: 'найти поиск по заметке текст find in note replace',
   quickOpen: 'найти открыть поиск find open search quick switcher переход',
   continueWork: 'недавние recent продолжить вернуться',
   newNote: 'создать новую create note новая добавить',

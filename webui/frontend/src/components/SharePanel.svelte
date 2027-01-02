@@ -4,7 +4,12 @@
   import { Button, Spinner } from '@monos/ui';
   import { Globe, Link2, UserPlus, Users } from 'lucide-svelte';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { cloudSession, invite } from '../lib/cloud/session.js';
+  import { cloudErrorCode, cloudSession, invite } from '../lib/cloud/session.js';
+  const shareError = (err, fallback) => {
+    const code = cloudErrorCode(err);
+    if (code !== 'unknown' && $localizedText.cloud.errors?.[code]) return $localizedText.cloud.errors[code];
+    return err?.body?.detail || err?.message || fallback;
+  };
   import { locale, localizedText } from '../lib/strings.js';
   import ViewTabs from './ViewTabs.svelte';
   import ErrorBanner from './ErrorBanner.svelte';
@@ -70,7 +75,7 @@
       shareLang = share.lang === 'en' || share.lang === 'ru' ? share.lang : (isRu ? 'ru' : 'en');
       collaborators = Array.isArray(collabRes?.collaborators) ? collabRes.collaborators : [];
     } catch (err) {
-      if (seq === loadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
+      if (seq === loadSeq) error = shareError(err, labels.errLoad);
     } finally {
       if (seq === loadSeq) loading = false;
     }
@@ -96,7 +101,7 @@
       if (isOwner && (err?.status === 404 || err?.body?.code === 'user_not_found')) {
         inviteCandidateEmail = email;
       }
-      error = err?.body?.detail || err?.message || labels.errAdd;
+      error = shareError(err, labels.errAdd);
     } finally {
       busy = false;
     }
@@ -115,7 +120,7 @@
       );
       collaborators = collaborators.map((c) => (c.id === shareId ? { ...c, permission } : c));
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errUpdate;
+      error = shareError(err, labels.errUpdate);
     } finally {
       busy = false;
     }
@@ -134,7 +139,7 @@
       collaborators = collaborators.filter((c) => c.id !== shareId);
       dispatch('collaboratorsChanged', collaborators);
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errRemove;
+      error = shareError(err, labels.errRemove);
     } finally {
       busy = false;
     }
@@ -150,7 +155,7 @@
       status = labels.invited(inviteCandidateEmail);
       inviteCandidateEmail = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errInvite;
+      error = shareError(err, labels.errInvite);
     } finally {
       inviting = false;
     }
@@ -170,7 +175,7 @@
       });
       password = '';
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errCreate;
+      error = shareError(err, labels.errCreate);
     } finally {
       busy = false;
     }
@@ -184,7 +189,7 @@
       const runtime = getVaultRuntime();
       share = await runtime.adapter.cloudDel(`/api/cloud/notes/${encodeURIComponent(noteId)}/share`);
     } catch (err) {
-      error = err?.body?.detail || err?.message || labels.errRevoke;
+      error = shareError(err, labels.errRevoke);
     } finally {
       busy = false;
     }
@@ -257,6 +262,7 @@
       url={share?.url || ''}
       {fullUrl}
       hasPassword={Boolean(share?.hasPassword)}
+      expiresAt={share?.expiresAt || null}
       {copied}
       {busy}
       mode="note"

@@ -112,7 +112,7 @@ beforeEach(() => {
   locale.set('en');
   noteMode.set('rich');
   quietMode.set(false);
-  outlineHidden.set(false);
+  outlineHidden.set(true);
   editorAction.set(null);
   trashedNotice.set(null);
   globalThis.alert = vi.fn();

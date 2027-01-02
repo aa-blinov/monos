@@ -11,6 +11,7 @@
     getTemplateCatalogById,
     groupTemplates,
     hiddenLibraryTemplateIds,
+    sortTemplateGroups,
   } from '../lib/template-library.js';
   import { createNoteRequest } from '../lib/sidebar-api.js';
   import { extractTemplateMetadata, normalizeEmptyListItems } from '../lib/template-preview.js';
@@ -36,7 +37,7 @@
   $: localizedTemplates = getTemplateCatalog($locale, $hiddenLibraryTemplateIds, $customNoteTemplates);
   $: selectedTemplate = getTemplateCatalogById(selectedTemplateId, $locale, $hiddenLibraryTemplateIds, $customNoteTemplates);
   $: filteredTemplates = filterTemplates(localizedTemplates, templateQuery);
-  $: templateGroups = groupTemplates(filteredTemplates, (template) => template.approach);
+  $: templateGroups = sortTemplateGroups(groupTemplates(filteredTemplates, (template) => template.approach));
   $: templateDirectoryList = Array.from(new Set([
     templateCategory,
     selectedTemplate?.category || '',
@@ -136,8 +137,8 @@
 </script>
 
 <Portal><Modal open={true} closeLabel={$localizedText.modal.close} title={$localizedText.sidebar.templateLibrary} description={$localizedText.sidebar.templateLibrarySubtitle} widthClass="w-[min(94vw,68rem)] max-h-[88vh] lg:h-[88vh] lg:!overflow-hidden flex flex-col [&>.mt-4]:flex [&>.mt-4]:min-h-0 [&>.mt-4]:flex-1 [&>.mt-4]:flex-col" closeOnEscape={true} on:close={() => dispatch('close')}>
-  <div class="grid min-h-0 flex-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.05fr)_minmax(20rem,0.95fr)]">
-    <div class="min-h-0 flex flex-col overflow-hidden">
+  <div class="grid min-h-0 flex-1 gap-4 lg:overflow-hidden lg:grid-cols-[minmax(0,1.05fr)_minmax(20rem,0.95fr)]">
+    <div class="min-h-0 flex flex-col lg:overflow-hidden">
       <div class="mb-3">
         <label for="template-search" class="block text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] mb-1.5 tracking-[0.12em]">{$localizedText.sidebar.templateSearch}</label>
         <SearchField id="template-search" bind:value={templateQuery} placeholder={$localizedText.sidebar.templateSearchPlaceholder} label={$localizedText.sidebar.templateSearchPlaceholder} clearLabel={$localizedText.header.closeSearch} class="monos-search-field" />
@@ -187,7 +188,7 @@
       </div>
     </div>
 
-    <div class="min-h-0 flex flex-col overflow-hidden border-t border-[var(--border-subtle)] pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+    <div class="min-h-0 flex flex-col lg:overflow-hidden border-t border-[var(--border-subtle)] pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
           <label for="template-title" class="block text-[length:var(--text-whisper)] uppercase font-bold text-[var(--text-tertiary)] mb-1.5 tracking-[0.12em]">{$localizedText.sidebar.modals.title}</label>

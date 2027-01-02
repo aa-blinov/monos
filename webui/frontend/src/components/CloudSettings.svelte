@@ -203,7 +203,7 @@
       'monos-cloud': {
         url: mcpUrlResolved,
         headers: {
-          Authorization: `Bearer ${mcpIssuedToken || mcpNewTokenSecret || '<YOUR_MCP_TOKEN>'}`,
+          Authorization: `Bearer ${mcpNewTokenSecret || mcpIssuedToken || '<YOUR_MCP_TOKEN>'}`,
         },
       },
     },
@@ -296,6 +296,7 @@
   let pushError = '';
 
   let e2eePassphrase = '';
+  let e2eePassphraseRepeat = '';
   let e2eeBusy = false;
   let e2eeBusyAction = '';
   let e2eeStatus = '';
@@ -901,6 +902,10 @@
 
   async function handleUnlockE2ee() {
     if (!e2eePassphrase || e2eeBusy) return;
+    if (!e2eeKeyring && e2eePassphraseRepeat !== e2eePassphrase) {
+      e2eeError = $localizedText.lock.passphraseMismatch;
+      return;
+    }
     e2eeBusy = true;
     e2eeBusyAction = 'unlock';
     e2eeError = '';
@@ -912,7 +917,7 @@
           if (err?.code === 'wrong_passphrase') throw new Error($locale === 'ru' ? 'Неверный мастер-пароль E2EE' : 'Incorrect E2EE passphrase');
           throw new Error($locale === 'ru' ? 'Не удалось загрузить ключ, попробуйте ещё раз' : 'Could not load the key, try again');
         });
-      const firstUse = !(await requireE2eeKeyring()) && !(await collectAllNotesForE2ee(runtime)).some((note) => note.locked);
+      const firstUse = !(await requireE2eeKeyring()) && !(await collectAllNotesForE2ee(runtime)).some((note) => note.e2ee);
       if (firstUse) {
         const started = await startE2eeKeyring(e2eePassphrase);
         await runtime.adapter.cloudPut('/api/cloud/e2ee/keyring', started.keyring);
@@ -922,6 +927,7 @@
       }
       await unlockE2eeSession(activeSecret, { autoEncrypt: false });
       e2eePassphrase = '';
+      e2eePassphraseRepeat = '';
       if (firstUse) e2eeStatus = $locale === 'ru' ? 'Сохраните ключ восстановления в надёжном месте' : 'Save this recovery key in a safe place';
       else e2eeStatus = $locale === 'ru' ? 'Ключ разблокирован в памяти браузера' : 'Master key unlocked in memory';
     } catch (err) {
@@ -2093,6 +2099,11 @@
             count={mcpTokens.length}
           >
               <div class="space-y-3 pb-2 pt-3" data-testid="cloud-mcp-named-tokens">
+                {#if !mcp.enabled}
+                  <p class="rounded-ui border border-[color-mix(in_srgb,var(--yellow)_40%,transparent)] bg-[color-mix(in_srgb,var(--yellow)_12%,transparent)] px-3 py-2 text-xs text-[var(--yellow-text)]" role="status" data-testid="cloud-mcp-disabled-warning">
+                    {$locale === 'ru' ? 'Подключения по MCP сейчас выключены: включите переключатель выше, иначе созданные токены вернут 401' : 'MCP connections are currently turned off: enable the toggle above or new tokens will return 401'}
+                  </p>
+                {/if}
                 <form class="flex flex-wrap items-end justify-end gap-2" on:submit|preventDefault={handleCreateNamedToken}>
                   <div class="min-w-44 flex-1">
                     <TextField
@@ -2835,8 +2846,22 @@
                           autocomplete="off"
                         />
                       </div>
-                      <Button variant="primary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" type="submit" disabled={e2eeBusy || !e2eePassphrase} loading={e2eeBusyAction === 'unlock'}>
-                        {$locale === 'ru' ? 'Разблокировать ключ' : 'Unlock master key'}
+                      {#if !e2eeKeyring}
+                        <div class="min-w-56 flex-1">
+                          <PasswordField
+                            id="cloud-e2ee-passphrase-repeat"
+                            variant="boxed"
+                            size="sm"
+                            label={$localizedText.lock.repeatPassphrase}
+                            showLabel={$localizedText.cloud.showPassword}
+                            bind:value={e2eePassphraseRepeat}
+                            disabled={e2eeBusy}
+                            autocomplete="new-password"
+                          />
+                        </div>
+                      {/if}
+                      <Button variant="primary" size="sm" class="shrink-0 normal-case tracking-normal font-medium" type="submit" disabled={e2eeBusy || !e2eePassphrase || (!e2eeKeyring && !e2eePassphraseRepeat)} loading={e2eeBusyAction === 'unlock'}>
+                        {e2eeKeyring ? ($locale === 'ru' ? 'Разблокировать ключ' : 'Unlock master key') : ($locale === 'ru' ? 'Включить шифрование' : 'Enable encryption')}
                       </Button>
                     </form>
                     <div class="flex justify-end">

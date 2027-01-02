@@ -21,7 +21,8 @@ test('a changed encryption passphrase opens the old notes, the previous one open
   await openE2ee();
   const sec = page.getByTestId('cloud-e2ee-section');
   await page.locator('#cloud-e2ee-passphrase').fill('first phrase one');
-  await sec.getByRole('button', { name: 'Unlock master key' }).click();
+  await page.locator('#cloud-e2ee-passphrase-repeat').fill('first phrase one');
+  await sec.getByRole('button', { name: 'Enable encryption' }).click();
   await expect(sec).toContainText('Lock key');
   await sec.getByRole('button', { name: 'Encrypt all notes' }).click();
   await page.getByRole('dialog').getByRole('button').last().click();

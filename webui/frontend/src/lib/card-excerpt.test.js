@@ -34,6 +34,9 @@ test('cardExcerpt: убирает первый заголовок, если он
   assert.equal(cardExcerpt('# Другой заголовок\n\nТекст.', 240, 'Запуск Monos Cloud'), 'Другой заголовок: Текст.');
   assert.equal(cardExcerpt('# Запуск Monos Cloud\n\nТекст.'), 'Запуск Monos Cloud: Текст.');
   assert.equal(cardExcerpt('Запуск Monos Cloud: Короткий план запуска.', 240, 'Запуск Monos Cloud'), 'Короткий план запуска.');
+  assert.equal(cardExcerpt('Как выбрать тему? Берите светлую.', 240, 'Как выбрать тему?'), 'Берите светлую.');
+  assert.equal(cardExcerpt('Важно! Проверить перед релизом.', 240, 'Важно!'), 'Проверить перед релизом.');
+  assert.equal(cardExcerpt('Итоги дня. Всё успели.', 240, 'Итоги дня.'), 'Всё успели.');
 });
 
 test('cardExcerpt: не режет слово пополам при обрезке', () => {
