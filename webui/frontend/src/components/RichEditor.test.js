@@ -5,6 +5,7 @@ import { markdownToEditorContent } from '../lib/markdown-editor-content.js';
 import { markdownTextFromClipboard } from '../lib/rich-editor-clipboard.js';
 import { createRichEditorExtensions } from '../lib/richEditorExtensions.js';
 import { contentWidthOptions } from '../lib/fonts.js';
+import { serve } from '../test/serve.js';
 import { locale, uiText } from '../lib/strings.js';
 import { contentWidth, lineHeight, editorFontSize } from '../stores.js';
 import RichEditor from './RichEditor.svelte';
@@ -285,8 +286,11 @@ test('RichEditor: attachment activation and paste/drop stay disabled without att
   expect(effects.document).toEqual([]);
 });
 
-test('в режиме чтения нажатие на wiki-link не раскрывает скобки [[...]]', async () => {
+test('в режиме чтения нажатие на wiki-link открывает заметку и не раскрывает скобки [[...]]', async () => {
+  serve({ 'GET /api/cloud/notes/resolve-link': { found: true, id: 'n', path: 'Target Note.md', name: 'Target Note' } });
+  const opened = vi.fn();
   render(RichEditor, {
+    events: { openNote: (event) => opened(event.detail) },
     props: {
       content: 'See [[Target Note]] here',
       editable: false,
@@ -297,6 +301,9 @@ test('в режиме чтения нажатие на wiki-link не раскр
   expect(document.querySelectorAll('.wiki-link-bracket').length).toBeGreaterThanOrEqual(2);
   const linkEl = document.querySelector('.wiki-link[data-wiki-target="Target Note"]');
   await fireEvent.mouseDown(linkEl);
+  await fireEvent.mouseUp(linkEl);
   await fireEvent.click(linkEl);
+  await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+  expect(opened.mock.calls[0][0].name).toBe('Target Note');
   expect(document.querySelectorAll('.wiki-link-bracket').length).toBeGreaterThanOrEqual(2);
 });

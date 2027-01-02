@@ -11,6 +11,12 @@ All notable changes to monos. Versions are ordered newest first. From 2027 a ver
   works on the code next.
 -->
 
+## Unreleased
+
+### Fixed
+
+- A link to another note opens it again: a tap on a phone, Ctrl/⌘+click while editing. Since the first of January the press was lost.
+
 ## 2027.1.2 — 2027-01-02
 
 ### Added

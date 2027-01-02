@@ -156,3 +156,33 @@ test('reduced motion: everything still opens, and nothing moves', async ({ brows
   await expect(page.getByTestId('editor-shell')).toBeVisible();
   await page.context().close();
 });
+
+// Not motion, but it needs the same two screens: jsdom has no layout, so only a real browser says whether a press on a
+// link in the text reaches the note it names.
+test('a link in the text opens the other note: a tap on a phone, Ctrl+click while editing', async ({ browser }) => {
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  for (const [name, options, press] of [
+    ['From phone', phone, (link) => link.tap()],
+    ['From desktop', {}, (link) => link.click({ modifiers: ['Control'] })],
+  ]) {
+    const page = await open(browser, options);
+    const created = await page.request.post('/api/cloud/notes', {
+      headers: { origin: ORIGIN },
+      data: { path: `${name}.md`, content: 'See [[Gamma]] and [[Work/Beta|the other]] and https://example.com/page\n' },
+    });
+    const { note } = await created.json();
+    for (const [target, title] of [['Gamma', 'Gamma'], ['Work/Beta', 'Beta']]) {
+      await page.goto(`/notes/${note.id}`);
+      const link = page.locator(`.ProseMirror .wiki-link[data-wiki-target="${target}"]:not(.wiki-link-bracket)`);
+      await expect(link).toBeVisible({ timeout: 20_000 });
+      await press(link);
+      await expect(page, `${name}: ${target}`).not.toHaveURL(new RegExp(note.id));
+      await expect(page.locator('[placeholder="Note Title"]')).toHaveValue(title);
+    }
+    await page.goto(`/notes/${note.id}`);
+    // Opened with noopener, so the new tab says nothing about itself: that it came is the answer.
+    await Promise.all([page.waitForEvent('popup'), press(page.locator('.ProseMirror .external-link').first())]);
+    expect(page.failures).toEqual([]);
+    await page.context().close();
+  }
+});

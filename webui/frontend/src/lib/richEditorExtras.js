@@ -993,6 +993,10 @@ export const WikiLinks = Extension.create({
       return true;
     };
 
+    // Reading, a link opens on a plain click; while editing that only places the caret.
+    const linkPressed = (view, event) => (!view.editable || event.metaKey || event.ctrlKey)
+      && event.target?.closest?.('.wiki-link[data-wiki-target]')?.dataset.wikiTarget;
+
     return [new Plugin({
       key: wikiLinksKey,
       state: {
@@ -1031,23 +1035,20 @@ export const WikiLinks = Extension.create({
           }
           return DecorationSet.create(state.doc, decorations);
         },
+        // The press is stopped so the caret never lands in the link and shows its brackets. ProseMirror takes a
+        // stopped press for handled and never calls handleClick, so the link opens on the browser's own click.
         handleDOMEvents: {
           mousedown(view, event) {
-            if ((!view.editable || event.metaKey || event.ctrlKey) && event.target?.closest?.('.wiki-link[data-wiki-target]')) {
-              event.preventDefault();
-            }
+            if (linkPressed(view, event)) event.preventDefault();
             return false;
           },
-        },
-        handleClick(view, pos, event) {
-          if (view.editable && !(event.metaKey || event.ctrlKey)) return false;
-          const links = wikiLinksKey.getState(view.state).links;
-          const hit = wikiLinkAt(links, pos) || (pos > 0 ? wikiLinkAt(links, pos - 1) : null);
-          const target = hit?.target || event.target?.closest?.('.wiki-link[data-wiki-target]')?.dataset?.wikiTarget;
-          if (!target || typeof options.onActivate !== 'function') return false;
-          event.preventDefault();
-          options.onActivate({ target, status: statusOf(target) });
-          return true;
+          click(view, event) {
+            const target = linkPressed(view, event);
+            if (!target || typeof options.onActivate !== 'function') return false;
+            event.preventDefault();
+            options.onActivate({ target, status: statusOf(target) });
+            return true;
+          },
         },
         handleKeyDown(view, event) {
           if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !view.state.selection.empty) return false;

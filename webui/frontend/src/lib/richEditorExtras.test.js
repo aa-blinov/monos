@@ -151,7 +151,8 @@ test('в режиме чтения (editable=false) одиночный клик 
     linkSchema.node('paragraph', null, [linkSchema.text('Open [[Target]] now')]),
   ]);
   const wikiState = EditorState.create({ doc: wikiDoc, plugins: [wikiPlugin] });
-  const wikiPos = wikiLinksKey.getState(wikiState).links[0].from + 2;
+  const { mousedown, click } = wikiPlugin.props.handleDOMEvents;
+  const onLink = { target: { closest: () => ({ dataset: { wikiTarget: 'Target' } }) } };
 
   let prevented = 0;
   const makeEvent = (overrides = {}) => ({
@@ -162,9 +163,12 @@ test('в режиме чтения (editable=false) одиночный клик 
     ...overrides,
   });
 
-  assert.equal(wikiPlugin.props.handleClick({ state: wikiState, editable: true }, wikiPos, makeEvent()), false);
+  // While editing a plain press belongs to the caret: neither half of it is stopped.
+  mousedown({ state: wikiState, editable: true }, makeEvent(onLink));
+  assert.equal(click({ state: wikiState, editable: true }, makeEvent(onLink)), false);
   assert.equal(activated.length, 0);
-  assert.equal(wikiPlugin.props.handleClick({ state: wikiState, editable: false }, wikiPos, makeEvent()), true);
+  assert.equal(prevented, 0);
+  assert.equal(click({ state: wikiState, editable: false }, makeEvent(onLink)), true);
   assert.equal(activated.length, 1);
   assert.equal(activated[0].target, 'Target');
   assert.equal(prevented, 1);
