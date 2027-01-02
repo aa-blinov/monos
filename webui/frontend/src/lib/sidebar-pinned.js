@@ -105,7 +105,7 @@ async function writeChange(path, pinned, name, id = null) {
   if (!resolvedId) {
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode === 'cloud') resolvedId = runtime.adapter.resolveNoteId?.(path) || null;
+      resolvedId = runtime.adapter.resolveNoteId?.(path) || null;
     } catch { /* ignore */ }
   }
   const key = keyOf(path);

@@ -1,7 +1,6 @@
 <script>
   import UrlPromptModal from './UrlPromptModal.svelte';
   import { onMount, tick } from 'svelte';
-  import { Button } from '@monos/ui';
   import { createEventDispatcher } from 'svelte';
   import { Editor } from '@tiptap/core';
   import { Fragment, Slice } from '@tiptap/pm/model';
@@ -61,8 +60,7 @@
   // Allows checking task items in read-only mode (e.g. mobile reading mode) without opening the keyboard.
   export let allowReadOnlyTaskToggle = false;
   // Capability gates from the editor. Wiki resolve/suggest/open/create need
-  // links.resolve; uploads need attachments; opening a local file is a Local
-  // surface. Defaults keep every existing Local usage unchanged.
+  // links.resolve; uploads need attachments.
   export let linksResolve = true;
   export let attachmentsEnabled = true;
   // Optional real-time Yjs collaboration descriptor ({ doc, provider, user, roomKey }).
@@ -224,8 +222,6 @@
   });
 
   const WIKI_SUGGESTION_LIMIT = 8;
-
-
 
   const slashCommands = [
     // `markdown`: what typed at the start of a line makes the same block, shown beside the item so the menu
@@ -481,7 +477,6 @@
       onOpenLocalPath: (path) => { void openLocalFile(path); },
       onReadOnlyTaskChecked: (node, checked) => handleReadOnlyTaskChecked(node, checked),
       // No shell without Electron: the same words there are a link, never a button that does nothing.
-      hasShell: Boolean(window.monosMenu?.openPath),
       collab,
       onUpdate: editorCallbacks.onUpdate,
       onSelectionUpdate: (...args) => { editorCallbacks.onSelectionUpdate?.(...args); updateBubbleBar(); },
@@ -731,7 +726,6 @@
       onDocumentFile: attachmentsEnabled ? onDocumentFile : null,
       setDragging: (value) => { isImageDragging = value; },
       // Only the shell knows where a dropped file lies; a browser has no such answer.
-      pathForFile: (file) => window.monosMenu?.pathForFile?.(file) || '',
     });
   }
 
@@ -1294,7 +1288,6 @@
       copyCode={copyCodeBlock}
     />
   {/if}
-
 
   <!-- Editor -->
   <div

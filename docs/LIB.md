@@ -12,17 +12,17 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `api/client.test.js` | Tests for error envelope, query string handling, network failures |
 | `editor-api.js` | Wraps `loadFileContent`, `saveFileContent`, `uploadAttachment` and the local MCP settings/token requests over the HTTP client |
 | `sidebar-api.js` | Tree, recents, tags, directories, create/rename/move/delete operations |
-| `shell-settings.js` | Load/save the shell-level settings JSON (theme, git config, sync interval) |
+| `shell-settings.js` | Load/save the shell-level settings JSON (theme, mode, language) |
 | `shell-settings.test.js` | Round-trip + corrupt-input behavior |
 
 ## Vault runtime
 
 | Module | Purpose |
 |--------|---------|
-| `vault/contract.js` | The shared vault contract: the exact capability vocabulary, NoteRef identity rules (Local path vs Cloud UUID, `path` display-only), the display/portable path split, and the vault error codes (`vault_runtime_missing`, `capability_required`, `note_ref_required`) |
-| `vault/contract.test.js` | Vocabulary freeze, error codes, UUID and path helpers, ref identity, and Local/Cloud ref independence over the same portable path |
-| `vault/runtime.js` | The explicit vault runtime: `configureVaultRuntime` / `getVaultRuntime` (throws `vault_runtime_missing` when unconfigured, no silent Local default), `hasCapability` / `requireCapability`, `createLocalRuntime` / `createCloudRuntime` |
-| `vault/runtime.test.js` | Unconfigured refusal, Local capability enumeration with bridge gating, Cloud capability filtering, fail-closed before transport, entry-point and test-setup wiring |
+| `vault/contract.js` | The shared vault contract: the exact capability vocabulary, NoteRef identity rules (the UUID, `path` display-only), the display/portable path split, and the vault error codes (`vault_runtime_missing`, `capability_required`, `note_ref_required`) |
+| `vault/contract.test.js` | Vocabulary freeze, error codes, UUID and path helpers, ref identity |
+| `vault/runtime.js` | The explicit vault runtime: `configureVaultRuntime` / `getVaultRuntime` (throws `vault_runtime_missing` when unconfigured), `hasCapability` / `requireCapability`, `createCloudRuntime` |
+| `vault/runtime.test.js` | Unconfigured refusal, capability filtering, fail-closed before transport, entry-point and test-setup wiring |
 | `vault/cloud-adapter.js` | The Cloud `VaultAdapter` over `/api/cloud`: UUID-only request URLs, `credentials: 'same-origin'`, 401 invokes `onUnauthorized` once and rethrows, never falls back to Local |
 | `vault/cloud-adapter.test.js` | UUID-only URLs, snapshot mapping from the Task 2 DTO, `note_ref_required` refusals, 401/network isolation, capability gating before transport |
 | `vault/conflict.js` | The Cloud stale-write boundary as pure helpers: `copyPathCandidates(portablePath, limit = 100)`, `isNoteChangedError`, `isNoteExistsError`, plus `isTrashedNameClash` and `clashPath` for Trash name clashes |
@@ -94,10 +94,6 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `conflict-properties.js` | `frontmatterEnd`, `propertyEntries`, `mergeProperties`, `describeProperties` — a conflict inside the properties block: shown as named values, "both" merges by key |
 | `conflict-properties.test.js` | Block end with markers inside, readable values, tag union, two dates refused |
 | `strings-coverage.test.js` | Every `$localizedText` key a component asks for exists in every language: a missing one renders as "undefined" |
-| `agents.js` | `AGENTS`, `agentForCommand`, `agentLabel`, `askStyle`, `agentCommand`, `installedCommands`, `detectInstalledAgents` — the coding agents Monos knows by name (command, how a first question is given), the one chosen in Settings, and which of them this computer has |
-| `agents.test.js` | Catalogue without repeats, an agent known by the first word of a command, labels, how each agent takes a question, found agents in the catalogue's order |
-| `agent-icons.js` | `AGENT_ICONS`, `agentIcon` — a coloured mark drawn by hand for each agent (no remote assets) |
-| `agent-icons.test.js` | A mark for every agent and no extra, hex colours, a glyph that stands out from its colour, markup without scripts or links |
 | `notes-events.js` | `listenForNoteChanges` — files changed outside Monos (an agent) arrive over `/api/events`; the open note rereads, the board and tree refresh |
 | `notes-events.test.js` | Change events reach the app, malformed ones are ignored, no EventSource is harmless |
 | `help-content.js` | `helpSections(locale)` — the in-app Help: sections and topics in Markdown, RU and EN with the same ids, ending with a FAQ |
@@ -157,8 +153,8 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 | `rich-editor-execute.test.js` | Execution tests with recording fakes: capture-before-close proves the whole-query delete, fallbacks without trigger/at trigger, no-editor close-only, closing-bracket absorption, nothing-to-insert leaves the list open |
 | `rich-editor-find.test.js` | Real EditorState (no DOM) tests: match state mapping, term application and clearing, next/previous stepping wrap, no-view/no-term guards, label delegation |
 | `property-panels.js` | The note footer's property-panel orchestration lifted out of `Editor.svelte`: one panel open at a time, toggle/close/commit-before-close sequencing, outside-press and Escape decisions; side effects arrive as hooks |
-| `editor-footer-menu.js` | The note footer's «…» menu lifted out of `Editor.svelte`: grouped items (state, note, file, view) and their conditions — locked hides favorite/agent, conflict hides history, phone hides copy-path/reveal; pick routing (menu closes first, anchored panels anchored before opening, flush before raw mode) and the save-line texts; labels, icons and actions arrive as arguments |
-| `editor-footer-menu.test.js` | Builder tests: full desktop order and separators, label/icon-fill switching with pin/favorite/raw/focus state, locked/phone/no-file/no-shell item sets; pick routing order and save-line precedence/is-error cases |
+| `editor-footer-menu.js` | The note footer's «…» menu lifted out of `Editor.svelte`: grouped items (state, note, file, view) and their conditions — locked hides favorite/share/split, conflict hides history, phone hides copy-path; pick routing (menu closes first, anchored panels anchored before opening, flush before raw mode) and the save-line texts; labels, icons and actions arrive as arguments |
+| `editor-footer-menu.test.js` | Builder tests: full desktop order and separators, label/icon-fill switching with pin/favorite/raw/focus state, locked/phone/no-file item sets; pick routing order and save-line precedence/is-error cases |
 | `editor-save-lifecycle.js` | The editor's save sequencing lifted out of `Editor.svelte`: autosave timer arming/guards, the «saved» message timeout, and flush-before-leave (flush the editor first, wait out an in-flight save briefly, save through the guarded path, report cleanliness); the guarded writer stays in the component |
 | `editor-save-lifecycle.test.js` | Controller tests with fake save and tiny delays: autosave arm/fire-once/guards/cancel, saved-message fade and reset, flush ordering, conflict refusal, in-flight wait and deadline, failed save |
 | `editor-save-writer.js` | The note writer lifted out of `Editor.svelte`: saveContent's guard order (path, flush, dirty, saving, conflict), tab normalisation before the snapshot, snapshot adoption shared with the destroy-time final save (no messages/normalisation/rescheduling there), and the image-rename save (server-rewrote read-back vs local link replacement through the shared write tail); server write and clock arrive as hooks |
@@ -282,13 +278,12 @@ The split rule: `lib/` is for **pure logic**. If a module imports Svelte or has 
 
 | Module | Purpose |
 |--------|---------|
-| `backup.js` | ZIP export/import for the notes folder — shared by Settings and the empty board |
+| `backup.js` | ZIP export of every note, and the preview and import of a ZIP, Joplin or Evernote archive |
 | `backup.test.js` | Filename from headers, error paths, empty selection |
-| `print.js` | Print a note or a whole folder; PDF save, plus the browser print view. Captures the interface theme tokens, radius and leading so the sheet matches the current light/dark palette |
+| `print.js` | Opens the print sheet of a note or a folder. `capturePrintAppearance` tells the server how the note looks: the light colours of the palette, the note's font, the line height and the language |
 | `note-export.js` | `exportFileName(title, ext)` makes a safe file name; `markdownToPlainText(md)` drops the markup; `fetchNoteHtml(path)` reads the print view; `downloadFile(name, content, type)` starts the download |
 | `note-export.test.js` | File names from titles, plain text from Markdown (headings, lists, task marks, code, tables), the print view request and its errors |
 | `print.test.js` | Request shapes, desktop-only error, print-view URLs |
-| `folder-path.js` | `readablePath`: a folder as a person reads it — the last steps of the path, the whole one in the tooltip, never `/var/folders/…` in full |
 | `palette-keywords.js` | Words people search a command by when its label does not contain them — «граф» finds the map, «preferences» finds Settings |
 | `design-tokens.test.js` | Design-system guard: control, icon, spacing, radius and stroke scales |
 | `conflict-markers.js` | Detects and resolves git merge-conflict markers inside a note's raw Markdown |

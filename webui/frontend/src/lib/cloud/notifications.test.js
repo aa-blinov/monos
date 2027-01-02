@@ -59,20 +59,3 @@ test('cloud notifications store refreshes, marks single read, marks all read, an
     configureVaultRuntime(null);
   }
 });
-
-test('cloud notifications ignore local mode cleanly', async () => {
-  configureVaultRuntime({
-    mode: 'local',
-    vaultId: 'local',
-    capabilities: ['notes.read'],
-    adapter: {},
-  });
-  try {
-    const res = await refreshCloudNotifications();
-    assert.deepEqual(res, { notifications: [], unreadCount: 0 });
-    assert.equal(await markCloudNotificationRead('n1'), null);
-    assert.equal(await markAllCloudNotificationsRead(), null);
-  } finally {
-    configureVaultRuntime(null);
-  }
-});

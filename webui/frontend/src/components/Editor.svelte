@@ -8,7 +8,6 @@
   import OutlinePanel from './OutlinePanel.svelte';
   import { fade, pop, scrollBehavior, TOAST } from '../lib/motion.js';
   import DuePanel from './DuePanel.svelte';
-  import NoteFooter from './NoteFooter.svelte';
   import { createPropertyPanelController } from '../lib/property-panels.js';
   import { buildFooterMenuItems, runFooterMenuPick, saveLineIsError, saveLineText } from '../lib/editor-footer-menu.js';
   import { createSaveLifecycleController } from '../lib/editor-save-lifecycle.js';
@@ -41,27 +40,23 @@
   } from '../lib/cloud/e2ee.js';
   import PromptModal from './PromptModal.svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
-  import { editorState, editorAction, noteSaveSignal, activeTheme, outlineHidden, outlineWidth, focusNoteBody, propertiesChanged, updateMenuState, quietMode, editorViewCommand } from '../stores.js';
+  import { editorState, editorAction, noteSaveSignal, activeTheme, outlineWidth, focusNoteBody, propertiesChanged, menuState, updateMenuState, quietMode, editorViewCommand } from '../stores.js';
   import { noteMode } from '../lib/note-mode.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { announceNoteContentChanged, announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTE_LINKS_UPDATED_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
+  import { announceNoteLinksUpdated, FLUSH_OPEN_NOTE_EVENT, NOTES_PULLED_EVENT } from '../lib/note-refresh.js';
   import { markPinned, pinEvents } from '../lib/sidebar-pinned.js';
 
-  import { agentCommand, loadAgentCommand } from '../lib/agents.js';
-
   import { getVaultRuntime } from '../lib/vault/runtime.js';
-  import { capabilityRequired, portablePathOf } from '../lib/vault/contract.js';
+  import { portablePathOf } from '../lib/vault/contract.js';
   import { copyPathCandidates, isNoteChangedError, isNoteExistsError } from '../lib/vault/conflict.js';
 
   import { layoutLocalGraph } from '../lib/local-graph.js';
   import { dueLabel, dueStatus, parseFrontmatter, parseNoteExtras, replaceFrontmatterBody, setFrontmatterKey, splitFrontmatter } from '../lib/frontmatter.js';
-  import { dailyDateFromPath, dailyNotePathFor, shiftIsoDay } from '../lib/calendar-model.js';
+  import { dailyDateFromPath, shiftIsoDay } from '../lib/calendar-model.js';
   import { cleanupDictationText } from '../lib/dictation-cleanup.js';
   import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-svelte';
   import { parseDueInput, formatDueInput } from '../lib/due-input.js';
   import { fileNameProblem } from '../lib/file-name.js';
-  import { extractOutline } from '../lib/outline.js';
-  import { hasRawHtml } from '../lib/raw-html.js';
   import { relatedRows } from '../lib/related-notes.js';
   import { notifyDue } from '../lib/reminders.js';
   import { downloadFile, exportFileName, fetchExportBundle, fetchNoteHtml, markdownToPlainText } from '../lib/note-export.js';
@@ -70,7 +65,6 @@
     deleteFileRequest,
     linkMentionRequest,
     loadBacklinksRequest,
-    loadCategoriesRequest,
     loadFileContent,
     loadFileInfo,
     loadNeighborsRequest,
@@ -101,9 +95,7 @@
   import { taskProgress as taskProgressOf, wordStats } from '../lib/note-stats.js';
   import { summarizeConflicts } from '../lib/conflict-markers.js';
 
-  import { ALargeSmall, Check, Columns2, Copy, Download, Folder, FolderOpen, History, Link2, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Pencil, Share2, SlidersHorizontal, Trash2, FileText, X, Focus, Pin, Star, TerminalSquare } from 'lucide-svelte';
-
-  import { interfaceDateTime } from '../lib/date-format.js';
+  import { ALargeSmall, Check, Columns2, Copy, Download, History, Lock, MessageSquare, Mic, MoreHorizontal, Palette, PanelRightClose, PanelRightOpen, Pencil, Share2, Trash2, FileText, Focus, Pin, Star } from 'lucide-svelte';
 
   let richEditor;
   let rawTextareaEl = null;
@@ -115,9 +107,8 @@
   export let currentFile;
   // A command from the native menu: focus mode and the structure column live here, not in the app.
   export let editorCommand = null;
-  // Task 6: the Cloud openRoute already fetched the note; the first load adopts
-  // this snapshot once instead of reading it again, then ordinary readNote
-  // loads resume. Local always passes null and keeps its own load sequence.
+  // openRoute already fetched the note; the first load adopts this snapshot once
+  // instead of reading it again, then ordinary readNote loads resume.
   export let initialSnapshot = null;
   // NotePage owns openRoute and keeps the previous currentFile on failure.
   // These explicit signals let a failed copy route reach that still-mounted Editor.
@@ -126,16 +117,13 @@
   export let showCloudAccount = true;
 
   // The vault runtime decides the transport and which surfaces exist. It is
-  // installed before App mounts (main.js, or the Cloud session after
-  // verification), so one snapshot per editor is the truth: Local keeps every
-  // existing behavior, Cloud holds only the four note capabilities.
+  // installed before App mounts, so one snapshot per editor is the truth.
   const vault = getVaultRuntime();
-  const localMode = false;
   const can = (name) => vault.capabilities.includes(name);
 
   // Transport always receives the whole ref; display and equality state keeps
-  // comparing paths. A Cloud path-only ref fails closed (note_ref_required)
-  // inside the wrapper rather than reaching a Local URL.
+  // comparing paths. A path-only ref fails closed (note_ref_required)
+  // inside the wrapper.
   let loadedRef = null;
   function pathOfRef(ref) {
     return typeof ref === 'string' ? ref : String(ref?.path ?? ref?.id ?? '');
@@ -220,7 +208,7 @@
     editedContent = `${editedContent.trimEnd()}\n\n${embed}\n`;
   }
 
-  $: dictationAvailable = Boolean(!localMode && !lockedFilePath && !cloudCopyHandoff && !inConflict && isTinyAsrSupported());
+  $: dictationAvailable = Boolean(!lockedFilePath && !cloudCopyHandoff && !inConflict && isTinyAsrSupported());
   $: if (loadedFilePath !== lastDictationPath) {
     if (lastDictationPath && $asrState.status !== 'idle') {
       tinyAsr.cancel();
@@ -386,11 +374,6 @@
   });
   // Оглавление на узком экране открывается поверх заметки (см. OutlinePanel).
   let outlineOpen = false;
-  // One control, «Outline» in the note header, on every screen. On a wide window it shows or hides the
-  // column beside the note, and the choice to hide it is remembered; on a narrow one it opens the panel over
-  // the note. The column comes up by itself only when it helps: from three headings on. A shorter note
-  // shows its headings in the text already, so a column repeating them is noise until asked for.
-  const OUTLINE_MIN_HEADINGS = 3;
   let wideWindow = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(min-width: 1024px)')?.matches);
   onMount(() => {
     const query = window.matchMedia?.('(min-width: 1024px)');
@@ -414,11 +397,9 @@
       return;
     }
     if (outlineColumnShown) {
-      if (localMode) outlineHidden.set(true);
       outlineRevealed = false;
     } else {
       commentsOpen = false;
-      if (localMode) outlineHidden.set(false);
       outlineRevealed = true;
     }
   }
@@ -464,9 +445,8 @@
 
   // The «…» menu's grouping and conditions live in the tested builder
   // (lib/editor-footer-menu.js); picking an item stays below, with the actions it calls.
-  // Cloud keeps only the actions its capabilities truthfully support: pin (frontmatter),
-  // source mode, text-only and copy-path. Everything Local-only is filtered out here and
-  // its wrapper fails closed before fetch as well.
+  // Only the actions the vault's capabilities support are kept; the wrappers fail closed
+  // before fetch as well.
   const CLOUD_MENU_CAPABILITIES = {
     pin: null,
     raw: null,
@@ -502,10 +482,7 @@
   }
   $: footerMenuItems = normalizeMenuSeparators(buildFooterMenuItems({
     text: $localizedText.editor,
-    propertiesTitle: $localizedText.properties.title,
-    terminalLabel: $localizedText.terminal.open,
-    askAgentLabel: $localizedText.terminal.askAboutNote,
-    icons: { Pin, Star, SlidersHorizontal, Palette, Lock, Share2, History, Download, FileText, Columns2, Copy, FolderOpen, Link2, TerminalSquare, Focus, Trash2 },
+    icons: { Pin, Star, Palette, Lock, Share2, History, Download, FileText, Columns2, Copy, Focus, Trash2 },
     pinned: pinnedNow,
     favorite: favoriteNow,
     locked: Boolean(fileInfo?.locked),
@@ -515,11 +492,6 @@
     splitMode,
     focusMode,
     phone: footerPhone,
-    cloudMode: true,
-    canReveal: false,
-    relatedCount,
-    hasTerminal: false,
-    agentCommand: $agentCommand,
   }).filter(cloudMenuAllowed));
 
   async function copyFilePath() {
@@ -539,8 +511,6 @@
       closeMenu: () => { footerMoreOpen = false; },
       togglePinned,
       toggleFavorite,
-      toggleTerminal: () => {},
-      askAgent: () => {},
       anchorPanel: (name) => { propertyTriggers[name] = document.querySelector('[data-testid="editor-more"]'); },
       togglePanel: togglePropertyPanel,
       toggleFocus: () => setFocusMode(!focusMode),
@@ -549,7 +519,6 @@
       toggleSplit: () => chooseSplitMode(!splitMode),
       showHistory: () => { if (can('history')) { showHistory = true; historyNote = visibleFile; } },
       copyPath: () => void copyFilePath(),
-      revealFile: () => { if (localMode) window.monosMenu?.reveal?.(loadedFilePath); },
       trash: () => { if (can('trash')) void deleteFile(); },
     });
   }
@@ -593,15 +562,11 @@
     { id: 'txt', label: $localizedText.editor.exportText, extension: 'txt' },
     { id: 'pdf', label: $localizedText.editor.exportPdf, extension: 'pdf' },
   ];
-  function syncFromFooter() {}
-  $: headingCount = extractOutline(splitFrontmatter(editedContent).body).length;
   // Asked for on this note with the button: shown even with few headings, until the next note opens.
   // In Cloud mode the outline stays hidden by default to keep the reading canvas calm.
   let outlineRevealed = false;
   $: if (currentFile?.path) outlineRevealed = false;
-  $: outlineColumnShown = localMode
-    ? (outlineRevealed || (!$outlineHidden && headingCount >= OUTLINE_MIN_HEADINGS))
-    : outlineRevealed;
+  $: outlineColumnShown = outlineRevealed;
   $: outlineCollapsed = !outlineColumnShown;
   // The native menu draws its checkmarks from this.
   $: updateMenuState({ hasNote: Boolean(currentFile?.path), editable: !lockedFilePath && !inConflict, focus: focusMode, outline: outlineColumnShown || outlineOpen, noteId: currentFile?.id || '', notePath: currentFile?.path || '', noteTitle: title || currentFile?.name || '' });
@@ -629,7 +594,6 @@
   let conflictSides = null;
   /** One device deleted the note and the other changed it: `{ deletedHere }`, or null. */
   let deletedConflict = null;
-  let resolvingDeleted = false;
   /** A locked note in a sync conflict (its entry from the conflict list), or null: see LockedConflictView. */
   let lockedConflictEntry = null;
   /** The note last loaded while the conflict list already named it: a later arrival of that list reloads once. */
@@ -639,8 +603,6 @@
   // save-as-copy handoff (nothing targets the original until the copy snapshot is adopted).
   $: inConflict = conflictCount > 0 || Boolean(deletedConflict) || Boolean(lockedConflictEntry) || Boolean(cloudConflict) || Boolean(cloudCopyHandoff);
 
-
-  let conflictNotice = '';
   let showHistory = false;
   let historyNote = null;
   let formatToast = '';
@@ -681,8 +643,6 @@
   let isPageUnloading = false;
   let editableTags = [];
   let editableCategory = '';
-  // Подсказки для поля категории: категории, уже встречающиеся в хранилище.
-  let categorySuggestions = [];
   let loadedFilePath = null;
   // Save sequencing — the autosave timer, the «saved» message's timeout, and flush-before-leave —
   // lives in the tested controller (lib/editor-save-lifecycle.js); the guarded writer itself
@@ -763,7 +723,7 @@
     getCurrentFile: () => currentFile,
     getLoadedFilePath: () => loadedFilePath,
     isConflicted: () => false,
-    peekSyncSnapshot: localMode ? undefined : (noteRef) => {
+    peekSyncSnapshot: (noteRef) => {
       const snapshot = initialSnapshot;
       if (!snapshot || snapshot === consumedSnapshot) return null;
       const id = noteRef?.id ?? noteRef?.path ?? null;
@@ -771,9 +731,8 @@
       if (id && snapshotId && id !== snapshotId) return null;
       return snapshot;
     },
-    // Cloud loads one readNote snapshot (adopting the openRoute snapshot once);
-    // Local keeps the established loadFileContent/loadFileInfo sequence below.
-    readNote: localMode ? undefined : (noteRef) => {
+    // One readNote snapshot per load, adopting the openRoute snapshot once.
+    readNote: (noteRef) => {
       const snapshot = takeInitialSnapshot(noteRef);
       if (snapshot) {
         loadedRef = snapshot.ref ?? noteRef;
@@ -802,7 +761,6 @@
       const changed = Boolean(p && p !== loadedFilePath);
       loadedFilePath = p;
       lastRichEmittedContent = null;
-      if (false) loadedRef = null;
       if (changed) void tick().then(() => richEditor?.resetScroll?.());
     },
     setDisplayedFile: (f) => { displayedFile = f; },
@@ -845,7 +803,7 @@
     loadFileInfo: (path) => loadFileInfo(refForPath(path)),
     fetchBacklinks,
     fetchConnections,
-    loadCloudConnections: !localMode && (can('links.resolve') || can('map'))
+    loadCloudConnections: can('links.resolve') || can('map')
       ? async (_ref, _reqId, filePath) => {
           const seq = ++cloudConnectionsSeq;
           const [nextBacklinks, nextConnections] = await Promise.all([
@@ -904,7 +862,7 @@
     isSaving: () => isSaving,
     loadFileContent: (path) => loadFileContent(refForPath(path)),
     getDiskVersion: () => diskVersion,
-    onSnapshot: (data) => { if (!localMode && data?.ref) loadedRef = data.ref; },
+    onSnapshot: (data) => { if (data?.ref) loadedRef = data.ref; },
     onLocked: (filePath, error) => {
       if (error?.status !== 423) return false;
       if (loadedFilePath === filePath) {
@@ -914,7 +872,7 @@
       return true;
     },
     showInEditor: (text) => {
-      if (!localMode && richEditor) richEditor.setMarkdown(richEditorBody(text));
+      if (richEditor) richEditor.setMarkdown(richEditorBody(text));
     },
     setContent: (t) => { content = t; },
     setEditedContent: (t) => { editedContent = t; },
@@ -931,9 +889,6 @@
     deletedElsewhere: () => showToast($localizedText.editor.deletedElsewhere, 7000),
     goHome: () => dispatch('goHome'),
   });
-  // The review names notes as `notes/…`; the open note may be named with or without that prefix.
-  // Agent review is a Local shell surface: Cloud never reads its store.
-  $: agentChangedHere = false;
   let loadingFilePath = null;
   let displayedFile = null;
   let visibleFile = null;
@@ -975,7 +930,7 @@
   }
 
   async function jumpDailyNote(iso) {
-    if (!iso || localMode) return;
+    if (!iso) return;
     try {
       const created = await createNoteRequest({
         title: iso,
@@ -1036,7 +991,7 @@
   // Окошко свойств открыто одно. Ввод, который ещё не принят (тег, срок), принимается
   // при закрытии, а не пропадает вместе с окошком.
   function togglePropertyPanel(panel) {
-    // Panels whose surface is Local-only never open without their capability.
+    // A panel never opens without its capability.
     const required = { lock: 'locks', properties: 'notes.properties', export: 'export', color: 'notes.color', related: 'links.resolve', category: null };
     if (panel in required && required[panel] && !can(required[panel])) return;
     if (panel === 'category' && !can('tags.list')) return;
@@ -1111,14 +1066,10 @@
       } else if (format === 'html') {
         downloadFile(exportFileName(name, 'html'), await fetchNoteHtml(currentFile.path), 'text/html');
       } else {
-        if (localMode) {
-          await printNoteToPdf(currentFile.path);
-        } else {
-          const opened = openPrintView({ scope: 'note', id: currentFile?.id || loadedRef?.id || '', path: currentFile.path, autoPrint: true });
-          if (!opened) {
-            exportError = $locale === 'ru' ? 'Браузер заблокировал окно печати' : 'Browser blocked the print popup';
-            return;
-          }
+        const opened = openPrintView({ scope: 'note', id: currentFile?.id || loadedRef?.id || '', path: currentFile.path, autoPrint: true, appearance: $menuState.printAppearance || undefined });
+        if (!opened) {
+          exportError = $locale === 'ru' ? 'Браузер заблокировал окно печати' : 'Browser blocked the print popup';
+          return;
         }
       }
       if (propertyPanels.current === 'export') propertyPanels.close({ restoreFocus: true });
@@ -1179,10 +1130,6 @@
       console.error('Failed to load backlinks:', error);
       return [];
     }
-  }
-
-  async function loadBacklinks(filePath = currentFile?.path) {
-    backlinks = await fetchBacklinks(filePath);
   }
 
   async function openLinkedNote(item) {
@@ -1282,9 +1229,9 @@
     mobileEditMode = Boolean(footerPhone && lastMobileModePath && $focusNoteBody === lastMobileModePath);
     if (footerPhone && !mobileEditMode) formatToolbarOpen = false;
   }
-  $: mobileReadMode = !localMode && footerPhone && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff && !mobileEditMode;
+  $: mobileReadMode = footerPhone && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff && !mobileEditMode;
   $: richEditable = !cloudCopyHandoff && !mobileReadMode;
-  $: canMobileEditToggle = !localMode && footerPhone && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff;
+  $: canMobileEditToggle = footerPhone && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff;
 
   async function enterMobileEditMode() {
     if (!footerPhone || cloudCopyHandoff || inConflict || lockedFilePath) return;
@@ -1327,14 +1274,12 @@
       editedTitle = next;
       await saveMetadataFields();
       await flushPendingEdits();
-      // Renaming the file is a Local surface (notes.rename); in Cloud the title
-      // lives in the frontmatter the metadata save just wrote.
       if (collabSession) collabSession.sendTitle(next);
       if (can('notes.rename')) {
         const data = await renameItemRequest(loadedRef || currentFile || filePath, `${next}.md`);
         announceNoteLinksUpdated(data);
         const nextId = data?.id || loadedRef?.id;
-        if (!localMode && data?.path && data.path !== filePath) {
+        if (data?.path && data.path !== filePath) {
           loadedFilePath = data.path;
           loadedRef = loadedRef ? { ...loadedRef, ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name } : { ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name };
           if (displayedFile) displayedFile = { ...displayedFile, ...(nextId ? { id: nextId } : {}), path: data.path, name: data.name };
@@ -1515,9 +1460,6 @@
       modified,
       savedAt: Date.now(),
     };
-    // The rename-coordination announcement is a Local surface; the save signal
-    // and the event stay mode-neutral.
-    if (localMode) announceNoteContentChanged(filePath);
     noteSaveSignal.set(detail);
     dispatch('fileSaved', detail);
   }
@@ -1655,14 +1597,12 @@
    */
   async function saveOrCombine(ref, text, options = {}) {
     const filePath = pathOfRef(ref);
-    if (!localMode) {
-      try {
+    try {
         return await saveFileContent(ref, text, baseFor(filePath), options);
       } catch (error) {
         if (isNoteChangedError(error)) void enterCloudConflict(ref);
         throw error;
       }
-    }
     try {
       return await saveFileContent(ref, text, baseFor(filePath), options);
     } catch (error) {
@@ -1699,7 +1639,7 @@
   }
 
   async function enterCloudConflict(ref) {
-    if (localMode || cloudConflict) return;
+    if (cloudConflict) return;
     // A save-as-copy handoff owns the transition: no conflict UI opens while it runs, and a
     // late note_changed for the already-resolved source must not reopen the modal.
     if (cloudCopyHandoff) return;
@@ -1925,14 +1865,8 @@
   }
 
   /** A locked note's conflict: keep one sealed side whole, or save the merged text (sealed by the server). */
-  async function resolveLockedConflict(body) {
-    return conflictResolver.resolveLocked(body);
-  }
 
   /** Keep the note or let the deletion stand (ConflictDeletedView), then send the result. */
-  async function resolveDeletedConflict(event) {
-    return conflictResolver.resolveDeleted(event.detail.side);
-  }
 
   function showToast(message, ms = 3000) {
     formatToast = message;
@@ -1946,10 +1880,6 @@
    */
   async function sendResolution(whole) {
     return conflictResolver.sendResolution(whole);
-  }
-
-  async function applyConflictResolution(event) {
-    return conflictResolver.applyResolution({ choices: event.detail?.choices || {}, whole: event.detail?.whole });
   }
 
   // One line for six different refusals said nothing: the server named the reason, and it was thrown away.
@@ -1983,7 +1913,7 @@
       dictationStatus: $asrState.status,
       dictationAvailable,
       sourceAvailable: Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked,
-      showFormatToolbarToggle: !localMode && !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff,
+      showFormatToolbarToggle: !rawMode && !splitMode && !inConflict && !lockedFilePath && !cloudCopyHandoff,
       outlineAvailable: !inConflict,
       showCommentsButton,
     });
@@ -2018,7 +1948,6 @@
   function togglePinned() {
     const pinning = !noteIsPinned();
     editedContent = setFrontmatterKey(editedContent, 'pinned', pinning ? 'true' : '');
-    // The sidebar pin list is a Local store; in Cloud the frontmatter write above is the whole effect.
     if (can('notes.pins')) markPinned(currentFile?.path, pinning, editedTitle);
     void saveMetadataFields();
     // The effect is on the board and in the sidebar, not here: say where to look.
@@ -2044,9 +1973,6 @@
     ? `${$localizedText.editor.propertyTags}: ${editableTags.map((tag) => `#${tag}`).join(' ')}`
     : $localizedText.editor.propertyTags;
   $: dueFieldLabel = dueDate ? `${$localizedText.editor.propertyDue}: ${dueLabelOf}` : $localizedText.editor.propertyDue;
-  $: propertiesLabel = customProperties.length
-    ? `${$localizedText.properties.title}: ${customProperties.length}`
-    : $localizedText.properties.title;
   let folderOptions = [];
 
   async function loadFolderOptions() {
@@ -2075,7 +2001,7 @@
       propertyPanels.reset();
       const nextPath = moved?.path || (target ? `notes/${target}/${name}` : `notes/${name}`);
       const nextId = moved?.id || loadedRef?.id || currentFile?.id;
-      if (!localMode && nextPath !== filePath) {
+      if (nextPath !== filePath) {
         loadedFilePath = nextPath;
         loadedRef = loadedRef ? { ...loadedRef, ...(nextId ? { id: nextId } : {}), path: nextPath, name } : { ...(nextId ? { id: nextId } : {}), path: nextPath, name };
         if (displayedFile) displayedFile = { ...displayedFile, ...(nextId ? { id: nextId } : {}), path: nextPath, name };
@@ -2088,22 +2014,6 @@
         ? $localizedText.sidebar.errors.trashedName
         : error?.status === 409 ? $localizedText.editor.moveExists(folderLabel(target)) : $localizedText.editor.moveFailed, 5000);
     }
-  }
-
-  async function loadCategorySuggestions() {
-    if (!can('tags.list')) { categorySuggestions = []; return; }
-    try {
-      categorySuggestions = await loadCategoriesRequest();
-    } catch (error) {
-      // Без подсказок поле продолжает работать как обычное текстовое.
-      console.error('Failed to load category suggestions:', error);
-      categorySuggestions = [];
-    }
-  }
-
-  function commitCategory(event) {
-    editableCategory = event.detail;
-    void saveMetadataFields();
   }
 
   async function saveMetadataFields() {
@@ -2181,15 +2091,12 @@
     saving: isSaving,
   });
 
-  // The desktop shell asks the page to flush before it closes the window; see
-  // electron/main.cjs. Components are not destroyed on window close, so this hook
-  // is the only chance to save then.
   onMount(() => {
     // The desktop shell asks the page to flush before it closes the window; see
     // electron/main.cjs. Components are not destroyed on window close, so this hook
-    // is the only chance to save then. A Local shell bridge only.
+    // is the only chance to save then.
     const isDesktopCloud = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud';
-    if (localMode || isDesktopCloud) window.monosFlushPendingEdits = flushPendingEdits;
+    if (isDesktopCloud) window.monosFlushPendingEdits = flushPendingEdits;
     // In a browser, leaving the page with unsaved text asks first. The desktop shell
     // saves before it closes, and a prompt there would keep the window from closing.
     const inDesktopShell = /Electron\//.test(navigator.userAgent);
@@ -2255,15 +2162,9 @@
     };
     const reloadOnPull = () => { void reloadAfterPull(); };
     window.addEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
-    if (localMode) {
-      window.addEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
-    }
     window.addEventListener(NOTES_PULLED_EVENT, reloadOnPull);
     return () => {
       window.removeEventListener(FLUSH_OPEN_NOTE_EVENT, flushOnRequest);
-      if (localMode) {
-        window.removeEventListener(NOTE_LINKS_UPDATED_EVENT, reloadIfRewritten);
-      }
       window.removeEventListener(NOTES_PULLED_EVENT, reloadOnPull);
     };
   });
@@ -2309,13 +2210,12 @@
     }
   }
 
-  $: if (!localMode && showCommentsButton && activeCloudNoteId && activeCloudNoteId !== lastCommentsQueryNote && typeof window !== 'undefined') {
+  $: if (showCommentsButton && activeCloudNoteId && activeCloudNoteId !== lastCommentsQueryNote && typeof window !== 'undefined') {
     lastCommentsQueryNote = activeCloudNoteId;
     if (consumeCommentsQueryFlag()) commentsOpen = true;
   }
 
   onMount(() => {
-    if (localMode) return undefined;
     const onCloudCommentsChanged = (event) => {
       const noteId = event?.detail?.noteId || '';
       if (!activeCloudNoteId || noteId !== activeCloudNoteId) return;
@@ -2335,11 +2235,10 @@
     pendingCollabSeed = null;
   }
 
-  $: activeCloudNoteId = !localMode ? (loadedRef?.id || currentFile?.id || '') : '';
-  $: showCommentsButton = Boolean(!localMode && activeCloudNoteId && !lockedFilePath && !fileInfo?.e2ee && !inConflict);
+  $: activeCloudNoteId = loadedRef?.id || currentFile?.id || '';
+  $: showCommentsButton = Boolean(activeCloudNoteId && !lockedFilePath && !fileInfo?.e2ee && !inConflict);
   $: wantCollab = Boolean(
-    !localMode
-    && activeCloudNoteId
+    activeCloudNoteId
     && loadedFilePath
     && !lockedFilePath
     && !fileInfo?.e2ee
@@ -2451,9 +2350,8 @@
     if (fileInfo?.metadata) fileInfo = { ...fileInfo, metadata: { ...fileInfo.metadata, pinned: event.pinned } };
   }
   // A subscription, not a `$:` statement: the note's own reactive marks must run after the change, not in the same pass.
-  // Pin events are a Local store; Cloud pins live in the frontmatter alone.
   onMount(() => {
-    if (!localMode && !can('notes.pins')) return undefined;
+    if (!can('notes.pins')) return undefined;
     return pinEvents.subscribe(followPinEvent);
   });
 
@@ -2537,13 +2435,11 @@
     bind:editedTitle
     currentFile={visibleFile}
     {fileInfo}
-    syncInfo={null}
     {wordCharStats}
     {taskProgress}
     outlineOpen={wideWindow ? outlineColumnShown : outlineOpen}
     onToggleOutline={toggleOutline}
     outlineAvailable={!inConflict}
-    sourceMode={rawMode}
     splitMode={splitMode}
     {collabPeers}
     {collabStatus}
@@ -2553,7 +2449,6 @@
     onToggleComments={toggleComments}
     sourceUrl={parseNoteExtras(editedContent).sourceUrl}
     sourceAvailable={Boolean(loadedFilePath) && !inConflict && !fileInfo?.locked}
-    onToggleSource={() => { flushEditorMarkdown(); chooseRawMode(!rawMode); }}
     onToggleSplit={() => { flushEditorMarkdown(); chooseSplitMode(!splitMode); }}
     titleLocked={inConflict || mobileReadMode}
     compact={headerCompact || focusMode}
@@ -2561,7 +2456,6 @@
     onExpandHeader={() => richEditor?.scrollToTop?.()}
     {focusMode}
     onExitFocus={() => setFocusMode(false)}
-    onEnterFocus={() => setFocusMode(true)}
     onOpenSettings={() => dispatch('openSettings')}
     onOpenInbox={() => dispatch('openInbox')}
     {showCloudAccount}
@@ -2604,10 +2498,10 @@
     triggers={propertyTriggers}
     {customProperties}
     propertiesAvailable={can('notes.properties')}
-    mobileBottomActions={!localMode && footerPhone && !focusMode}
+    mobileBottomActions={footerPhone && !focusMode}
   >
     <svelte:fragment slot="category">
-      {#if !localMode && can('notes.move')}
+      {#if can('notes.move')}
         <CategoryPanel
           value={currentFolderLabel}
           suggestions={folderOptions}
@@ -2620,8 +2514,7 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="tags">
-      {#if !localMode}
-        <NoteTagsPanel
+      <NoteTagsPanel
           bind:tags={editableTags}
           suggestions={knownTags}
           panelClass={cloudPanelClass}
@@ -2629,11 +2522,9 @@
           focusAction={focusFirstControl}
           on:change={saveMetadataFields}
         />
-      {/if}
     </svelte:fragment>
     <svelte:fragment slot="due">
-      {#if !localMode}
-        <DuePanel
+      <DuePanel
           bind:value={dueText}
           bind:inputEl={dueTextInput}
           invalid={dueInvalid}
@@ -2648,10 +2539,9 @@
           on:pick={(event) => setDueIso(event.detail)}
           on:repeat={(event) => setRepeatRule(event.detail)}
         />
-      {/if}
     </svelte:fragment>
     <svelte:fragment slot="related">
-      {#if !localMode && can('links.resolve') && propertyPanel === 'related'}
+      {#if can('links.resolve') && propertyPanel === 'related'}
         {#await import('./RelatedPanel.svelte') then relatedMod}
           <svelte:component
             this={relatedMod.default}
@@ -2671,7 +2561,7 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="color">
-      {#if !localMode && can('notes.color')}
+      {#if can('notes.color')}
         <ColorPanel
           value={currentNoteColor}
           options={colorOptions}
@@ -2684,7 +2574,7 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="lock">
-      {#if !localMode && can('locks') && propertyPanel === 'lock'}
+      {#if can('locks') && propertyPanel === 'lock'}
         {#await import('./LockPanel.svelte') then lockPanelMod}
           <svelte:component
             this={lockPanelMod.default}
@@ -2700,7 +2590,7 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="properties">
-      {#if !localMode && can('notes.properties')}
+      {#if can('notes.properties')}
         <PropertiesPanel
           filePath={loadedFilePath}
           properties={customProperties}
@@ -2712,7 +2602,7 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="export">
-      {#if !localMode && can('export')}
+      {#if can('export')}
         <ExportPanel
           formats={exportFormats}
           exporting={exporting}
@@ -2725,7 +2615,7 @@
       {/if}
     </svelte:fragment>
     <svelte:fragment slot="share">
-      {#if !localMode && !fileInfo?.locked && propertyPanel === 'share'}
+      {#if !fileInfo?.locked && propertyPanel === 'share'}
         {#await import('./SharePanel.svelte') then sharePanelMod}
           <svelte:component
             this={sharePanelMod.default}
@@ -2780,14 +2670,11 @@
         notePath={(historyNote.path || '').replace(/^notes\//, '')}
         noteRef={historyNote}
         on:close={() => { showHistory = false; }}
-        on:openSettings={() => { showHistory = false; dispatch('openSettings'); }}
         on:restored={async () => { if (loadedFilePath) await loadFile(); }}
       />
     {/await}
   {/if}
-  {#if localMode}
-    <div class="border-b border-[var(--note-page-border)]"></div>
-  {/if}
+
   <!-- Save-as-copy handoff: the copy is opening and every original-targeting write is
        suspended. The surface says so and stays read-only until the copy is adopted or the
        explicit conflict returns. -->
@@ -2883,8 +2770,8 @@
           collab={collabReady ? collabSession : null}
           {commentQuotes}
           focus={focusMode}
-          showToolbar={localMode ? true : (formatToolbarOpen && richEditable)}
-          bubbleToolbar={!localMode}
+          showToolbar={formatToolbarOpen && richEditable}
+          bubbleToolbar
           commentSelectionEnabled={showCommentsButton}
           placeholder={isLoading ? '' : $localizedText.editor.beginWriting}
           notePath={visibleFile?.path}
@@ -2931,148 +2818,7 @@
     </div>
   {/if}
 
-  {#if localMode && displayedFile && !displayedFile.isDir && !focusMode}
-    <!-- Нижняя панель: свойства заметки открываются окошками над ней, поэтому текст
-         не сдвигается. Во время загрузки следующей заметки панель inert: её контролы
-         относятся к запрошенной заметке, а текст ещё от прежней. -->
-    <NoteFooter
-      loading={isLoading}
-      {inConflict}
-      triggers={propertyTriggers}
-      openPanel={propertyPanel}
-      togglePanel={togglePropertyPanel}
-      folderLabel={currentFolderLabel}
-      filePath={loadedFilePath}
-      tagsLabel={tagsLabel}
-      tagsCount={editableTags.length}
-      dueLabel={dueFieldLabel}
-      dueStatus={dueStatusOf}
-      relatedCount={relatedCount}
-      saveLine={saveLine}
-      saveFailed={saveFailed}
-      saveError={saveMessageIsError}
-      onRetrySave={saveContent}
-      pinnedNow={pinnedNow}
-      onTogglePin={togglePinned}
-      menuItems={footerMenuItems}
-      bind:moreOpen={footerMoreOpen}
-      onMenuPick={footerMenuPick}
-      folderAvailable={can('notes.move')}
-    >
-      <svelte:fragment slot="category">
-        {#if can('notes.move')}
-        <CategoryPanel
-          value={currentFolderLabel}
-          suggestions={folderOptions}
-          panelClass={panelClass}
-          labelClass={panelLabelClass}
-          focusAction={focusFirstControl}
-          on:open={loadFolderOptions}
-          on:commit={moveToFolder}
-        />
-        {/if}
-      </svelte:fragment>
-      <NoteTagsPanel
-        slot="tags"
-        bind:tags={editableTags}
-        suggestions={knownTags}
-        panelClass={panelClass}
-        labelClass={panelLabelClass}
-        focusAction={focusFirstControl}
-        on:change={saveMetadataFields}
-      />
-      <DuePanel
-        slot="due"
-        bind:value={dueText}
-        bind:inputEl={dueTextInput}
-        invalid={dueInvalid}
-        date={dueDate}
-        repeat={dueRepeat}
-        status={dueStatusOf}
-        label={dueLabelOf}
-        panelClass={panelClass}
-        labelClass={panelLabelClass}
-        focusAction={focusFirstControl}
-        on:clear={clearDue}
-        on:pick={(event) => setDueIso(event.detail)}
-        on:repeat={(event) => setRepeatRule(event.detail)}
-      />
-      <svelte:fragment slot="related">
-        {#if can('links.resolve') && propertyPanel === 'related'}
-          {#await import('./RelatedPanel.svelte') then relatedMod}
-            <svelte:component
-              this={relatedMod.default}
-              items={relatedList}
-              missing={neighborhood.missing}
-              graph={graphLayout}
-              mentions={unlinkedMentions}
-              mentionFailed={linkMentionFailed}
-              panelClass="{panelClass} sm:left-auto sm:right-0"
-              labelClass={panelLabelClass}
-              focusAction={focusFirstControl}
-              on:open={(event) => { propertyPanels.close(); openLinkedNote(event.detail); }}
-              on:linkmention={(event) => linkMention(event.detail)}
-              on:showmap={() => { propertyPanels.close(); dispatch('showOnMap', { path: loadedFilePath }); }}
-            />
-          {/await}
-        {/if}
-      </svelte:fragment>
-      <svelte:fragment slot="color">
-        {#if can('notes.color')}
-        <ColorPanel
-          value={currentNoteColor}
-          options={colorOptions}
-          saving={isColorSaving}
-          panelClass={panelClass}
-          labelClass={panelLabelClass}
-          focusAction={focusFirstControl}
-          on:pick={(event) => setNoteColor(event.detail)}
-        />
-        {/if}
-      </svelte:fragment>
-      <svelte:fragment slot="lock">
-        {#if can('locks') && propertyPanel === 'lock'}
-          {#await import('./LockPanel.svelte') then lockPanelMod}
-            <svelte:component
-              this={lockPanelMod.default}
-              filePath={loadedFilePath}
-              locked={Boolean(fileInfo?.locked)}
-              unlocked={Boolean(fileInfo?.unlocked)}
-              e2ee={Boolean(fileInfo?.e2ee)}
-              panelClass={panelClass}
-              focusAction={focusFirstControl}
-              on:changed={() => loadFile()}
-            />
-          {/await}
-        {/if}
-      </svelte:fragment>
-      <svelte:fragment slot="properties">
-        {#if can('notes.properties')}
-        <PropertiesPanel
-          filePath={loadedFilePath}
-          properties={customProperties}
-          panelClass={panelClass}
-          labelClass={panelLabelClass}
-          focusAction={focusFirstControl}
-          on:changed={() => { propertiesChanged.update((n) => n + 1); loadFile(); }}
-        />
-        {/if}
-      </svelte:fragment>
-      <svelte:fragment slot="export">
-        {#if can('export')}
-        <ExportPanel
-          formats={exportFormats}
-          exporting={exporting}
-          error={exportError}
-          panelClass={panelClass}
-          labelClass={panelLabelClass}
-          focusAction={focusFirstControl}
-          on:pick={(event) => exportNote(event.detail)}
-        />
-        {/if}
-      </svelte:fragment>
-    </NoteFooter>
-  {:else if !localMode && footerPhone && displayedFile && !displayedFile.isDir && !focusMode}
+  {#if footerPhone && displayedFile && !displayedFile.isDir && !focusMode}
     <footer
       class="safe-footer-bar relative flex shrink-0 items-center justify-around gap-1 border-t border-[var(--note-page-border,var(--monos-hairline))] bg-[var(--note-page-panel)] px-2"
       data-testid="cloud-mobile-footer"

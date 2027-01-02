@@ -87,15 +87,11 @@
     error = '';
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode === 'cloud') {
-        const data = await runtime.adapter.cloudGet('/api/cloud/tasks');
-        if (seq !== loadSeq) return;
-        items = Array.isArray(data?.items) ? data.items : [];
-        counts = data?.counts || counts;
-        setViewCache('tasks', { items, counts });
-      } else {
-        items = [];
-      }
+      const data = await runtime.adapter.cloudGet('/api/cloud/tasks');
+      if (seq !== loadSeq) return;
+      items = Array.isArray(data?.items) ? data.items : [];
+      counts = data?.counts || counts;
+      setViewCache('tasks', { items, counts });
     } catch (err) {
       if (seq === loadSeq) error = err?.body?.detail || err?.message || labels.errLoad;
     } finally {
@@ -121,7 +117,6 @@
     counts = { ...counts, openChecklists: Math.max(0, Number(counts.openChecklists || 0) + (nextChecked ? -1 : 1)) };
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(item.id)}/toggle-task`, {
         lineIndex: task.lineIndex,
         checked: nextChecked,
@@ -140,7 +135,6 @@
     items = items.map((entry) => (entry.id === item.id ? { ...entry, todoCompleted: nextDone } : entry));
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       await runtime.adapter.cloudPost(`/api/cloud/notes/${encodeURIComponent(item.id)}/toggle-task`, {
         todoCompleted: nextDone,
       });

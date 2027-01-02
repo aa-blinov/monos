@@ -35,7 +35,6 @@ export function parseShellSettings(settings, themes) {
 export async function loadShellSettings(themes) {
   try {
     const runtime = runtimeSafe();
-    if (runtime?.mode !== 'cloud') return null;
     const settings = await runtime.adapter.cloudGet('/api/cloud/preferences');
     return parseShellSettings(settings, themes);
   } catch {

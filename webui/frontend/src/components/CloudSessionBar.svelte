@@ -10,9 +10,7 @@
 
   // Compact Cloud account menu mounted on the right side of the app header:
   // avatar trigger opening a portaled dropdown with the account email,
-  // owner-only Invite (opens a modal), Settings, and Logout. It deliberately
-  // carries no Local path, Git, or terminal action — those capabilities do not
-  // exist here. Logout revokes and then reloads the whole document.
+  // owner-only Invite (opens a modal), Settings, and Logout. Logout revokes and then reloads the whole document.
 
   export let user = null;
   export let verified = false;

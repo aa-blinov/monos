@@ -135,16 +135,14 @@ test('Header показывает восстановленный запрос', 
   expect(input.value).toBe('alpha body');
 });
 
-test('Header растягивает поиск и показывает quick note справа', async () => {
-  const quickNoteHandler = vi.fn();
-  render(Header, { events: { createQuickNote: quickNoteHandler } });
+test('Header растягивает поиск', async () => {
+  render(Header);
 
   const header = screen.getByRole('banner');
   expect(header.className).toContain('window-content-bar');
   expect(header.className).toContain('window-drag-bar');
   const input = screen.getByPlaceholderText(uiText.header.search);
   expect(input.parentElement.className).toContain('flex-1');
-  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard })).toBeNull();
 });
 
 test('Header показывает меню или кнопку назад согласно props', async () => {
@@ -253,7 +251,6 @@ test('Cloud: поиск, тег-подсказки, quick note и папка с�
   render(Header, { showBack: true, showSearch: true, newFolderInHeader: true, newNoteInHeader: true });
 
   expect(screen.queryByPlaceholderText(uiText.header.search), 'no search field without the capability').toBeNull();
-  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard }), 'quick note lives in the Local sidebar').toBeNull();
   expect(screen.queryByRole('button', { name: uiText.header.back }), 'navigation back stays').toBeTruthy();
   expect(screen.queryByRole('button', { name: uiText.header.openSidebar }), 'no sidebar to toggle').toBeNull();
   expect(screen.queryByTestId('header-new-folder')).toBeNull();
@@ -287,7 +284,6 @@ test('Cloud: showSearch false mit newNoteInHeader zeigt Notizerstellung, keine S
 
   const noteButton = screen.getByTestId('header-new-note');
   expect(screen.queryByPlaceholderText(uiText.header.search), 'no search field without the capability').toBeNull();
-  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard }), 'quick note stays capability-gated').toBeNull();
   expect(screen.queryByTestId('header-new-folder'), 'folder stays capability-gated').toBeNull();
 
   await fireEvent.click(noteButton);

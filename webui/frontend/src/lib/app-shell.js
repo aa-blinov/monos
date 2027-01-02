@@ -97,7 +97,7 @@ export function normalizeNotePath(filePath) {
   return rawPath.startsWith('notes/') ? rawPath.substring(6) : rawPath;
 }
 
-/** Whether to register the Local PWA service worker (production build over HTTPS only). */
+/** Whether to register the PWA service worker (production build over HTTPS only). */
 export function shouldRegisterServiceWorker({ production, secureContext, protocol, supported }) {
   return Boolean(production && secureContext && protocol === 'https:' && supported);
 }

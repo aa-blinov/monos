@@ -5,7 +5,7 @@
   import { localizedText } from '../lib/strings.js';
   import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { X } from 'lucide-svelte';
-  import { Button, IconButton } from '@monos/ui';
+  import { IconButton } from '@monos/ui';
   import { attachSwipeDismiss } from '../lib/mobile-gestures.js';
 
   /** The markdown source to extract the outline from. */

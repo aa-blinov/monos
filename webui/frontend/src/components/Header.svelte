@@ -1,7 +1,7 @@
 <script>
   import { createEventDispatcher } from 'svelte';
   import { Button, IconButton, SearchField } from '@monos/ui';
-  import { searchQuery, searchResults, searchHasMore, searchTotal, searchError, isSearching } from '../stores.js';
+  import { searchQuery } from '../stores.js';
   import { runSearch, clearSearchResults } from '../lib/search-results.js';
   import { pop } from '../lib/motion.js';
   import { loadTagsRequest } from '../lib/sidebar-api.js';
@@ -10,18 +10,15 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
-  import { Bookmark, Clipboard, ArrowLeft, FolderPlus, Menu, PanelLeft, Plus, Search } from 'lucide-svelte';
+  import { Bookmark, ArrowLeft, FolderPlus, Menu, PanelLeft, Plus, Search } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
 
   // The runtime is installed before the app mounts and changes only across a
   // full document reload, so one capability snapshot per mount is the truth.
   const vault = getVaultRuntime();
-  const isCloud = vault.mode === 'cloud';
-  const navButtonClass = isCloud
-    ? 'inline-flex h-11 w-11 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]'
-    : 'inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]';
-  const topIconClass = isCloud ? 'h-5 w-5 lg:h-4 lg:w-4' : 'h-5 w-5';
+  const navButtonClass = 'inline-flex h-11 w-11 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]';
+  const topIconClass = 'h-5 w-5 lg:h-4 lg:w-4';
   const can = (name) => vault.capabilities.includes(name);
   const caps = { search: can('search'), tags: can('tags.list'), tree: can('tree.read'), create: can('notes.create') };
 
@@ -130,7 +127,6 @@
 
   function toggleSidebar() { dispatch('toggleSidebar'); }
   function goHome() { dispatch('goHome'); }
-  function createQuickNote() { dispatch('createQuickNote'); }
   function newFolder() { dispatch('newFolder'); }
   function newNote() { dispatch('newNote'); }
   $: sidebarToggleLabel = sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
@@ -167,12 +163,8 @@
         label={sidebarToggleLabel}
       >
         <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
-        {#if isCloud}
-          <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
           <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
-        {:else}
-          <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-        {/if}
       </IconButton>
       {/if}
     {:else}
@@ -184,12 +176,8 @@
         label={sidebarToggleLabel}
       >
         <!-- Three lines: the toggle is navigation, and a panel with a fold read as a picture of two panes. -->
-        {#if isCloud}
-          <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
+        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
           <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
-        {:else}
-          <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-        {/if}
       </IconButton>
       {/if}
     {/if}
@@ -250,7 +238,7 @@
   {:else}
   <div class="flex-1"></div>
   {/if}
-{:else if isCloud && title}
+{:else if title}
   <span class="ml-1 min-w-0 flex-1 truncate text-sm font-medium text-[var(--text-secondary)]" data-testid="header-section-title">{title}</span>
   {#if caps.search && onOpenQuickSearch}
     <button
@@ -303,18 +291,8 @@
         <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
       </Button>
     {/if}
-    {#if showSearch && caps.tree && !isCloud}
-    <IconButton
-      bare
-      data-testid="header-quick-note"
-      on:click={createQuickNote}
-      class="inline-flex h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-ui text-[var(--text-tertiary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
-      label={$localizedText.sidebar.quickNoteFromClipboard}
-    >
-      <Clipboard class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-    </IconButton>
-    {/if}
-    {#if isCloud && showCloudAccount && $cloudSession.user}
+
+    {#if showCloudAccount && $cloudSession.user}
       <CloudSessionBar
         user={$cloudSession.user}
         verified={$cloudSession.status === 'verified'}

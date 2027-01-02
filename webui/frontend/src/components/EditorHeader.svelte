@@ -1,32 +1,26 @@
 <script>
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { interfaceDateTime } from '../lib/date-format.js';
-  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Maximize2, Menu, MessageSquare, Mic, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
+  import { ALargeSmall, ArrowLeft, CalendarDays, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, Globe, Link2, Menu, MessageSquare, Mic, MoreHorizontal, PanelLeft, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Square, Tag } from 'lucide-svelte';
   import { Button, FieldControl, IconButton, Menu as DropdownMenu } from '@monos/ui';
   import { sidebarOpen, toggleSidebar } from '../lib/sidebar.js';
   import { shortcutLabel } from '../lib/shortcut-label.js';
   import { cloudSession } from '../lib/cloud/session.js';
-  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
   import CollabPresenceBar from './CollabPresenceBar.svelte';
   import DictationBar from './DictationBar.svelte';
-
-  const isCloud = true;
 
   export let editedTitle = '';
   export let currentFile = null;
   export let fileInfo = null;
   export let wordCharStats = '';
   /** { connected, lastSync } of the repository; the line shows when it last synced and whether this note waits. */
-  export let syncInfo = null;
   export let taskProgress = null;
   export let outlineOpen = false;
   export let onToggleOutline = () => {};
   // The file itself, as text: it lived only in the ⋯ menu, and the person who wants to see the Markdown never
   // looked there.
-  export let onToggleSource = () => {};
-  export let sourceMode = false;
   export let sourceAvailable = false;
   export let splitMode = false;
   export let onToggleSplit = () => {};
@@ -57,7 +51,6 @@
   export let focusMode = false;
   export let onExitFocus = () => {};
   /** The way into text mode, beside it: the mode is worth nothing when only the menu knows it exists. */
-  export let onEnterFocus = () => {};
   export let onOpenSettings = () => {};
   export let onOpenInbox = () => {};
   export let showCloudAccount = true;
@@ -135,7 +128,7 @@
     + (hasTasks ? 1 : 0)
     + (safeSourceHost ? 1 : 0)
     + extraProps.length;
-  $: saveLineTooltip = isCloud && fileInfo
+  $: saveLineTooltip = fileInfo
     ? [`${$localizedText.editorHeader.modified} ${formatDateTime(fileInfo.modified)}`, wordCharStats].filter(Boolean).join(', ')
     : undefined;
   let titleFocused = false;
@@ -185,12 +178,9 @@
   }
 
   $: sidebarToggleLabel = $sidebarOpen ? $localizedText.header.closeSidebar : $localizedText.header.openSidebar;
-  const navButtonClass = isCloud
-    ? 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-8 lg:w-8'
-    : 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-10 lg:w-10';
-  const topIconClass = isCloud ? 'h-5 w-5 lg:h-4 lg:w-4' : 'h-5 w-5';
+  const navButtonClass = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)] lg:h-8 lg:w-8';
+  const topIconClass = 'h-5 w-5 lg:h-4 lg:w-4';
 
-  $: syncStatus = null;
   const formatDateTime = (value) => interfaceDateTime(value, $locale);
 
   $: breadcrumbParts = currentFile?.path
@@ -226,13 +216,8 @@
       <ArrowLeft class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
     <IconButton bare on:click={toggleSidebar} class={navButtonClass} label={sidebarToggleLabel}>
-      <!-- Three lines in Local; PanelLeft on Cloud desktop matches Linear's sidebar toggle. -->
-      {#if isCloud}
-        <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
-        <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
-      {:else}
-        <Menu class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
-      {/if}
+      <PanelLeft class="hidden h-4 w-4 lg:block" strokeWidth="1.7" aria-hidden="true" />
+      <Menu class="h-5 w-5 lg:hidden" strokeWidth="1.7" aria-hidden="true" />
     </IconButton>
     {#if folded}
       {#if onExpandHeader}
@@ -245,7 +230,7 @@
       {:else}
         <p class="header-compact-title ml-1 min-w-0 flex-1 truncate font-serif text-sm font-medium tracking-tight text-[var(--text-primary)] sm:ml-2" data-testid="header-compact-title">{editedTitle}</p>
       {/if}
-    {:else if splitMode && isCloud && currentFile && !inConflict}
+    {:else if splitMode && currentFile && !inConflict}
       <h1 class="sr-only">{editedTitle}</h1>
       {#if folderAvailable}
         <div class="relative ml-2 hidden shrink-0 items-center sm:flex" data-panel-anchor="category" inert={loading || undefined}>
@@ -278,7 +263,7 @@
         placeholder={$localizedText.editorHeader.noteTitle}
         class="ml-1 h-8 min-w-0 flex-1 rounded-ui !border-none bg-transparent px-1.5 font-serif font-note-heading text-base font-bold tracking-tight text-[var(--text-primary)] outline-none transition focus:bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)]"
       />
-    {:else if isCloud && folderAvailable && currentFile && !inConflict}
+    {:else if folderAvailable && currentFile && !inConflict}
       <div class="relative ml-1 flex min-w-0 flex-1 items-center sm:ml-2" data-panel-anchor="category" inert={loading || undefined}>
         <button
           type="button"
@@ -325,7 +310,7 @@
         {/each}
       </div>
     {/if}
-    {#if isCloud && !focusMode && saveLine}
+    {#if !focusMode && saveLine}
       <div class="hidden shrink-0 items-center gap-1.5 {dictationRunning ? 'xl:flex' : 'md:flex'}" data-testid="save-line" role="status" title={saveLineTooltip}>
         <span class="max-w-[14rem] truncate text-xs {saveError ? 'text-[var(--red-text)]' : 'text-[var(--text-tertiary)]'}">{saveLine}</span>
         {#if saveFailed}
@@ -335,39 +320,11 @@
     {/if}
     {#if focusMode}
       <Button variant="text" size="sm" data-testid="exit-focus" on:click={onExitFocus}>{$localizedText.editor.focusOff} <span class="normal-case text-[var(--text-tertiary)]">Esc</span></Button>
-    {:else if !isCloud}
-      <IconButton
-        bare
-        on:click={onEnterFocus}
-        class={navButtonClass}
-        label={$localizedText.editor.focusOn}
-        tooltipText={$localizedText.editor.focusOnHint}
-        data-testid="enter-focus"
-      >
-        <Maximize2 class="h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-      </IconButton>
     {/if}
     <!-- The right column is opened and closed from here: the note's actions sit at one end of one row,
          and the line under the title stays a sentence. -->
-    {#if !isCloud && sourceAvailable && !focusMode}
-      <Button
-        variant="text"
-        size="sm"
-        data-testid="split-toggle"
-        aria-pressed={splitMode}
-        class="shrink-0 font-normal normal-case max-md:hidden {splitMode ? 'ui-selected' : ''}"
-        on:click={onToggleSplit}
-      >{$locale === 'ru' ? 'Разделить' : 'Split'}</Button>
-      <Button
-        variant="text"
-        size="sm"
-        data-testid="source-toggle"
-        aria-pressed={sourceMode}
-        class="shrink-0 font-normal normal-case max-sm:hidden {sourceMode ? 'ui-selected' : ''}"
-        on:click={onToggleSource}
-      >{sourceMode ? $localizedText.editor.richMode : $localizedText.editor.rawMode}</Button>
-    {/if}
-    {#if isCloud && splitMode && currentFile && !inConflict && !focusMode}
+
+    {#if splitMode && currentFile && !inConflict && !focusMode}
       <IconButton
         bare
         on:click={() => { splitPropsOpen = !splitPropsOpen; }}
@@ -379,7 +336,7 @@
         <SlidersHorizontal class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
     {/if}
-    {#if isCloud && sourceAvailable && !focusMode && !mobileBottomActions}
+    {#if sourceAvailable && !focusMode && !mobileBottomActions}
       <IconButton
         bare
         on:click={onToggleSplit}
@@ -391,7 +348,7 @@
         <Columns2 class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
     {/if}
-    {#if isCloud && !focusMode && showFormatToolbarToggle && !mobileBottomActions}
+    {#if !focusMode && showFormatToolbarToggle && !mobileBottomActions}
       <IconButton
         bare
         on:click={onToggleFormatToolbar}
@@ -403,7 +360,7 @@
         <ALargeSmall class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
       </IconButton>
     {/if}
-    {#if isCloud && !focusMode && dictationAvailable && !mobileBottomActions}
+    {#if !focusMode && dictationAvailable && !mobileBottomActions}
       {#if dictationRunning}
         <DictationBar
           state={dictationState}
@@ -427,7 +384,7 @@
         </span>
       {/if}
     {/if}
-    {#if isCloud && !focusMode && (collabPeers.length > 0 || collabStatus === 'reconnecting' || collabStatus === 'disconnected')}
+    {#if !focusMode && (collabPeers.length > 0 || collabStatus === 'reconnecting' || collabStatus === 'disconnected')}
       <CollabPresenceBar peers={collabPeers} status={collabStatus} />
     {/if}
     {#if showCommentsButton && !focusMode && !mobileBottomActions}
@@ -441,7 +398,7 @@
       >
         <MessageSquare class={topIconClass} strokeWidth="1.7" aria-hidden="true" />
         {#if commentsCount > 0}
-          <span class="absolute {isCloud ? 'right-0.5 top-0.5' : 'right-1 top-1'} inline-flex h-4 min-w-4 items-center justify-center rounded-ui px-1 bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
+          <span class="absolute right-0.5 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-ui px-1 bg-[var(--monos-cta)] text-[length:var(--text-whisper)] font-semibold text-[var(--monos-cta-ink)]">{commentsCount > 9 ? '9+' : commentsCount}</span>
         {/if}
       </IconButton>
     {/if}
@@ -461,7 +418,7 @@
         {/if}
       </IconButton>
     {/if}
-    {#if isCloud && !focusMode && menuItems.length > 0 && !mobileBottomActions}
+    {#if !focusMode && menuItems.length > 0 && !mobileBottomActions}
       <div class="relative" data-footer-more data-panel-anchor="lock" inert={loading || undefined}>
         <DropdownMenu
           bind:open={moreOpen}
@@ -501,7 +458,7 @@
         {/if}
       </div>
     {/if}
-    {#if isCloud && focusMode && dictationRunning}
+    {#if focusMode && dictationRunning}
       <DictationBar
         state={dictationState}
         onStop={onStopDictation}
@@ -510,7 +467,7 @@
         onChangeLang={onChangeDictationLang}
       />
     {/if}
-    {#if isCloud && showCloudAccount && !focusMode && !mobileBottomActions && $cloudSession.user}
+    {#if showCloudAccount && !focusMode && !mobileBottomActions && $cloudSession.user}
       <CloudSessionBar
         user={$cloudSession.user}
         verified={$cloudSession.status === 'verified'}
@@ -564,7 +521,7 @@
             class="col-start-1 row-start-1 block h-full min-w-0 resize-none overflow-hidden text-xl sm:text-3xl leading-snug font-serif font-note-heading font-bold tracking-tight bg-transparent outline-none w-full py-0.5 sm:py-1.5 short:py-0.5 !border-none max-sm:min-h-10 {titleLocked ? 'cursor-default' : ''}"
           />
         </div>
-        {#if isCloud && pinnedNow && !inConflict && !focusMode}
+        {#if pinnedNow && !inConflict && !focusMode}
           <IconButton
             bare
             type="button"
@@ -579,7 +536,7 @@
           </IconButton>
         {/if}
       </div>
-      {:else if isCloud && folderAvailable && currentFile && !inConflict}
+      {:else if folderAvailable && currentFile && !inConflict}
         <div class="relative mb-1 flex items-center sm:hidden" data-panel-anchor="category" inert={loading || undefined}>
           <button
             type="button"
@@ -598,68 +555,8 @@
           {/if}
         </div>
       {/if}
-      {#if fileInfo && !isCloud}
-        <!-- One sentence: the parts follow each other separated by commas. As plain text the line wraps
-             like a sentence, so a narrow column never scatters the parts over several rows. -->
-        <!-- On a short screen (a phone turned sideways) the line is the first thing to give way: the text needs the room. -->
-        <div class="mt-1.5 min-w-0 text-[length:var(--text-whisper)] lg:text-[length:var(--text-whisper-lg)] short:hidden" data-testid="note-meta">
-          <!-- The date comes first and is always there; when the note was made is in the tooltip. -->
-          <span class="meta-part inline text-[var(--text-tertiary)]" title="{$localizedText.editorHeader.created} {formatDateTime(fileInfo.created)}">
-            {$localizedText.editorHeader.modified} {formatDateTime(fileInfo.modified)}
-          </span>
-          {#if syncStatus !== 'none'}
-            <!-- The place of sync in the note: beside its own date, only when a repository is connected. -->
-            <span
-              class="meta-part inline tabular-nums {syncStatus === 'synced' ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]'}"
-              data-testid="note-sync"
-              data-state={syncStatus}
-              title={syncStatus === 'synced' ? undefined : $localizedText.editorHeader[`sync${syncStatus[0].toUpperCase()}${syncStatus.slice(1)}Hint`]}
-            >
-              {#if syncStatus === 'synced'}{syncInfo.lastSync ? $localizedText.editorHeader.syncedAt(formatDateTime(syncInfo.lastSync)) : $localizedText.editorHeader.synced}{:else}{$localizedText.editorHeader[`sync${syncStatus[0].toUpperCase()}${syncStatus.slice(1)}`]}{/if}
-            </span>
-          {/if}
-          {#if wordCharStats}
-            <span class="meta-part inline tabular-nums text-[var(--text-tertiary)]">{wordCharStats}</span>
-          {/if}
-          {#if safeSourceHost}
-            <a
-              href={sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="note-source-url"
-              class="meta-part inline text-[var(--text-tertiary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]"
-            >{safeSourceHost}</a>
-          {/if}
-          {#if taskProgress && taskProgress.total > 0}
-            <span
-              class="meta-part inline-flex items-center gap-2 text-[var(--text-tertiary)]"
-              data-testid="task-progress"
-              title={taskProgress.isComplete
-                ? $localizedText.editorHeader.taskProgress.complete
-                : $localizedText.editorHeader.taskProgress.percent(taskProgress.percent)}
-            >
-              <span
-                class="h-1.5 w-16 overflow-hidden rounded-ui bg-[var(--bg-secondary)]"
-                role="progressbar"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow={taskProgress.percent}
-              >
-                <span
-                  class="block h-full rounded-ui transition-[width] duration-base"
-                  class:bg-[var(--green)]={taskProgress.isComplete}
-                  class:bg-[var(--monos-cta)]={!taskProgress.isComplete}
-                  style={`width: ${taskProgress.percent}%`}
-                ></span>
-              </span>
-              <span class="tabular-nums">
-                {$localizedText.editorHeader.taskProgress.label(taskProgress.done, taskProgress.total)}
-              </span>
-            </span>
-          {/if}
-        </div>
-      {/if}
-      {#if isCloud && currentFile && !inConflict && !focusMode}
+
+      {#if currentFile && !inConflict && !focusMode}
         <div class="{splitMode ? 'mt-0' : 'mt-1.5 sm:mt-2'} short:hidden" data-testid="note-properties" inert={loading || undefined}>
           {#if !splitMode && propsCollapsed && (filledPropCount > 0 || isPhoneViewport())}
             <button
@@ -989,13 +886,5 @@
     .header-compact-title {
       animation: none;
     }
-  }
-  /* The meta line is one sentence: the parts follow each other separated by commas. The date is always
-     there and always first, so every part after it ends with a comma and the last one does not. */
-  .meta-part::after {
-    content: ',';
-  }
-  .meta-part:last-of-type::after {
-    content: none;
   }
 </style>

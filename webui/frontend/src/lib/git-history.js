@@ -36,21 +36,14 @@ export async function restoreNoteRevisionRequest(noteRefOrPath, sha) {
   return data;
 }
 /**
- * A version's title in the interface language. Commit messages are written in English on every device (a
- * history shared by devices set to different languages has to pick one), so the known ones are named here;
- * the device is already on the line under the title.
+ * A version's title in the interface language: the server names what made the version in one word, the same for
+ * every device, and a word it does not know is shown as it came.
  *
  * @param {string} message
- * @param {{ synced: string, savedBeforePull: string, connected: string, resolved: string, merged: string, agent: string }} words
+ * @param {{ edited: string, created: string, restored: string, linked: string, unlocked: string }} words
  */
 export function revisionTitle(message, words) {
   const text = String(message || '').trim();
-  if (/^Auto-sync from .+ \(pending pull\)$/.test(text)) return words.savedBeforePull;
-  if (/^Auto-sync from /.test(text)) return words.synced;
-  if (/^Init from /.test(text)) return words.connected;
-  if (/^Agent edits on /.test(text)) return words.agent;
-  if (/^Resolve conflicts?\b/.test(text)) return words.resolved;
-  if (/^Merge\b/.test(text)) return words.merged;
   if (text === 'edited' && words.edited) return words.edited;
   if (text === 'created' && words.created) return words.created;
   if (text === 'restored' && words.restored) return words.restored;
@@ -58,7 +51,6 @@ export function revisionTitle(message, words) {
   if (text === 'unlocked' && words.unlocked) return words.unlocked;
   return text;
 }
-
 
 /**
  * Revisions (newest first) cut into days for the timeline: `{ key, date, revisions }` per calendar day in the

@@ -156,7 +156,6 @@
     error = '';
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const data = await runtime.adapter.cloudGet(endpointBase(id, shId, nShId));
       if (seq !== loadSeq) return;
       comments = Array.isArray(data?.comments) ? data.comments : [];

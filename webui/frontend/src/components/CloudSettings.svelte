@@ -91,9 +91,7 @@
   function saveCloudPreference(patch) {
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode === 'cloud') {
-        void runtime.adapter.cloudPut('/api/cloud/preferences', patch).catch(() => {});
-      }
+      void runtime.adapter.cloudPut('/api/cloud/preferences', patch).catch(() => {});
     } catch {
       // ignore when runtime is unavailable
     }
@@ -493,7 +491,6 @@
     e2eeKeyringFailed = false;
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const res = await runtime.adapter.cloudGet('/api/cloud/e2ee/keyring');
       e2eeKeyring = res?.keyring || null;
     } catch {
@@ -614,7 +611,6 @@
   async function loadExtendedCloudState() {
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const [dirs, ocr, em] = await Promise.allSettled([
         runtime.adapter.cloudGet('/api/cloud/directories'),
         runtime.adapter.cloudGet('/api/cloud/ocr/status'),
@@ -747,7 +743,6 @@
     healthError = '';
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const data = await runtime.adapter.cloudGet('/api/cloud/notes/maintenance');
       healthReport = {
         broken: Array.isArray(data?.broken) ? data.broken : [],
@@ -1068,14 +1063,6 @@
     }
   }
 
-  function onLocaleChange(event) {
-    const next = event?.currentTarget?.value ?? event?.target?.value;
-    if (isSupportedLocale(next)) {
-      locale.set(next);
-      saveCloudPreference({ locale: next });
-    }
-  }
-
   function applyWritingPreset() {
     applyWritingPresetToStores({ fontFamily, editorFontSize, contentWidth, lineHeight });
     saveCloudPreference({ ...WRITING_PRESET });
@@ -1339,7 +1326,6 @@
     mcpOAuthError = '';
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const [tokRes, audRes, oauthRes] = await Promise.allSettled([
         runtime.adapter.cloudGet('/api/cloud/mcp/tokens'),
         runtime.adapter.cloudGet('/api/cloud/mcp/audit'),
@@ -1427,10 +1413,6 @@
     mcpError = '';
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') {
-        mcpStatus = 'error';
-        return;
-      }
       const data = await runtime.adapter.cloudGet('/api/cloud/mcp');
       mcp = {
         enabled: Boolean(data?.enabled),

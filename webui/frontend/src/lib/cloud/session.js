@@ -156,7 +156,7 @@ export function cloudErrorText(err, text) {
 function installedCloudUserId() {
   try {
     const runtime = getVaultRuntime();
-    return runtime.mode === 'cloud' ? runtime.user?.id ?? null : null;
+    return runtime.user?.id ?? null;
   } catch {
     return null;
   }

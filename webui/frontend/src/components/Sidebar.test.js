@@ -342,7 +342,6 @@ test('Sidebar загружает дерево и открывает заметк
   await treeLoaded();
 
   await waitFor(() => expect(screen.getByTestId('tree-drop-zone')).toBeTruthy());
-  expect(screen.queryByText(uiText.sidebar.recentThoughts)).toBeNull();
   expect(within(screen.getByTestId('tree-drop-zone')).queryByText('Alpha')).toBeNull();
 
   await fireEvent.click(screen.getByText('Work'));
@@ -652,16 +651,6 @@ test('Sidebar mobile sheet не показывает крупный quick switch
 
   render(Sidebar);
   expect(screen.queryByText(uiText.commandPalette.quickSwitcher)).toBeNull();
-});
-
-test('Sidebar не дублирует quick note action из navbar', async () => {
-  const fetchMock = createFetchMock();
-  globalThis.fetch = fetchMock;
-  window.fetch = fetchMock;
-
-  render(Sidebar);
-  await treeLoaded();
-  expect(screen.queryByRole('button', { name: uiText.sidebar.quickNoteFromClipboard })).toBeNull();
 });
 
 test('Sidebar после rename открытой заметки навигирует на новый путь', async () => {

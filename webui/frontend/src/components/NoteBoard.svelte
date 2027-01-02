@@ -1,9 +1,7 @@
 <script>
   import { fade, listFlip, PAGE, pop, rise, TOAST } from '../lib/motion.js';
-  import { cardExcerpt } from '../lib/card-excerpt.js';
   import { folderBreadcrumbs, groupNotesByFolder, parentBoardFolder } from '../lib/board-groups.js';
-  import { menuDangerClass, menuItemClass, menuPanelClass, menuSeparatorClass } from '../lib/menu-style.js';
-  import { hasConflictMarkers } from '../lib/conflict-markers.js';
+  import { menuItemClass, menuPanelClass } from '../lib/menu-style.js';
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import { boardColumnCount, boardFolderBrowseMode, boardFolderSwitching, boardSort, boardTag, fittingColumnCounts, homeRecentLoading, homeRecentTotal, homeTags, invalidateBoardFolderCache, loadHomeRecentNotes, loadHomeTags, noteKey, prefetchBoardFolder } from '../lib/dashboard.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
@@ -15,7 +13,7 @@
   import FilterSheet from './FilterSheet.svelte';
   import FolderCard from './FolderCard.svelte';
   import NoteCard from './NoteCard.svelte';
-  import { loadFileContent, bulkNoteActionRequest, bulkTagRequest, setItemColorRequest } from '../lib/editor-api.js';
+  import { bulkNoteActionRequest, bulkTagRequest, setItemColorRequest } from '../lib/editor-api.js';
   import { createPullToRefreshController } from '../lib/pull-to-refresh.js';
   import { moveItemRequest } from '../lib/sidebar-api.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
@@ -37,9 +35,7 @@
 
   // The board renders the runtime's refs. The runtime is installed before the
   // app mounts and changes only across a full document reload, so one snapshot
-  // per mount is the truth. Local-only mechanics (the order menu, grouping,
-  // context actions, drag-drop, excerpt hydration over /api/file) start only in
-  // Local; capability-named features follow their capability.
+  // per mount is the truth.
   const vault = getVaultRuntime();
   const can = (name) => vault.capabilities.includes(name);
   const caps = {
@@ -216,7 +212,6 @@
   let boardWidth = !mobile && typeof window !== 'undefined'
     ? Math.min(1152, Math.max(0, window.innerWidth - (getStore(sidebarOpen) ? getStore(sidebarWidth) : 0) - 112))
     : 0;
-  const hydratedExcerptPaths = new Set();
 
   $: colorOptions = getNoteColorOptions($activeTheme);
 
@@ -409,10 +404,6 @@
     }
   }
 
-  function cardExcerptFromContent(content) {
-    return cardExcerpt(content);
-  }
-
   function hasRealExcerpt(note) {
     const excerpt = String(note?.excerpt || '').trim();
     return excerpt && !/^last opened:/i.test(excerpt);
@@ -421,12 +412,6 @@
   async function hydrateMissingExcerpts(_nextNotes) {
     // Cloud list DTO already carries the presenter excerpt.
     return;
-  }
-
-  function updateLocalNote(note) {
-    if (!noteKey(note)) return;
-    orderedNotes = orderedNotes.map((item) => noteKey(item) === noteKey(note) ? { ...item, ...note } : item);
-    dispatch('noteTouched', note);
   }
 
   function groupNotesByColor(items, shouldGroup) {
@@ -474,13 +459,6 @@
     await navigator.clipboard?.writeText?.(note.path);
   }
 
-  const canRevealInFinder = false;
-
-  function revealInFinder(path) {
-    closeContextMenu();
-    window.monosMenu?.reveal?.(path);
-  }
-
   async function recolorNote(note, color) {
     if (!noteKey(note)) return;
     try {
@@ -499,7 +477,6 @@
   // sidebar moves the file. The move itself belongs to the sidebar, which already owns it.
   // Order is deliberately not a thing here: /api/notes/reorder exists, but a manual order in
   // the rebuildable index would not follow the note to another device the way a pin does.
-  // Drag-drop is a Local surface: Cloud cards are not draggable.
   function handleCardDragStart(event, note) {
     if (!caps.move || !noteKey(note)) return;
     writeNoteDragPayload(event.dataTransfer, [note.path]);
@@ -1276,11 +1253,7 @@
     <Button variant="quiet" size="md" role="menuitem" on:click={() => copyPath(contextMenu.note)} class={menuItemClass}>
       <Copy size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.app.board.copyPath}
     </Button>
-    {#if canRevealInFinder}
-      <Button variant="quiet" size="md" role="menuitem" data-testid="card-show-in-finder" on:click={() => revealInFinder(contextMenu.note?.path)} class={menuItemClass}>
-        <FolderOpen size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.showInFinder}
-      </Button>
-    {/if}
+
     {#if caps.color}
     <div class="mt-1 border-t border-line px-4 py-2">
       <div class="mb-2 flex items-center gap-2 text-[length:var(--text-whisper)] uppercase text-[var(--text-secondary)] tracking-[0.12em]">

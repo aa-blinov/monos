@@ -5,7 +5,6 @@
   import { highlightExcerpt, searchSnippet } from '../lib/search.js';
   import { cardExcerpt, trimCardExcerpt } from '../lib/card-excerpt.js';
   import { relativeDay } from '../lib/date-format.js';
-  import { noteKey } from '../lib/dashboard.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
   import { longPress } from '../lib/mobile-gestures.js';
 
@@ -75,7 +74,7 @@
 
   // The list says it (`conflict`), the sync's own list says it, and an excerpt that still carries the markers says it:
   // raw `<<<<<<<` lines are never shown as the note's text. The stores key by the
-  // note identity (the ref id; in Local that is the path itself).
+  // note identity (the ref id).
   $: inConflict = note?.conflict === true;
   $: hasCustomColor = Boolean(note?.color);
   $: accent = note?.color || 'var(--border-subtle)';

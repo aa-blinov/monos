@@ -1,20 +1,15 @@
 import { normalizeNotePath } from '../app-shell.js';
 
 // The shared vault contract: the capability vocabulary, the NoteRef identity
-// rules, and the error codes every vault module speaks. Local and Cloud are
-// independent identities and stores — a Local ref is identified by its
-// notes/… path, a Cloud ref by its note UUID, and `path` is display-only in
-// both modes, never an authorization identifier.
+// rules, and the error codes every vault module speaks. A ref is identified by
+// its note UUID, and `path` is display-only, never an authorization identifier.
 
-// The exact capability vocabulary. The Local runtime enumerates every name
-// except cloud.session (bridge-gated names only while their bridge exists);
-// the Cloud runtime holds only the server-returned four note capabilities
-// plus cloud.session. Anything else fails closed before transport.
+// The exact capability vocabulary: what the server may return, plus cloud.session.
+// Anything else fails closed before transport.
 export const VAULT_CAPABILITIES = Object.freeze([
   'notes.list', 'notes.read', 'notes.create', 'notes.update', 'notes.delete', 'notes.rename', 'notes.move',
   'tree.read', 'search', 'links.resolve', 'tags.list', 'notes.properties', 'notes.color', 'notes.pins',
   'favorites', 'map', 'attachments', 'trash', 'templates', 'savedSearches', 'locks', 'history', 'export',
-  'settings.sync', 'localGit', 'terminal', 'nativeMenu', 'localFiles', 'localPublish', 'lan', 'mcp',
   'commandPalette', 'help', 'cloud.session',
 ]);
 
@@ -77,7 +72,7 @@ export function portablePathOf(path) {
   return normalizeNotePath(String(path ?? ''));
 }
 
-/** The display path of a note: `notes/Folder/A.md` in both modes. Idempotent. */
+/** The display path of a note: `notes/Folder/A.md`. Idempotent. */
 export function displayPathOf(portablePath) {
   return `notes/${normalizeNotePath(String(portablePath ?? ''))}`;
 }

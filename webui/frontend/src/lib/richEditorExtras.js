@@ -750,15 +750,9 @@ export const PdfEmbed = Node.create({
       const head = document.createElement('div');
       head.className = 'pdf-embed-head';
       const title = document.createElement('span');
-      const shell = Boolean(options.shell && options.open);
-      const open = document.createElement(shell ? 'button' : 'a');
-      if (shell) {
-        open.type = 'button';
-        open.className = 'pdf-embed-open';
-      } else {
-        open.target = '_blank';
-        open.rel = 'noopener noreferrer';
-      }
+      const open = document.createElement('a');
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
       open.textContent = get(localizedText).richEditor.pdfOpen;
       head.append(title, open);
 
@@ -767,10 +761,8 @@ export const PdfEmbed = Node.create({
 
       dom.append(head, frame);
 
-      let current = node.attrs;
       let lastUrl = '';
       const paint = (attrs) => {
-        current = attrs;
         const url = options.resolveSrc(attrs.src);
         title.textContent = attrs.name;
         frame.title = attrs.name;
@@ -778,16 +770,9 @@ export const PdfEmbed = Node.create({
           lastUrl = url;
           frame.src = url;
         }
-        if (!shell) open.href = url;
+        open.href = url;
       };
       paint(node.attrs);
-
-      if (shell) {
-        open.addEventListener('click', (event) => {
-          event.preventDefault();
-          options.open(options.resolvePath(current.src), current.name);
-        });
-      }
 
       return {
         dom,
@@ -814,7 +799,7 @@ export const PdfEmbed = Node.create({
 });
 
 // A file the note holds and the app does not draw: a film, a recording, an archive, a presentation. It is a
-// card with the file's name and kind, and a click opens it with the application the system has for it — the
+// card with the file's name and kind, and a click opens or downloads it — the
 // app does not build a player or a viewer for every format a person might attach.
 //
 // The note keeps `![[name.ext]]`, the form Obsidian writes, so the file still reads as itself in another
@@ -826,8 +811,8 @@ export const FileAttachment = Node.create({
   selectable: true,
 
   addOptions() {
-    // `resolve` turns the note-relative path into an app path; `resolveSrc` returns a browser-loadable URL for inline audio.
-    return { resolve: (src) => src, resolveSrc: (src) => src, open: null, shell: false };
+    // A browser-loadable URL for the note-relative path: the link of the card and the source of inline audio.
+    return { resolveSrc: (src) => src };
   },
 
   addAttributes() {
@@ -869,14 +854,9 @@ export const FileAttachment = Node.create({
       name.className = 'file-attachment-name';
       const hint = document.createElement('span');
       hint.className = 'file-attachment-hint';
-      const shell = Boolean(options.shell && options.open);
-      const open = document.createElement(shell ? 'button' : 'a');
-      if (shell) {
-        open.type = 'button';
-      } else {
-        open.target = '_blank';
-        open.rel = 'noopener noreferrer';
-      }
+      const open = document.createElement('a');
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
       open.className = 'file-attachment-open';
       text.append(name, hint);
       dom.append(badge, text, open);
@@ -897,10 +877,10 @@ export const FileAttachment = Node.create({
         dom.setAttribute('aria-label', `${shownName}. ${words().fileHint}`);
         badge.title = shownName;
         const resolvedUrl = typeof options.resolveSrc === 'function' ? options.resolveSrc(attrs.src) : '';
-        if (!shell && resolvedUrl) {
+        if (resolvedUrl) {
           open.href = resolvedUrl;
           if (encrypted && kind !== 'pdf') open.download = shownName;
-        } else if (!shell) open.removeAttribute('href');
+        } else open.removeAttribute('href');
         if (kind === 'audio' && resolvedUrl) {
           if (!audioEl) {
             audioEl = document.createElement('audio');
@@ -925,16 +905,9 @@ export const FileAttachment = Node.create({
 
       const activate = (event) => {
         if (audioEl?.contains(event.target)) return;
-        if (!shell) {
-          if (open.href) {
-            event.stopPropagation();
-            if (event.target !== open) open.click();
-          }
-          return;
-        }
-        event.preventDefault();
+        if (!open.href) return;
         event.stopPropagation();
-        options.open?.(options.resolve(current.src), current.name);
+        if (event.target !== open) open.click();
       };
       dom.addEventListener('click', activate);
       dom.addEventListener('keydown', (event) => {

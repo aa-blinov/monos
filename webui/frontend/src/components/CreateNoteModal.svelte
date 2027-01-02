@@ -1,5 +1,5 @@
 <script>
-  import { localizedText, locale } from '../lib/strings.js';
+  import { localizedText } from '../lib/strings.js';
   import { isoDate } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { createNoteRequest } from '../lib/sidebar-api.js';
@@ -14,10 +14,7 @@
   export let onPickTemplate = () => {};
 
   // The runtime is installed before the app mounts and changes only across a
-  // full document reload. Templates are a capability; the 409 recovery shapes
-  // (body.path, code 'trashed') are Local backend contracts — a Cloud 409
-  // carries { detail, code } only, so the recovery UI stays Local and no Local
-  // request (loadFileContent, restoreNoteRequest) can fire in Cloud.
+  // full document reload. Templates are a capability.
   const vault = getVaultRuntime();
   const can = (name) => vault.capabilities.includes(name);
   const caps = { templates: can('templates') };

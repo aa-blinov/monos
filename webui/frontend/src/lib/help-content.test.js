@@ -29,9 +29,8 @@ test('любой язык, кроме русского, читает англи�
 });
 
 test('частые вопросы находятся поиском', () => {
-  assert.equal(searchHelp(helpSections('ru'), 'конфликт')[0].itemId, 'conflicts');
   assert.ok(searchHelp(helpSections('ru'), 'пароль').some((r) => r.itemId === 'forgot-password'));
-  assert.ok(searchHelp(helpSections('en'), 'terminal').some((r) => r.itemId === 'terminal'));
+  assert.ok(searchHelp(helpSections('en'), 'phone').some((r) => r.itemId === 'phone-app'));
 });
 
 // The keys table: the same rows in both languages, grouped, and every row names keys the app really answers
@@ -47,12 +46,12 @@ test('горячие клавиши: те же строки на обоих яз
   const en = keyRows(helpSections('en'));
   assert.deepEqual(ru, en);
   const joined = ru.join(' ');
-  for (const key of ['⌘K', '⌘O', '⌘N', '⌘B', '⌘J', 'Esc', '⌘⇧F', '⌘S', '⌘P', '⌘W', '⌘,', '⌘/', '⌘Z', '⌘⇧Z', '⌘I', '⌘E', '⌘Enter', '⌘-', 'Shift+F10', '⌘F']) {
+  for (const key of ['⌘K', '⌘O', '⌘N', '⌘B', 'Esc', '⌘⇧F', '⌘S', '⌘,', '⌘/', '⌘Z', '⌘⇧Z', '⌘I', '⌘E', '⌘Enter', '⌘-', '⌘F']) {
     assert.ok(joined.includes(key), `в таблице нет ${key}`);
   }
   const groups = (sections) => sections.flatMap((s) => s.items).find((i) => i.id === 'shortcuts').body.match(/^\*\*.+\*\*$/gm);
-  assert.equal(groups(helpSections('ru')).length, 5);
-  assert.equal(groups(helpSections('en')).length, 5);
+  assert.equal(groups(helpSections('ru')).length, 3);
+  assert.equal(groups(helpSections('en')).length, 3);
 });
 
 test('platformKeys: на Mac символы, на остальных Ctrl и Shift', async () => {
@@ -65,24 +64,13 @@ test('platformKeys: на Mac символы, на остальных Ctrl и Shi
   assert.equal(platformKeys('Shift+F10', false), 'Shift+F10');
 });
 
-test('справка для Cloud: одинаковая структура ru/en, без локальных Finder/GitHub/.trash', () => {
-  const ru = helpSections('ru', 'cloud');
-  const en = helpSections('en', 'cloud');
-  assert.deepEqual(shape(ru), shape(en));
-  assert.equal(ru.at(-1).id, 'faq');
-  for (const [lang, sections] of [['ru', ru], ['en', en]]) {
-    const ids = new Set();
+test('справка не обещает того, чего в приложении нет: Finder, GitHub, .trash, терминала', () => {
+  for (const sections of [helpSections('ru'), helpSections('en')]) {
     for (const section of sections) {
-      assert.ok(section.title);
       for (const item of section.items) {
-        const key = `${section.id}/${item.id}`;
-        assert.ok(!ids.has(key), `${lang}:${key}`);
-        ids.add(key);
-        assert.ok(item.title && item.body.length > 40, `${lang}:${key}`);
         const text = `${section.summary || ''} ${item.title} ${item.body}`;
-        assert.doesNotMatch(text, /\bFinder\b|репозитори[йя]\s+GitHub|GitHub\s+repo|\.trash|терминал|terminal/i, `${lang}:${key}`);
+        assert.doesNotMatch(text, /\bFinder\b|репозитори[йя]\s+GitHub|GitHub\s+repo|\.trash|терминал|terminal|настольн|desktop Monos/i, `${section.id}/${item.id}`);
       }
     }
   }
-  assert.deepEqual(keyRows(ru), keyRows(en));
 });

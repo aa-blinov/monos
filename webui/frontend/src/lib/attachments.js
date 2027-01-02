@@ -1,4 +1,4 @@
-import { cloudRuntimeFor, getVaultRuntime } from './vault/runtime.js';
+import { cloudRuntimeFor } from './vault/runtime.js';
 
 const IMAGE_MIME_PREFIX = 'image/';
 const WEBP_MIME = 'image/webp';
@@ -244,21 +244,13 @@ export function imageDisplayName(nameOrPath) {
   return fileName.replace(/\.[^.]+$/, '') || 'image';
 }
 
-function isCloudModeSafe() {
-  try {
-    return getVaultRuntime().mode === 'cloud';
-  } catch {
-    return false;
-  }
-}
-
 export function attachmentRawUrl(path) {
-  const base = isCloudModeSafe() ? '/api/cloud/attachments/raw' : '/api/attachments/raw';
+  const base = '/api/cloud/attachments/raw';
   return `${base}?path=${encodeURIComponent(path)}`;
 }
 
 export function attachmentThumbUrl(path, width = 480, version = '') {
-  const base = isCloudModeSafe() ? '/api/cloud/attachments/thumb' : '/api/attachments/thumb';
+  const base = '/api/cloud/attachments/thumb';
   const v = version ? `&v=${encodeURIComponent(version)}` : '';
   return `${base}?path=${encodeURIComponent(path)}&w=${width}${v}`;
 }
@@ -299,7 +291,7 @@ export function displayImageSrc(notePath, src) {
   if (/^(data:|javascript:|#)/i.test(String(src || '').trim())) return '';
   const resolved = resolveMarkdownImagePath(notePath, src);
   if (!resolved || isExternalImageSrc(resolved)) return resolved;
-  if (isCloudModeSafe() && isResizableRasterImagePath(resolved)) {
+  if (isResizableRasterImagePath(resolved)) {
     return attachmentThumbUrl(resolved, 1600);
   }
   return rawAttachmentUrl(resolved);

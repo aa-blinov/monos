@@ -7,7 +7,6 @@ import {
   insertTextAtDropPosition,
   insertPdfFile,
   insertAttachedFile,
-  droppedFilePath,
   dragKind,
   handleDrop,
 } from './rich-editor-clipboard.js';
@@ -176,33 +175,6 @@ test('drop ссылки заметки гасит событие, снимает
   assert.deepEqual(flags, ['prevent', 'stop']);
   assert.deepEqual(dragging, [false]);
   assert.deepEqual(inserted(editor), ['[[A]]']);
-});
-
-test('⌥+drop оставляет путь, а не копирует файл', async () => {
-  const editor = fakeEditor();
-  const flags = [];
-  await handleDrop(editor, {
-    altKey: true,
-    dataTransfer: { files: [{ name: 'Trip.mp4', type: 'video/mp4' }], getData: () => '' },
-    clientX: 4,
-    clientY: 4,
-    preventDefault: () => flags.push('prevent'),
-    stopPropagation: () => {},
-  }, {
-    onDocumentFile: async () => { throw new Error('a copy must not be made'); },
-    pathForFile: () => '/Volumes/Disk/Trip.mp4',
-  });
-  assert.deepEqual(flags, ['prevent']);
-  assert.equal(inserted(editor)[0], '/Volumes/Disk/Trip.mp4');
-});
-
-test('droppedFilePath: путь берётся только с ⌥, только от оболочки и только строкой', () => {
-  const file = { name: 'a.pdf' };
-  assert.equal(droppedFilePath(file, { altKey: true }, () => '/Users/me/a.pdf'), '/Users/me/a.pdf');
-  assert.equal(droppedFilePath(file, {}, () => '/Users/me/a.pdf'), '', 'без ⌥ файл копируется');
-  assert.equal(droppedFilePath(file, { altKey: true }, null), '', 'в браузере пути не узнать');
-  assert.equal(droppedFilePath(null, { altKey: true }, () => '/x'), '');
-  assert.equal(droppedFilePath(file, { altKey: true }, () => { throw new Error('nope'); }), '');
 });
 
 // Merged from rich-editor-paste.test.js

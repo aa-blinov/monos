@@ -12,7 +12,7 @@ export default {
   presets: [monosPreset],
   theme: {
     extend: {
-      // One corner for every rectangle (DESIGN.md → Corner Radius). Change --radius in app.css to change them all.
+      // One corner for every rectangle (DESIGN.md → Corner radius). Change --radius in app.css to change them all.
       borderRadius: { ui: 'var(--radius)' },
       // A bare `transition` moves at the kit's pace too, so a hover here and a hover in a kit part are one gesture.
       transitionDuration: { DEFAULT: 'var(--ui-duration-fast)' },

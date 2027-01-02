@@ -138,20 +138,17 @@
   }
 
   /**
-   * Команды палитры. Порядок — по тому, что нажимают чаще: новая заметка, синхронизация,
+   * Команды палитры. Порядок — по тому, что нажимают чаще: новая заметка,
    * переход к заметке, а дальше экраны и вид. Раньше здесь стоял список из одних экранов,
-   * и человек, набравший «коммит», получал только заметки: слова для поиска теперь лежат
+   * и человек, набравший «граф», получал только заметки: слова для поиска теперь лежат
    * рядом с командой (lib/palette-keywords.js), а не выводятся из её подписи.
    */
   function commands() {
     const { commands: names, commandDetails: details } = $localizedText.commandPalette;
     const runtime = getVaultRuntime();
     const can = (name) => runtime.capabilities.includes(name);
-    const shell = false;
-    const finder = false;
     const list = [
       { id: 'newNote', shortcut: shortcutLabel('Ctrl+N'), when: can('notes.create') },
-      { id: 'syncNow', shortcut: shortcutLabel('Ctrl+Shift+S'), when: can('localGit') },
       { id: 'quickOpen', shortcut: shortcutLabel('Ctrl+O') },
       { id: 'continueWork' },
       { id: 'openTags', when: can('tags.list') },
@@ -163,14 +160,11 @@
       { id: 'openTemplates', when: can('templates') },
       { id: 'openSavedSearches', when: can('savedSearches') },
       { id: 'openTrash', when: can('trash') },
-      { id: 'openSettings', shortcut: shortcutLabel('Ctrl+,'), when: can('settings.sync') || can('export') },
+      { id: 'openSettings', shortcut: shortcutLabel('Ctrl+,'), when: can('export') },
       { id: 'toggleSidebar', shortcut: shortcutLabel('Ctrl+B') },
       { id: 'toggleTheme' },
       { id: 'cycleTheme' },
       { id: 'shortcuts', shortcut: shortcutLabel('Ctrl+/'), when: can('help') },
-      { id: 'revealFolder', when: finder },
-      { id: 'openTerminal', shortcut: shortcutLabel('Ctrl+J'), when: shell },
-      { id: 'launchAgent', when: shell },
       { id: 'openHelp' },
     ];
     return list
@@ -369,7 +363,7 @@
       .slice(0, limit);
   }
 
-  const PRIMARY_COMMAND_IDS = new Set(['newNote', 'syncNow', 'quickOpen', 'openSettings', 'toggleSidebar', 'toggleTheme', 'continueWork']);
+  const PRIMARY_COMMAND_IDS = new Set(['newNote', 'quickOpen', 'openSettings', 'toggleSidebar', 'toggleTheme', 'continueWork']);
   $: commandItems = mode === 'notes'
     ? []
     : freeTerm

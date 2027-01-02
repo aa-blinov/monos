@@ -34,7 +34,7 @@ export async function loadCloudBootstrap({ force = false } = {}) {
   } catch {
     return null;
   }
-  if (runtime?.mode !== 'cloud' || typeof runtime?.adapter?.cloudGet !== 'function') {
+  if (typeof runtime?.adapter?.cloudGet !== 'function') {
     return null;
   }
   const userId = runtime.user?.id ?? null;

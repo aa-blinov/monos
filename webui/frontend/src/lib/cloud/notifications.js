@@ -11,7 +11,6 @@ export async function refreshCloudNotifications({ unreadOnly = false, limit = 50
   const seq = ++refreshSeq;
   try {
     const runtime = getVaultRuntime();
-    if (runtime.mode !== 'cloud') return { notifications: [], unreadCount: 0 };
     const query = new URLSearchParams({ limit: String(limit) });
     if (unreadOnly) query.set('unread', '1');
     const data = await runtime.adapter.cloudGet(`/api/cloud/notifications?${query.toString()}`);
@@ -31,7 +30,6 @@ export async function refreshCloudNotifications({ unreadOnly = false, limit = 50
 export async function markCloudNotificationRead(notificationId) {
   if (!notificationId) return null;
   const runtime = getVaultRuntime();
-  if (runtime.mode !== 'cloud') return null;
   const data = await runtime.adapter.cloudPost(`/api/cloud/notifications/${encodeURIComponent(notificationId)}/read`, {});
   const readAt = data?.notification?.readAt ?? Date.now();
   cloudNotifications.update((list) => list.map((n) => (n.id === notificationId ? { ...n, readAt } : n)));
@@ -45,7 +43,6 @@ export async function markCloudNotificationRead(notificationId) {
 
 export async function markAllCloudNotificationsRead() {
   const runtime = getVaultRuntime();
-  if (runtime.mode !== 'cloud') return null;
   const data = await runtime.adapter.cloudPost('/api/cloud/notifications/read-all', {});
   const now = Date.now();
   cloudNotifications.update((list) => list.map((n) => (n.readAt ? n : { ...n, readAt: now })));

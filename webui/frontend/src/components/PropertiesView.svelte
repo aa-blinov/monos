@@ -20,9 +20,8 @@
   import PageLoader from './PageLoader.svelte';
   import { ArrowDown, ArrowUp, Check, SlidersHorizontal } from 'lucide-svelte';
   import { createIsPhoneStore } from '../lib/viewport.js';
-  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
-  import { localizedText, locale } from '../lib/strings.js';
+  import { localizedText } from '../lib/strings.js';
   import { loadPropertyTableRequest, setPropertyRequest } from '../lib/editor-api.js';
   import { isoDate } from '../lib/date-format.js';
   import { propertyInputText, propertyInputType, propertyValueFrom } from '../lib/properties.js';
@@ -31,26 +30,16 @@
   // `prop:status=done` filters the rows; a click on a row opens its note.
   const dispatch = createEventDispatcher();
   const phoneViewport = createIsPhoneStore();
-  const isCloud = (() => {
-    try {
-      return getVaultRuntime().mode === 'cloud';
-    } catch {
-      return false;
-    }
-  })();
-
   const saved = savedView();
   let query = session.query;
   let sort = typeof saved.sort === 'string' ? saved.sort : 'modified';
   let dir = saved.dir === 'asc' ? 'asc' : 'desc';
   // The shown property columns: the person's last choice, or (when there is none) the well-known fields first.
   let columns = Array.isArray(saved.columns) ? saved.columns : null;
-  let showAllKeys = false;
   let keyQuery = '';
   let columnsMenuOpen = false;
   let columnsMenuRoot = null;
   const WELL_KNOWN = ['status', 'priority', 'due', 'project', 'type', 'author', 'rating', 'date', 'category'];
-  const COLLAPSED_KEYS = 8;
   function rememberView() {
     try {
       localStorage.setItem(SAVED_KEY, JSON.stringify({ sort, dir, columns }));
@@ -134,9 +123,6 @@
 
   // Collapsed: the most used keys and every chosen one; open: all of them, narrowed by what is typed.
   $: chosenFirst = [...keys.filter((item) => columns?.includes(item.key)), ...keys.filter((item) => !columns?.includes(item.key))];
-  $: visibleKeys = showAllKeys
-    ? chosenFirst.filter((item) => !keyQuery.trim() || String(item.key).toLowerCase().includes(keyQuery.trim().toLowerCase()))
-    : chosenFirst.slice(0, Math.max(COLLAPSED_KEYS, columns?.length || 0));
 
   function toggleColumn(key) {
     columns = columns.includes(key) ? columns.filter((item) => item !== key) : [...columns, key];
@@ -319,8 +305,7 @@
         <h1 class="truncate font-serif text-3xl tracking-tight">{$localizedText.properties.tableTitle}</h1>
         <p class="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">{$localizedText.properties.tableHint}</p>
       </div>
-      {#if isCloud}
-        <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2">
           <!-- The suggestions float over what follows: taking room in the flow moved the table when the field lost focus, and the click that caused it landed on the wrong place. -->
           <div class="relative min-w-0 flex-1" on:focusin={() => { searchFocused = true; }} on:focusout={() => { searchFocused = false; }}>
             <SearchField
@@ -472,66 +457,7 @@
             </div>
           {/if}
         </div>
-      {:else}
-        <!-- The suggestions float over what follows: taking room in the flow moved the table when the field lost focus, and the click that caused it landed on the wrong place. -->
-        <div class="relative" on:focusin={() => { searchFocused = true; }} on:focusout={() => { searchFocused = false; }}>
-          <SearchField
-            bind:value={query}
-            bind:inputEl={searchInput}
-            on:input={onQueryInput}
-            on:clear={onQueryInput}
-            placeholder={$localizedText.properties.tableSearch}
-            label={$localizedText.properties.tableSearch}
-            clearLabel={$localizedText.header.closeSearch}
-            class="monos-search-field"
-            data-testid="properties-query"
-          />
-          {#if suggestions.length > 0 && searchFocused}
-            <ul in:pop out:pop class="rounded-ui absolute inset-x-0 top-full z-20 mt-1 flex flex-wrap gap-2 border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 shadow-overlay" data-testid="properties-suggestions" aria-label={$localizedText.properties.suggestions}>
-              {#each suggestions as item (item.text)}
-                <li>
-                  <span role="presentation" on:mousedown|preventDefault><Button variant="secondary" size="sm" data-testid="properties-suggestion" class="normal-case" on:click={() => applySuggestion(item)}>{item.label}</Button></span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </div>
-        <p class="text-xs text-[var(--text-tertiary)] max-sm:hidden">{$localizedText.properties.syntaxHint}</p>
-        <details class="text-xs text-[var(--text-tertiary)] sm:hidden">
-          <summary class="min-h-11 cursor-pointer py-2">{$localizedText.properties.syntaxTitle}</summary>
-          <p class="pb-2">{$localizedText.properties.syntaxHint}</p>
-        </details>
-      {/if}
     </div>
-
-    {#if !isCloud && keys.length > 0}
-      <div class="flex flex-wrap items-center gap-2" role="group" aria-label={$localizedText.properties.columns}>
-        <span class="text-[length:var(--text-whisper)] uppercase text-[var(--text-tertiary)] tracking-[0.12em]">{$localizedText.properties.columns}</span>
-        {#each visibleKeys as item (item.key)}
-          <Button
-            variant={columns?.includes(item.key) ? 'secondary' : 'text'}
-            size="sm"
-            aria-pressed={columns?.includes(item.key)}
-            class="normal-case {columns?.includes(item.key) ? 'ui-selected' : ''}"
-            on:click={() => toggleColumn(item.key)}
-          >{columnLabel(item.key)} ({item.count})</Button>
-        {/each}
-        {#if showAllKeys || keys.length > visibleKeys.length}
-          <Button variant="text" size="sm" data-testid="properties-more-columns" aria-expanded={showAllKeys} on:click={() => { showAllKeys = !showAllKeys; keyQuery = ''; }}>{showAllKeys ? $localizedText.properties.fewerColumns : $localizedText.properties.moreColumns(keys.length - visibleKeys.length)}</Button>
-        {/if}
-        {#if showAllKeys}
-          <SearchField
-            data-testid="properties-column-search"
-            bind:value={keyQuery}
-            label={$localizedText.properties.findColumn}
-            placeholder={$localizedText.properties.findColumn}
-            clearLabel={$localizedText.header.closeSearch}
-            size="sm"
-            class="w-full monos-search-field"
-          />
-        {/if}
-      </div>
-    {/if}
 
     {#if refreshError}
       <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-[color-mix(in_srgb,var(--red)_35%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,transparent)] px-3 py-2 text-xs text-[var(--red-text)]">

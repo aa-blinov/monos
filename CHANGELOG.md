@@ -17,9 +17,15 @@ All notable changes to monos. Versions are ordered newest first. From 2027 a ver
 
 - **One motion system across the app and the landing page.** Dialogs, the command palette, menus, side panels, folders, pages, tabs, lists and toasts now open and close with the same few durations and curves; before, most of them appeared and vanished in one frame. On a phone the sidebar, the outline and the comments slide from their edge. With "reduce motion" on, nothing moves.
 - **The site says which version it is and keeps itself current.** Settings and the landing page show the day and the commit of the build. An open page moves to a new version on its own while nobody is using it: after a minute in the background or ten quiet minutes on screen, never over unsaved text, an open dialog, a field in use, a recording or unlocked encrypted notes.
+- **A printed note looks like the note.** The sheet and the PDF take the colours of your palette, the note's font, its line height and the interface language. Paper stays white, whatever the mode on the screen.
+
+### Removed
+
+- The leftovers of the retired local version: its terminal, git and Finder branches, its settings and its Help, which still sat in the app unseen.
 
 ### Fixed
 
+- The Help no longer sends people to a desktop version that keeps notes on the computer.
 - A hovered card on the board no longer loses its top edge and its shadow.
 
 ## 1.30.0 — 2026-12-30

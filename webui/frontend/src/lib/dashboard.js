@@ -9,8 +9,7 @@ export const BOARD_PAGE_SIZE = 36;
 
 /**
  * The identity a board row keys by — dedupe, hydration, each-blocks. The ref id
- * wins; a legacy path-only Local object falls back to its path, which in Local
- * IS the identity (id === path). Never the display name.
+ * wins; an object without one falls back to its path. Never the display name.
  */
 export function noteKey(note) {
   return note?.id ?? note?.path ?? '';
@@ -290,7 +289,6 @@ export async function loadHomeTags({ force = false } = {}) {
   const flight = (async () => {
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const stats = await runtime.adapter.cloudGet('/api/cloud/tags/stats');
       if (reqId !== tagsRequestId) return;
       const list = Array.isArray(stats) ? stats : stats?.tags;

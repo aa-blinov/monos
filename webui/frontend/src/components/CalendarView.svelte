@@ -7,7 +7,6 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { locale, localizedText } from '../lib/strings.js';
   import {
-    dailyDateFromPath,
     isoDay,
     mapNotesAndTasksByDay,
     monthGrid,
@@ -68,11 +67,6 @@
     loadFailed = false;
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') {
-        notes = [];
-        tasks = [];
-        return;
-      }
       const [noteRes, taskRes] = await Promise.all([
         listDailyNotes(runtime.adapter),
         runtime.adapter.cloudGet('/api/cloud/tasks'),
@@ -98,7 +92,6 @@
     openingDaily = true;
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const ref = await runtime.adapter.createNote({
         title: iso,
         category: 'Daily',

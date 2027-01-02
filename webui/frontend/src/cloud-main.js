@@ -13,7 +13,7 @@ import { locale } from './lib/strings.js'
 
 // The Cloud web entry. No vault runtime is installed here and none is implied:
 // CloudRoot installs the Cloud runtime only after a verified session and the
-// vault capability answer. There is no silent Local default anywhere, and this
+// vault capability answer. This
 // entry registers no service worker — the slice makes no PWA or offline claim.
 
 // The full-document reload behind logout, a 401, and an account change.

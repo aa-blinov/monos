@@ -5,10 +5,8 @@ import { isCloudNoteId, noteRefRequired } from './vault/contract.js';
 // "#" or "?" in an unencoded address cut the path short. Every segment is encoded on its own,
 // so the slashes between folders stay slashes.
 //
-// The legacy string form is an explicitly Local-only path form: existing callers and tests
-// never silently become Cloud requests. A ref object routes by its identity — the UUID for
-// Cloud, the notes/… path for Local. A path-only ref carries no identity and is refused with
-// note_ref_required rather than silently becoming a Local path route.
+// A ref object routes by its identity, the UUID. A path-only ref carries none and is refused with
+// note_ref_required rather than silently becoming a path route; a plain string is taken as a path.
 export function noteRoute(refOrPath) {
   if (typeof refOrPath !== 'object' || refOrPath === null) {
     const clean = normalizeNotePath(String(refOrPath ?? ''));

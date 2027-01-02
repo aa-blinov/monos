@@ -136,20 +136,7 @@ export function dragKind(dataTransfer) {
   return null;
 }
 
-/**
- * The path of a file dropped from outside, as the shell knows it (`⌥`+drop keeps the path instead of copying the
- * file). `pathForFile` comes from the preload: the page cannot know a file's path, and `File.path` is gone.
- */
-export function droppedFilePath(file, event, pathForFile) {
-  if (!event?.altKey || !file || !pathForFile) return '';
-  try {
-    return String(pathForFile(file) || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-export async function handleDrop(editor, event, { onImageFile, onDocumentFile, setDragging, pathForFile } = {}) {
+export async function handleDrop(editor, event, { onImageFile, onDocumentFile, setDragging } = {}) {
   const notePayload = draggedNotePayload(event.dataTransfer);
   if (wikiLinkForNote(notePayload)) {
     event.preventDefault();
@@ -161,16 +148,7 @@ export async function handleDrop(editor, event, { onImageFile, onDocumentFile, s
 
   const file = firstImageFileFromDataTransfer(event.dataTransfer);
   const other = file ? null : firstAttachableFileFromDataTransfer(event.dataTransfer);
-  const dropped = file || other;
-  // With ⌥ the file is not copied: its path is written into the note, where a click opens the file itself —
-  // the file stays where the person keeps it, which is what a link to a film on an external disk needs.
-  const keptPath = droppedFilePath(dropped, event, pathForFile);
   setDragging?.(false);
-  if (keptPath) {
-    event.preventDefault();
-    insertTextAtDropPosition(editor, event, keptPath);
-    return;
-  }
   if (other) {
     event.preventDefault();
     // A PDF draws its pages in the note; everything else is a card the system opens.

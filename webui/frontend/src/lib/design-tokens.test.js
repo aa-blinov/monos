@@ -267,7 +267,7 @@ test('the documented scales in DESIGN.md match the ones enforced here', () => {
   // Радиусы тоже. Проверки не было — и шкала разъехалась настолько, что
   // карточки скруглялись на 16/24px, а окна не скруглялись вовсе.
   // Смотрим только раздел про углы: `2xl` в таблице высот — другое измерение.
-  const radiusSection = design.split('### Corner Radius')[1]?.split('\n### ')[0] || '';
+  const radiusSection = design.split('### Corner radius')[1]?.split('\n### ')[0] || '';
   for (const token of RADIUS_SCALE) {
     assert.ok(radiusSection.includes(`\`${token}\``), `DESIGN.md должен документировать радиус ${token}`);
   }

@@ -175,7 +175,6 @@
     clearSyncRetry();
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return { synced: 0, conflicts: 0, failed: 0, created: 0, remaining: 0 };
       const result = await flushOfflineWrites(
         userId,
         (item) => runtime.adapter.updateNote(item.noteId, {
@@ -298,7 +297,7 @@
         void syncOfflineQueueFor(userId);
         try {
           const runtime = getVaultRuntime();
-          if (runtime.mode === 'cloud') scheduleAutoOfflineMirror(userId, runtime.adapter);
+          scheduleAutoOfflineMirror(userId, runtime.adapter);
         } catch {
           // ignore if runtime unavailable
         }
@@ -389,7 +388,7 @@
       if (current.status === 'verified' && current.user?.id) {
         try {
           const runtime = getVaultRuntime();
-          if (runtime.mode === 'cloud') scheduleAutoOfflineMirror(current.user.id, runtime.adapter);
+          scheduleAutoOfflineMirror(current.user.id, runtime.adapter);
         } catch { /* ignore */ }
       }
     };

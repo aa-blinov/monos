@@ -38,7 +38,6 @@ import { get } from 'svelte/store';
   import { invalidateViewCache, trimViewCache } from './lib/cloud/view-cache.js';
   import { getCloudClientId } from './lib/vault/cloud-adapter.js';
   import { isChunkLoadError, tryChunkReloadOnce } from './lib/chunk-reload.js';
-import { pickAndImport } from './lib/backup.js';
   import { focusNoteBody, settingsSection } from './stores.js';
   import { sidebarOpen, sidebarWidth, isResizingSidebar, toggleSidebar, setSidebarOpen, setSidebarWidth, saveSidebarWidth, clampSidebarWidth, defaultSidebarWidth, SIDEBAR_CONSTANTS } from './lib/sidebar.js';
   import { commandPaletteOpen, commandPaletteMode, openCommandPalette, closeCommandPalette } from './lib/command-palette.js';
@@ -53,7 +52,7 @@ import { pickAndImport } from './lib/backup.js';
   import { encryptE2eeAttachment, getActiveE2eePassphrase } from './lib/cloud/e2ee.js';
   import { buildStarterNotes } from './lib/starter-notes.js';
   import { getVaultRuntime } from './lib/vault/runtime.js';
-  import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
+  import { announceNoteLinksUpdated, flushOpenNote, NOTE_LINKS_UPDATED_EVENT } from './lib/note-refresh.js';
   import { loadTemplateSettings, seedTemplateSettings } from './lib/template-settings.js';
   import { seedSavedSearches } from './lib/saved-searches.js';
   import { loadCloudBootstrap } from './lib/cloud/bootstrap.js';
@@ -68,19 +67,15 @@ import { pickAndImport } from './lib/backup.js';
 
   // Task 4: the Cloud entry mounts App under its own account bar. The embedded
   // layout drops the desktop title bar and fills the host's remaining height
-  // instead of the whole viewport. The Local default (embedded = false) keeps
-  // the exact current layout; Task 5 builds on this prop.
+  // instead of the whole viewport.
   export let embedded = false;
   export let externalBootCurtain = false;
   export let onBootCurtainChange = null;
 
-  // The vault runtime is installed before App mounts (main.js, or the Cloud
-  // session after verification) and changes only across a full document
-  // reload, so one capability snapshot per mount is the truth. Cloud holds only
-  // the four note capabilities plus cloud.session: everything Local-only below
-  // starts only with its capability (or in Local mode, for Local-product
-  // surfaces that have no capability name), so a Cloud startup loads nothing
-  // but the note list, routing, locale/theme and responsive state.
+  // The vault runtime is installed before App mounts (by the session, after
+  // verification) and changes only across a full document reload, so one
+  // capability snapshot per mount is the truth: a surface starts only with its
+  // capability.
   const vault = getVaultRuntime();
   const can = (name) => vault.capabilities.includes(name);
   const caps = {
@@ -90,7 +85,7 @@ import { pickAndImport } from './lib/backup.js';
     create: can('notes.create'),
     templates: can('templates'),
     trash: can('trash'),
-    settings: can('settings.sync') || can('export'),
+    settings: can('export'),
     map: can('map'),
     attachments: can('attachments'),
     favorites: can('favorites'),
@@ -202,9 +197,6 @@ import { pickAndImport } from './lib/backup.js';
   let dashboardNeedsRefresh = false;
   let lastSeenNoteSaveAt = 0;
   let continueWorkOpen = false;
-  let autoPullState = { conflicts: false, received: 0 };
-  let importStatus = '';
-  let importError = '';
 
   let showCreateNoteModal = false;
   let mobileFabMenuOpen = false;
@@ -323,8 +315,9 @@ import { pickAndImport } from './lib/backup.js';
   });
   $: printAppearance = capturePrintAppearance({
     theme: $activeTheme,
-    mode: isDarkMode ? 'dark' : 'light',
+    font: $fontFamily,
     lineHeight: $lineHeight,
+    locale: $locale,
   });
   // An emptied search field ends the search. The query from the URL only seeds the
   // field on first load (below); falling back to it here kept old results on screen.
@@ -475,18 +468,17 @@ import { pickAndImport } from './lib/backup.js';
       e.preventDefault();
       editorViewCommand.set({ kind: 'focus', id: Date.now() });
     }
-    // ⌘F ищет по тексту заметки; в терминале та же клавиша ищет по выводу.
+    // ⌘F ищет по тексту заметки.
     // ⌃⌘F — полный экран: системная клавиша macOS, ищет страница в этом случае нет.
-    const inTerminal = Boolean(target?.closest?.('[data-testid="terminal-panel"]'));
     const inRawSource = Boolean(typeof document !== 'undefined' && document.querySelector('[data-testid="raw-source"]'));
     const fullScreenKey = e.metaKey && e.ctrlKey;
-    if (hasPrimaryMod(e) && matchesCodeOrKey(e, 'KeyF', 'f') && !e.shiftKey && !fullScreenKey && !inTerminal && !inRawSource && $menuState.hasNote) {
+    if (hasPrimaryMod(e) && matchesCodeOrKey(e, 'KeyF', 'f') && !e.shiftKey && !fullScreenKey && !inRawSource && $menuState.hasNote) {
       e.preventDefault();
       editorAction.set('find');
     }
   }
 
-  // Desktop Cloud client exposes a strictly isolated bridge (no shell, terminal, or Local menu IPC).
+  // Desktop Cloud client exposes a strictly isolated bridge (no shell and no files).
   const desktopCloudBridge = typeof window !== 'undefined' && window.monosDesktop?.mode === 'cloud'
     ? window.monosDesktop
     : null;
@@ -690,7 +682,7 @@ import { pickAndImport } from './lib/backup.js';
     // remembered view is still the board.
     if (routePath.startsWith('/notes/')) $noteView = 'list';
     // The note list is the one load every vault supports; the runtime adapter owns the request.
-    if (vault.mode === 'cloud' && (caps.tree || caps.tags || caps.settings || caps.templates)) {
+    if (caps.tree || caps.tags || caps.settings || caps.templates) {
       void loadCloudBootstrap().then((boot) => {
         if (boot) {
           seedBoardTree(boot.tree);
@@ -781,10 +773,6 @@ import { pickAndImport } from './lib/backup.js';
       applyUserCss(css);
     });
     stopDesktopMenuCommands = desktopCloudBridge ? (desktopCloudBridge.onMenuCommand?.(runMenuCommand) || (() => {})) : (() => {});
-    if (vault.mode !== 'cloud') {
-      if (caps.settings) void applyShellSettings();
-      if (caps.templates) void loadTemplateSettings();
-    }
     if (caps.search) restoreSearchFromUrl();
     searchUrlReady.set(true);
     const handlePopState = () => {
@@ -1028,8 +1016,7 @@ import { pickAndImport } from './lib/backup.js';
   }
 
   function openCreatedNote(data, fallbackTitle) {
-    // The created ref keeps its identity (id, portablePath); a Local path-only
-    // answer stays compatible through toNavRef.
+    // The created ref keeps its identity (id, portablePath).
     const resolved = data && !data.id && data.path
       ? { ...data, id: vault.adapter.resolveNoteId?.(data.path) }
       : data;
@@ -1127,7 +1114,6 @@ import { pickAndImport } from './lib/backup.js';
     }));
   }
   // Also when the board's own list arrives: an answer that was in flight during a pin carries the old marks.
-  // Gated by localMode or notes.pins so unprivileged Cloud slices never rewrite board refs from Local pin state.
   $: if (caps.pins && $pinsKnown) syncBoardPins($pinnedNotes, $homeRecentNotes);
 
   let lastWidgetPayload = '';
@@ -1225,25 +1211,10 @@ import { pickAndImport } from './lib/backup.js';
     continueWorkOpen = true;
   }
 
-  function startArchiveImport() {
-    importStatus = '';
-    importError = '';
-    pickAndImport({
-      onDone: async (data) => {
-        importStatus = $localizedText.cloud.settings.importDone(Number(data?.imported ?? 0));
-        await loadHomeRecentNotes();
-      },
-      onError: (detail) => {
-        importError = $localizedText.settings.backupError(detail);
-      },
-    });
-  }
-
   function openAllRecentNotes() {
     continueWorkOpen = false;
     openCommandPalette('notes');
   }
-
 
   function canLeaveNote({ skipFlush = false } = {}) {
     return skipFlush || !isNoteOpen ? true : flushOpenNote();
@@ -1619,9 +1590,6 @@ import { pickAndImport } from './lib/backup.js';
     if (event.detail === 'openCalendar') void openCalendar();
     if (event.detail === 'openAttachments') openAttachments();
     if (event.detail === 'openFavorites') openFavorites();
-    // Синхронизация из палитры и по ⌘⇧S идёт тем же путём, что и строка в боковой панели:
-    // она знает про незаписанную заметку и про правки агента, ждущие проверки.
-    if (event.detail === 'syncNow') sidebarComponent?.startSync?.();
     if (event.detail === 'toggleTheme') $themeMode = isDarkMode ? 'light' : 'dark';
     // Шесть палитр листаются по кругу: настройку вида не нужно открывать, чтобы сменить цвета.
     if (event.detail === 'cycleTheme') $activeTheme = nextThemeName($activeTheme);
@@ -1636,10 +1604,6 @@ import { pickAndImport } from './lib/backup.js';
   function handleNotesImported() {
     sidebarComponent?.loadTree?.();
     void loadHomeRecentNotes();
-  }
-
-  function rememberSettingsRoute() {
-    setRoutePath('/settings');
   }
 
   let sidebarDragX = 0;
@@ -1786,11 +1750,7 @@ import { pickAndImport } from './lib/backup.js';
           on:treeMutated={() => { invalidateBoardFolderCache(); void loadBoardTree(); }}
           on:quickNoteSaved={(e) => { savedQuickNote = e.detail; promoteRecentNote(e.detail); if (isMobile) setSidebarOpen(false); }}
           on:quickNoteIssue={(e) => { infoModal = { title: $localizedText.sidebar.modals.quickNoteNotCreated, message: e.detail }; if (isMobile) setSidebarOpen(false); }}
-          on:syncError={(e) => { infoModal = { title: $localizedText.sidebar.errors.syncFailed, message: e.detail }; if (isMobile) setSidebarOpen(false); }}
-          on:syncOk={() => { autoPullState = { ...autoPullState, error: null }; }}
           mobile={isMobile}
-          autoPullState={autoPullState}
-          gitConfigured={false}
           {currentPlace}
           {settingsOpen}
           showAccountMenu={sidebarShowsAccountMenu}
@@ -1877,7 +1837,7 @@ import { pickAndImport } from './lib/backup.js';
         {:else}
         {#if unavailableRoute}
           <!-- A known address whose screen the current vault does not carry: say so
-               instead of mounting a Local screen that would issue Local requests. -->
+               instead of mounting a screen whose requests the server would refuse. -->
           <section class="flex h-full flex-col overflow-y-auto px-4 py-4 sm:block sm:py-6 lg:px-12 lg:py-8" data-testid="route-unavailable">
             <div class="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
               <div class="min-w-0 max-w-xl">
@@ -2065,7 +2025,6 @@ import { pickAndImport } from './lib/backup.js';
                     <svelte:component
                       this={welcomeMod.default}
                       mobile={isMobile}
-                      terminal={false}
                       {seedingStarter}
                       on:newNote={openNewNoteFlow}
                       on:todayNote={openTodayNote}

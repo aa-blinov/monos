@@ -11,11 +11,10 @@
   import PromptModal from './PromptModal.svelte';
   import SidebarPinnedSection from './SidebarPinnedSection.svelte';
   import SidebarTreeSection from './SidebarTreeSection.svelte';
-  import { Bell, CheckSquare, ChevronRight, Copy, FilePlus, FolderOpen, FolderPlus, List, Pencil, Pin, PinOff, Plus, Search, Smile, SquarePen, Star, Tag, Trash2, Users, Waypoints } from 'lucide-svelte';
+  import { Bell, CheckSquare, ChevronRight, Copy, FilePlus, FolderPlus, List, Pencil, Pin, PinOff, Plus, Search, Smile, SquarePen, Star, Tag, Trash2, Users, Waypoints } from 'lucide-svelte';
   import { cloudUnreadCount } from '../lib/cloud/notifications.js';
   import { cloudSession } from '../lib/cloud/session.js';
   import CloudSessionBar from './CloudSessionBar.svelte';
-  import SidebarMoreMenu from './SidebarMoreMenu.svelte';
   import {
     isSameOrDescendant,
     basename,
@@ -31,15 +30,8 @@
   import ConfirmModal from './ConfirmModal.svelte';
   import { iconOptions, noteIconOptions } from '../lib/icons.js';
   import { displayFolderName, locale, localizedText } from '../lib/strings.js';
-  import { shortcutLabel } from '../lib/shortcut-label.js';
   import { getVaultRuntime } from '../lib/vault/runtime.js';
 
-  let isCloudSidebar = false;
-  try {
-    isCloudSidebar = getVaultRuntime().mode === 'cloud';
-  } catch {
-    isCloudSidebar = false;
-  }
   function sharePermLabel(permission) {
     if ($locale === 'ru') {
       if (permission === 'write') return 'чтение и запись';
@@ -52,7 +44,6 @@
   }
 
   export let mobile = false;
-  export let gitConfigured = true;
   /** The place behind the Library row that the open screen is, as the menu names it; empty when the screen is a note. */
   export let currentPlace = '';
   export let settingsOpen = false;
@@ -91,7 +82,6 @@
     deleteItemRequest,
     loadDirectoriesRequest,
     loadTagsRequest,
-    loadTreeData,
     loadTreeChildrenRequest,
     TREE_CHILDREN_PAGE,
     moveItemRequest,
@@ -100,7 +90,7 @@
   } from '../lib/sidebar-api.js';
   import { bulkTagRequest, duplicateNoteRequest, loadFileContent, loadFileInfo, restoreNoteRequest, saveFileContent, uploadAttachment } from '../lib/editor-api.js';
   import { clashPath, isTrashedNameClash } from '../lib/vault/conflict.js';
-  import { announceNoteLinksUpdated, announceNotesPulled, flushOpenNote } from '../lib/note-refresh.js';
+  import { announceNoteLinksUpdated, flushOpenNote } from '../lib/note-refresh.js';
   import {
     convertImageToWebp,
     imageNameFor,
@@ -108,9 +98,9 @@
     firstImageFileFromText,
     markdownImage,
   } from '../lib/attachments.js';
-  import { editorState, activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
+  import { activeTheme, templateRequest, pinnedCollapsed, propertiesChanged, noteSaveSignal } from '../stores.js';
   import { getNoteColorOptions } from '../lib/note-colors.js';
-  import { interfaceDateTime, isoStamp } from '../lib/date-format.js';
+  import { isoStamp } from '../lib/date-format.js';
   import { fileNameProblem } from '../lib/file-name.js';
   import { Icon, pickerIconMap } from '../lib/tree-icons.js';
   import { buildSidebarTree } from '../lib/sidebar-tree-builder.js';
@@ -177,7 +167,6 @@
     presenceCheckedAt = Date.now();
     void loadPropertyPresence();
   }
-  $: showTagsLink = allTags.length > 0;
   $: showSavedSearchesLink = $savedSearches.length > 0;
   $: showPropertiesLink = hasProperties;
 
@@ -228,10 +217,8 @@
   }
 
   export async function refreshShares() {
-    if (!isCloudSidebar) return;
     try {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return;
       const [shares, noteShares, pub] = await Promise.all([
         runtime.adapter.cloudGet('/api/cloud/shares/folders'),
         runtime.adapter.cloudGet('/api/cloud/shares/notes').catch(() => ({ incoming: [], outgoing: [] })),
@@ -315,9 +302,6 @@
     else contextMenuEl.focus({ preventScroll: true });
   }
   let isDragOverRoot = false;
-  let isSyncing = false;
-  export let autoPullState = { conflicts: false, received: 0, error: null };
-  let syncError = '';
 
   let selectedPaths = new Set();
   let showBulkTagPrompt = false;
@@ -338,7 +322,6 @@
       : trimmed;
   }
 
-
   function closeRenameModal() {
     showRenameModal = false;
     renameTarget = null;
@@ -358,20 +341,6 @@
     setSelected(itemPath);
     dispatch('navigate', { path: itemPath, name: basename(itemPath), isDir });
   }
-
-  function countNotes(node) {
-    if (!node) return 0;
-    let count = node.is_dir ? 0 : 1;
-    if (node.children) {
-      for (const child of node.children) {
-        count += countNotes(child);
-      }
-    }
-    return count;
-  }
-
-  $: totalNotes = tree ? (Number.isInteger(tree.total_notes) ? tree.total_notes : countNotes(tree)) : 0;
-  $: selectedNoteCount = selectedPaths.size;
 
   // Заметка «сегодня» и быстрая заметка называются датой по языку интерфейса.
   export function formatTodayNoteTitle(date = new Date()) {
@@ -579,11 +548,6 @@
   }
 
   // The board's "New folder" opens the same modal the tree's own menu does: one place that makes a folder.
-  /** Синхронизация по команде из палитры и по ⌘⇧S: тот же путь, что у строки «Синхронизировать». */
-  export function startSync() {
-    void handleSync();
-  }
-
   export function openNewFolder(parentDir = '') {
     const cleanParent = typeof parentDir === 'string'
       ? parentDir.replace(/^notes\/?/, '').replace(/^\/+|\/+$/g, '')
@@ -943,14 +907,6 @@
     }
   }
 
-  // «Показать в Finder» есть только в приложении для компьютера: там оболочка умеет открыть папку.
-  const canRevealInFinder = !isCloudSidebar && typeof window !== 'undefined' && Boolean(window.monosMenu?.reveal);
-
-  function revealInFinder(path) {
-    closeContextMenu();
-    window.monosMenu?.reveal?.(path);
-  }
-
   function handleContextAction(action) {
     const path = contextMenu.targetPath;
     const name = contextMenu.targetName;
@@ -1075,8 +1031,6 @@
     if (paths?.length) deleteItems(paths);
   }
 
-  function openFirstConflict() {}
-
   async function deleteItems(paths) {
     const uniquePaths = [...new Set(paths.filter(Boolean))];
     if (uniquePaths.length === 0) return false;
@@ -1194,18 +1148,6 @@
   let pinnedExpanded = false;
   $: visiblePinnedNotes = pinnedExpanded || !mobile ? $pinnedNotes : $pinnedNotes.slice(0, PINNED_PREVIEW);
 
-  // The sync row says what happened: a failed background round is named here, with the reason in the tooltip.
-  $: syncRowLabel = $editorState.saving || $editorState.dirty
-    ? $localizedText.sidebar.saveBeforeSync
-    : autoPullState?.error
-      ? $localizedText.sidebar.syncFailed
-      : $localizedText.sidebar.syncWithGit;
-  // Подсказка строки говорит, что сейчас с репозиторием: ветка, неотправленное, когда синхронизировались.
-  // Без подключённого репозитория это одно предложение, и оно отвечает на вопрос «а файлы куда уходят».
-  $: syncRowTooltip = '';
-
-  async function handleSync() {}
-
   function resetDragOver() { isDragOverRoot = false; }
 
   async function applyBulkTag() {
@@ -1253,8 +1195,7 @@
 
   onMount(() => {
     let cancelled = false;
-    if (isCloudSidebar) {
-      void loadCloudBootstrap().then((boot) => {
+    void loadCloudBootstrap().then((boot) => {
         if (cancelled) return;
         if (boot && boot.tree) {
           const pinMark = pinSyncMark();
@@ -1287,13 +1228,6 @@
         void loadSavedSearches();
         void Promise.allSettled([treePromise, refreshShares()]).then(emitSidebarReady);
       });
-    } else {
-      const treePromise = loadTree();
-      loadDirectories();
-      loadTags();
-      void loadSavedSearches();
-      void Promise.resolve(treePromise).finally(emitSidebarReady);
-    }
     window.addEventListener('click', closeContextMenu);
     window.addEventListener('dragend', resetDragOver);
     return () => {
@@ -1323,12 +1257,11 @@
     width=""
     scroll={false}
     bordered={false}
-    class="relative overflow-hidden {isCloudSidebar ? (mobile ? 'bg-[var(--monos-sidebar-bg)]' : 'bg-[var(--monos-substrate-bg)]') : 'bg-[var(--monos-sidebar-bg)]'}"
+    class="relative overflow-hidden {mobile ? 'bg-[var(--monos-sidebar-bg)]' : 'bg-[var(--monos-substrate-bg)]'}"
     role="presentation"
     on:contextmenu={handleBackgroundRightClick}
   >
-    {#if isCloudSidebar}
-      <!-- Linear-inspired single-column borderless Cloud sidebar -->
+    <!-- Linear-inspired single-column borderless Cloud sidebar -->
       {#if mobile}
         <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 shrink-0 items-center justify-between gap-2 px-3">
           <div class="flex min-w-0 items-center gap-2">
@@ -1786,205 +1719,6 @@
           </SidebarItem>
         </div>
       {/if}
-    {:else}
-    <!-- Integrated macOS traffic-light spacer (visible only on desktop non-fullscreen macOS). -->
-    <div class="window-sidebar-top window-drag-bar min-h-14 shrink-0 items-center px-4" aria-hidden="true"></div>
-    <!-- Mobile Navigation Sheet Header -->
-    <div class="window-drag-bar window-top-row window-mobile-bar flex min-h-14 items-center lg:hidden">
-        <IconButton
-          bare
-          on:click={() => dispatch('toggleSidebar')}
-          class="h-11 w-11 shrink-0 justify-center rounded-ui text-[var(--text-secondary)] transition hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] hover:text-[var(--text-primary)]"
-          label={$localizedText.sidebar.close}
-        >
-          <Icon.X class="mx-auto h-5 w-5" strokeWidth="1.7" aria-hidden="true" />
-        </IconButton>
-    </div>
-
-  <!-- Pinned Notes Section -->
-  <SidebarPinnedSection
-    notes={$pinnedNotes}
-    visibleNotes={visiblePinnedNotes}
-    collapsed={$pinnedCollapsed}
-    expanded={pinnedExpanded}
-    {mobile}
-    cloudStyle={false}
-    previewLimit={PINNED_PREVIEW}
-    on:toggleCollapsed={() => pinnedCollapsed.update((value) => !value)}
-    on:toggleExpanded={() => { pinnedExpanded = !pinnedExpanded; }}
-    on:select={handleSelectFile}
-    on:contextMenu={handleRightClick}
-  />
-
-  <!-- Tree View Header -->
-    <div class="mb-2 shrink-0 px-4 {$pinnedNotes.length > 0 ? 'lg:mb-2' : 'lg:mb-4'}">
-      <!-- Without pins this is the app's top row, so "Create" lines up with the sidebar toggle. Once pins push the
-           tree down, a 56px row is just empty space: the heading keeps its 32px reading height instead. -->
-      <div class="window-sidebar-tree-heading window-drag-bar flex min-h-14 items-center justify-between gap-2 {$pinnedNotes.length > 0 ? 'max-lg:min-h-8 lg:min-h-8' : ''}">
-        <p class="text-xs font-semibold normal-case tracking-normal text-[var(--text-secondary)]">{$localizedText.sidebar.knowledgeTree}</p>
-        <div class="window-sidebar-mobile-create absolute top-1.5 flex shrink-0 items-center gap-1 lg:static">
-          <Button
-            variant="text"
-            size="sm"
-            data-testid="tree-new-folder"
-            aria-label={$localizedText.app.board.newFolderAria}
-            title={$localizedText.app.board.newFolderAria}
-            on:click={() => openNewFolder()}
-            class="h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:h-8 lg:w-8"
-          >
-            <FolderPlus size="16" strokeWidth="1.7" aria-hidden="true" />
-            <span class="sr-only">{$localizedText.app.board.newFolderAria}</span>
-          </Button>
-          <Button
-            variant="text"
-            size="sm"
-            data-testid="tree-new-note"
-            aria-label={$localizedText.app.board.newNoteAria}
-            title={$localizedText.app.board.newNoteAria}
-            on:click={() => dispatch('openCreateNote')}
-            class="h-11 w-11 shrink-0 justify-center rounded-ui px-0 lg:h-8 lg:w-8"
-          >
-            <FilePlus size="16" strokeWidth="1.7" aria-hidden="true" />
-            <span class="sr-only">{$localizedText.app.board.newNoteAria}</span>
-          </Button>
-        </div>
-      </div>
-    </div>
-
-  <!-- The row already owns 8px of inner padding. A second 12/16px gutter put tree icons at 20/24px while the
-       header sits at 16px; one 8px outer gutter keeps the tree on the same left edge. -->
-  <div class="min-h-0 flex-1 overflow-hidden px-2 pb-2">
-    <SidebarTreeSection
-      tree={filteredTree}
-      {isLoading}
-      {error}
-      {isDragOverRoot}
-      {selectedPath}
-      {selectedPaths}
-      {expandedPaths}
-      {sharedFolders}
-      {publishedFolders}
-      cloudScale={false}
-      onBackgroundRightClick={handleBackgroundRightClick}
-      onRootDragOver={handleRootDragOver}
-      onRootDragLeave={handleRootDragLeave}
-      onRootDrop={handleRootDrop}
-      on:openCreateNote={() => dispatch('openCreateNote')}
-      on:navigate={handleSelectFile}
-      on:toggleSelect={handleToggleSelectFile}
-      on:toggleExpand={handleToggleExpand}
-      on:rightClick={handleRightClick}
-      on:moveFile={handleMoveFile}
-      on:loadMoreChildren={(e) => loadChildren(e.detail.path, { append: true })}
-    />
-  </div>
-
-  {#if error}
-    <div class="flex shrink-0 items-start justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2" role="alert">
-      <p class="text-xs leading-relaxed text-[var(--red-text)]">{error}</p>
-      <Button variant="text" size="sm" class="shrink-0" on:click={() => { error = ''; }}>{$localizedText.modal.close}</Button>
-    </div>
-  {/if}
-
-  <!-- Stats Footer -->
-  <div class="{mobile ? 'safe-sidebar-footer flex shrink-0 flex-col gap-1 border-t border-[var(--monos-hairline)] px-4 pb-6 pt-3' : 'flex shrink-0 flex-col gap-1 border-t border-[var(--monos-hairline)] px-3 py-2 text-xs'}">
-    {#if mobile}
-      <!-- Three rows, as on a desktop: Other, Terminal, Settings. The tools and the trash live in Other. -->
-      <div class="flex flex-col gap-0.5" data-testid="phone-tools">
-        {#if gitConfigured}
-          <Button variant="text" size="sm" on:click={() => { handleSync(); dispatch('toggleSidebar'); }} disabled={isSyncing || $editorState.saving || $editorState.dirty} class="min-h-11 justify-start gap-4 normal-case">
-            {#if isSyncing}
-              <span class="block w-5 h-5 rounded-full border-2 border-[var(--text-secondary)] border-t-transparent motion-safe:animate-spin"></span>
-            {:else if autoPullState?.error}
-              <Icon.AlertTriangle size="20" strokeWidth="1.7" />
-            {:else}
-              <Icon.RefreshCw size="20" strokeWidth="1.7" />
-            {/if}
-            <span>{syncRowLabel}</span>
-          </Button>
-        {/if}
-        <SidebarMoreMenu
-          mobile
-          {showTagsLink}
-          {showPropertiesLink}
-          {showSavedSearchesLink}
-          {currentPlace}
-          on:picked={() => dispatch('toggleSidebar')}
-          on:openMap={() => dispatch('openMap')}
-          on:openFavorites={() => dispatch('openFavorites')}
-          on:openAttachments={() => dispatch('openAttachments')}
-          on:openProperties={() => dispatch('openProperties')}
-          on:openTags={() => dispatch('openTags')}
-          on:openSavedSearches={() => dispatch('openSavedSearches')}
-          on:openTemplatesManager={() => dispatch('openTemplatesManager')}
-          on:openCalendar={() => dispatch('openCalendar')}
-          on:openTrash={() => dispatch('openTrash')}
-        />
-        <SidebarItem
-          label={$localizedText.sidebar.settings}
-          active={settingsOpen}
-          on:click={() => { dispatch('openSettings'); dispatch('toggleSidebar'); }}
-          class="min-h-11 gap-4"
-        >
-          <svelte:fragment slot="icon"><Icon.Settings size="20" strokeWidth="1.7" /></svelte:fragment>
-        </SidebarItem>
-      </div>
-    {:else}
-      <span class="px-2 text-xs normal-case tracking-normal text-[var(--text-tertiary)]">
-        {selectedNoteCount > 0 ? $localizedText.sidebar.selectedNotes(selectedNoteCount) : $localizedText.sidebar.notes(tree ? totalNotes : 0)}
-      </span>
-      <div class="flex flex-col gap-0.5">
-        <!-- These rows show their names, so they carry no tooltip that repeats it; only a row whose name needs
-             explaining (the notes table) has one. -->
-        {#if gitConfigured}
-          <IconButton
-            bare
-            on:click={handleSync}
-            disabled={isSyncing || $editorState.saving || $editorState.dirty}
-            class="flex min-h-8 w-full !justify-start gap-2 px-2 text-left text-sm normal-case tracking-normal text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-30"
-            label={syncRowLabel}
-            tooltipText={syncRowTooltip}
-          >
-            {#if isSyncing}
-              <span class="block w-3 h-3 rounded-full border border-[var(--text-secondary)] border-t-transparent motion-safe:animate-spin"></span>
-            {:else if autoPullState?.error || autoPullState?.conflicts}
-              <Icon.AlertTriangle class="w-4 h-4" strokeWidth="1.7" aria-hidden="true" />
-            {:else}
-              <Icon.RefreshCw class="w-4 h-4" strokeWidth="1.7" aria-hidden="true" />
-            {/if}
-            <span class="truncate">{syncRowLabel}</span>
-          </IconButton>
-        {/if}
-        <!-- Everything that is not a place of its own shares one row, so the footer keeps three lines:
-             Other, Terminal, Settings. Each item is also in the command palette (⌘K). -->
-        <SidebarMoreMenu
-          {showTagsLink}
-          {showPropertiesLink}
-          {showSavedSearchesLink}
-          {currentPlace}
-          on:openMap={() => dispatch('openMap')}
-          on:openFavorites={() => dispatch('openFavorites')}
-          on:openAttachments={() => dispatch('openAttachments')}
-          on:openProperties={() => dispatch('openProperties')}
-          on:openTags={() => dispatch('openTags')}
-          on:openSavedSearches={() => dispatch('openSavedSearches')}
-          on:openTemplatesManager={() => dispatch('openTemplatesManager')}
-          on:openCalendar={() => dispatch('openCalendar')}
-          on:openTrash={() => dispatch('openTrash')}
-        />
-        <SidebarItem
-          on:click={() => dispatch('openSettings')}
-          active={settingsOpen}
-          label={$localizedText.sidebar.settings}
-        >
-          <svelte:fragment slot="icon">
-            <Icon.Settings class="h-4 w-4 shrink-0" strokeWidth="1.7" aria-hidden="true" />
-          </svelte:fragment>
-        </SidebarItem>
-      </div>
-    {/if}
-    </div>
-    {/if}
 
   <!-- Context Menu -->
   {#if contextMenu.show}
@@ -1999,7 +1733,7 @@
       {#if contextMenu.isDir}
         <Button variant="quiet" size="md" on:click={() => handleContextAction('newNote')} class={menuItemClass} role="menuitem"><FilePlus size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.newNote}</Button>
         <Button variant="quiet" size="md" on:click={() => handleContextAction('newFolder')} class={menuItemClass} role="menuitem"><FolderPlus size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.newFolder}</Button>
-        {#if isCloudSidebar && contextMenu.targetPath !== 'notes'}
+        {#if contextMenu.targetPath !== 'notes'}
           <Button variant="quiet" size="md" data-testid="context-share-folder" on:click={() => handleContextAction('shareFolder')} class={menuItemClass} role="menuitem"><Icon.Share2 size="14" strokeWidth="1.7" aria-hidden="true" /> {$locale === 'ru' ? 'Поделиться / Опубликовать' : 'Share / Publish'}</Button>
         {/if}
         <div class={menuSeparatorClass} role="separator"></div>
@@ -2042,18 +1776,7 @@
         </Button>
         <div class={menuSeparatorClass} role="separator"></div>
       {/if}
-      {#if canRevealInFinder}
-        <Button variant="quiet" size="md"
-          type="button"
-          data-testid="show-in-finder"
-          role="menuitem"
-          on:click={() => revealInFinder(contextMenu.targetPath)}
-          class={menuItemClass}
-        >
-          <FolderOpen size="14" strokeWidth="1.7" aria-hidden="true" /> {$localizedText.sidebar.context.showInFinder}
-        </Button>
-        <div class={menuSeparatorClass} role="separator"></div>
-      {/if}
+
       <Button variant="quiet" size="md" on:click={() => handleContextAction('delete')} role="menuitem" class="{menuItemClass} {menuDangerClass}">
         <Trash2 size="14" strokeWidth="1.7" aria-hidden="true" /> {contextMenu.selectionPaths?.length > 1 ? $localizedText.sidebar.context.deleteSelected : $localizedText.sidebar.context.delete}
       </Button>
@@ -2110,7 +1833,7 @@
       {selectedColor}
       selectedIcon={iconPickerIcon}
       targetName={iconPickerName}
-      showIcons={!(isCloudSidebar && !iconPickerIsDir)}
+      showIcons={iconPickerIsDir}
       on:close={() => showIconModal = false}
       on:color={(e) => setItemColor(e.detail)}
       on:icon={(e) => setFolderIcon(e.detail)}

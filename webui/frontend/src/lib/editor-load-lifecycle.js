@@ -360,7 +360,7 @@ export function createMetadataSaver(deps) {
     } catch (error) {
       // Cloud stale write: the note changed elsewhere. Never merged silently —
       // the editor suspends the save lifecycle and asks the person. This branch
-      // runs before the Local combine, whose 409 shape (body.changed) is a
+      // runs before the combine below, whose 409 shape (body.changed) is a
       // different conflict entirely.
       if (typeof deps.onNoteChanged === 'function' && isNoteChangedError(error)) {
         deps.onNoteChanged(error);

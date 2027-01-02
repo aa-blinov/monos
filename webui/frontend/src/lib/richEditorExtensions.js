@@ -267,7 +267,6 @@ export function createRichEditorExtensions(placeholder, {
   resolveLocalPath = (src) => src,
   onOpenLocalPath = null,
   // Is there a shell to open a file with? In the app there is; in a browser the same words are a link.
-  hasShell = false,
   // Optional real-time Yjs collaboration descriptor ({ doc, provider, user }).
   collab = null,
   // Optional read-only task checkbox handler for mobile reading mode.
@@ -314,8 +313,8 @@ export function createRichEditorExtensions(placeholder, {
     MathBlock,
     MermaidBlock,
     NoteEmbed,
-    PdfEmbed.configure({ resolveSrc: resolveImageSrc, resolvePath: resolveLocalPath, open: onOpenLocalPath, shell: hasShell }),
-    FileAttachment.configure({ resolve: resolveLocalPath, resolveSrc: resolveImageSrc, open: onOpenLocalPath, shell: hasShell }),
+    PdfEmbed.configure({ resolveSrc: resolveImageSrc }),
+    FileAttachment.configure({ resolveSrc: resolveImageSrc }),
     LocalFileLinks.configure({ resolve: resolveLocalPath, onOpen: onOpenLocalPath }),
     Callouts,
     WikiLinks.configure({ onActivate: onWikiLinkActivate }),

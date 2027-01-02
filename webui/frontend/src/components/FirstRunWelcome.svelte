@@ -13,7 +13,6 @@
   import { getVaultRuntime } from '../lib/vault/runtime.js';
 
   export let mobile = false;
-  export let terminal = false;
   export let seedingStarter = false;
 
   const dispatch = createEventDispatcher();
@@ -24,7 +23,7 @@
     search: can('search'),
     help: can('help'),
     create: can('notes.create'),
-    settings: can('settings.sync') || can('export'),
+    settings: can('export'),
   };
 
   const cardClass = 'flex min-w-0 flex-col rounded-ui border border-[var(--monos-card-border)] bg-[var(--monos-card-bg)] p-6 [box-shadow:var(--monos-card-shadow)]';
@@ -97,7 +96,6 @@
     {#if !mobile && caps.search}<span><kbd class={kbd}>{shortcutLabel('Ctrl+K')}</kbd> {text.tipSearch}</span>{/if}
     <span><kbd class={kbd}>[[</kbd> {text.tipLinks}</span>
     <span><kbd class={kbd}>/</kbd> {text.tipBlocks}</span>
-    {#if terminal}<span><kbd class={kbd}>{shortcutLabel('Ctrl+J')}</kbd> {text.tipAgent}</span>{/if}
     {#if caps.help}<Button variant="text" size="md" class="ml-auto normal-case tracking-normal" on:click={() => dispatch('openHelp')}>{text.help}</Button>{/if}
   </div>
 </div>

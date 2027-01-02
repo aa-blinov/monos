@@ -1,5 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { configureVaultRuntime, createCloudRuntime } from './vault/runtime.js';
+
+test.beforeEach(() => configureVaultRuntime(createCloudRuntime({
+  vaultId: 'v1',
+  capabilities: ['notes.list', 'notes.read', 'notes.create', 'notes.update', 'export'],
+})));
+test.afterEach(() => configureVaultRuntime(null));
 
 const jsonResponse = (data, ok = true) => ({ ok, async json() { return data; } });
 const blobResponse = (body, ok = true, headers = {}) => ({

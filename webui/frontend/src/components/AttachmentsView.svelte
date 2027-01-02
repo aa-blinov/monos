@@ -16,7 +16,6 @@
   import { attachmentsKind, attachmentsSort } from '../stores.js';
   import { interfaceDateTime, isoDate } from '../lib/date-format.js';
   import { attachmentExtension } from '../lib/attachments.js';
-  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import { createIsPhoneStore } from '../lib/viewport.js';
   import EmptyState from './EmptyState.svelte';
@@ -121,8 +120,6 @@
 
   $: folders = attachmentFolders(items);
   $: folderChoices = folders.filter((entry) => !folderQuery.trim() || entry.folder.toLowerCase().includes(folderQuery.trim().toLowerCase()));
-  // How many choices narrow the list now, for the phone's "Filters" button.
-  $: activeFilters = (filter === 'duplicates' ? 1 : 0) + ($attachmentsKind !== 'all' ? 1 : 0) + (folder ? 1 : 0) + ($attachmentsSort !== 'new' ? 1 : 0);
   $: mobileActiveFilters = (filter !== 'all' ? 1 : 0) + ($attachmentsKind !== 'all' ? 1 : 0) + (folder ? 1 : 0) + ($attachmentsSort !== 'new' ? 1 : 0);
 
   function resetAttachmentsFilters() {

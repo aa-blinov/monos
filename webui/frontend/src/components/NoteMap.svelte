@@ -15,7 +15,17 @@
   import { loadGraphRequest } from '../lib/editor-api.js';
   import { localizedText } from '../lib/strings.js';
   import {
-    adjacency, centerOn, fitView, hitTest, hopDistances, layoutTicks, matchNotes, noteOpacity, nodeRadius, placeLabels, showsLabel, zoomAt,
+    adjacency,
+    fitView,
+    hitTest,
+    hopDistances,
+    layoutTicks,
+    matchNotes,
+    noteOpacity,
+    nodeRadius,
+    placeLabels,
+    showsLabel,
+    zoomAt,
   } from '../lib/note-map.js';
 
   const dispatch = createEventDispatcher();

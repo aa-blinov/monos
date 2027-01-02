@@ -188,7 +188,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  delete window.monosMenu;
   delete window.monosDesktop;
   cloudSession.set({ status: 'loading', user: null });
   consumeReturnTo();
@@ -306,7 +305,6 @@ test('App показывает дашборд на главной даже пр�
   noteView.set('list');
   render(App);
   await waitFor(() => expect(createNoteButtons().length).toBeGreaterThan(0));
-  expect(screen.queryByText(uiText.app.emptyMobile)).toBeNull();
 });
 
 test('App позволяет открыть сайдбар в board view через кнопку Header', async () => {
@@ -527,11 +525,7 @@ test('Cloud: dedupe и hydration идут по id, а не по отобража
   expect(calls.every((call) => call.url.startsWith('/api/cloud/'))).toBe(true);
 });
 
-test('Cloud: startup грузит только список заметок — ни Local-запросов, ни bridge-вызовов', async () => {
-  const setLocale = vi.fn();
-  const setState = vi.fn();
-  const onCommand = vi.fn(() => () => {});
-  window.monosMenu = { setLocale, setState, onCommand, pathForFile: vi.fn(), openDroppedNote: vi.fn() };
+test('Cloud: startup грузит только список заметок — и ничего сверх него', async () => {
   installCloudRuntime();
   const { calls } = installCloudFetch({
     'GET /api/cloud/notes?limit=36&offset=0': cloudListPage([cloudSummary()], { total: 1 }),
@@ -545,9 +539,6 @@ test('Cloud: startup грузит только список заметок — �
     '/api/cloud/notes?limit=36&offset=0',
     '/api/cloud/notifications?limit=50',
   ]);
-  expect(setLocale).not.toHaveBeenCalled();
-  expect(setState).not.toHaveBeenCalled();
-  expect(onCommand).not.toHaveBeenCalled();
   expect(screen.queryByTestId('title-bar')).toBeNull();
   expect(container.firstElementChild.className).toContain('flex-1');
   expect(container.firstElementChild.className).not.toContain('h-screen');

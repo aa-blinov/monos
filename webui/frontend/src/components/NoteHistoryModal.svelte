@@ -19,7 +19,6 @@
   const dispatch = createEventDispatcher();
 
   let revisions = [];
-  let tracked = false;
   let loading = true;
   let error = '';
   let selected = null;
@@ -28,10 +27,6 @@
   let restoring = false;
 
   const dateLocale = (current) => (current === 'ru' ? 'ru-RU' : 'en-US');
-  const formatDate = (value) => new Intl.DateTimeFormat(dateLocale($locale), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value));
 
   const formatTime = (value) => new Intl.DateTimeFormat(dateLocale($locale), { timeStyle: 'short' }).format(new Date(value));
   const formatDay = (value) => new Intl.DateTimeFormat(dateLocale($locale), { dateStyle: 'long' }).format(new Date(value));
@@ -52,7 +47,6 @@
       const data = await noteHistoryRequest(noteRef || notePath);
       if (mine !== loadToken) return;
       revisions = data.revisions || [];
-      tracked = data.tracked !== false;
     } catch (e) {
       if (mine !== loadToken) return;
       error = e?.message || String(e);
@@ -117,12 +111,6 @@
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.loading}</p>
   {:else if error && !revisions.length}
     <p role="alert" class="text-sm text-[var(--red-text)]">{error}</p>
-  {:else if !tracked}
-    <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.notSynced}</p>
-    <!-- Not a dead end: the way to get a history is one click away. -->
-    <div class="mt-4 flex justify-end">
-      <Button variant="text" size="md" data-testid="history-open-sync" on:click={() => dispatch('openSettings')}>{$localizedText.history.setUpSync}</Button>
-    </div>
   {:else if !revisions.length}
     <p class="text-sm text-[var(--text-secondary)]">{$localizedText.history.empty}</p>
   {:else}

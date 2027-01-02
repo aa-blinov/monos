@@ -18,7 +18,6 @@ import { insertMarkdownBurst } from '../lib/rich-editor-input.js';
  * @param {Function} options.onWikiLinkActivate receives ({ target }) for Ctrl/⌘ gestures on wiki links
  * @param {Function} options.resolveLocalPath a path of the text or of an attachment card → an app path
  * @param {Function} options.onOpenLocalPath receives ({ path, kind }) for Ctrl/⌘ gestures on a path
- * @param {boolean} options.hasShell whether a file can be opened by the system (the app) or only linked (a browser)
  * @param {Function} options.onUpdate TipTap onUpdate passthrough
  * @param {Function} options.onSelectionUpdate TipTap onSelectionUpdate passthrough
  * @param {Function} options.onTransaction TipTap onTransaction passthrough
@@ -37,7 +36,6 @@ export function createRichEditor({
   resolveLocalPath,
   onOpenLocalPath,
   onReadOnlyTaskChecked = null,
-  hasShell,
   collab = null,
   onUpdate,
   onSelectionUpdate,
@@ -54,8 +52,7 @@ export function createRichEditor({
       resolveLocalPath,
       onOpenLocalPath,
       onReadOnlyTaskChecked,
-      hasShell,
-      collab,
+          collab,
     }),
     content: collab ? undefined : markdownToEditorContent(content),
     editable,

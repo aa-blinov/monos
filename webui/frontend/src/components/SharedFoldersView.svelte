@@ -283,7 +283,6 @@
     key: 'shared:lists',
     fetcher: async () => {
       const runtime = getVaultRuntime();
-      if (runtime.mode !== 'cloud') return null;
       const [shares, noteShares, pub, dirs] = await Promise.all([
         runtime.adapter.cloudGet('/api/cloud/shares/folders'),
         runtime.adapter.cloudGet('/api/cloud/shares/notes').catch(() => ({ outgoing: [], incoming: [] })),

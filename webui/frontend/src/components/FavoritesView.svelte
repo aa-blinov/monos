@@ -5,7 +5,6 @@
   import { Star } from 'lucide-svelte';
   import { displayFolderName, localizedText, locale } from '../lib/strings.js';
   import { relativeDay } from '../lib/date-format.js';
-  import { getVaultRuntime } from '../lib/vault/runtime.js';
   import { loadFavoriteNotes, setFavoriteRequest } from '../lib/favorites.js';
   import { getViewCache, setViewCache } from '../lib/cloud/view-cache.js';
   import EmptyState from './EmptyState.svelte';
@@ -15,7 +14,6 @@
   const dispatch = createEventDispatcher();
 
   const cachedFavorites = getViewCache('favorites');
-  const isCloud = (() => { try { return getVaultRuntime().mode === 'cloud'; } catch { return false; } })();
   let rows = Array.isArray(cachedFavorites) ? cachedFavorites : [];
   let status = Array.isArray(cachedFavorites) ? 'ready' : 'loading';
   let actionError = '';
@@ -86,7 +84,7 @@
         <Button variant="secondary" size="sm" type="button" class="normal-case tracking-normal font-medium" on:click={() => { status = 'loading'; void load(); }}>{$localizedText.cloud.retry}</Button>
       </div>
     {:else if rows.length === 0}
-      <EmptyState title={$localizedText.favorites.emptyTitle} hint={isCloud ? $localizedText.favorites.cloudEmpty : $localizedText.favorites.empty} />
+      <EmptyState title={$localizedText.favorites.emptyTitle} hint={$localizedText.favorites.cloudEmpty} />
     {:else}
       <ul in:fade class="rounded-ui divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)]" data-testid="favorites-list">
         {#each rows as row (row.path)}
